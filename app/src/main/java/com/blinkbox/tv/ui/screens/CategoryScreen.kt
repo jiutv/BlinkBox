@@ -1,0 +1,111 @@
+package com.blinkbox.tv.ui.screens
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.blinkbox.tv.model.MediaItem
+import com.blinkbox.tv.ui.components.MediaCard
+import com.blinkbox.tv.ui.theme.BlinkMuted
+import com.blinkbox.tv.ui.theme.LocalAccent
+import kotlinx.coroutines.launch
+
+@Composable
+fun CategoryScreen(
+    title: String,
+    typeId: String,
+    onOpenDetail: (MediaItem) -> Unit,
+    loadPage: suspend (String, Int) -> List<MediaItem>,
+    modifier: Modifier = Modifier,
+) {
+    val accent = LocalAccent.current
+    val scope = rememberCoroutineScope()
+    val items = remember(typeId) { mutableStateListOf<MediaItem>() }
+    var page by remember(typeId) { mutableStateOf(0) }
+    var loading by remember(typeId) { mutableStateOf(true) }
+    var end by remember(typeId) { mutableStateOf(false) }
+
+    suspend fun load(next: Int) {
+        if (loading && next > 1) return
+        loading = true
+        val result = loadPage(typeId, next)
+        items.addAll(result.filter { new ->
+            items.none { it.siteKey == new.siteKey && it.id == new.id }
+        })
+        page = next
+        end = result.isEmpty()
+        loading = false
+    }
+
+    LaunchedEffect(typeId) {
+        items.clear()
+        page = 0
+        end = false
+        loading = true
+        val result = loadPage(typeId, 1)
+        items.addAll(result)
+        page = 1
+        end = result.isEmpty()
+        loading = false
+    }
+
+    LazyVerticalGrid(
+        columns = GridCells.Adaptive(150.dp),
+        modifier = modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 44.dp, end = 44.dp, top = 10.dp, bottom = 60.dp),
+        horizontalArrangement = Arrangement.spacedBy(18.dp),
+        verticalArrangement = Arrangement.spacedBy(20.dp),
+    ) {
+        item(span = { GridItemSpan(maxLineSpan) }) {
+            Column {
+                Text(text = title, color = accent.primary, fontSize = 28.sp)
+                Text(
+                    text = "共 ${items.size} 个节目 · 第 $page 页",
+                    color = BlinkMuted,
+                    fontSize = 12.sp,
+                    modifier = Modifier.padding(top = 6.dp),
+                )
+                Spacer(Modifier.height(10.dp))
+            }
+        }
+
+        items(items, key = { it.siteKey + it.id }) { item ->
+            MediaCard(item = item, onClick = { onOpenDetail(item) })
+        }
+
+        item(span = { GridItemSpan(maxLineSpan) }) {
+            Box(Modifier.fillMaxWidth().height(72.dp), contentAlignment = Alignment.Center) {
+                when {
+                    loading -> CircularProgressIndicator(color = accent.primary, strokeWidth = 3.dp)
+                    !end -> GhostButton(text = "加载更多") {
+                        scope.launch { load(page + 1) }
+                    }
+                    else -> Text("已经到底啦", color = BlinkMuted, fontSize = 12.sp)
+                }
+            }
+        }
+    }
+}
