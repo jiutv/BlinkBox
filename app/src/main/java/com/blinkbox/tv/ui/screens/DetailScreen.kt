@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.blinkbox.tv.model.Episode
 import com.blinkbox.tv.model.MediaDetail
+import com.blinkbox.tv.model.MediaItem
 import com.blinkbox.tv.ui.components.PosterArt
 import com.blinkbox.tv.ui.theme.BlinkMuted
 import com.blinkbox.tv.ui.theme.BlinkText
@@ -51,7 +52,13 @@ import com.blinkbox.tv.ui.theme.LocalAccent
 fun DetailScreen(
     detail: MediaDetail?,
     loading: Boolean,
+    error: String?,
     isFavorite: Boolean,
+    sourceCandidates: List<MediaItem>,
+    sourceSearching: Boolean,
+    onFindSources: () -> Unit,
+    onSwitchSource: (MediaItem) -> Unit,
+    onRetry: () -> Unit,
     onToggleFavorite: () -> Unit,
     onPlay: (List<Episode>, Int) -> Unit,
     onBack: () -> Unit,
@@ -63,7 +70,18 @@ fun DetailScreen(
             if (loading) {
                 CircularProgressIndicator(color = accent.primary, strokeWidth = 3.dp)
             } else {
-                Text("未找到详情，按返回键回到上一页", color = BlinkMuted)
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        text = error ?: "未找到详情，按返回键回到上一页",
+                        color = BlinkMuted,
+                        fontSize = 13.sp,
+                    )
+                    Spacer(Modifier.height(14.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        GhostButton(text = "重试", onClick = onRetry)
+                        GhostButton(text = "返回", onClick = onBack)
+                    }
+                }
             }
         }
         return
@@ -144,6 +162,7 @@ fun DetailScreen(
                         }
                     }
                     GhostButton(text = if (isFavorite) "已收藏" else "收藏", onClick = onToggleFavorite)
+                    GhostButton(text = "换源", onClick = onFindSources)
                     GhostButton(text = "返回", onClick = onBack)
                 }
                 Spacer(Modifier.height(22.dp))
@@ -161,6 +180,20 @@ fun DetailScreen(
                     maxLines = 6,
                     overflow = TextOverflow.Ellipsis,
                 )
+                if (sourceSearching || sourceCandidates.isNotEmpty()) {
+                    Spacer(Modifier.height(18.dp))
+                    Text("其他站点", color = BlinkText, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    Spacer(Modifier.height(8.dp))
+                    if (sourceSearching) {
+                        Text("正在查找同名内容…", color = BlinkMuted, fontSize = 12.sp)
+                    } else {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            sourceCandidates.forEach { candidate ->
+                                SourceCandidateChip(candidate) { onSwitchSource(candidate) }
+                            }
+                        }
+                    }
+                }
             }
         }
 
@@ -183,6 +216,31 @@ fun DetailScreen(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun SourceCandidateChip(item: MediaItem, onClick: () -> Unit) {
+    var focused by remember { mutableStateOf(false) }
+    val accent = LocalAccent.current
+    Box(
+        Modifier
+            .clip(RoundedCornerShape(14.dp))
+            .background(if (focused) accent.primary.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.06f))
+            .border(
+                1.dp,
+                if (focused) accent.primary else Color.White.copy(alpha = 0.1f),
+                RoundedCornerShape(14.dp),
+            )
+            .onFocusChanged { focused = it.isFocused }
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+    ) {
+        Text(
+            text = listOfNotNull(item.siteName, item.remarks).joinToString(" · "),
+            color = if (focused) accent.primary else BlinkText,
+            fontSize = 12.sp,
+        )
     }
 }
 

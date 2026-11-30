@@ -71,7 +71,7 @@ fun HomeScreen(
         item {
             HeroBanner(
                 item = banner,
-                siteName = state.home.siteName,
+                siteName = state.home.siteName.ifBlank { state.currentSite?.name.orEmpty() },
                 sites = state.sites,
                 currentSiteKey = state.currentSiteKey,
                 loading = state.homeLoading,
@@ -119,6 +119,23 @@ fun HomeScreen(
             }
         }
 
+        if (state.homeError != null && !state.homeLoading) {
+            item {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 32.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(
+                        text = "首页加载失败：${state.homeError}",
+                        color = BlinkMuted,
+                        fontSize = 13.sp,
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    GhostButton(text = "重试", onClick = onRefresh)
+                }
+            }
+        }
+
         state.home.sections.forEach { section ->
             if (section.items.isNotEmpty()) {
                 item {
@@ -159,7 +176,7 @@ fun HomeScreen(
             }
         }
 
-        if (!state.homeLoading && state.home.isEmpty) {
+        if (!state.homeLoading && state.home.isEmpty && state.homeError == null) {
             item {
                 Box(Modifier.fillMaxWidth().height(160.dp), contentAlignment = Alignment.Center) {
                     Text(

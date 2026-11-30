@@ -38,7 +38,7 @@ fun CategoryScreen(
     title: String,
     typeId: String,
     onOpenDetail: (MediaItem) -> Unit,
-    loadPage: suspend (String, Int) -> List<MediaItem>,
+    loadPage: suspend (String, Int) -> Result<List<MediaItem>>,
     modifier: Modifier = Modifier,
 ) {
     val accent = LocalAccent.current
@@ -47,16 +47,21 @@ fun CategoryScreen(
     var page by remember(typeId) { mutableStateOf(0) }
     var loading by remember(typeId) { mutableStateOf(true) }
     var end by remember(typeId) { mutableStateOf(false) }
+    var error by remember(typeId) { mutableStateOf<String?>(null) }
 
     suspend fun load(next: Int) {
         if (loading && next > 1) return
         loading = true
-        val result = loadPage(typeId, next)
-        items.addAll(result.filter { new ->
-            items.none { it.siteKey == new.siteKey && it.id == new.id }
-        })
-        page = next
-        end = result.isEmpty()
+        error = null
+        loadPage(typeId, next)
+            .onSuccess { result ->
+                items.addAll(result.filter { new ->
+                    items.none { it.siteKey == new.siteKey && it.id == new.id }
+                })
+                page = next
+                end = result.isEmpty()
+            }
+            .onFailure { error = it.message ?: "分类加载失败" }
         loading = false
     }
 
@@ -64,11 +69,15 @@ fun CategoryScreen(
         items.clear()
         page = 0
         end = false
+        error = null
         loading = true
-        val result = loadPage(typeId, 1)
-        items.addAll(result)
-        page = 1
-        end = result.isEmpty()
+        loadPage(typeId, 1)
+            .onSuccess { result ->
+                items.addAll(result)
+                page = 1
+                end = result.isEmpty()
+            }
+            .onFailure { error = it.message ?: "分类加载失败" }
         loading = false
     }
 
@@ -100,6 +109,13 @@ fun CategoryScreen(
             Box(Modifier.fillMaxWidth().height(72.dp), contentAlignment = Alignment.Center) {
                 when {
                     loading -> CircularProgressIndicator(color = accent.primary, strokeWidth = 3.dp)
+                    error != null -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(error.orEmpty(), color = BlinkMuted, fontSize = 12.sp)
+                        Spacer(Modifier.height(8.dp))
+                        GhostButton(text = "重试") {
+                            scope.launch { load(page.coerceAtLeast(1)) }
+                        }
+                    }
                     !end -> GhostButton(text = "加载更多") {
                         scope.launch { load(page + 1) }
                     }

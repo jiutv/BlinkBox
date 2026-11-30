@@ -21,7 +21,13 @@ class MainActivity : ComponentActivity() {
         setContent {
             val settings by app.repository.settings.collectAsState(initial = com.blinkbox.tv.model.AppSettings())
             BlinkBoxTheme(accentIndex = settings.accentIndex) {
-                BlinkBoxRoot(repository = app.repository, api = app.api)
+                BlinkBoxRoot(
+                    repository = app.repository,
+                    api = app.api,
+                    searchRepository = app.searchRepository,
+                    configRepository = app.configRepository,
+                    health = app.healthStore,
+                )
             }
         }
     }

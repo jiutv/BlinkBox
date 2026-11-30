@@ -43,6 +43,9 @@ import com.blinkbox.tv.ui.theme.LocalAccent
 fun SettingsScreen(
     state: UiState,
     onSaveConfig: (String) -> Unit,
+    onReloadConfig: () -> Unit,
+    onRollbackConfig: () -> Unit,
+    onToggleDemo: (Boolean) -> Unit,
     onSaveWallpaper: (String) -> Unit,
     onAccent: (Int) -> Unit,
     onGlass: (Float) -> Unit,
@@ -68,7 +71,7 @@ fun SettingsScreen(
         )
         Spacer(Modifier.height(26.dp))
 
-        SettingCard(title = "接口配置", subtitle = "填写 TVBox 配置 JSON 地址，留空则使用内置演示源") {
+        SettingCard(title = "接口配置", subtitle = "加载失败会保留上一份可用配置，可随时回滚") {
             InputRow(
                 value = configUrl,
                 placeholder = "https://example.com/tvbox.json",
@@ -77,10 +80,44 @@ fun SettingsScreen(
             Spacer(Modifier.height(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 PrimaryButton(text = "保存并加载") { onSaveConfig(configUrl) }
-                GhostButton(text = "恢复演示源") {
+                GhostButton(text = "重新加载") { onReloadConfig() }
+            }
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                GhostButton(text = "仅用演示源") {
                     configUrl = ""
                     onSaveConfig("")
                 }
+                if (state.hasRollback) {
+                    GhostButton(text = "回滚上一份") { onRollbackConfig() }
+                }
+            }
+            if (state.configLoading) {
+                Text("正在加载配置…", color = BlinkMuted, fontSize = 11.sp, modifier = Modifier.padding(top = 10.dp))
+            }
+            if (!state.configMessage.isNullOrBlank()) {
+                Text(
+                    text = state.configMessage.orEmpty(),
+                    color = BlinkMuted,
+                    fontSize = 11.sp,
+                    modifier = Modifier.padding(top = 10.dp),
+                )
+            }
+            if (state.lastGoodAt > 0L) {
+                Text(
+                    text = "上次成功：${formatTime(state.lastGoodAt)}",
+                    color = BlinkMuted,
+                    fontSize = 11.sp,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+            }
+        }
+
+        Spacer(Modifier.height(18.dp))
+        SettingCard(title = "演示源", subtitle = "关闭后站点列表只显示配置中的真实源") {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                ChoiceChip("显示", state.settings.demoEnabled) { onToggleDemo(true) }
+                ChoiceChip("隐藏", !state.settings.demoEnabled) { onToggleDemo(false) }
             }
         }
 
@@ -143,7 +180,7 @@ fun SettingsScreen(
 
         Spacer(Modifier.height(26.dp))
         Text(
-            text = "当前站点：${state.currentSite.name}   ·   可用站点：${state.sites.size}   ·   收藏 ${state.favorites.size} 部",
+            text = "当前站点：${state.currentSite?.name ?: "未选择"}   ·   可用站点：${state.sites.size}   ·   收藏 ${state.favorites.size} 部",
             color = BlinkMuted,
             fontSize = 12.sp,
         )
@@ -227,4 +264,12 @@ private fun ChoiceChip(text: String, selected: Boolean, onClick: () -> Unit) {
     ) {
         Text(text, color = if (selected || focused) accent.primary else BlinkMuted, fontSize = 12.sp)
     }
+}
+
+private fun formatTime(timestamp: Long): String {
+    if (timestamp <= 0L) return "—"
+    return runCatching {
+        java.text.SimpleDateFormat("MM-dd HH:mm", java.util.Locale.getDefault())
+            .format(java.util.Date(timestamp))
+    }.getOrDefault("—")
 }

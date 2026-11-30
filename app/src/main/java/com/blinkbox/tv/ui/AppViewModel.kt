@@ -4,7 +4,10 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.blinkbox.tv.data.AppRepository
+import com.blinkbox.tv.data.ConfigRepository
 import com.blinkbox.tv.data.DemoData
+import com.blinkbox.tv.data.SearchRepository
+import com.blinkbox.tv.data.SiteHealthStore
 import com.blinkbox.tv.data.TvBoxApi
 import com.blinkbox.tv.model.AppSettings
 import com.blinkbox.tv.model.Favorite
@@ -25,24 +28,32 @@ import kotlinx.coroutines.launch
 data class UiState(
     val settings: AppSettings = AppSettings(),
     val config: TvBoxConfig = TvBoxConfig(),
-    val sites: List<SiteConfig> = listOf(DEMO_SITE),
-    val currentSiteKey: String = SiteConfig.DEMO_KEY,
-    val home: HomeFeed = DemoData.home(),
+    val sites: List<SiteConfig> = emptyList(),
+    val currentSiteKey: String = "",
+    val home: HomeFeed = HomeFeed(siteKey = "", siteName = ""),
     val homeLoading: Boolean = false,
+    val homeError: String? = null,
     val configLoading: Boolean = false,
+    val configMessage: String? = null,
+    val lastGoodAt: Long = 0L,
+    val hasRollback: Boolean = false,
     val detail: MediaDetail? = null,
     val detailLoading: Boolean = false,
+    val detailError: String? = null,
+    val sourceCandidates: List<MediaItem> = emptyList(),
+    val sourceSearching: Boolean = false,
     val favorites: List<Favorite> = emptyList(),
     val history: List<HistoryEntry> = emptyList(),
     val message: String? = null,
 ) {
-    val currentSite: SiteConfig
-        get() = sites.firstOrNull { it.key == currentSiteKey } ?: DEMO_SITE
+    val currentSite: SiteConfig?
+        get() = sites.firstOrNull { it.key == currentSiteKey } ?: sites.firstOrNull()
 
     val liveGroups: List<LiveGroup>
-        get() = config.lives.ifEmpty { DemoData.live() }
+        get() = config.lives.ifEmpty { if (settings.demoEnabled) DemoData.live() else emptyList() }
 
     companion object {
+        val EMPTY_FEED = HomeFeed(siteKey = "", siteName = "")
         val DEMO_SITE = SiteConfig(
             key = SiteConfig.DEMO_KEY,
             name = SiteConfig.DEMO_NAME,
@@ -56,21 +67,46 @@ data class UiState(
 class AppViewModel(
     private val repository: AppRepository,
     private val api: TvBoxApi,
+    private val searchRepository: SearchRepository,
+    private val configRepository: ConfigRepository,
+    private val health: SiteHealthStore,
 ) : ViewModel() {
 
     private val _ui = MutableStateFlow(UiState())
     val ui: StateFlow<UiState> = _ui.asStateFlow()
+
+    private val recordedPlay = mutableSetOf<String>()
 
     init {
         viewModelScope.launch {
             combine(repository.settings, repository.favorites, repository.history) { settings, favorites, history ->
                 Triple(settings, favorites, history)
             }.collect { (settings, favorites, history) ->
-                _ui.update { it.copy(settings = settings, favorites = favorites, history = history) }
+                _ui.update {
+                    it.copy(
+                        settings = settings,
+                        favorites = favorites,
+                        history = history,
+                    )
+                }
             }
         }
         viewModelScope.launch {
             val settings = repository.currentSettings()
+            val status = configRepository.status()
+            val stored = if (settings.configUrl.isNotBlank()) configRepository.stored() else null
+            val config = stored ?: TvBoxConfig()
+            val sites = buildSites(settings.demoEnabled, config)
+            _ui.update {
+                it.copy(
+                    settings = settings,
+                    config = config,
+                    sites = sites,
+                    currentSiteKey = sites.firstOrNull()?.key.orEmpty(),
+                    lastGoodAt = status.fetchedAt,
+                    hasRollback = status.hasRollback,
+                )
+            }
             if (settings.configUrl.isNotBlank()) {
                 loadConfig(settings.configUrl)
             } else {
@@ -80,87 +116,231 @@ class AppViewModel(
     }
 
     fun selectSite(key: String) {
-        val site = _ui.value.sites.firstOrNull { it.key == key } ?: return
-        _ui.update { it.copy(currentSiteKey = site.key) }
+        if (_ui.value.sites.none { it.key == key }) return
+        _ui.update { it.copy(currentSiteKey = key) }
         refreshHome()
     }
 
     fun loadConfig(url: String?) {
         val target = url?.trim().orEmpty()
         if (target.isBlank()) {
-            _ui.update {
-                it.copy(
-                    config = TvBoxConfig(),
-                    sites = listOf(UiState.DEMO_SITE),
-                    currentSiteKey = SiteConfig.DEMO_KEY,
-                    configLoading = false,
-                    message = "已切换回内置演示源",
-                )
+            viewModelScope.launch {
+                val sites = buildSites(_ui.value.settings.demoEnabled, TvBoxConfig())
+                _ui.update {
+                    it.copy(
+                        config = TvBoxConfig(),
+                        sites = sites,
+                        currentSiteKey = sites.firstOrNull()?.key.orEmpty(),
+                        configLoading = false,
+                        configMessage = "未启用远程接口，当前只使用演示源",
+                    )
+                }
+                refreshHome()
             }
-            refreshHome()
             return
         }
+
         viewModelScope.launch {
-            _ui.update { it.copy(configLoading = true) }
-            runCatching { api.fetchConfig(target) }
-                .onSuccess { config ->
-                    val supported = config.remoteSites
+            _ui.update { it.copy(configLoading = true, configMessage = "正在加载配置…") }
+            when (val result = configRepository.load(target)) {
+                is ConfigRepository.LoadResult.Success -> {
+                    val sites = buildSites(_ui.value.settings.demoEnabled, result.config)
+                    val status = configRepository.status()
                     _ui.update {
                         it.copy(
-                            config = config,
-                            sites = listOf(UiState.DEMO_SITE) + supported,
-                            currentSiteKey = supported.firstOrNull()?.key ?: SiteConfig.DEMO_KEY,
+                            config = result.config,
+                            sites = sites,
+                            currentSiteKey = sites.firstOrNull()?.key.orEmpty(),
                             configLoading = false,
-                            message = "配置加载成功，共 ${supported.size} 个可用站点",
+                            configMessage = if (result.fromCache) {
+                                "配置未变化，已使用本地缓存"
+                            } else {
+                                "配置加载成功 · ${result.config.remoteSites.size} 个可用站点"
+                            },
+                            lastGoodAt = status.fetchedAt,
+                            hasRollback = status.hasRollback,
                         )
                     }
                     refreshHome()
                 }
-                .onFailure { error ->
+
+                is ConfigRepository.LoadResult.Failure -> {
+                    val status = configRepository.status()
                     _ui.update {
                         it.copy(
                             configLoading = false,
-                            message = "配置加载失败：${error.message ?: "未知错误"}，已使用演示源",
+                            configMessage = result.message + if (result.keptLastGood) "，已保留上一份配置" else "",
+                            lastGoodAt = status.fetchedAt,
+                            hasRollback = status.hasRollback,
                         )
                     }
                 }
+            }
+        }
+    }
+
+    fun rollbackConfig() {
+        viewModelScope.launch {
+            val config = configRepository.rollback()
+            if (config == null) {
+                _ui.update { it.copy(message = "没有可回滚的配置") }
+                return@launch
+            }
+            val sites = buildSites(_ui.value.settings.demoEnabled, config)
+            val status = configRepository.status()
+            _ui.update {
+                it.copy(
+                    config = config,
+                    sites = sites,
+                    currentSiteKey = sites.firstOrNull()?.key.orEmpty(),
+                    hasRollback = status.hasRollback,
+                    message = "已回滚到上一份配置",
+                )
+            }
+            refreshHome()
+        }
+    }
+
+    fun setDemoEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            repository.updateSettings { it.copy(demoEnabled = enabled) }
+            val sites = buildSites(enabled, _ui.value.config)
+            val key = _ui.value.currentSiteKey.takeIf { current -> sites.any { it.key == current } }
+                ?: sites.firstOrNull()?.key.orEmpty()
+            _ui.update {
+                it.copy(
+                    settings = it.settings.copy(demoEnabled = enabled),
+                    sites = sites,
+                    currentSiteKey = key,
+                )
+            }
+            refreshHome()
         }
     }
 
     fun refreshHome() {
         val site = _ui.value.currentSite
-        viewModelScope.launch {
-            _ui.update { it.copy(homeLoading = true) }
-            val feed = api.home(site)
+        if (site == null) {
             _ui.update {
                 it.copy(
-                    home = feed,
+                    home = UiState.EMPTY_FEED,
                     homeLoading = false,
-                    currentSiteKey = if (feed.siteKey.isBlank()) it.currentSiteKey else feed.siteKey,
+                    homeError = "还没有可用站点，请先在设置中配置接口",
                 )
             }
+            return
+        }
+        viewModelScope.launch {
+            _ui.update { it.copy(homeLoading = true, homeError = null) }
+            api.home(site)
+                .onSuccess { feed ->
+                    _ui.update { it.copy(home = feed, homeLoading = false) }
+                }
+                .onFailure { error ->
+                    _ui.update {
+                        it.copy(
+                            homeLoading = false,
+                            homeError = error.message ?: "首页加载失败",
+                        )
+                    }
+                }
         }
     }
 
     fun openDetail(item: MediaItem) {
+        val site = currentSiteFor(item)
+        if (site == null) {
+            _ui.update {
+                it.copy(
+                    detail = null,
+                    detailLoading = false,
+                    detailError = "该内容所属站点已不存在，请重新搜索",
+                    sourceCandidates = emptyList(),
+                )
+            }
+            return
+        }
         viewModelScope.launch {
-            _ui.update { it.copy(detailLoading = true, detail = null) }
-            val detail = api.detail(currentSiteFor(item), item.id)
-            _ui.update { it.copy(detail = detail, detailLoading = false) }
+            _ui.update {
+                it.copy(
+                    detailLoading = true,
+                    detail = null,
+                    detailError = null,
+                    sourceCandidates = emptyList(),
+                    sourceSearching = false,
+                )
+            }
+            val started = System.currentTimeMillis()
+            api.detail(site, item.id)
+                .onSuccess { detail ->
+                    _ui.update { it.copy(detail = detail, detailLoading = false) }
+                    runCatching { health.recordDetail(site.key, true, System.currentTimeMillis() - started) }
+                }
+                .onFailure { error ->
+                    _ui.update {
+                        it.copy(
+                            detailLoading = false,
+                            detailError = error.message ?: "详情加载失败",
+                        )
+                    }
+                    runCatching { health.recordDetail(site.key, false, System.currentTimeMillis() - started) }
+                }
         }
     }
 
-    fun closeDetail() {
-        _ui.update { it.copy(detail = null) }
+    fun switchDetail(item: MediaItem) {
+        val site = currentSiteFor(item)
+        if (site == null) {
+            _ui.update { it.copy(message = "该内容所属站点已不存在") }
+            return
+        }
+        viewModelScope.launch {
+            _ui.update { it.copy(detailLoading = true, detailError = null) }
+            val started = System.currentTimeMillis()
+            api.detail(site, item.id)
+                .onSuccess { detail ->
+                    _ui.update {
+                        it.copy(
+                            detail = detail,
+                            detailLoading = false,
+                            sourceCandidates = it.sourceCandidates.filterNot { candidate ->
+                                candidate.siteKey == item.siteKey && candidate.id == item.id
+                            },
+                        )
+                    }
+                    runCatching { health.recordDetail(site.key, true, System.currentTimeMillis() - started) }
+                }
+                .onFailure { error ->
+                    _ui.update {
+                        it.copy(
+                            detailLoading = false,
+                            message = "换源失败：${error.message ?: "未知错误"}",
+                        )
+                    }
+                    runCatching { health.recordDetail(site.key, false, System.currentTimeMillis() - started) }
+                }
+        }
     }
 
-    suspend fun loadCategory(typeId: String, page: Int): List<MediaItem> =
-        api.category(_ui.value.currentSite, typeId, page)
+    fun findSources() {
+        val detail = _ui.value.detail ?: return
+        if (_ui.value.sourceSearching) return
+        viewModelScope.launch {
+            _ui.update { it.copy(sourceSearching = true, sourceCandidates = emptyList()) }
+            val candidates = searchRepository.candidates(
+                sites = _ui.value.sites,
+                title = detail.item.name,
+                excludeKey = detail.item.siteKey,
+            )
+            _ui.update { it.copy(sourceSearching = false, sourceCandidates = candidates) }
+        }
+    }
 
-    suspend fun search(keyword: String): List<MediaItem> =
-        api.search(_ui.value.currentSite, keyword)
-
-    suspend fun loadDetail(item: MediaItem): MediaDetail = api.detail(currentSiteFor(item), item.id)
+    suspend fun loadCategory(typeId: String, page: Int): Result<List<MediaItem>> {
+        val site = _ui.value.currentSite
+            ?: return Result.failure(IllegalStateException("还没有可用站点"))
+        return api.category(site, typeId, page)
+    }
 
     fun toggleFavorite(item: MediaItem) {
         viewModelScope.launch {
@@ -168,8 +348,6 @@ class AppViewModel(
             _ui.update { it.copy(message = if (added) "已加入收藏" else "已取消收藏") }
         }
     }
-
-    fun downloadConfig(): String = _ui.value.config.sourceUrl.orEmpty()
 
     fun saveConfigUrl(url: String) {
         viewModelScope.launch {
@@ -197,7 +375,16 @@ class AppViewModel(
     fun recordPlayback(item: MediaItem, episodeName: String, positionMs: Long, durationMs: Long) {
         viewModelScope.launch {
             repository.recordPlayback(item, episodeName, positionMs, durationMs)
+            val key = "${item.siteKey}:${item.id}:$episodeName"
+            if (durationMs > 0L && recordedPlay.add(key)) {
+                runCatching { health.recordPlay(item.siteKey, true) }
+            }
         }
+    }
+
+    fun recordPlayError(siteKey: String) {
+        if (siteKey.isBlank() || siteKey == "live") return
+        viewModelScope.launch { runCatching { health.recordPlay(siteKey, false) } }
     }
 
     fun clearHistory() {
@@ -212,15 +399,24 @@ class AppViewModel(
         _ui.update { it.copy(message = null) }
     }
 
-    private fun currentSiteFor(item: MediaItem): SiteConfig =
-        _ui.value.sites.firstOrNull { it.key == item.siteKey } ?: _ui.value.currentSite
+    private fun buildSites(demoEnabled: Boolean, config: TvBoxConfig): List<SiteConfig> = buildList {
+        if (demoEnabled) add(UiState.DEMO_SITE)
+        addAll(config.remoteSites)
+    }
+
+    private fun currentSiteFor(item: MediaItem): SiteConfig? =
+        _ui.value.sites.firstOrNull { it.key == item.siteKey }
+            ?: _ui.value.currentSite?.takeIf { item.siteKey.isBlank() || item.siteKey == SiteConfig.DEMO_KEY }
 
     class Factory(
         private val repository: AppRepository,
         private val api: TvBoxApi,
+        private val searchRepository: SearchRepository,
+        private val configRepository: ConfigRepository,
+        private val health: SiteHealthStore,
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T =
-            AppViewModel(repository, api) as T
+            AppViewModel(repository, api, searchRepository, configRepository, health) as T
     }
 }

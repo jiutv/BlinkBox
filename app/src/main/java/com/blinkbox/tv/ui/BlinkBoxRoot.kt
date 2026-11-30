@@ -20,6 +20,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.blinkbox.tv.data.AppRepository
+import com.blinkbox.tv.data.ConfigRepository
+import com.blinkbox.tv.data.SearchRepository
+import com.blinkbox.tv.data.SiteHealthStore
 import com.blinkbox.tv.data.TvBoxApi
 import com.blinkbox.tv.model.Episode
 import com.blinkbox.tv.model.MediaItem
@@ -48,13 +51,28 @@ sealed interface Screen {
     data object Settings : Screen
     data class Category(val typeId: String, val title: String) : Screen
     data class Detail(val item: MediaItem) : Screen
-    data class Player(val item: MediaItem, val episodes: List<Episode>, val index: Int) : Screen
+    data class Player(
+        val item: MediaItem,
+        val episodes: List<Episode>,
+        val index: Int,
+        val startPositionMs: Long = 0L,
+    ) : Screen
 }
 
 @Composable
-fun BlinkBoxRoot(repository: AppRepository, api: TvBoxApi) {
-    val vm: AppViewModel = viewModel(factory = AppViewModel.Factory(repository, api))
+fun BlinkBoxRoot(
+    repository: AppRepository,
+    api: TvBoxApi,
+    searchRepository: SearchRepository,
+    configRepository: ConfigRepository,
+    health: SiteHealthStore,
+) {
+    val vm: AppViewModel = viewModel(
+        factory = AppViewModel.Factory(repository, api, searchRepository, configRepository, health),
+    )
+    val searchVm: SearchViewModel = viewModel(factory = SearchViewModel.Factory(searchRepository))
     val state by vm.ui.collectAsState()
+    val searchState by searchVm.ui.collectAsState()
     val stack = remember { mutableStateListOf<Screen>(Screen.Home) }
     val current = stack.lastOrNull() ?: Screen.Home
     val hazeState = remember { HazeState() }
@@ -94,7 +112,13 @@ fun BlinkBoxRoot(repository: AppRepository, api: TvBoxApi) {
             item = current.item,
             episodes = current.episodes,
             initialIndex = current.index,
+            startPositionMs = current.startPositionMs,
             onBack = { pop() },
+            onSwitchSource = {
+                pop()
+                vm.findSources()
+            },
+            onError = { vm.recordPlayError(current.item.siteKey) },
             onProgress = { episode, position, duration ->
                 vm.recordPlayback(current.item, episode.name, position, duration)
             },
@@ -140,11 +164,13 @@ fun BlinkBoxRoot(repository: AppRepository, api: TvBoxApi) {
                     )
 
                     Screen.Search -> SearchScreen(
+                        state = searchState,
+                        onSearch = { keyword -> searchVm.search(keyword, state.sites) },
+                        onClear = { searchVm.clear() },
                         onOpenDetail = { item ->
                             vm.openDetail(item)
                             push(Screen.Detail(item))
                         },
-                        onSearch = { keyword -> vm.search(keyword) },
                         modifier = contentModifier,
                     )
 
@@ -183,6 +209,9 @@ fun BlinkBoxRoot(repository: AppRepository, api: TvBoxApi) {
                     Screen.Settings -> SettingsScreen(
                         state = state,
                         onSaveConfig = { vm.saveConfigUrl(it) },
+                        onRollbackConfig = { vm.rollbackConfig() },
+                        onReloadConfig = { vm.loadConfig(state.settings.configUrl) },
+                        onToggleDemo = { vm.setDemoEnabled(it) },
                         onSaveWallpaper = { vm.saveWallpaper(it) },
                         onAccent = { vm.setAccent(it) },
                         onGlass = { vm.setGlassStrength(it) },
@@ -201,17 +230,36 @@ fun BlinkBoxRoot(repository: AppRepository, api: TvBoxApi) {
                         modifier = contentModifier,
                     )
 
-                    is Screen.Detail -> DetailScreen(
-                        detail = state.detail,
-                        loading = state.detailLoading,
-                        isFavorite = state.favorites.any {
-                            it.siteKey == current.item.siteKey && it.id == current.item.id
-                        },
-                        onToggleFavorite = { vm.toggleFavorite(current.item) },
-                        onPlay = { episodes, index -> push(Screen.Player(current.item, episodes, index)) },
-                        onBack = { pop() },
-                        modifier = contentModifier,
-                    )
+                    is Screen.Detail -> {
+                        val detailItem = state.detail?.item ?: current.item
+                        DetailScreen(
+                            detail = state.detail,
+                            loading = state.detailLoading,
+                            error = state.detailError,
+                            isFavorite = state.favorites.any {
+                                it.siteKey == detailItem.siteKey && it.id == detailItem.id
+                            },
+                            sourceCandidates = state.sourceCandidates.filterNot {
+                                it.siteKey == detailItem.siteKey && it.id == detailItem.id
+                            },
+                            sourceSearching = state.sourceSearching,
+                            onFindSources = { vm.findSources() },
+                            onSwitchSource = { vm.switchDetail(it) },
+                            onRetry = { vm.openDetail(current.item) },
+                            onToggleFavorite = { vm.toggleFavorite(detailItem) },
+                            onPlay = { episodes, index ->
+                                val episode = episodes.getOrNull(index)
+                                val resume = state.history.firstOrNull {
+                                    it.siteKey == detailItem.siteKey &&
+                                        it.id == detailItem.id &&
+                                        it.episodeName == episode?.name
+                                }?.positionMs ?: 0L
+                                push(Screen.Player(detailItem, episodes, index, resume))
+                            },
+                            onBack = { pop() },
+                            modifier = contentModifier,
+                        )
+                    }
 
                     is Screen.Player -> Unit
                 }

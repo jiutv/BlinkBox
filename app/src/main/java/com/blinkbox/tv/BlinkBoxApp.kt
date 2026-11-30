@@ -2,12 +2,18 @@ package com.blinkbox.tv
 
 import android.app.Application
 import com.blinkbox.tv.data.AppRepository
+import com.blinkbox.tv.data.ConfigRepository
+import com.blinkbox.tv.data.SearchRepository
+import com.blinkbox.tv.data.SiteHealthStore
 import com.blinkbox.tv.data.TvBoxApi
 
 class BlinkBoxApp : Application() {
 
     val repository: AppRepository by lazy { AppRepository(this) }
     val api: TvBoxApi by lazy { TvBoxApi() }
+    val healthStore: SiteHealthStore by lazy { SiteHealthStore(this) }
+    val searchRepository: SearchRepository by lazy { SearchRepository(api, healthStore) }
+    val configRepository: ConfigRepository by lazy { ConfigRepository(this, api) }
 
     companion object {
         lateinit var instance: BlinkBoxApp
