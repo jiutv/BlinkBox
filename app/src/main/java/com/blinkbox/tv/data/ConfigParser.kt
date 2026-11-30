@@ -96,7 +96,7 @@ object ConfigParser {
     }
 
     /**
-     * 很多 TVBox 配置会在 JSON 中写 `//` 或 `/* *\/` 注释，标准 JSON 不允许。
+     * 很多 TVBox 配置会在 JSON 中写单行或块注释，标准 JSON 不允许。
      * 这里只在字符串外移除注释，避免破坏 URL（https://...）与 ext 里的内容。
      */
     private fun stripComments(input: String): String {
