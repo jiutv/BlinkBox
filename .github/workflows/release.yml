@@ -1,0 +1,88 @@
+name: Release APK
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Compute next version
+        id: version
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -e
+          latest="$(gh release list --limit 1 --json tagName --jq '.[0].tagName // empty')"
+          if [ -z "$latest" ]; then
+            version="1.0.0"
+          else
+            base="${latest#v}"
+            major="$(echo "$base" | cut -d. -f1)"
+            minor="$(echo "$base" | cut -d. -f2)"
+            patch="$(echo "$base" | cut -d. -f3)"
+            patch=$((patch + 1))
+            version="${major}.${minor}.${patch}"
+          fi
+          major="$(echo "$version" | cut -d. -f1)"
+          minor="$(echo "$version" | cut -d. -f2)"
+          patch="$(echo "$version" | cut -d. -f3)"
+          code=$((major * 10000 + minor * 100 + patch))
+          echo "name=$version" >> "$GITHUB_OUTPUT"
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          echo "Next version: $version ($code)"
+
+      - name: Build release APK
+        env:
+          KEYSTORE_PATH: ${{ github.workspace }}/keystore/blinkbox-release.jks
+          KEYSTORE_PASSWORD: blinkbox123
+          KEY_ALIAS: blinkbox
+          KEY_PASSWORD: blinkbox123
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon --stacktrace assembleRelease \
+            -PversionName="${{ steps.version.outputs.name }}" \
+            -PversionCode="${{ steps.version.outputs.code }}"
+          mkdir -p dist
+          cp app/build/outputs/apk/release/app-release.apk \
+            "dist/BlinkBox-v${{ steps.version.outputs.name }}.apk"
+          ls -lh dist
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: BlinkBox-v${{ steps.version.outputs.name }}
+          path: dist/*.apk
+          if-no-files-found: error
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          tag="v${{ steps.version.outputs.name }}"
+          notes="$(printf 'BlinkBox %s\n\n- 自动构建的签名安装包（universal APK）\n- 版本号：%s（versionCode %s）\n- 支持 Android 6.0+ / Android TV' "$tag" "${{ steps.version.outputs.name }}" "${{ steps.version.outputs.code }}")"
+          gh release create "$tag" dist/*.apk --title "BlinkBox $tag" --notes "$notes"
+
