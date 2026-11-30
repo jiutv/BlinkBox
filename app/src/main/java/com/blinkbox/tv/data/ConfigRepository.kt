@@ -72,21 +72,50 @@ class ConfigRepository(
         }
 
         val raw = fetched.raw.orEmpty()
-        val config = runCatching { ConfigParser.parse(raw, target) }.getOrElse { error ->
+        var config = runCatching { ConfigParser.parse(raw, target) }.getOrElse { error ->
             return LoadResult.Failure(
                 "配置解析失败：${error.message ?: "格式错误"}",
                 keptLastGood = currentRaw.isNotBlank(),
             )
         }
+        var finalRaw = raw
+        var finalUrl = target
+        if (config.depotUrls.isNotEmpty()) {
+            val depot = config.depotUrls.first()
+            val inner = api.fetchConfigRaw(depot, null).getOrElse { error ->
+                return LoadResult.Failure(
+                    "配置仓库加载失败：${error.message ?: "网络错误"}",
+                    keptLastGood = currentRaw.isNotBlank(),
+                )
+            }
+            val innerRaw = inner.raw.orEmpty()
+            val innerConfig = runCatching { ConfigParser.parse(innerRaw, depot) }.getOrElse { error ->
+                return LoadResult.Failure(
+                    "仓库内配置解析失败：${error.message ?: "格式错误"}",
+                    keptLastGood = currentRaw.isNotBlank(),
+                )
+            }
+            if (innerConfig.depotUrls.isNotEmpty()) {
+                return LoadResult.Failure("配置仓库存在多层嵌套，已停止加载", keptLastGood = currentRaw.isNotBlank())
+            }
+            finalRaw = innerRaw
+            finalUrl = depot
+            config = innerConfig.copy(warnings = (config.warnings + innerConfig.warnings).distinct())
+        }
         if (config.remoteSites.isEmpty() && config.lives.isEmpty()) {
-            return LoadResult.Failure("配置中没有可用的点播或直播源", keptLastGood = currentRaw.isNotBlank())
+            val reason = if (config.sites.isNotEmpty()) {
+                "站点类型暂不支持（当前仅支持 type 0/1）"
+            } else {
+                "没有可用的点播或直播源"
+            }
+            return LoadResult.Failure("配置中没有可用内容：$reason", keptLastGood = currentRaw.isNotBlank())
         }
 
         store.edit { prefs ->
             if (currentRaw.isNotBlank()) prefs[Keys.previous] = currentRaw
-            prefs[Keys.current] = raw
+            prefs[Keys.current] = finalRaw
             prefs[Keys.etag] = fetched.etag.orEmpty()
-            prefs[Keys.sourceUrl] = target
+            prefs[Keys.sourceUrl] = finalUrl
             prefs[Keys.fetchedAt] = System.currentTimeMillis()
         }
         return LoadResult.Success(config, fromCache = false)

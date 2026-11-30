@@ -1,5 +1,11 @@
 package com.blinkbox.tv.ui.screens
 
+import android.app.Activity
+import android.app.PictureInPictureParams
+import android.content.Context
+import android.content.ContextWrapper
+import android.os.Build
+import android.util.Rational
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -15,6 +21,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -29,13 +36,16 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem as ExoMediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
-import androidx.media3.common.MediaItem as ExoMediaItem
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import com.blinkbox.tv.model.Episode
 import com.blinkbox.tv.model.MediaItem
+import com.blinkbox.tv.model.PlaybackSource
 import com.blinkbox.tv.ui.theme.BlinkMuted
 import com.blinkbox.tv.ui.theme.BlinkText
 import kotlinx.coroutines.delay
@@ -50,25 +60,51 @@ fun PlayerScreen(
     onBack: () -> Unit,
     onSwitchSource: () -> Unit,
     onError: () -> Unit,
+    onResolve: suspend (Episode) -> Result<PlaybackSource>,
     onProgress: (Episode, Long, Long) -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val isLive = item.siteKey == "live"
     var index by remember(episodes) {
         mutableIntStateOf(initialIndex.coerceIn(0, (episodes.size - 1).coerceAtLeast(0)))
     }
     var error by remember { mutableStateOf<String?>(null) }
+    var resolving by remember { mutableStateOf(false) }
     var retryCount by remember { mutableIntStateOf(0) }
     var errorReported by remember { mutableStateOf(false) }
     var pendingStartMs by remember { mutableStateOf(startPositionMs) }
-    val player = remember { ExoPlayer.Builder(context).build() }
+    var speed by remember { mutableFloatStateOf(1f) }
+    var subtitles by remember { mutableStateOf(true) }
+    val player = remember {
+        val renderers = DefaultRenderersFactory(context).setEnableDecoderFallback(true)
+        ExoPlayer.Builder(context, renderers).build()
+    }
     val groups = remember(episodes) { episodes.map { it.group }.distinct() }
+
+    fun applySpeed() {
+        player.setPlaybackSpeed(speed)
+    }
 
     fun playEpisode(episode: Episode, positionMs: Long) {
         error = null
-        player.setMediaItem(ExoMediaItem.fromUri(episode.url), positionMs.coerceAtLeast(0L))
-        player.prepare()
-        player.playWhenReady = true
+        scope.launch {
+            resolving = true
+            val result = onResolve(episode)
+            resolving = false
+            result.onSuccess { source ->
+                player.setMediaItem(ExoMediaItem.fromUri(source.url), positionMs.coerceAtLeast(0L))
+                player.prepare()
+                player.playWhenReady = true
+                player.setPlaybackSpeed(speed)
+            }.onFailure { failure ->
+                error = "播放地址解析失败：${failure.message ?: "未知错误"}"
+                if (!errorReported) {
+                    errorReported = true
+                    onError()
+                }
+            }
+        }
     }
 
     LaunchedEffect(index) {
@@ -110,6 +146,7 @@ fun PlayerScreen(
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (playbackState == Player.STATE_READY) {
                     retryCount = 0
+                    applySpeed()
                 }
             }
         }
@@ -157,7 +194,11 @@ fun PlayerScreen(
         }
 
         Text(
-            text = error ?: "返回键退出播放 · 菜单键呼出进度条",
+            text = when {
+                resolving -> "正在解析播放地址…"
+                error != null -> error.orEmpty()
+                else -> "返回键退出播放 · 菜单键呼出进度条"
+            },
             color = if (error == null) Color(0x99FFFFFF) else Color(0xFFFF8A8A),
             fontSize = 12.sp,
             modifier = Modifier
@@ -171,12 +212,31 @@ fun PlayerScreen(
                 .padding(end = 32.dp, bottom = 24.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
+            GhostButton(text = "${speed}x") {
+                speed = when (speed) {
+                    1f -> 1.25f
+                    1.25f -> 1.5f
+                    1.5f -> 2f
+                    else -> 1f
+                }
+                applySpeed()
+            }
+            if (!isLive) {
+                GhostButton(text = if (subtitles) "字幕开" else "字幕关") {
+                    subtitles = !subtitles
+                    player.trackSelectionParameters = player.trackSelectionParameters
+                        .buildUpon()
+                        .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, !subtitles)
+                        .build()
+                }
+            }
+            GhostButton(text = "画中画") { context.findActivity()?.enterPipSafely() }
             GhostButton(text = "重试") {
                 episodes.getOrNull(index)?.let { episode ->
                     playEpisode(episode, player.currentPosition.coerceAtLeast(0L))
                 }
             }
-            if (groups.size > 1) {
+            if (groups.size > 1 && !isLive) {
                 GhostButton(text = "换线路") {
                     val currentGroup = episodes.getOrNull(index)?.group
                     val currentIndex = currentGroup?.let { groups.indexOf(it) } ?: -1
@@ -187,7 +247,29 @@ fun PlayerScreen(
                     }
                 }
             }
-            GhostButton(text = "换源", onClick = onSwitchSource)
+            if (!isLive) {
+                GhostButton(text = "换源", onClick = onSwitchSource)
+            }
         }
+    }
+}
+
+private fun Context.findActivity(): Activity? {
+    var current: Context = this
+    while (current is ContextWrapper) {
+        if (current is Activity) return current
+        current = current.baseContext
+    }
+    return null
+}
+
+private fun Activity.enterPipSafely() {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+    runCatching {
+        enterPictureInPictureMode(
+            PictureInPictureParams.Builder()
+                .setAspectRatio(Rational(16, 9))
+                .build(),
+        )
     }
 }

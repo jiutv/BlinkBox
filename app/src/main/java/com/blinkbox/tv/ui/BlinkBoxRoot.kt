@@ -21,6 +21,8 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.blinkbox.tv.data.AppRepository
 import com.blinkbox.tv.data.ConfigRepository
+import com.blinkbox.tv.data.LiveRepository
+import com.blinkbox.tv.data.PlaybackResolver
 import com.blinkbox.tv.data.SearchRepository
 import com.blinkbox.tv.data.SiteHealthStore
 import com.blinkbox.tv.data.TvBoxApi
@@ -66,9 +68,19 @@ fun BlinkBoxRoot(
     searchRepository: SearchRepository,
     configRepository: ConfigRepository,
     health: SiteHealthStore,
+    liveRepository: LiveRepository,
+    playbackResolver: PlaybackResolver,
 ) {
     val vm: AppViewModel = viewModel(
-        factory = AppViewModel.Factory(repository, api, searchRepository, configRepository, health),
+        factory = AppViewModel.Factory(
+            repository,
+            api,
+            searchRepository,
+            configRepository,
+            health,
+            liveRepository,
+            playbackResolver,
+        ),
     )
     val searchVm: SearchViewModel = viewModel(factory = SearchViewModel.Factory(searchRepository))
     val state by vm.ui.collectAsState()
@@ -107,6 +119,16 @@ fun BlinkBoxRoot(
         }
     }
 
+    LaunchedEffect(state.resume?.token) {
+        val resume = state.resume ?: return@LaunchedEffect
+        push(Screen.Player(resume.item, resume.episodes, resume.index, resume.positionMs))
+        vm.consumeResume()
+    }
+
+    LaunchedEffect(current) {
+        if (current is Screen.Live) vm.refreshLive()
+    }
+
     if (current is Screen.Player) {
         PlayerScreen(
             item = current.item,
@@ -119,6 +141,7 @@ fun BlinkBoxRoot(
                 vm.findSources()
             },
             onError = { vm.recordPlayError(current.item.siteKey) },
+            onResolve = { episode -> vm.resolvePlayback(current.item.siteKey, episode) },
             onProgress = { episode, position, duration ->
                 vm.recordPlayback(current.item, episode.name, position, duration)
             },
@@ -158,6 +181,7 @@ fun BlinkBoxRoot(
                         onOpenCategory = { typeId, title -> push(Screen.Category(typeId, title)) },
                         onOpenLive = { goTab(NavTab.Live) },
                         onOpenSearch = { goTab(NavTab.Search) },
+                        onResume = { vm.resumeHistory(it) },
                         onSelectSite = { vm.selectSite(it) },
                         onRefresh = { vm.refreshHome() },
                         modifier = contentModifier,
@@ -176,6 +200,9 @@ fun BlinkBoxRoot(
 
                     Screen.Live -> LiveScreen(
                         groups = state.liveGroups,
+                        loading = state.liveLoading,
+                        error = state.liveError,
+                        onRetry = { vm.refreshLive(force = true) },
                         onPlay = { channel ->
                             push(
                                 Screen.Player(
@@ -211,7 +238,6 @@ fun BlinkBoxRoot(
                         onSaveConfig = { vm.saveConfigUrl(it) },
                         onRollbackConfig = { vm.rollbackConfig() },
                         onReloadConfig = { vm.loadConfig(state.settings.configUrl) },
-                        onToggleDemo = { vm.setDemoEnabled(it) },
                         onSaveWallpaper = { vm.saveWallpaper(it) },
                         onAccent = { vm.setAccent(it) },
                         onGlass = { vm.setGlassStrength(it) },

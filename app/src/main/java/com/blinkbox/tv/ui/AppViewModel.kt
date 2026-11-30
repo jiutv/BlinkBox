@@ -5,17 +5,20 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.blinkbox.tv.data.AppRepository
 import com.blinkbox.tv.data.ConfigRepository
-import com.blinkbox.tv.data.DemoData
+import com.blinkbox.tv.data.LiveRepository
+import com.blinkbox.tv.data.PlaybackResolver
 import com.blinkbox.tv.data.SearchRepository
 import com.blinkbox.tv.data.SiteHealthStore
 import com.blinkbox.tv.data.TvBoxApi
 import com.blinkbox.tv.model.AppSettings
+import com.blinkbox.tv.model.Episode
 import com.blinkbox.tv.model.Favorite
 import com.blinkbox.tv.model.HistoryEntry
 import com.blinkbox.tv.model.HomeFeed
 import com.blinkbox.tv.model.LiveGroup
 import com.blinkbox.tv.model.MediaDetail
 import com.blinkbox.tv.model.MediaItem
+import com.blinkbox.tv.model.PlaybackSource
 import com.blinkbox.tv.model.SiteConfig
 import com.blinkbox.tv.model.TvBoxConfig
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -24,6 +27,14 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+
+data class ResumeTarget(
+    val item: MediaItem,
+    val episodes: List<Episode>,
+    val index: Int,
+    val positionMs: Long,
+    val token: Long,
+)
 
 data class UiState(
     val settings: AppSettings = AppSettings(),
@@ -42,25 +53,20 @@ data class UiState(
     val detailError: String? = null,
     val sourceCandidates: List<MediaItem> = emptyList(),
     val sourceSearching: Boolean = false,
+    val liveGroups: List<LiveGroup> = emptyList(),
+    val liveLoading: Boolean = false,
+    val liveLoaded: Boolean = false,
+    val liveError: String? = null,
     val favorites: List<Favorite> = emptyList(),
     val history: List<HistoryEntry> = emptyList(),
+    val resume: ResumeTarget? = null,
     val message: String? = null,
 ) {
     val currentSite: SiteConfig?
         get() = sites.firstOrNull { it.key == currentSiteKey } ?: sites.firstOrNull()
 
-    val liveGroups: List<LiveGroup>
-        get() = config.lives.ifEmpty { if (settings.demoEnabled) DemoData.live() else emptyList() }
-
     companion object {
         val EMPTY_FEED = HomeFeed(siteKey = "", siteName = "")
-        val DEMO_SITE = SiteConfig(
-            key = SiteConfig.DEMO_KEY,
-            name = SiteConfig.DEMO_NAME,
-            type = 0,
-            api = "",
-            note = "内置演示数据，开箱即用",
-        )
     }
 }
 
@@ -70,6 +76,8 @@ class AppViewModel(
     private val searchRepository: SearchRepository,
     private val configRepository: ConfigRepository,
     private val health: SiteHealthStore,
+    private val liveRepository: LiveRepository,
+    private val playbackResolver: PlaybackResolver,
 ) : ViewModel() {
 
     private val _ui = MutableStateFlow(UiState())
@@ -83,11 +91,7 @@ class AppViewModel(
                 Triple(settings, favorites, history)
             }.collect { (settings, favorites, history) ->
                 _ui.update {
-                    it.copy(
-                        settings = settings,
-                        favorites = favorites,
-                        history = history,
-                    )
+                    it.copy(settings = settings, favorites = favorites, history = history)
                 }
             }
         }
@@ -96,7 +100,7 @@ class AppViewModel(
             val status = configRepository.status()
             val stored = if (settings.configUrl.isNotBlank()) configRepository.stored() else null
             val config = stored ?: TvBoxConfig()
-            val sites = buildSites(settings.demoEnabled, config)
+            val sites = config.remoteSites
             _ui.update {
                 it.copy(
                     settings = settings,
@@ -125,17 +129,19 @@ class AppViewModel(
         val target = url?.trim().orEmpty()
         if (target.isBlank()) {
             viewModelScope.launch {
-                val sites = buildSites(_ui.value.settings.demoEnabled, TvBoxConfig())
                 _ui.update {
                     it.copy(
                         config = TvBoxConfig(),
-                        sites = sites,
-                        currentSiteKey = sites.firstOrNull()?.key.orEmpty(),
+                        sites = emptyList(),
+                        currentSiteKey = "",
+                        home = UiState.EMPTY_FEED,
+                        homeError = "还没有配置接口",
+                        liveGroups = emptyList(),
+                        liveLoaded = false,
                         configLoading = false,
-                        configMessage = "未启用远程接口，当前只使用演示源",
+                        configMessage = "请填写 TVBox 配置地址后再使用",
                     )
                 }
-                refreshHome()
             }
             return
         }
@@ -144,24 +150,28 @@ class AppViewModel(
             _ui.update { it.copy(configLoading = true, configMessage = "正在加载配置…") }
             when (val result = configRepository.load(target)) {
                 is ConfigRepository.LoadResult.Success -> {
-                    val sites = buildSites(_ui.value.settings.demoEnabled, result.config)
+                    val sites = result.config.remoteSites
                     val status = configRepository.status()
+                    val warning = result.config.warnings.take(2).joinToString("；")
+                    val base = if (result.fromCache) {
+                        "配置未变化，已使用本地缓存"
+                    } else {
+                        "配置加载成功 · ${sites.size} 个可用站点"
+                    }
                     _ui.update {
                         it.copy(
                             config = result.config,
                             sites = sites,
                             currentSiteKey = sites.firstOrNull()?.key.orEmpty(),
                             configLoading = false,
-                            configMessage = if (result.fromCache) {
-                                "配置未变化，已使用本地缓存"
-                            } else {
-                                "配置加载成功 · ${result.config.remoteSites.size} 个可用站点"
-                            },
+                            configMessage = if (warning.isBlank()) base else "$base · $warning",
                             lastGoodAt = status.fetchedAt,
                             hasRollback = status.hasRollback,
+                            liveLoaded = false,
                         )
                     }
                     refreshHome()
+                    refreshLive(force = true)
                 }
 
                 is ConfigRepository.LoadResult.Failure -> {
@@ -186,7 +196,7 @@ class AppViewModel(
                 _ui.update { it.copy(message = "没有可回滚的配置") }
                 return@launch
             }
-            val sites = buildSites(_ui.value.settings.demoEnabled, config)
+            val sites = config.remoteSites
             val status = configRepository.status()
             _ui.update {
                 it.copy(
@@ -194,27 +204,12 @@ class AppViewModel(
                     sites = sites,
                     currentSiteKey = sites.firstOrNull()?.key.orEmpty(),
                     hasRollback = status.hasRollback,
+                    liveLoaded = false,
                     message = "已回滚到上一份配置",
                 )
             }
             refreshHome()
-        }
-    }
-
-    fun setDemoEnabled(enabled: Boolean) {
-        viewModelScope.launch {
-            repository.updateSettings { it.copy(demoEnabled = enabled) }
-            val sites = buildSites(enabled, _ui.value.config)
-            val key = _ui.value.currentSiteKey.takeIf { current -> sites.any { it.key == current } }
-                ?: sites.firstOrNull()?.key.orEmpty()
-            _ui.update {
-                it.copy(
-                    settings = it.settings.copy(demoEnabled = enabled),
-                    sites = sites,
-                    currentSiteKey = key,
-                )
-            }
-            refreshHome()
+            refreshLive(force = true)
         }
     }
 
@@ -241,6 +236,40 @@ class AppViewModel(
                         it.copy(
                             homeLoading = false,
                             homeError = error.message ?: "首页加载失败",
+                        )
+                    }
+                }
+        }
+    }
+
+    fun refreshLive(force: Boolean = false) {
+        val state = _ui.value
+        if (state.liveLoading) return
+        if (!force && state.liveLoaded) return
+        val groups = state.config.lives
+        if (groups.isEmpty()) {
+            _ui.update { it.copy(liveGroups = emptyList(), liveLoaded = true, liveError = null) }
+            return
+        }
+        viewModelScope.launch {
+            _ui.update { it.copy(liveLoading = true, liveError = null) }
+            liveRepository.load(groups)
+                .onSuccess { loaded ->
+                    _ui.update {
+                        it.copy(
+                            liveGroups = loaded,
+                            liveLoading = false,
+                            liveLoaded = true,
+                            liveError = if (loaded.isEmpty()) "直播源没有解析到频道" else null,
+                        )
+                    }
+                }
+                .onFailure { error ->
+                    _ui.update {
+                        it.copy(
+                            liveLoading = false,
+                            liveLoaded = true,
+                            liveError = error.message ?: "直播源加载失败",
                         )
                     }
                 }
@@ -336,10 +365,63 @@ class AppViewModel(
         }
     }
 
+    fun resumeHistory(entry: HistoryEntry) {
+        val item = entry.toMediaItem()
+        val site = currentSiteFor(item)
+        if (site == null) {
+            _ui.update { it.copy(message = "该记录所属站点已不存在") }
+            return
+        }
+        viewModelScope.launch {
+            _ui.update { it.copy(message = "正在恢复播放…") }
+            val started = System.currentTimeMillis()
+            api.detail(site, item.id)
+                .onSuccess { detail ->
+                    if (detail.episodes.isEmpty()) {
+                        _ui.update { it.copy(message = "该内容暂时没有可播放线路") }
+                        return@onSuccess
+                    }
+                    val index = detail.episodes.indexOfFirst { episode -> episode.name == entry.episodeName }
+                        .takeIf { it >= 0 } ?: 0
+                    _ui.update {
+                        it.copy(
+                            detail = detail,
+                            sourceCandidates = emptyList(),
+                            message = null,
+                            resume = ResumeTarget(
+                                item = detail.item,
+                                episodes = detail.episodes,
+                                index = index,
+                                positionMs = entry.positionMs.coerceAtLeast(0L),
+                                token = System.currentTimeMillis(),
+                            ),
+                        )
+                    }
+                    runCatching { health.recordDetail(site.key, true, System.currentTimeMillis() - started) }
+                }
+                .onFailure { error ->
+                    _ui.update { it.copy(message = "继续播放失败：${error.message ?: "未知错误"}") }
+                    runCatching { health.recordDetail(site.key, false, System.currentTimeMillis() - started) }
+                }
+        }
+    }
+
+    fun consumeResume() {
+        _ui.update { it.copy(resume = null) }
+    }
+
     suspend fun loadCategory(typeId: String, page: Int): Result<List<MediaItem>> {
         val site = _ui.value.currentSite
             ?: return Result.failure(IllegalStateException("还没有可用站点"))
         return api.category(site, typeId, page)
+    }
+
+    suspend fun resolvePlayback(siteKey: String, episode: Episode): Result<PlaybackSource> {
+        if (siteKey == LiveSourceKey) {
+            return Result.success(PlaybackSource(episode.url))
+        }
+        val site = _ui.value.sites.firstOrNull { it.key == siteKey }
+        return playbackResolver.resolve(episode, site, _ui.value.config.parses)
     }
 
     fun toggleFavorite(item: MediaItem) {
@@ -373,6 +455,7 @@ class AppViewModel(
     }
 
     fun recordPlayback(item: MediaItem, episodeName: String, positionMs: Long, durationMs: Long) {
+        if (item.siteKey == LiveSourceKey) return
         viewModelScope.launch {
             repository.recordPlayback(item, episodeName, positionMs, durationMs)
             val key = "${item.siteKey}:${item.id}:$episodeName"
@@ -383,7 +466,7 @@ class AppViewModel(
     }
 
     fun recordPlayError(siteKey: String) {
-        if (siteKey.isBlank() || siteKey == "live") return
+        if (siteKey.isBlank() || siteKey == LiveSourceKey) return
         viewModelScope.launch { runCatching { health.recordPlay(siteKey, false) } }
     }
 
@@ -399,14 +482,9 @@ class AppViewModel(
         _ui.update { it.copy(message = null) }
     }
 
-    private fun buildSites(demoEnabled: Boolean, config: TvBoxConfig): List<SiteConfig> = buildList {
-        if (demoEnabled) add(UiState.DEMO_SITE)
-        addAll(config.remoteSites)
-    }
-
     private fun currentSiteFor(item: MediaItem): SiteConfig? =
         _ui.value.sites.firstOrNull { it.key == item.siteKey }
-            ?: _ui.value.currentSite?.takeIf { item.siteKey.isBlank() || item.siteKey == SiteConfig.DEMO_KEY }
+            ?: _ui.value.currentSite?.takeIf { item.siteKey.isBlank() }
 
     class Factory(
         private val repository: AppRepository,
@@ -414,9 +492,23 @@ class AppViewModel(
         private val searchRepository: SearchRepository,
         private val configRepository: ConfigRepository,
         private val health: SiteHealthStore,
+        private val liveRepository: LiveRepository,
+        private val playbackResolver: PlaybackResolver,
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T =
-            AppViewModel(repository, api, searchRepository, configRepository, health) as T
+            AppViewModel(
+                repository,
+                api,
+                searchRepository,
+                configRepository,
+                health,
+                liveRepository,
+                playbackResolver,
+            ) as T
+    }
+
+    companion object {
+        const val LiveSourceKey = "live"
     }
 }

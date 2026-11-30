@@ -27,6 +27,8 @@ class MainActivity : ComponentActivity() {
                     searchRepository = app.searchRepository,
                     configRepository = app.configRepository,
                     health = app.healthStore,
+                    liveRepository = app.liveRepository,
+                    playbackResolver = app.playbackResolver,
                 )
             }
         }

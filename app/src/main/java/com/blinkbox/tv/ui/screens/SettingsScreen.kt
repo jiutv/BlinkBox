@@ -45,7 +45,6 @@ fun SettingsScreen(
     onSaveConfig: (String) -> Unit,
     onReloadConfig: () -> Unit,
     onRollbackConfig: () -> Unit,
-    onToggleDemo: (Boolean) -> Unit,
     onSaveWallpaper: (String) -> Unit,
     onAccent: (Int) -> Unit,
     onGlass: (Float) -> Unit,
@@ -84,7 +83,7 @@ fun SettingsScreen(
             }
             Spacer(Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                GhostButton(text = "仅用演示源") {
+                GhostButton(text = "清空配置") {
                     configUrl = ""
                     onSaveConfig("")
                 }
@@ -110,14 +109,6 @@ fun SettingsScreen(
                     fontSize = 11.sp,
                     modifier = Modifier.padding(top = 4.dp),
                 )
-            }
-        }
-
-        Spacer(Modifier.height(18.dp))
-        SettingCard(title = "演示源", subtitle = "关闭后站点列表只显示配置中的真实源") {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                ChoiceChip("显示", state.settings.demoEnabled) { onToggleDemo(true) }
-                ChoiceChip("隐藏", !state.settings.demoEnabled) { onToggleDemo(false) }
             }
         }
 

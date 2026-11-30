@@ -46,6 +46,9 @@ import com.blinkbox.tv.ui.theme.LocalAccent
 @Composable
 fun LiveScreen(
     groups: List<LiveGroup>,
+    loading: Boolean,
+    error: String?,
+    onRetry: () -> Unit,
     onPlay: (LiveChannel) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -58,13 +61,29 @@ fun LiveScreen(
             Column {
                 Text("电视直播", color = BlinkText, fontSize = 28.sp)
                 Text(
-                    text = "来自当前配置的直播列表，内置演示频道可直接播放",
+                    text = "来自当前配置的直播列表，支持 M3U / TXT 直播源",
                     color = BlinkMuted,
                     fontSize = 12.sp,
                 )
             }
         }
-        if (groups.isEmpty()) {
+        if (loading) {
+            item {
+                Box(Modifier.fillMaxWidth().height(90.dp), contentAlignment = Alignment.Center) {
+                    Text("正在加载直播源…", color = BlinkMuted, fontSize = 13.sp)
+                }
+            }
+        }
+        if (error != null && !loading) {
+            item {
+                Column(Modifier.fillMaxWidth()) {
+                    Text("直播加载失败：$error", color = Color(0xFFFF8A80), fontSize = 13.sp)
+                    Spacer(Modifier.height(10.dp))
+                    GhostButton(text = "重新加载") { onRetry() }
+                }
+            }
+        }
+        if (groups.isEmpty() && !loading && error == null) {
             item {
                 Box(Modifier.fillMaxWidth().height(120.dp), contentAlignment = Alignment.Center) {
                     Text("配置接口后，这里会显示直播频道", color = BlinkMuted, fontSize = 13.sp)

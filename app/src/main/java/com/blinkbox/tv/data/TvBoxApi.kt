@@ -6,6 +6,9 @@ import com.blinkbox.tv.model.FeedSection
 import com.blinkbox.tv.model.HomeFeed
 import com.blinkbox.tv.model.MediaDetail
 import com.blinkbox.tv.model.MediaItem
+import com.blinkbox.tv.model.ParseConfig
+import com.blinkbox.tv.model.PlaybackKind
+import com.blinkbox.tv.model.PlaybackSource
 import com.blinkbox.tv.model.SiteConfig
 import com.blinkbox.tv.model.TvBoxConfig
 import kotlinx.coroutines.CancellationException
@@ -32,7 +35,6 @@ import java.util.concurrent.TimeUnit
  * 一个精简的 TVBox Web API（type 0/1）客户端。
  *
  * 只做网络请求与 JSON 解析，任何失败都以 Result 返回，不再静默回退演示数据。
- * 演示数据只在 site.isDemo 为 true 时显式返回。
  */
 class TvBoxApi(
     private val client: OkHttpClient = OkHttpClient.Builder()
@@ -83,10 +85,7 @@ class TvBoxApi(
         }
 
     suspend fun home(site: SiteConfig): Result<HomeFeed> = runResult {
-        if (site.isDemo) {
-            return@runResult DemoData.home(siteKey = site.key, siteName = site.name)
-        }
-        val raw = get(apiUrl(site, "ac=home"))
+        val raw = get(apiUrl(site, "ac=home"), site.headers)
         val root = json.parseToJsonElement(raw).jsonObject
         val categories = root.array("class").orEmpty().mapNotNull { element ->
             val obj = element as? JsonObject ?: return@mapNotNull null
@@ -107,19 +106,13 @@ class TvBoxApi(
     }
 
     suspend fun category(site: SiteConfig, typeId: String, page: Int = 1): Result<List<MediaItem>> = runResult {
-        if (site.isDemo) {
-            return@runResult DemoData.category(typeId, page)
-        }
-        val raw = get(apiUrl(site, "ac=category&t=$typeId&pg=$page"))
+        val raw = get(apiUrl(site, "ac=category&t=$typeId&pg=$page"), site.headers)
         val root = json.parseToJsonElement(raw).jsonObject
         root.array("list").orEmpty().mapNotNull { it.toItem(site) }
     }
 
     suspend fun detail(site: SiteConfig, id: String): Result<MediaDetail> = runResult {
-        if (site.isDemo) {
-            return@runResult DemoData.detail(id)
-        }
-        val raw = get(apiUrl(site, "ac=detail&ids=$id"))
+        val raw = get(apiUrl(site, "ac=detail&ids=$id"), site.headers)
         val root = json.parseToJsonElement(raw).jsonObject
         val obj = root.array("list").orEmpty().firstOrNull() as? JsonObject
             ?: error("详情为空")
@@ -154,13 +147,75 @@ class TvBoxApi(
     }
 
     suspend fun search(site: SiteConfig, keyword: String): Result<List<MediaItem>> = runResult {
-        if (site.isDemo) {
-            return@runResult DemoData.search(keyword)
-        }
         val encoded = URLEncoder.encode(keyword, "UTF-8")
-        val raw = get(apiUrl(site, "ac=video&wd=$encoded&quick=false"))
+        val raw = get(apiUrl(site, "ac=video&wd=$encoded&quick=false"), site.headers)
         val root = json.parseToJsonElement(raw).jsonObject
         root.array("list").orEmpty().mapNotNull { it.toItem(site) }
+    }
+
+    suspend fun fetchText(url: String, headers: Map<String, String> = emptyMap()): Result<String> =
+        runResult { get(url, headers) }
+
+    /**
+     * 调用 type 1/2 的解析接口，返回可直连的播放地址。
+     */
+    suspend fun resolveParse(parse: ParseConfig, videoUrl: String): Result<PlaybackSource> = runResult {
+        require(parse.url.isNotBlank()) { "解析接口为空" }
+        val encoded = URLEncoder.encode(videoUrl, "UTF-8")
+        val endpoint = if (parse.url.contains("{url}")) {
+            parse.url.replace("{url}", encoded)
+        } else {
+            val joiner = if (parse.url.contains("?")) "&" else "?"
+            "${parse.url}${joiner}url=$encoded"
+        }
+        val body = get(endpoint, parse.headers).trim()
+        if (body.isBlank()) error("解析接口返回为空")
+        if (body.startsWith("<")) error("解析接口返回网页，需要 WebView 解析")
+        if (body.startsWith("http://", true) || body.startsWith("https://", true) || body.startsWith("//")) {
+            return@runResult PlaybackSource(normalizeUrl(body), parse.headers, PlaybackKind.Parsed)
+        }
+        val root = json.parseToJsonElement(body).jsonObject
+        val url = root.playUrl() ?: error("解析结果缺少播放地址")
+        PlaybackSource(
+            url = normalizeUrl(url),
+            headers = root.headerMap() + parse.headers,
+            kind = PlaybackKind.Parsed,
+        )
+    }
+
+    private fun JsonObject.playUrl(): String? {
+        val keys = listOf("url", "video", "src", "playUrl")
+        for (key in keys) {
+            when (val value = this[key]) {
+                is JsonPrimitive -> value.content.takeIf { it.startsWith("http", true) || it.startsWith("//") }
+                    ?.let { return it }
+                is JsonArray -> value.firstNotNullOfOrNull { item ->
+                    (item as? JsonPrimitive)?.content?.takeIf {
+                        it.startsWith("http", true) || it.startsWith("//")
+                    }
+                }?.let { return it }
+                else -> Unit
+            }
+        }
+        return (this["data"] as? JsonObject)?.playUrl()
+    }
+
+    private fun JsonObject.headerMap(): Map<String, String> {
+        val obj = (this["header"] ?: this["headers"]) as? JsonObject ?: return emptyMap()
+        return buildMap {
+            obj.forEach { (name, value) ->
+                val text = (value as? JsonPrimitive)?.content ?: return@forEach
+                if (name.isBlank() || text.isBlank()) return@forEach
+                if (name.contains('\n') || name.contains('\r')) return@forEach
+                if (text.contains('\n') || text.contains('\r')) return@forEach
+                put(name, text)
+            }
+        }
+    }
+
+    private fun normalizeUrl(url: String): String = when {
+        url.startsWith("//") -> "https:$url"
+        else -> url
     }
 
     private fun apiUrl(site: SiteConfig, query: String): String {
@@ -169,12 +224,13 @@ class TvBoxApi(
         return "$base$joiner$query"
     }
 
-    private suspend fun get(url: String): String = suspendCancellableCoroutine { cont ->
-        val request = Request.Builder()
-            .url(url)
-            .header("User-Agent", USER_AGENT)
-            .build()
-        val call = client.newCall(request)
+    private suspend fun get(url: String, headers: Map<String, String> = emptyMap()): String =
+        suspendCancellableCoroutine { cont ->
+            val builder = Request.Builder()
+                .url(url)
+                .header("User-Agent", USER_AGENT)
+            headers.forEach { (name, value) -> builder.header(name, value) }
+            val call = client.newCall(builder.build())
         cont.invokeOnCancellation { call.cancel() }
         call.enqueue(object : Callback {
             override fun onFailure(call: Call, e: IOException) {

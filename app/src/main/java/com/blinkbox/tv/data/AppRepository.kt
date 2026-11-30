@@ -29,7 +29,6 @@ class AppRepository(context: Context) {
         val accentIndex = intPreferencesKey("accent_index")
         val glassStrength = floatPreferencesKey("glass_strength")
         val ambientMotion = intPreferencesKey("ambient_motion")
-        val demoEnabled = intPreferencesKey("demo_enabled")
         val favorites = stringPreferencesKey("favorites")
         val history = stringPreferencesKey("history")
     }
@@ -41,7 +40,6 @@ class AppRepository(context: Context) {
             accentIndex = prefs[Keys.accentIndex] ?: 0,
             glassStrength = prefs[Keys.glassStrength] ?: 0.65f,
             ambientMotion = (prefs[Keys.ambientMotion] ?: 1) == 1,
-            demoEnabled = (prefs[Keys.demoEnabled] ?: 1) == 1,
         )
     }
 
@@ -64,7 +62,6 @@ class AppRepository(context: Context) {
             prefs[Keys.accentIndex] = next.accentIndex
             prefs[Keys.glassStrength] = next.glassStrength
             prefs[Keys.ambientMotion] = if (next.ambientMotion) 1 else 0
-            prefs[Keys.demoEnabled] = if (next.demoEnabled) 1 else 0
         }
     }
 

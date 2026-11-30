@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -38,6 +39,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import com.blinkbox.tv.model.HistoryEntry
 import com.blinkbox.tv.model.MediaItem
 import com.blinkbox.tv.ui.UiState
 import com.blinkbox.tv.ui.components.HomeTopBar
@@ -55,6 +57,7 @@ fun HomeScreen(
     onOpenCategory: (String, String) -> Unit,
     onOpenLive: () -> Unit,
     onOpenSearch: () -> Unit,
+    onResume: (HistoryEntry) -> Unit,
     onSelectSite: (String) -> Unit,
     onRefresh: () -> Unit,
     modifier: Modifier = Modifier,
@@ -82,6 +85,40 @@ fun HomeScreen(
                 onOpenSearch = onOpenSearch,
                 onOpenLive = onOpenLive,
             )
+        }
+
+        val continueList = state.history
+            .filter { it.progress in 0.02f..0.95f && it.durationMs > 0L }
+            .take(12)
+
+        if (continueList.isNotEmpty()) {
+            item {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 16.dp, end = 16.dp, top = 22.dp, bottom = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = "继续观看",
+                        color = BlinkText,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Text("${continueList.size} 条", color = BlinkMuted, fontSize = 12.sp)
+                }
+            }
+            item {
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    items(continueList, key = { "${it.siteKey}:${it.id}" }) { entry ->
+                        ContinueCard(entry = entry, onClick = { onResume(entry) })
+                    }
+                }
+            }
         }
 
         if (state.home.categories.isNotEmpty()) {
@@ -267,7 +304,7 @@ private fun HeroBanner(
             Text(
                 text = item?.let {
                     listOfNotNull(it.typeName, it.year, it.area, it.remarks).joinToString(" · ")
-                } ?: "配置一个 TVBox 接口，或直接用内置演示源体验完整流程。",
+                } ?: "在设置中填写 TVBox 配置地址，即可加载站点与直播源。",
                 color = Color.White.copy(alpha = 0.72f),
                 fontSize = 13.sp,
                 textAlign = TextAlign.Center,
@@ -383,4 +420,68 @@ fun FocusText(text: String, onClick: () -> Unit) {
             .onFocusChanged { focused = it.isFocused }
             .padding(horizontal = 10.dp, vertical = 6.dp),
     )
+}
+
+@Composable
+private fun ContinueCard(entry: HistoryEntry, onClick: () -> Unit) {
+    var focused by remember { mutableStateOf(false) }
+    val accent = LocalAccent.current
+    Column(
+        Modifier
+            .width(180.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(Color.White.copy(alpha = if (focused) 0.12f else 0.05f))
+            .onFocusChanged { focused = it.isFocused }
+            .clickable(onClick = onClick)
+            .padding(8.dp),
+    ) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(100.dp)
+                .clip(RoundedCornerShape(10.dp)),
+        ) {
+            if (!entry.poster.isNullOrBlank()) {
+                AsyncImage(
+                    model = entry.poster,
+                    contentDescription = entry.name,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else {
+                PosterArt(seed = entry.artSeed, label = entry.name, modifier = Modifier.fillMaxSize())
+            }
+            Box(
+                Modifier
+                    .align(Alignment.BottomStart)
+                    .fillMaxWidth()
+                    .height(3.dp)
+                    .background(Color.White.copy(alpha = 0.18f)),
+            ) {
+                Box(
+                    Modifier
+                        .fillMaxWidth(entry.progress.coerceIn(0f, 1f))
+                        .fillMaxHeight()
+                        .background(accent.primary),
+                )
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = entry.name,
+            color = if (focused) accent.primary else BlinkText,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            text = entry.episodeName.ifBlank { "继续播放" },
+            color = BlinkMuted,
+            fontSize = 11.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(top = 2.dp),
+        )
+    }
 }

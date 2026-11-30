@@ -15,15 +15,16 @@ data class SiteConfig(
     val jar: String? = null,
     val logo: String? = null,
     val note: String? = null,
+    val playerType: Int = 0,
+    val categories: List<String> = emptyList(),
+    val headers: Map<String, String> = emptyMap(),
+    val style: String? = null,
+    val hide: Boolean = false,
+    val timeout: Int = 0,
+    val changeable: Boolean = true,
+    val danmaku: Boolean = true,
 ) {
-    val isDemo: Boolean get() = key == DEMO_KEY
-
     val isWebApi: Boolean get() = type == 0 || type == 1
-
-    companion object {
-        const val DEMO_KEY = "blink_demo"
-        const val DEMO_NAME = "Blink 演示源"
-    }
 }
 
 data class ParseConfig(
@@ -31,15 +32,27 @@ data class ParseConfig(
     val type: Int = 1,
     val url: String = "",
     val ext: String? = null,
+    val headers: Map<String, String> = emptyMap(),
+    val flags: List<String> = emptyList(),
 )
 
 data class TvBoxConfig(
     val spider: String? = null,
     val wallpaper: String? = null,
+    val logo: String? = null,
+    val notice: String? = null,
     val sites: List<SiteConfig> = emptyList(),
     val lives: List<LiveGroup> = emptyList(),
     val parses: List<ParseConfig> = emptyList(),
     val flags: List<String> = emptyList(),
+    val hosts: List<String> = emptyList(),
+    val ads: List<String> = emptyList(),
+    val rules: List<String> = emptyList(),
+    val doh: List<String> = emptyList(),
+    val proxy: List<String> = emptyList(),
+    val headers: Map<String, String> = emptyMap(),
+    val depotUrls: List<String> = emptyList(),
+    val warnings: List<String> = emptyList(),
     val sourceUrl: String? = null,
 ) {
     val remoteSites: List<SiteConfig> get() = sites.filter { it.isWebApi && it.api.isNotBlank() }
@@ -101,11 +114,18 @@ data class LiveChannel(
     val logo: String? = null,
     val group: String = "",
     val artSeed: Int = 0,
+    val tvgId: String? = null,
+    val tvgName: String? = null,
+    val catchup: String? = null,
 )
 
 data class LiveGroup(
     val name: String,
     val channels: List<LiveChannel> = emptyList(),
+    val epg: String? = null,
+    val sourceUrl: String? = null,
+    val ua: String? = null,
+    val headers: Map<String, String> = emptyMap(),
 )
 
 @Serializable
@@ -163,5 +183,4 @@ data class AppSettings(
     val accentIndex: Int = 0,
     val glassStrength: Float = 0.65f,
     val ambientMotion: Boolean = true,
-    val demoEnabled: Boolean = true,
 )

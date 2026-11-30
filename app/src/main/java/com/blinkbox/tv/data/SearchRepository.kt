@@ -31,7 +31,7 @@ class SearchRepository(
 
     fun search(sites: List<SiteConfig>, keyword: String): Flow<SearchEvent> = channelFlow {
         val target = keyword.trim()
-        val candidates = sites.filter { it.searchable && (it.isDemo || it.api.isNotBlank()) }
+        val candidates = sites.filter { it.searchable && it.api.isNotBlank() }
         if (target.isBlank() || candidates.isEmpty()) {
             send(SearchEvent.Finished(0L))
             return@channelFlow

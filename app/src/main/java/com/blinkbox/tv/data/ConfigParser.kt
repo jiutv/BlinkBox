@@ -8,18 +8,24 @@ import com.blinkbox.tv.model.TvBoxConfig
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
+import java.net.URI
 
 /**
- * 宽容解析标准 TVBox 配置 JSON。
+ * 宽容解析 TVBox 配置 JSON。
  *
- * 不同作者产出的配置在字段类型上差异很大（例如 filter 可能是 bool / "true" / 1），
- * 这里全部按 JsonElement 手动读取，避免 @Serializable 严格模式导致整份配置加载失败。
+ * 参考了 FongMi 的完整字段模型、AVBox 的容错读取与相对路径处理、takagen 的多类型转换，
+ * 再统一成 BlinkBox 的领域模型：
+ * - 支持 JSONP / HTML 外层包裹、BOM、尾部多余字符；
+ * - 支持 config depot（`urls` 聚合地址）；
+ * - 支持站点 / 解析 / 直播的字段类型混用；
+ * - 支持 `./`、`../` 相对资源解析；
+ * - 解析异常和跳过项以 warnings 形式返回，不再静默。
  */
 object ConfigParser {
 
@@ -30,101 +36,221 @@ object ConfigParser {
     }
 
     fun parse(raw: String, sourceUrl: String? = null): TvBoxConfig {
-        val root = json.parseToJsonElement(raw).jsonObject
+        val warnings = mutableListOf<String>()
+        val root = parseRoot(raw)
 
-        val sites = root.array("sites")
-            ?.mapNotNull { it.asObject()?.toSite() }
-            ?.filter { it.key.isNotBlank() && it.name.isNotBlank() }
-            ?: emptyList()
+        val message = root.string("msg")
+        if (!message.isNullOrBlank()) throw IllegalArgumentException(message)
 
-        val lives = root.array("lives")
-            ?.mapNotNull { it.asObject()?.toLiveGroup() }
-            ?.filter { it.channels.isNotEmpty() }
-            ?: emptyList()
+        val depots = parseDepots(root)
+        if (depots.isNotEmpty()) {
+            return TvBoxConfig(
+                depotUrls = depots,
+                warnings = listOf("该地址是配置仓库，已自动选择第一个配置"),
+                sourceUrl = sourceUrl,
+            )
+        }
 
-        val parses = root.array("parses")
-            ?.mapNotNull { it.asObject()?.toParse() }
-            ?: emptyList()
+        val sites = parseSites(root, sourceUrl, warnings)
+        val lives = parseLives(root, sourceUrl, warnings)
+        val parses = parseParses(root, sourceUrl)
 
-        val flags = root.array("flags")
-            ?.mapNotNull { (it as? JsonPrimitive)?.content }
-            ?: emptyList()
+        if (sites.isEmpty() && lives.isEmpty()) {
+            warnings += "配置中没有解析到任何站点或直播源"
+        }
+        if (parses.isNotEmpty() && parses.none { it.type == 1 || it.type == 2 }) {
+            warnings += "解析接口均为 WebView 类型，当前版本可能无法播放"
+        }
 
         return TvBoxConfig(
-            spider = root.string("spider"),
-            wallpaper = root.string("wallpaper", "wallPaper", "wallpaperUrl", "wallPaperUrl"),
+            spider = root.string("spider")?.let { resolveUrl(sourceUrl, it) },
+            wallpaper = root.string("wallpaper", "wallPaper", "wallpaperUrl", "wallPaperUrl")
+                ?.let { resolveUrl(sourceUrl, it) },
+            logo = root.string("logo"),
+            notice = root.string("notice"),
             sites = sites,
             lives = lives,
             parses = parses,
-            flags = flags,
+            flags = root.stringList("flags"),
+            hosts = root.stringList("hosts"),
+            ads = root.stringList("ads"),
+            rules = root.stringList("rules"),
+            doh = root.stringList("doh"),
+            proxy = root.stringList("proxy"),
+            headers = root.headers("headers", "header"),
+            warnings = warnings,
             sourceUrl = sourceUrl,
         )
     }
 
-    private fun JsonObject.toSite(): SiteConfig? {
-        val api = string("api") ?: return null
-        val key = string("key") ?: api.hashCode().toString()
-        return SiteConfig(
-            key = key,
-            name = string("name") ?: key,
-            type = int("type") ?: 0,
-            api = api,
-            searchable = bool("searchable", default = true),
-            quickSearch = bool("quickSearch", default = false),
-            filter = bool("filter", default = false),
-            ext = any("ext", "extend"),
-            jar = string("jar"),
-            logo = string("logo", "icon"),
-            note = string("note"),
-        )
+    private fun parseRoot(raw: String): JsonObject {
+        var text = raw.trim()
+        if (text.startsWith("\uFEFF")) text = text.substring(1).trim()
+        val start = text.indexOf('{')
+        val end = text.lastIndexOf('}')
+        if (start >= 0 && end > start) text = text.substring(start, end + 1)
+        if (text.isBlank()) throw IllegalArgumentException("配置内容为空")
+        return json.parseToJsonElement(text) as? JsonObject
+            ?: throw IllegalArgumentException("配置根节点不是 JSON 对象")
     }
 
-    private fun JsonObject.toLiveGroup(): LiveGroup? {
-        val name = string("name", "group") ?: return null
-        val channels = array("channels")
-            ?.mapNotNull { it.asObject()?.toChannel(name) }
-            ?: emptyList()
-        return LiveGroup(name = name, channels = channels)
+    // ---- sections ----
+
+    private fun parseDepots(root: JsonObject): List<String> {
+        val array = root.element("urls") as? JsonArray ?: return emptyList()
+        return array.mapNotNull { element ->
+            when (element) {
+                is JsonPrimitive -> element.content.takeIf { it.isNotBlank() }
+                is JsonObject -> element.string("url", "api")
+                else -> null
+            }
+        }
     }
 
-    private fun JsonObject.toChannel(group: String): LiveChannel? {
-        val name = string("name") ?: return null
-        val urls = array("urls")?.mapNotNull { (it as? JsonPrimitive)?.content }
-            ?: listOfNotNull(string("url"))
-        val url = urls.firstOrNull { it.isNotBlank() } ?: return null
-        return LiveChannel(
-            name = name,
-            url = url,
-            logo = string("logo", "icon"),
-            group = group,
-            artSeed = (name.hashCode() and 0x7fffffff) % 97,
-        )
+    private fun parseSites(
+        root: JsonObject,
+        sourceUrl: String?,
+        warnings: MutableList<String>,
+    ): List<SiteConfig> {
+        val array = root.array("sites") ?: return emptyList()
+        var skipped = 0
+        val sites = array.mapNotNull { element ->
+            val obj = element as? JsonObject ?: run {
+                skipped++
+                return@mapNotNull null
+            }
+            val api = obj.string("api")?.trim().orEmpty()
+            if (api.isBlank()) {
+                skipped++
+                return@mapNotNull null
+            }
+            val key = obj.string("key")?.trim()?.takeIf { it.isNotBlank() }
+                ?: api.hashCode().toString()
+            val name = obj.string("name")?.trim()?.takeIf { it.isNotBlank() } ?: key
+            SiteConfig(
+                key = key,
+                name = name,
+                type = obj.int("type") ?: 0,
+                api = resolveUrl(sourceUrl, api),
+                searchable = obj.bool("searchable", true),
+                quickSearch = obj.bool("quickSearch", false),
+                filter = obj.bool("filter", obj.bool("filterable", false)),
+                ext = obj.raw("ext", "extend"),
+                jar = obj.string("jar")?.let { resolveUrl(sourceUrl, it) },
+                logo = obj.string("logo", "icon"),
+                note = obj.string("note"),
+                playerType = obj.int("playerType") ?: 0,
+                categories = obj.stringList("categories", "cate"),
+                headers = obj.headers("header", "headers"),
+                style = obj.string("style"),
+                hide = obj.bool("hide", false),
+                timeout = obj.int("timeout") ?: 0,
+                changeable = obj.bool("changeable", true),
+                danmaku = obj.bool("danmaku", true),
+            )
+        }.distinctBy { it.key to it.api }
+
+        if (skipped > 0) warnings += "已跳过 $skipped 个字段不完整的站点"
+        val unsupported = sites.count { !it.isWebApi }
+        if (unsupported > 0) warnings += "$unsupported 个站点类型暂不支持（仅 type 0/1）"
+        return sites
     }
 
-    private fun JsonObject.toParse(): ParseConfig? {
-        val url = string("url") ?: return null
-        return ParseConfig(
-            name = string("name") ?: url,
-            type = int("type") ?: 1,
-            url = url,
-            ext = any("ext", "extend"),
-        )
+    private fun parseLives(
+        root: JsonObject,
+        sourceUrl: String?,
+        warnings: MutableList<String>,
+    ): List<LiveGroup> {
+        val element = root.element("lives") ?: return emptyList()
+        if (element is JsonPrimitive) {
+            val url = resolveUrl(sourceUrl, element.content)
+            return listOf(LiveGroup(name = "直播", sourceUrl = url))
+        }
+        val array = element as? JsonArray ?: return emptyList()
+        var skipped = 0
+        val groups = array.mapNotNull { item ->
+            val obj = item as? JsonObject ?: run {
+                skipped++
+                return@mapNotNull null
+            }
+            val name = obj.string("name", "group") ?: "直播"
+            val epg = obj.string("epg", "epgUrl")?.let { resolveUrl(sourceUrl, it) }
+            val ua = obj.string("ua", "userAgent")
+            val headers = obj.headers("header", "headers")
+            val liveUrl = obj.string("url")?.let { resolveUrl(sourceUrl, it) }
+            val channels = obj.array("channels")
+                ?.mapNotNull { it.asChannel(name) }
+                .orEmpty()
+
+            if (channels.isNotEmpty()) {
+                LiveGroup(name, channels, epg, liveUrl, ua, headers)
+            } else if (!liveUrl.isNullOrBlank()) {
+                val playlist = liveUrl.endsWith(".m3u", true) || liveUrl.endsWith(".txt", true)
+                if (playlist || liveUrl.contains("genre", true)) {
+                    LiveGroup(name, emptyList(), epg, liveUrl, ua, headers)
+                } else {
+                    LiveGroup(
+                        name = name,
+                        channels = listOf(
+                            LiveChannel(
+                                name = name,
+                                url = liveUrl,
+                                logo = obj.string("logo", "icon"),
+                                group = name,
+                                artSeed = name.hashCode().and(0x7fffffff) % 97,
+                            ),
+                        ),
+                        epg = epg,
+                        ua = ua,
+                        headers = headers,
+                    )
+                }
+            } else {
+                skipped++
+                null
+            }
+        }
+        if (skipped > 0) warnings += "已跳过 $skipped 个没有频道的直播分组"
+        return groups
     }
 
-    // ---- tolerant primitive readers ----
+    private fun parseParses(root: JsonObject, sourceUrl: String?): List<ParseConfig> {
+        val array = root.array("parses") ?: return emptyList()
+        return array.mapNotNull { element ->
+            val obj = element as? JsonObject ?: return@mapNotNull null
+            val url = obj.string("url")?.trim().orEmpty()
+            if (url.isBlank()) return@mapNotNull null
+            val ext = obj["ext"] as? JsonObject
+            ParseConfig(
+                name = obj.string("name")?.takeIf { it.isNotBlank() } ?: url,
+                type = obj.int("type") ?: 1,
+                url = resolveUrl(sourceUrl, url),
+                ext = obj.raw("ext", "extend"),
+                headers = obj.headers("header", "headers"),
+                flags = obj.stringList("flag", "flags")
+                    .ifEmpty { ext?.stringList("flag", "flags").orEmpty() },
+            )
+        }.distinctBy { it.name to it.url }
+    }
+
+    // ---- tolerant readers ----
 
     private fun JsonObject.element(vararg keys: String): JsonElement? =
-        keys.firstNotNullOfOrNull { key -> this[key]?.takeIf { it !is kotlinx.serialization.json.JsonNull } }
+        keys.firstNotNullOfOrNull { key ->
+            this[key]?.takeIf { it !is JsonNull }
+        }
 
     private fun JsonObject.string(vararg keys: String): String? {
         val value = element(*keys) as? JsonPrimitive ?: return null
         return value.content.takeIf { it.isNotBlank() && !it.equals("null", ignoreCase = true) }
     }
 
-    private fun JsonObject.any(vararg keys: String): String? {
+    private fun JsonObject.raw(vararg keys: String): String? {
         val value = element(*keys) ?: return null
         return when (value) {
-            is JsonPrimitive -> value.content.takeIf { it.isNotBlank() }
+            is JsonPrimitive -> value.content.takeIf {
+                it.isNotBlank() && !it.equals("null", ignoreCase = true)
+            }
             else -> value.toString()
         }
     }
@@ -137,17 +263,76 @@ object ConfigParser {
     private fun JsonObject.bool(key: String, default: Boolean): Boolean {
         val value = element(key) as? JsonPrimitive ?: return default
         return value.booleanOrNull
-            ?: when (value.content.lowercase()) {
-                "1", "true", "yes" -> true
-                "0", "false", "no" -> false
+            ?: when (value.content.trim().lowercase()) {
+                "1", "true", "yes", "on" -> true
+                "0", "false", "no", "off" -> false
                 else -> default
             }
     }
 
     private fun JsonObject.array(key: String): JsonArray? = element(key) as? JsonArray
 
-    private fun JsonElement.asObject(): JsonObject? = this as? JsonObject
+    private fun JsonObject.stringList(vararg keys: String): List<String> {
+        val array = element(*keys) as? JsonArray ?: return emptyList()
+        return array.mapNotNull { element ->
+            when (element) {
+                is JsonPrimitive -> element.content.takeIf { it.isNotBlank() }
+                is JsonObject -> element.string("name", "key", "id")
+                else -> null
+            }
+        }
+    }
 
-    @Suppress("unused")
-    private fun JsonElement.primitive(): JsonPrimitive? = runCatching { jsonPrimitive }.getOrNull()
+    private fun JsonObject.headers(vararg keys: String): Map<String, String> {
+        val obj = keys.firstNotNullOfOrNull { this[it] as? JsonObject } ?: return emptyMap()
+        return buildMap {
+            obj.forEach { (name, value) ->
+                val text = (value as? JsonPrimitive)?.content ?: return@forEach
+                if (name.isBlank() || text.isBlank()) return@forEach
+                if (name.contains('\n') || name.contains('\r')) return@forEach
+                if (text.contains('\n') || text.contains('\r')) return@forEach
+                put(name, text)
+            }
+        }
+    }
+
+    private fun JsonElement.asChannel(group: String): LiveChannel? {
+        val obj = this as? JsonObject ?: return null
+        val name = obj.string("name", "title") ?: return null
+        val urls = obj.array("urls")?.mapNotNull { (it as? JsonPrimitive)?.content }
+            .orEmpty()
+        val url = urls.firstOrNull { it.isNotBlank() }
+            ?: obj.string("url")
+            ?: return null
+        return LiveChannel(
+            name = name,
+            url = url,
+            logo = obj.string("logo", "icon"),
+            group = obj.string("group") ?: group,
+            artSeed = name.hashCode().and(0x7fffffff) % 97,
+            tvgId = obj.string("tvg-id", "tvgId"),
+            tvgName = obj.string("tvg-name", "tvgName"),
+            catchup = obj.string("catchup", "catchup-source"),
+        )
+    }
+
+    /**
+     * 解析 `./`、`../` 以及省略协议的地址。`clan://`、`file://`、`content://` 原样保留。
+     */
+    private fun resolveUrl(base: String?, value: String): String {
+        val target = value.trim()
+        if (target.isBlank()) return target
+        if (target.startsWith("//")) return "https:$target"
+        if (target.startsWith("http://") || target.startsWith("https://")) return target
+        if (target.startsWith("clan://") || target.startsWith("file://") ||
+            target.startsWith("content://") || target.startsWith("rtmp://") ||
+            target.startsWith("rtsp://")
+        ) {
+            return target
+        }
+        if (!target.startsWith("./") && !target.startsWith("../")) return target
+        val origin = base?.takeIf { it.startsWith("http://") || it.startsWith("https://") }
+            ?: return target
+        return runCatching { URI(origin).resolve(target).toString() }.getOrDefault(target)
+    }
 }
