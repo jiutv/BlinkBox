@@ -218,19 +218,23 @@ fun BlinkBoxRoot(repository: AppRepository, api: TvBoxApi) {
             }
         }
 
-        TopBar(
-            current = when (current) {
-                Screen.Search -> NavTab.Search
-                Screen.Live -> NavTab.Live
-                Screen.Library -> NavTab.Library
-                Screen.Settings -> NavTab.Settings
-                else -> NavTab.Home
-            },
-            hazeState = hazeState,
-            strength = state.settings.glassStrength,
-            modifier = Modifier.align(Alignment.TopCenter),
-            onSelect = { goTab(it) },
-        )
+        val currentTab = when (current) {
+            Screen.Home -> NavTab.Home
+            Screen.Search -> NavTab.Search
+            Screen.Live -> NavTab.Live
+            Screen.Library -> NavTab.Library
+            Screen.Settings -> NavTab.Settings
+            else -> null
+        }
+        if (currentTab != null) {
+            BottomBar(
+                current = currentTab,
+                hazeState = hazeState,
+                strength = state.settings.glassStrength,
+                modifier = Modifier.align(Alignment.BottomCenter),
+                onSelect = { goTab(it) },
+            )
+        }
 
         AnimatedVisibility(
             visible = state.message != null,
@@ -238,7 +242,7 @@ fun BlinkBoxRoot(repository: AppRepository, api: TvBoxApi) {
             exit = fadeOut(),
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(bottom = 40.dp),
+                .padding(bottom = if (currentTab != null) 96.dp else 40.dp),
         ) {
             Box(
                 Modifier
