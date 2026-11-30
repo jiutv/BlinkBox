@@ -1,0 +1,99 @@
+name: Release APK
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install SDK packages
+        run: sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Compute next version
+        id: version
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          LATEST_TAG="$(gh release list --limit 1 --json tagName --jq '.[0].tagName // empty' 2>/dev/null || true)"
+          MAJOR=1
+          MINOR=0
+          PATCH=0
+          if [ -n "$LATEST_TAG" ]; then
+            VERSION_RAW="${LATEST_TAG#v}"
+            MAJOR="${VERSION_RAW%%.*}"
+            REST="${VERSION_RAW#*.}"
+            MINOR="${REST%%.*}"
+            PATCH="${REST##*.}"
+            MAJOR="${MAJOR:-1}"
+            MINOR="${MINOR:-0}"
+            PATCH="${PATCH:-0}"
+            PATCH=$((PATCH + 1))
+          fi
+          VERSION_NAME="${MAJOR}.${MINOR}.${PATCH}"
+          VERSION_CODE=$((MAJOR * 10000 + MINOR * 100 + PATCH))
+          echo "name=${VERSION_NAME}" >> "$GITHUB_OUTPUT"
+          echo "code=${VERSION_CODE}" >> "$GITHUB_OUTPUT"
+          echo "Next version: v${VERSION_NAME} (${VERSION_CODE}), previous tag: ${LATEST_TAG:-none}"
+
+      - name: Build release APK
+        env:
+          KEYSTORE_PATH: ${{ github.workspace }}/keystore/blinkbox-release.jks
+          KEYSTORE_PASSWORD: blinkbox123
+          KEY_ALIAS: blinkbox
+          KEY_PASSWORD: blinkbox123
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon assembleRelease \
+            -PversionName="${{ steps.version.outputs.name }}" \
+            -PversionCode="${{ steps.version.outputs.code }}"
+
+      - name: Collect APK
+        run: |
+          mkdir -p dist
+          cp app/build/outputs/apk/release/app-release.apk "dist/BlinkBox-v${{ steps.version.outputs.name }}.apk"
+          ls -lh dist
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: BlinkBox-v${{ steps.version.outputs.name }}
+          path: dist/*.apk
+          if-no-files-found: error
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "v${{ steps.version.outputs.name }}" \
+            "dist/BlinkBox-v${{ steps.version.outputs.name }}.apk#BlinkBox v${{ steps.version.outputs.name }} APK" \
+            --target main \
+            --title "BlinkBox v${{ steps.version.outputs.name }}" \
+            --notes "BlinkBox Android TV 自动构建 · 版本 v${{ steps.version.outputs.name }} (versionCode ${{ steps.version.outputs.code }}) · 提交 ${{ github.sha }} · 下载 APK 后侧载到 Android TV / 手机即可安装。"

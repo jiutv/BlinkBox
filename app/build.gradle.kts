@@ -7,6 +7,9 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
 }
 
+val releaseKeystore = file(System.getenv("KEYSTORE_PATH") ?: "${rootDir}/keystore/blinkbox-release.jks")
+val hasReleaseKeystore = releaseKeystore.exists()
+
 android {
     namespace = "com.blinkbox.tv"
     compileSdk = 35
@@ -15,8 +18,19 @@ android {
         applicationId = "com.blinkbox.tv"
         minSdk = 23
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = (project.findProperty("versionCode") as String?)?.toIntOrNull() ?: 1
+        versionName = (project.findProperty("versionName") as String?) ?: "1.0.0"
+    }
+
+    signingConfigs {
+        if (hasReleaseKeystore) {
+            create("release") {
+                storeFile = releaseKeystore
+                storePassword = System.getenv("KEYSTORE_PASSWORD") ?: "blinkbox123"
+                keyAlias = System.getenv("KEY_ALIAS") ?: "blinkbox"
+                keyPassword = System.getenv("KEY_PASSWORD") ?: "blinkbox123"
+            }
+        }
     }
 
     buildTypes {
@@ -26,6 +40,9 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
             )
+            if (hasReleaseKeystore) {
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
     }
 

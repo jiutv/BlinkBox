@@ -1,0 +1,132 @@
+package com.blinkbox.tv.data
+
+import android.content.Context
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import com.blinkbox.tv.model.AppSettings
+import com.blinkbox.tv.model.Favorite
+import com.blinkbox.tv.model.HistoryEntry
+import com.blinkbox.tv.model.MediaItem
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.json.Json
+
+private val Context.dataStore by preferencesDataStore(name = "blinkbox_prefs")
+
+class AppRepository(context: Context) {
+
+    private val store = context.applicationContext.dataStore
+    private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+
+    private object Keys {
+        val configUrl = stringPreferencesKey("config_url")
+        val wallpaper = stringPreferencesKey("wallpaper")
+        val accentIndex = intPreferencesKey("accent_index")
+        val glassStrength = floatPreferencesKey("glass_strength")
+        val ambientMotion = intPreferencesKey("ambient_motion")
+        val favorites = stringPreferencesKey("favorites")
+        val history = stringPreferencesKey("history")
+    }
+
+    val settings: Flow<AppSettings> = store.data.map { prefs ->
+        AppSettings(
+            configUrl = prefs[Keys.configUrl].orEmpty(),
+            wallpaper = prefs[Keys.wallpaper].orEmpty(),
+            accentIndex = prefs[Keys.accentIndex] ?: 0,
+            glassStrength = prefs[Keys.glassStrength] ?: 0.65f,
+            ambientMotion = (prefs[Keys.ambientMotion] ?: 1) == 1,
+        )
+    }
+
+    val favorites: Flow<List<Favorite>> = store.data.map { prefs ->
+        decode(prefs[Keys.favorites], ListSerializer(Favorite.serializer())) ?: emptyList()
+    }
+
+    val history: Flow<List<HistoryEntry>> = store.data.map { prefs ->
+        (decode(prefs[Keys.history], ListSerializer(HistoryEntry.serializer())) ?: emptyList())
+            .sortedByDescending { it.updatedAt }
+    }
+
+    suspend fun currentSettings(): AppSettings = settings.first()
+
+    suspend fun updateSettings(transform: (AppSettings) -> AppSettings) {
+        val next = transform(currentSettings())
+        store.edit { prefs ->
+            prefs[Keys.configUrl] = next.configUrl
+            prefs[Keys.wallpaper] = next.wallpaper
+            prefs[Keys.accentIndex] = next.accentIndex
+            prefs[Keys.glassStrength] = next.glassStrength
+            prefs[Keys.ambientMotion] = if (next.ambientMotion) 1 else 0
+        }
+    }
+
+    suspend fun toggleFavorite(item: MediaItem): Boolean {
+        val current = favorites.first().toMutableList()
+        val existing = current.any { it.siteKey == item.siteKey && it.id == item.id }
+        if (existing) {
+            current.removeAll { it.siteKey == item.siteKey && it.id == item.id }
+        } else {
+            current.add(
+                0,
+                Favorite(
+                    siteKey = item.siteKey,
+                    id = item.id,
+                    name = item.name,
+                    siteName = item.siteName,
+                    poster = item.poster,
+                    remarks = item.remarks,
+                    artSeed = item.artSeed,
+                    addedAt = System.currentTimeMillis(),
+                ),
+            )
+        }
+        store.edit { prefs -> prefs[Keys.favorites] = json.encodeToString(ListSerializer(Favorite.serializer()), current) }
+        return !existing
+    }
+
+    suspend fun recordPlayback(
+        item: MediaItem,
+        episodeName: String,
+        positionMs: Long,
+        durationMs: Long,
+    ) {
+        val current = history.first()
+            .filterNot { it.siteKey == item.siteKey && it.id == item.id }
+            .toMutableList()
+        current.add(
+            0,
+            HistoryEntry(
+                siteKey = item.siteKey,
+                id = item.id,
+                name = item.name,
+                siteName = item.siteName,
+                poster = item.poster,
+                artSeed = item.artSeed,
+                episodeName = episodeName,
+                positionMs = positionMs,
+                durationMs = durationMs,
+                updatedAt = System.currentTimeMillis(),
+            ),
+        )
+        val trimmed = current.take(60)
+        store.edit { prefs -> prefs[Keys.history] = json.encodeToString(ListSerializer(HistoryEntry.serializer()), trimmed) }
+    }
+
+    suspend fun clearHistory() {
+        store.edit { prefs -> prefs.remove(Keys.history) }
+    }
+
+    suspend fun clearFavorites() {
+        store.edit { prefs -> prefs.remove(Keys.favorites) }
+    }
+
+    private fun <T> decode(raw: String?, serializer: kotlinx.serialization.KSerializer<T>): T? {
+        if (raw.isNullOrBlank()) return null
+        return runCatching { json.decodeFromString(serializer, raw) }.getOrNull()
+    }
+}
