@@ -86,12 +86,58 @@ object ConfigParser {
     private fun parseRoot(raw: String): JsonObject {
         var text = raw.trim()
         if (text.startsWith("\uFEFF")) text = text.substring(1).trim()
+        text = stripComments(text)
         val start = text.indexOf('{')
         val end = text.lastIndexOf('}')
         if (start >= 0 && end > start) text = text.substring(start, end + 1)
         if (text.isBlank()) throw IllegalArgumentException("配置内容为空")
         return json.parseToJsonElement(text) as? JsonObject
             ?: throw IllegalArgumentException("配置根节点不是 JSON 对象")
+    }
+
+    /**
+     * 很多 TVBox 配置会在 JSON 中写 `//` 或 `/* *\/` 注释，标准 JSON 不允许。
+     * 这里只在字符串外移除注释，避免破坏 URL（https://...）与 ext 里的内容。
+     */
+    private fun stripComments(input: String): String {
+        val out = StringBuilder(input.length)
+        var inString = false
+        var escaped = false
+        var i = 0
+        while (i < input.length) {
+            val c = input[i]
+            if (inString) {
+                out.append(c)
+                when {
+                    escaped -> escaped = false
+                    c == '\\' -> escaped = true
+                    c == '"' -> inString = false
+                }
+                i++
+                continue
+            }
+            when {
+                c == '"' -> {
+                    inString = true
+                    out.append(c)
+                    i++
+                }
+                c == '/' && i + 1 < input.length && input[i + 1] == '/' -> {
+                    i += 2
+                    while (i < input.length && input[i] != '\n' && input[i] != '\r') i++
+                }
+                c == '/' && i + 1 < input.length && input[i + 1] == '*' -> {
+                    i += 2
+                    while (i + 1 < input.length && !(input[i] == '*' && input[i + 1] == '/')) i++
+                    i = (i + 2).coerceAtMost(input.length)
+                }
+                else -> {
+                    out.append(c)
+                    i++
+                }
+            }
+        }
+        return out.toString()
     }
 
     // ---- sections ----

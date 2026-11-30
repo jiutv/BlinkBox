@@ -63,7 +63,7 @@ fun SettingsScreen(
     ) {
         Text("设置", color = BlinkText, fontSize = 28.sp)
         Text(
-            text = "BlinkBox 1.0.0 · 毛玻璃影视聚合客户端",
+            text = "BlinkBox · 毛玻璃影视聚合客户端",
             color = BlinkMuted,
             fontSize = 12.sp,
             modifier = Modifier.padding(top = 4.dp),

@@ -74,7 +74,7 @@ class ConfigRepository(
         val raw = fetched.raw.orEmpty()
         var config = runCatching { ConfigParser.parse(raw, target) }.getOrElse { error ->
             return LoadResult.Failure(
-                "配置解析失败：${error.message ?: "格式错误"}",
+                "配置解析失败：${readable(error)}",
                 keptLastGood = currentRaw.isNotBlank(),
             )
         }
@@ -91,7 +91,7 @@ class ConfigRepository(
             val innerRaw = inner.raw.orEmpty()
             val innerConfig = runCatching { ConfigParser.parse(innerRaw, depot) }.getOrElse { error ->
                 return LoadResult.Failure(
-                    "仓库内配置解析失败：${error.message ?: "格式错误"}",
+                    "仓库内配置解析失败：${readable(error)}",
                     keptLastGood = currentRaw.isNotBlank(),
                 )
             }
@@ -138,6 +138,15 @@ class ConfigRepository(
         }
         return config
     }
+
+    private fun readable(error: Throwable): String =
+        error.message.orEmpty()
+            .lineSequence()
+            .firstOrNull()
+            ?.trim()
+            ?.take(160)
+            ?.takeIf { it.isNotBlank() }
+            ?: "格式错误"
 
     private object Keys {
         val current = stringPreferencesKey("config_current")
