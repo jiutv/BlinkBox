@@ -46,7 +46,7 @@ fun Modifier.glass(
     .hazeEffect(
         state = hazeState,
         style = HazeStyle(
-            backgroundColor = Color(0xCC0A0F1C),
+            backgroundColor = Color(0xCC150F0A),
             tints = listOf(HazeTint(Color.White.copy(alpha = 0.04f + 0.08f * strength))),
             blurRadius = (16 + 20 * strength).dp,
             noiseFactor = 0.03f,
@@ -76,7 +76,7 @@ fun AmbientBackground(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(Brush.verticalGradient(listOf(BlinkInk, BlinkDeep, Color(0xFF070A14)))),
+            .background(Brush.verticalGradient(listOf(BlinkInk, BlinkDeep, Color(0xFF0E0A07)))),
     ) {
         if (wallpaper.isNotBlank()) {
             AsyncImage(
@@ -107,7 +107,7 @@ fun AmbientBackground(
             position = Offset(-140f - drift * 50f, 360.dp.value + drift * 70f),
         )
         GlowBlob(
-            color = Color(0xFF2B3E66),
+            color = Color(0xFF5C3418),
             size = 620.dp,
             position = Offset(screenWidth.value * 0.35f, 600.dp.value - drift * 90f),
         )

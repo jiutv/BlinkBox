@@ -100,10 +100,10 @@ fun MediaCard(
     val accent = LocalAccent.current
     Column(
         modifier = modifier
-            .width(148.dp)
+            .width(140.dp)
             .scale(scale)
             .onFocusChanged { focused = it.isFocused }
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(14.dp))
             .clickable(onClick = onClick)
             .padding(4.dp),
     ) {
@@ -111,12 +111,12 @@ fun MediaCard(
             Modifier
                 .fillMaxWidth()
                 .aspectRatio(2f / 3f)
-                .clip(RoundedCornerShape(14.dp))
-                .background(Color(0xFF10182A))
+                .clip(RoundedCornerShape(12.dp))
+                .background(Color(0xFF1A130E))
                 .border(
                     width = if (focused) 2.dp else 0.dp,
                     color = if (focused) accent.primary else Color.Transparent,
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(12.dp),
                 ),
         ) {
             if (item.poster.isNullOrBlank()) {
@@ -142,13 +142,16 @@ fun MediaCard(
             if (!item.remarks.isNullOrBlank()) {
                 Text(
                     text = item.remarks.orEmpty(),
-                    color = Color.White.copy(alpha = 0.92f),
-                    fontSize = 10.sp,
+                    color = Color.White.copy(alpha = 0.94f),
+                    fontSize = 9.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                        .align(Alignment.TopStart)
+                        .padding(8.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(Color.Black.copy(alpha = 0.55f))
+                        .padding(horizontal = 6.dp, vertical = 3.dp),
                 )
             }
         }

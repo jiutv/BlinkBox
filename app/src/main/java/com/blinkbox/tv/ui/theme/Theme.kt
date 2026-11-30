@@ -7,15 +7,16 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 
-val BlinkInk = Color(0xFF05060A)
-val BlinkDeep = Color(0xFF0B1020)
-val BlinkSurface = Color(0xFF121A2E)
+val BlinkInk = Color(0xFF0B0806)
+val BlinkDeep = Color(0xFF17110C)
+val BlinkSurface = Color(0xFF1E1712)
 val BlinkCyan = Color(0xFF7FE7FF)
 val BlinkAzure = Color(0xFF4C8DFF)
 val BlinkViolet = Color(0xFF9A7BFF)
 val BlinkPink = Color(0xFFFF7AC8)
-val BlinkText = Color(0xFFF2F6FF)
-val BlinkMuted = Color(0xFF93A0BC)
+val BlinkOrange = Color(0xFFFF7B2E)
+val BlinkText = Color(0xFFF7F1E8)
+val BlinkMuted = Color(0xFFA3968A)
 
 data class AccentPalette(
     val name: String,
@@ -27,6 +28,7 @@ data class AccentPalette(
 }
 
 val AccentPalettes = listOf(
+    AccentPalette("暖橙", BlinkOrange, Color(0xFFFF3B30), Color(0x55FF7B2E)),
     AccentPalette("星海青", BlinkCyan, BlinkAzure, Color(0x557FE7FF)),
     AccentPalette("暮光紫", BlinkViolet, BlinkPink, Color(0x559A7BFF)),
     AccentPalette("熔岩橙", Color(0xFFFFB35C), Color(0xFFFF6B6B), Color(0x55FFB35C)),
@@ -36,9 +38,9 @@ val AccentPalettes = listOf(
 val LocalAccent = staticCompositionLocalOf { AccentPalettes.first() }
 
 private val scheme = darkColorScheme(
-    primary = BlinkCyan,
+    primary = BlinkOrange,
     onPrimary = BlinkInk,
-    secondary = BlinkAzure,
+    secondary = Color(0xFFFF3B30),
     background = BlinkInk,
     onBackground = BlinkText,
     surface = BlinkSurface,

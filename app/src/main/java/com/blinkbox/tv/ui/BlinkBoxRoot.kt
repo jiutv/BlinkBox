@@ -24,8 +24,8 @@ import com.blinkbox.tv.data.TvBoxApi
 import com.blinkbox.tv.model.Episode
 import com.blinkbox.tv.model.MediaItem
 import com.blinkbox.tv.ui.components.AmbientBackground
+import com.blinkbox.tv.ui.components.BottomBar
 import com.blinkbox.tv.ui.components.NavTab
-import com.blinkbox.tv.ui.components.TopBar
 import com.blinkbox.tv.ui.components.glass
 import com.blinkbox.tv.ui.screens.CategoryScreen
 import com.blinkbox.tv.ui.screens.DetailScreen
@@ -112,7 +112,18 @@ fun BlinkBoxRoot(repository: AppRepository, api: TvBoxApi) {
                 .hazeSource(hazeState),
         ) {
             Box(Modifier.fillMaxSize()) {
-                val contentModifier = Modifier.fillMaxSize().padding(top = 96.dp)
+                val isHome = current is Screen.Home
+                val isSubPage = current is Screen.Category || current is Screen.Detail
+                val contentModifier = Modifier
+                    .fillMaxSize()
+                    .padding(
+                        top = if (isHome) 0.dp else 36.dp,
+                        bottom = when {
+                            isHome -> 0.dp
+                            isSubPage -> 24.dp
+                            else -> 92.dp
+                        },
+                    )
                 when (current) {
                     Screen.Home -> HomeScreen(
                         state = state,
@@ -122,6 +133,7 @@ fun BlinkBoxRoot(repository: AppRepository, api: TvBoxApi) {
                         },
                         onOpenCategory = { typeId, title -> push(Screen.Category(typeId, title)) },
                         onOpenLive = { goTab(NavTab.Live) },
+                        onOpenSearch = { goTab(NavTab.Search) },
                         onSelectSite = { vm.selectSite(it) },
                         onRefresh = { vm.refreshHome() },
                         modifier = contentModifier,
