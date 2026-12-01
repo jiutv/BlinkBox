@@ -24,7 +24,7 @@ data class SiteConfig(
     val changeable: Boolean = true,
     val danmaku: Boolean = true,
 ) {
-    val isWebApi: Boolean get() = type == 0 || type == 1
+    val isWebApi: Boolean get() = type == 0 || type == 1 || type == 4
 
     val isSpider: Boolean get() = type == 3
 

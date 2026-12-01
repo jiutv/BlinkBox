@@ -22,13 +22,16 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
+import android.util.Base64
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
+import java.io.File
 import java.io.IOException
 import java.net.URLEncoder
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
 /**
@@ -49,6 +52,9 @@ class TvBoxApi(
         isLenient = true
         allowTrailingComma = true
     }
+
+    /** type 4 站点的 ext（分类/筛选项 JSON）缓存。 */
+    private val extCache = ConcurrentHashMap<String, Pair<Long, String>>()
 
     data class ConfigFetch(
         val raw: String?,
@@ -86,8 +92,21 @@ class TvBoxApi(
         }
 
     suspend fun home(site: SiteConfig): Result<HomeFeed> = runResult {
+        if (site.type == 4) {
+            val ext = siteExtend(site) ?: error("type 4 站点缺少 ext 配置")
+            return@runResult homeFromExt(site, ext)
+        }
         val raw = get(apiUrl(site, "ac=home"), site.headers)
         val root = json.parseToJsonElement(raw).jsonObject
+        buildHome(site, root)
+    }
+
+    private fun homeFromExt(site: SiteConfig, ext: String): HomeFeed {
+        val root = json.parseToJsonElement(ext).jsonObject
+        return buildHome(site, root)
+    }
+
+    private fun buildHome(site: SiteConfig, root: JsonObject): HomeFeed {
         val categories = root.array("class").orEmpty().mapNotNull { element ->
             val obj = element as? JsonObject ?: return@mapNotNull null
             val id = obj.str("type_id", "typeId") ?: return@mapNotNull null
@@ -97,7 +116,7 @@ class TvBoxApi(
         val items = root.array("list").orEmpty().mapNotNull { it.toItem(site) }
         val sections = items.groupBy { it.typeName ?: "推荐" }
             .map { (title, list) -> FeedSection(title, list) }
-        HomeFeed(
+        return HomeFeed(
             siteKey = site.key,
             siteName = site.name,
             categories = categories,
@@ -107,6 +126,19 @@ class TvBoxApi(
     }
 
     suspend fun category(site: SiteConfig, typeId: String, page: Int = 1): Result<List<MediaItem>> {
+        if (site.type == 4) {
+            return runResult {
+                val query = buildString {
+                    append("ac=detail&filter=true&t=").append(URLEncoder.encode(typeId, "UTF-8"))
+                    append("&pg=").append(page)
+                    append("&ext=").append(URLEncoder.encode(base64("{}"), "UTF-8"))
+                    siteExtend(site)?.takeIf { it.isNotBlank() }?.let {
+                        append("&extend=").append(URLEncoder.encode(it, "UTF-8"))
+                    }
+                }
+                fetchCategory(site, query)
+            }
+        }
         val first = runResult { fetchCategory(site, "ac=category&t=$typeId&pg=$page") }
         val firstList = first.getOrNull()
         if (!firstList.isNullOrEmpty()) return Result.success(firstList)
@@ -127,7 +159,15 @@ class TvBoxApi(
     }
 
     suspend fun detail(site: SiteConfig, id: String): Result<MediaDetail> = runResult {
-        val raw = get(apiUrl(site, "ac=detail&ids=$id"), site.headers)
+        val query = buildString {
+            append("ac=detail&ids=").append(URLEncoder.encode(id, "UTF-8"))
+            if (site.type == 4) {
+                siteExtend(site)?.takeIf { it.isNotBlank() }?.let {
+                    append("&extend=").append(URLEncoder.encode(it, "UTF-8"))
+                }
+            }
+        }
+        val raw = get(apiUrl(site, query), site.headers)
         val root = json.parseToJsonElement(raw).jsonObject
         val obj = root.array("list").orEmpty().firstOrNull() as? JsonObject
             ?: error("详情为空")
@@ -163,7 +203,17 @@ class TvBoxApi(
 
     suspend fun search(site: SiteConfig, keyword: String): Result<List<MediaItem>> = runResult {
         val encoded = URLEncoder.encode(keyword, "UTF-8")
-        val raw = get(apiUrl(site, "ac=video&wd=$encoded&quick=false"), site.headers)
+        val query = if (site.type == 4) {
+            buildString {
+                append("wd=").append(encoded).append("&ac=detail&quick=false")
+                siteExtend(site)?.takeIf { it.isNotBlank() }?.let {
+                    append("&extend=").append(URLEncoder.encode(it, "UTF-8"))
+                }
+            }
+        } else {
+            "ac=video&wd=$encoded&quick=false"
+        }
+        val raw = get(apiUrl(site, query), site.headers)
         val root = json.parseToJsonElement(raw).jsonObject
         root.array("list").orEmpty().mapNotNull { it.toItem(site) }
     }
@@ -241,6 +291,36 @@ class TvBoxApi(
         url.startsWith("//") -> "https:$url"
         else -> url
     }
+
+    /**
+     * type 4 站点的 ext：可能是内联 JSON，也可能是 URL（本地/远程）指向的 JSON。
+     * 远程内容做 6 小时内存缓存，避免每次分类/详情都重复拉取。
+     */
+    private suspend fun siteExtend(site: SiteConfig): String? {
+        val raw = site.ext?.trim().orEmpty()
+        if (raw.isEmpty() || raw.equals("null", true)) return null
+        if (raw.startsWith("{") || raw.startsWith("[")) return raw
+        val now = System.currentTimeMillis()
+        extCache[raw]?.let { (time, value) ->
+            if (now - time < EXT_CACHE_MS) return value
+        }
+        val text = when {
+            raw.startsWith("http", ignoreCase = true) -> get(raw, site.headers)
+            raw.startsWith("file://") -> withContext(Dispatchers.IO) {
+                val path = runCatching { java.net.URI(raw).path }.getOrNull()
+                    ?: raw.removePrefix("file://")
+                File(path).readText()
+            }
+
+            raw.startsWith("/") -> withContext(Dispatchers.IO) { File(raw).readText() }
+            else -> get(raw, site.headers)
+        }
+        if (text.isNotBlank()) extCache[raw] = now to text
+        return text
+    }
+
+    private fun base64(text: String): String =
+        Base64.encodeToString(text.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
 
     private fun apiUrl(site: SiteConfig, query: String): String {
         val base = site.api
@@ -353,5 +433,6 @@ class TvBoxApi(
 
     private companion object {
         const val USER_AGENT = "BlinkBox/1.1 (Android TV)"
+        const val EXT_CACHE_MS = 6 * 60 * 60 * 1000L
     }
 }
