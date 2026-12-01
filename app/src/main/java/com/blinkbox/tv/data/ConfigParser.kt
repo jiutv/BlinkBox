@@ -197,8 +197,8 @@ object ConfigParser {
         }.distinctBy { it.key to it.api }
 
         if (skipped > 0) warnings += "已跳过 $skipped 个字段不完整的站点"
-        val unsupported = sites.count { !it.isWebApi }
-        if (unsupported > 0) warnings += "$unsupported 个站点类型暂不支持（仅 type 0/1）"
+        val unsupported = sites.count { !it.isWebApi && !it.isSpider }
+        if (unsupported > 0) warnings += "$unsupported 个站点类型暂不支持（仅 type 0/1，type 3 需开启 Spider）"
         return sites
     }
 

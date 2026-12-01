@@ -58,7 +58,8 @@ data class TvBoxConfig(
     val sourceUrl: String? = null,
 ) {
     val remoteSites: List<SiteConfig> get() = sites.filter { it.isWebApi && it.api.isNotBlank() }
-    val unsupportedSiteCount: Int get() = sites.count { !it.isWebApi }
+    val spiderSites: List<SiteConfig> get() = sites.filter { it.isSpider && it.api.isNotBlank() }
+    val unsupportedSiteCount: Int get() = sites.count { !it.isWebApi && !it.isSpider }
 
     fun playableSites(includeSpider: Boolean): List<SiteConfig> {
         val usable = sites.filter { site ->

@@ -100,14 +100,19 @@ class SpiderRepository(
         configure: Bundle.() -> Unit,
     ): Result<String> {
         if (!site.isSpider) return Result.failure(IllegalStateException("不是 Spider 站点"))
-        val jar = jarStore.ensure(site).getOrElse { return Result.failure(it) }
+        val jar = jarStore.ensure(site).getOrElse {
+            Diagnostics.log("spider", "${site.name} JAR 失败：${it.message}")
+            return Result.failure(it)
+        }
         return client.call(
             jarPath = jar,
             api = site.api,
             extend = site.ext.orEmpty(),
             action = action,
             configure = configure,
-        )
+        ).onFailure {
+            Diagnostics.log("spider", "${site.name} $action 失败：${it.message}")
+        }
     }
 
     private fun parseHome(site: SiteConfig, raw: String): HomeFeed {

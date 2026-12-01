@@ -106,9 +106,9 @@ class ConfigRepository(
             finalUrl = depot
             config = innerConfig.copy(warnings = (config.warnings + innerConfig.warnings).distinct())
         }
-        if (config.remoteSites.isEmpty() && config.lives.isEmpty()) {
+        if (config.remoteSites.isEmpty() && config.lives.isEmpty() && config.spiderSites.isEmpty()) {
             val reason = if (config.sites.isNotEmpty()) {
-                "站点类型暂不支持（当前仅支持 type 0/1）"
+                "站点类型暂不支持（当前支持 type 0/1，type 3 需开启 Spider）"
             } else {
                 "没有可用的点播或直播源"
             }
