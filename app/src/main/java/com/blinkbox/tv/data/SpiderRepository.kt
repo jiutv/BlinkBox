@@ -241,6 +241,9 @@ class SpiderRepository(
             "null", "none", "无", "暂无", "/", "http://", "https://",
             "http://null", "https://null",
         )
+
+        /** JS 源首次初始化需要下载脚本并建 QuickJS 上下文，给足时间。 */
+        const val JS_TIMEOUT_MS = 45_000L
     }
 
     private fun JsonObject.array(key: String): JsonArray? = this[key] as? JsonArray
@@ -269,10 +272,5 @@ class SpiderRepository(
             url.startsWith("rtmp://") ||
             url.startsWith("rtsp://") ||
             url.startsWith("udp://")
-    }
-
-    private companion object {
-        /** JS 源首次初始化需要下载脚本并建 QuickJS 上下文，给足时间。 */
-        const val JS_TIMEOUT_MS = 45_000L
     }
 }
