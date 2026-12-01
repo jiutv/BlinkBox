@@ -51,13 +51,19 @@ class SpiderService : Service() {
     }
     private val messenger = Messenger(looperHandler)
 
-    override fun onBind(intent: Intent?): IBinder = messenger.binder
+    override fun onBind(intent: Intent?): IBinder {
+        BootGuard.start()
+        return messenger.binder
+    }
 
     override fun onDestroy() {
+        BootGuard.stop()
         val entries = synchronized(spiders) {
             spiders.values.toList().also { spiders.clear() }
         }
         entries.forEach { runCatching { it.spider.destroy() } }
+        spiders.clear()
+        loaders.clear()
         executor.shutdownNow()
         super.onDestroy()
     }
@@ -68,15 +74,19 @@ class SpiderService : Service() {
         val id = data.getString(SpiderProtocol.KEY_ID).orEmpty()
         val deadline = data.getLong(SpiderProtocol.KEY_DEADLINE_MS)
             .takeIf { it > 0L } ?: DEFAULT_DEADLINE_MS
+        val sha = data.getString(SpiderProtocol.KEY_SHA256).orEmpty()
 
         val watchdogTask = Runnable {
             Log.e(TAG, "Spider 调用超过 ${deadline}ms，结束 :spider 进程")
+            BootGuard.markDisabled(sha, "Watchdog ${deadline}ms 超时")
             Process.killProcess(Process.myPid())
         }
         watchdog.postDelayed(watchdogTask, deadline.coerceIn(MIN_DEADLINE_MS, MAX_DEADLINE_MS))
 
         executor.execute {
+            BootGuard.beforeCall(sha)
             val result = runCatching { execute(data) }
+            BootGuard.afterCall(sha)
             val reply = Bundle().apply {
                 putString(SpiderProtocol.KEY_ID, id)
                 putBoolean(SpiderProtocol.KEY_OK, result.isSuccess)
@@ -103,6 +113,11 @@ class SpiderService : Service() {
         val api = data.getString(SpiderProtocol.KEY_API).orEmpty()
         val extend = data.getString(SpiderProtocol.KEY_EXTEND).orEmpty()
         val sha = data.getString(SpiderProtocol.KEY_SHA256).orEmpty()
+        if (BootGuard.isDisabled(sha)) {
+            throw IllegalStateException(
+                "${SpiderProtocol.ERR_DISABLED_PREFIX} JAR 已被禁用（sha=${sha.take(8)}），跳过本次调用"
+            )
+        }
         if (jarPath.isBlank()) throw IllegalStateException("缺少 JAR 地址")
         val file = File(jarPath)
         if (!file.exists() || file.length() <= 0L) {
@@ -149,13 +164,16 @@ class SpiderService : Service() {
 
     private fun loadSpider(jar: File, sha: String, api: String, extend: String): SpiderEntry {
         val key = sha.ifBlank { jar.absolutePath }
+        if (jar.canWrite()) {
+            runCatching { jar.setReadOnly() }
+        }
         val loader = loaders[key] ?: DexClassLoader(
             jar.absolutePath,
             codeCacheDir.absolutePath,
             null,
             javaClass.classLoader,
         ).also { loaders[key] = it }
-        prepare(loader, key)
+        prepare(loader, key, jar, sha)
 
         val classes = findSpiderClasses(jar, api, loader)
         if (classes.isEmpty()) throw IllegalStateException("JAR 中没有找到 Spider 子类")
@@ -172,9 +190,12 @@ class SpiderService : Service() {
         return SpiderEntry(spider)
     }
 
-    private fun prepare(loader: DexClassLoader, key: String) {
+    private fun prepare(loader: DexClassLoader, key: String, jar: File, sha: String) {
         if (!prepared.add(key)) return
-        invokeInit(loader)
+        // Init 阶段可能有网络请求或死循环，用 BootGuard 打点
+        BootGuard.beginInit(sha.ifBlank { jar.absolutePath })
+        runCatching { invokeInit(loader) }
+        BootGuard.endInit(sha.ifBlank { jar.absolutePath })
         invokeProxy(loader)
     }
 

@@ -39,4 +39,10 @@ object SpiderProtocol {
     const val ACTION_DETAIL = "detail"
     const val ACTION_SEARCH = "search"
     const val ACTION_PLAYER = "player"
+
+    /** 错误消息前缀：JAR 已被 :spider 进程的 BootGuard 禁用，主进程不该再重试。 */
+    const val ERR_DISABLED_PREFIX = "SPIDER_DISABLED:"
+
+    fun isDisabledMessage(msg: String?): Boolean =
+        !msg.isNullOrBlank() && msg.startsWith(ERR_DISABLED_PREFIX)
 }

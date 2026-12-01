@@ -112,7 +112,12 @@ class SpiderRepository(
             action = action,
             configure = configure,
         ).onFailure {
-            Diagnostics.log("spider", "${site.name} $action 失败：${it.message}")
+            val msg = it.message.orEmpty()
+            if (SpiderProtocol.isDisabledMessage(msg)) {
+                Diagnostics.log("spider-disabled", "${site.name} JAR 已被禁用，跳过 $action")
+            } else {
+                Diagnostics.log("spider", "${site.name} $action 失败：$msg")
+            }
         }
     }
 
