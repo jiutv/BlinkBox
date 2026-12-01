@@ -30,8 +30,15 @@ object M3u8Purify {
         if (source.url.startsWith("http://127.0.0.1") || source.url.startsWith("http://localhost")) {
             return source
         }
+        // 部分 CDN 会拒绝非浏览器 UA；没有显式 UA 时用桌面 Chrome 拉播放列表
+        val hasUa = source.headers.keys.any { it.equals("User-Agent", ignoreCase = true) }
+        val fetchHeaders = if (hasUa) {
+            source.headers
+        } else {
+            source.headers + ("User-Agent" to UserAgents.PC)
+        }
         val (finalUrl, text) = withTimeoutOrNull(FETCH_TIMEOUT_MS) {
-            api.fetchTextWithUrl(source.url, source.headers).getOrNull()
+            api.fetchTextWithUrl(source.url, fetchHeaders).getOrNull()
         } ?: return source
         if (!text.trimStart('\uFEFF', ' ', '\n', '\r', '\t').startsWith("#EXTM3U")) return source
         val purified = withContext(Dispatchers.Default) {
