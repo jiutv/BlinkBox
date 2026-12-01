@@ -6,11 +6,11 @@ import com.blinkbox.tv.model.PlaybackSource
 import com.blinkbox.tv.model.SiteConfig
 
 /**
- * 播放地址决策：直链优先，其次按配置顺序尝试 type 1/2 解析接口。
- * type 0/3 需要 WebView，留给后续独立安全沙箱实现。
+ * 播放地址决策：Spider 站点交给独立进程，普通站点直链优先，其次按配置顺序尝试 type 1/2 解析接口。
  */
 class PlaybackResolver(
     private val api: TvBoxApi,
+    private val spider: SpiderRepository,
 ) {
 
     suspend fun resolve(
@@ -18,6 +18,10 @@ class PlaybackResolver(
         site: SiteConfig?,
         parses: List<ParseConfig>,
     ): Result<PlaybackSource> {
+        if (site?.isSpider == true) {
+            val spiderResult = spider.player(site, episode)
+            if (spiderResult.isSuccess) return spiderResult
+        }
         val direct = episode.url.trim()
         if (direct.isBlank()) return Result.failure(IllegalArgumentException("播放地址为空"))
         val baseHeaders = site?.headers.orEmpty()

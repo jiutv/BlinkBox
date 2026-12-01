@@ -1,0 +1,215 @@
+package com.blinkbox.tv.data
+
+import android.os.Bundle
+import com.blinkbox.tv.model.Category
+import com.blinkbox.tv.model.Episode
+import com.blinkbox.tv.model.FeedSection
+import com.blinkbox.tv.model.HomeFeed
+import com.blinkbox.tv.model.MediaDetail
+import com.blinkbox.tv.model.MediaItem
+import com.blinkbox.tv.model.PlaybackKind
+import com.blinkbox.tv.model.PlaybackSource
+import com.blinkbox.tv.model.SiteConfig
+import com.blinkbox.tv.spider.SpiderClient
+import com.blinkbox.tv.spider.SpiderProtocol
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.jsonObject
+
+/**
+ * type 3 Spider 站点的数据入口。
+ *
+ * 该类只负责：下载 JAR、通过 :spider 进程调用、把返回 JSON 映射成现有 model。
+ * 不直接加载任何 JAR 类。
+ */
+class SpiderRepository(
+    private val client: SpiderClient,
+    private val jarStore: SpiderJarStore,
+) {
+
+    private val json = Json {
+        ignoreUnknownKeys = true
+        isLenient = true
+        allowTrailingComma = true
+    }
+
+    suspend fun home(site: SiteConfig): Result<HomeFeed> {
+        val raw = call(site, SpiderProtocol.ACTION_HOME) {
+            putBoolean(SpiderProtocol.KEY_FILTER, true)
+        }.getOrElse { return Result.failure(it) }
+        return runCatching { parseHome(site, raw) }
+    }
+
+    suspend fun category(site: SiteConfig, typeId: String, page: Int): Result<List<MediaItem>> {
+        val raw = call(site, SpiderProtocol.ACTION_CATEGORY) {
+            putString(SpiderProtocol.KEY_TID, typeId)
+            putString(SpiderProtocol.KEY_PAGE, page.toString())
+            putBoolean(SpiderProtocol.KEY_FILTER, false)
+            putString(SpiderProtocol.KEY_EXTEND_MAP, "{}")
+        }.getOrElse { return Result.failure(it) }
+        return runCatching {
+            root(raw).array("list").orEmpty().mapNotNull { it.toItem(site) }
+        }
+    }
+
+    suspend fun detail(site: SiteConfig, id: String): Result<MediaDetail> {
+        val ids = buildJsonArray { add(JsonPrimitive(id)) }.toString()
+        val raw = call(site, SpiderProtocol.ACTION_DETAIL) {
+            putString(SpiderProtocol.KEY_IDS, ids)
+        }.getOrElse { return Result.failure(it) }
+        return runCatching { parseDetail(site, raw, id) }
+    }
+
+    suspend fun search(site: SiteConfig, keyword: String): Result<List<MediaItem>> {
+        val raw = call(site, SpiderProtocol.ACTION_SEARCH) {
+            putString(SpiderProtocol.KEY_KEYWORD, keyword)
+            putBoolean(SpiderProtocol.KEY_QUICK, false)
+        }.getOrElse { return Result.failure(it) }
+        return runCatching {
+            root(raw).array("list").orEmpty().mapNotNull { it.toItem(site) }
+        }
+    }
+
+    suspend fun player(site: SiteConfig, episode: Episode): Result<PlaybackSource> {
+        val vip = buildJsonArray { }.toString()
+        val raw = call(site, SpiderProtocol.ACTION_PLAYER) {
+            putString(SpiderProtocol.KEY_FLAG, episode.group)
+            putString(SpiderProtocol.KEY_URL, episode.url)
+            putString(SpiderProtocol.KEY_VIP_FLAGS, vip)
+        }.getOrElse { return Result.failure(it) }
+        return runCatching {
+            val obj = root(raw)
+            val url = obj.str("url", "playUrl", "vod_url")
+                ?: error("Spider 没有返回播放地址")
+            val headers = obj.obj("header")?.headers().orEmpty()
+            PlaybackSource(
+                url = url,
+                headers = headers,
+                kind = if (looksDirect(url)) PlaybackKind.Direct else PlaybackKind.Parsed,
+            )
+        }
+    }
+
+    private suspend fun call(
+        site: SiteConfig,
+        action: String,
+        configure: Bundle.() -> Unit,
+    ): Result<String> {
+        if (!site.isSpider) return Result.failure(IllegalStateException("不是 Spider 站点"))
+        val jar = jarStore.ensure(site).getOrElse { return Result.failure(it) }
+        return client.call(
+            jarPath = jar,
+            api = site.api,
+            extend = site.ext.orEmpty(),
+            action = action,
+            configure = configure,
+        )
+    }
+
+    private fun parseHome(site: SiteConfig, raw: String): HomeFeed {
+        val root = root(raw)
+        val categories = root.array("class").orEmpty().mapNotNull { element ->
+            val obj = element as? JsonObject ?: return@mapNotNull null
+            val id = obj.str("type_id", "typeId") ?: return@mapNotNull null
+            Category(id, obj.str("type_name", "typeName") ?: id)
+        }
+        val items = root.array("list").orEmpty().mapNotNull { it.toItem(site) }
+        val sections = items.groupBy { it.typeName ?: "推荐" }
+            .map { (title, list) -> FeedSection(title, list) }
+        return HomeFeed(
+            siteKey = site.key,
+            siteName = site.name,
+            categories = categories,
+            sections = sections,
+            banner = items.firstOrNull(),
+        )
+    }
+
+    private fun parseDetail(site: SiteConfig, raw: String, fallbackId: String): MediaDetail {
+        val root = root(raw)
+        val obj = root.array("list").orEmpty().firstOrNull() as? JsonObject
+            ?: error("Spider 详情为空")
+        val item = obj.toItem(site) ?: MediaItem(
+            id = fallbackId,
+            name = obj.str("vod_name", "name") ?: fallbackId,
+            siteKey = site.key,
+            siteName = site.name,
+        )
+        val playFrom = obj.str("vod_play_from")?.split("$$$").orEmpty()
+        val playUrl = obj.str("vod_play_url")?.split("$$$").orEmpty()
+        val groups = mutableListOf<String>()
+        val episodes = mutableListOf<Episode>()
+        playUrl.forEachIndexed { index, block ->
+            val group = playFrom.getOrNull(index) ?: "线路${index + 1}"
+            groups += group
+            block.split("#").forEach { entry ->
+                val parts = entry.split("$")
+                if (parts.size >= 2 && parts[1].isNotBlank()) {
+                    episodes += Episode(parts[0].ifBlank { "第${episodes.size + 1}集" }, parts[1], group)
+                }
+            }
+        }
+        return MediaDetail(
+            item = item,
+            content = obj.str("vod_content")?.replace(Regex("<[^>]+>"), ""),
+            director = obj.str("vod_director"),
+            actors = obj.str("vod_actor"),
+            playGroups = groups.distinct(),
+            episodes = episodes,
+        )
+    }
+
+    private fun root(raw: String): JsonObject =
+        json.parseToJsonElement(raw).jsonObject
+
+    private fun JsonElement.toItem(site: SiteConfig): MediaItem? {
+        val obj = this as? JsonObject ?: return null
+        val id = obj.str("vod_id", "id", "vodId") ?: return null
+        val name = obj.str("vod_name", "name") ?: return null
+        return MediaItem(
+            id = id,
+            name = name,
+            siteKey = site.key,
+            siteName = site.name,
+            poster = obj.str("vod_pic", "pic", "vodPic"),
+            remarks = obj.str("vod_remarks", "remarks"),
+            year = obj.str("vod_year", "year"),
+            area = obj.str("vod_area", "area"),
+            typeName = obj.str("type_name", "typeName"),
+            score = obj.str("vod_score", "score"),
+            artSeed = (name.hashCode() and 0x7fffffff) % 97,
+        )
+    }
+
+    private fun JsonObject.array(key: String): JsonArray? = this[key] as? JsonArray
+
+    private fun JsonObject.obj(key: String): JsonObject? = this[key] as? JsonObject
+
+    private fun JsonObject.str(vararg keys: String): String? = keys.firstNotNullOfOrNull { key ->
+        val value = this[key] as? JsonPrimitive ?: return@firstNotNullOfOrNull null
+        value.content.takeIf { it.isNotBlank() && !it.equals("null", true) }
+    }
+
+    private fun JsonObject.headers(): Map<String, String> = buildMap {
+        forEach { (key, value) ->
+            val text = (value as? JsonPrimitive)?.content ?: return@forEach
+            if (key.isNotBlank() && text.isNotBlank()) put(key, text)
+        }
+    }
+
+    private fun looksDirect(url: String): Boolean {
+        val path = url.substringBefore('?').substringBefore('#').lowercase()
+        return path.endsWith(".m3u8") ||
+            path.endsWith(".mp4") ||
+            path.endsWith(".flv") ||
+            path.endsWith(".mkv") ||
+            path.endsWith(".ts") ||
+            url.startsWith("rtmp://") ||
+            url.startsWith("rtsp://") ||
+            url.startsWith("udp://")
+    }
+}

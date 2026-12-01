@@ -27,11 +27,14 @@ import kotlinx.coroutines.withTimeoutOrNull
 class SearchRepository(
     private val api: TvBoxApi,
     private val health: SiteHealthStore,
+    private val spider: SpiderRepository,
 ) {
 
     fun search(sites: List<SiteConfig>, keyword: String): Flow<SearchEvent> = channelFlow {
         val target = keyword.trim()
-        val candidates = sites.filter { it.searchable && it.api.isNotBlank() }
+        val candidates = sites.filter {
+            it.searchable && it.api.isNotBlank() && (it.isWebApi || it.isSpider)
+        }
         if (target.isBlank() || candidates.isEmpty()) {
             send(SearchEvent.Finished(0L))
             return@channelFlow
@@ -63,7 +66,13 @@ class SearchRepository(
 
                     val begin = System.currentTimeMillis()
                     val result = withTimeoutOrNull(SITE_TIMEOUT_MS) {
-                        gate.withPermit { api.search(site, target) }
+                        gate.withPermit {
+                            if (site.isSpider) {
+                                spider.search(site, target)
+                            } else {
+                                api.search(site, target)
+                            }
+                        }
                     }
                     val cost = System.currentTimeMillis() - begin
 

@@ -26,6 +26,7 @@ import com.blinkbox.tv.data.LiveRepository
 import com.blinkbox.tv.data.PlaybackResolver
 import com.blinkbox.tv.data.SearchRepository
 import com.blinkbox.tv.data.SiteHealthStore
+import com.blinkbox.tv.data.SpiderRepository
 import com.blinkbox.tv.data.TvBoxApi
 import com.blinkbox.tv.model.Episode
 import com.blinkbox.tv.model.MediaItem
@@ -74,6 +75,7 @@ fun BlinkBoxRoot(
     liveRepository: LiveRepository,
     playbackResolver: PlaybackResolver,
     backupRepository: BackupRepository,
+    spiderRepository: SpiderRepository,
 ) {
     val vm: AppViewModel = viewModel(
         factory = AppViewModel.Factory(
@@ -85,6 +87,7 @@ fun BlinkBoxRoot(
             liveRepository,
             playbackResolver,
             backupRepository,
+            spiderRepository,
         ),
     )
     val searchVm: SearchViewModel = viewModel(factory = SearchViewModel.Factory(searchRepository))
@@ -258,6 +261,7 @@ fun BlinkBoxRoot(
                         onOpenWeb = { push(Screen.WebSandbox(it)) },
                         onExportBackup = { vm.exportBackup(it) },
                         onImportBackup = { vm.importBackup(it) },
+                        onSpider = { vm.setSpiderEnabled(it) },
                         modifier = contentModifier,
                     )
 

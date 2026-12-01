@@ -1,0 +1,36 @@
+package com.blinkbox.tv.spider
+
+/**
+ * 主进程与 :spider 进程之间的最小协议。
+ * 所有参数都放在 Bundle 中，返回值统一为 JSON 字符串。
+ */
+object SpiderProtocol {
+    const val MSG_CALL = 1
+    const val MSG_REPLY = 2
+
+    const val KEY_ID = "id"
+    const val KEY_ACTION = "action"
+    const val KEY_JAR = "jar"
+    const val KEY_API = "api"
+    const val KEY_EXTEND = "extend"
+    const val KEY_FILTER = "filter"
+    const val KEY_TID = "tid"
+    const val KEY_PAGE = "page"
+    const val KEY_IDS = "ids"
+    const val KEY_KEYWORD = "keyword"
+    const val KEY_QUICK = "quick"
+    const val KEY_FLAG = "flag"
+    const val KEY_URL = "url"
+    const val KEY_VIP_FLAGS = "vip_flags"
+    const val KEY_EXTEND_MAP = "extend_map"
+    const val KEY_OK = "ok"
+    const val KEY_DATA = "data"
+    const val KEY_ERROR = "error"
+
+    const val ACTION_PING = "ping"
+    const val ACTION_HOME = "home"
+    const val ACTION_CATEGORY = "category"
+    const val ACTION_DETAIL = "detail"
+    const val ACTION_SEARCH = "search"
+    const val ACTION_PLAYER = "player"
+}

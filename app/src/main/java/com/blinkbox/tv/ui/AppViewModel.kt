@@ -11,6 +11,7 @@ import com.blinkbox.tv.data.Diagnostics
 import com.blinkbox.tv.data.LiveRepository
 import com.blinkbox.tv.data.PlaybackResolver
 import com.blinkbox.tv.data.SearchRepository
+import com.blinkbox.tv.data.SpiderRepository
 import com.blinkbox.tv.data.SiteHealthStore
 import com.blinkbox.tv.data.TvBoxApi
 import com.blinkbox.tv.model.AppSettings
@@ -97,6 +98,7 @@ class AppViewModel(
     private val liveRepository: LiveRepository,
     private val playbackResolver: PlaybackResolver,
     private val backupRepository: BackupRepository,
+    private val spiderRepository: SpiderRepository,
 ) : ViewModel() {
 
     private val _ui = MutableStateFlow(UiState())
@@ -130,7 +132,7 @@ class AppViewModel(
             val status = configRepository.status()
             val stored = if (settings.configUrl.isNotBlank()) configRepository.stored() else null
             val config = stored ?: TvBoxConfig()
-            val sites = config.remoteSites
+            val sites = config.playableSites(settings.spiderEnabled)
             _ui.update {
                 it.copy(
                     settings = settings,
@@ -180,7 +182,7 @@ class AppViewModel(
             _ui.update { it.copy(configLoading = true, configMessage = "正在加载配置…") }
             when (val result = configRepository.load(target)) {
                 is ConfigRepository.LoadResult.Success -> {
-                    val sites = result.config.remoteSites
+                    val sites = result.config.playableSites(_ui.value.settings.spiderEnabled)
                     val status = configRepository.status()
                     val warning = result.config.warnings.take(2).joinToString("；")
                     val base = if (result.fromCache) {
@@ -226,7 +228,7 @@ class AppViewModel(
                 _ui.update { it.copy(message = "没有可回滚的配置") }
                 return@launch
             }
-            val sites = config.remoteSites
+            val sites = config.playableSites(_ui.value.settings.spiderEnabled)
             val status = configRepository.status()
             _ui.update {
                 it.copy(
@@ -270,7 +272,9 @@ class AppViewModel(
             var lastError: Throwable? = null
             for (site in ordered) {
                 val started = System.currentTimeMillis()
-                val result = withTimeoutOrNull(10_000L) { api.home(site) }
+                val result = withTimeoutOrNull(10_000L) {
+                    if (site.isSpider) spiderRepository.home(site) else api.home(site)
+                }
                 if (result == null) {
                     lastError = SocketTimeoutException("首页请求超时")
                     runCatching { health.recordHome(site.key, false, 10_000L) }
@@ -366,7 +370,7 @@ class AppViewModel(
                 )
             }
             val started = System.currentTimeMillis()
-            api.detail(site, item.id)
+            detailFor(site, item.id)
                 .onSuccess { detail ->
                     _ui.update { it.copy(detail = detail, detailLoading = false) }
                     runCatching { health.recordDetail(site.key, true, System.currentTimeMillis() - started) }
@@ -392,7 +396,7 @@ class AppViewModel(
         viewModelScope.launch {
             _ui.update { it.copy(detailLoading = true, detailError = null) }
             val started = System.currentTimeMillis()
-            api.detail(site, item.id)
+            detailFor(site, item.id)
                 .onSuccess { detail ->
                     _ui.update {
                         it.copy(
@@ -416,6 +420,9 @@ class AppViewModel(
                 }
         }
     }
+
+    private suspend fun detailFor(site: SiteConfig, id: String): Result<MediaDetail> =
+        if (site.isSpider) spiderRepository.detail(site, id) else api.detail(site, id)
 
     fun findSources() {
         val detail = _ui.value.detail ?: return
@@ -441,7 +448,7 @@ class AppViewModel(
         viewModelScope.launch {
             _ui.update { it.copy(message = "正在恢复播放…") }
             val started = System.currentTimeMillis()
-            api.detail(site, item.id)
+            detailFor(site, item.id)
                 .onSuccess { detail ->
                     if (detail.episodes.isEmpty()) {
                         _ui.update { it.copy(message = "该内容暂时没有可播放线路") }
@@ -479,7 +486,12 @@ class AppViewModel(
     suspend fun loadCategory(typeId: String, page: Int): Result<List<MediaItem>> {
         val site = _ui.value.currentSite
             ?: return Result.failure(IllegalStateException("还没有可用站点"))
-        return api.category(site, typeId, page).fold(
+        val result = if (site.isSpider) {
+            spiderRepository.category(site, typeId, page)
+        } else {
+            api.category(site, typeId, page)
+        }
+        return result.fold(
             onSuccess = { Result.success(it) },
             onFailure = { Result.failure(IllegalStateException(friendly(it))) },
         )
@@ -531,6 +543,25 @@ class AppViewModel(
 
     fun setAmbientMotion(enabled: Boolean) {
         viewModelScope.launch { repository.updateSettings { it.copy(ambientMotion = enabled) } }
+    }
+
+    fun setSpiderEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            repository.updateSettings { it.copy(spiderEnabled = enabled) }
+            val sites = _ui.value.config.playableSites(enabled)
+            _ui.update {
+                it.copy(
+                    sites = sites,
+                    currentSiteKey = sites.firstOrNull()?.key.orEmpty(),
+                    message = if (enabled) {
+                        "已启用实验性 Spider 站点（独立进程）"
+                    } else {
+                        "已关闭 Spider 站点"
+                    },
+                )
+            }
+            refreshHome()
+        }
     }
 
     fun recordPlayback(item: MediaItem, episodeName: String, positionMs: Long, durationMs: Long) {
@@ -615,6 +646,7 @@ class AppViewModel(
         private val liveRepository: LiveRepository,
         private val playbackResolver: PlaybackResolver,
         private val backupRepository: BackupRepository,
+        private val spiderRepository: SpiderRepository,
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T =
@@ -627,6 +659,7 @@ class AppViewModel(
                 liveRepository,
                 playbackResolver,
                 backupRepository,
+                spiderRepository,
             ) as T
     }
 

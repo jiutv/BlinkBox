@@ -30,6 +30,7 @@ class MainActivity : ComponentActivity() {
                     liveRepository = app.liveRepository,
                     playbackResolver = app.playbackResolver,
                     backupRepository = app.backupRepository,
+                    spiderRepository = app.spiderRepository,
                 )
             }
         }

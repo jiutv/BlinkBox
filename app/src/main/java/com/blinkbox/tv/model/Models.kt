@@ -25,6 +25,8 @@ data class SiteConfig(
     val danmaku: Boolean = true,
 ) {
     val isWebApi: Boolean get() = type == 0 || type == 1
+
+    val isSpider: Boolean get() = type == 3
 }
 
 data class ParseConfig(
@@ -57,6 +59,15 @@ data class TvBoxConfig(
 ) {
     val remoteSites: List<SiteConfig> get() = sites.filter { it.isWebApi && it.api.isNotBlank() }
     val unsupportedSiteCount: Int get() = sites.count { !it.isWebApi }
+
+    fun playableSites(includeSpider: Boolean): List<SiteConfig> {
+        val usable = sites.filter { site ->
+            site.api.isNotBlank() && (site.isWebApi || (includeSpider && site.isSpider))
+        }
+        return usable.map { site ->
+            if (site.isSpider && site.jar.isNullOrBlank()) site.copy(jar = spider) else site
+        }
+    }
 }
 
 data class Category(
@@ -203,4 +214,5 @@ data class AppSettings(
     val accentIndex: Int = 0,
     val glassStrength: Float = 0.65f,
     val ambientMotion: Boolean = true,
+    val spiderEnabled: Boolean = false,
 )

@@ -42,7 +42,9 @@ class SearchViewModel(
         if (target.isBlank()) return
         job?.cancel()
 
-        val available = sites.filter { it.searchable && it.api.isNotBlank() }
+        val available = sites.filter {
+            it.searchable && it.api.isNotBlank() && (it.isWebApi || it.isSpider)
+        }
         if (available.isEmpty()) {
             _ui.value = SearchUiState(
                 keyword = target,
