@@ -73,7 +73,7 @@ jobs:
               MAJOR="${MAJOR:-1}"
               MINOR="${MINOR:-0}"
               PATCH="${PATCH:-0}"
-              # patch 单字符位：9 之后 minor+1，patch 归 0
+              # 三位独立 0-9，到 9 就归 0 并进位上一位
               PATCH=$((PATCH + 1))
               if [ "$PATCH" -gt 9 ]; then
                 PATCH=0
