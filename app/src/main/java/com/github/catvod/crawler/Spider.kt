@@ -10,7 +10,11 @@ import java.util.HashMap
  * 运行在 :spider 独立进程，主进程不直接加载 JAR。
  */
 open class Spider {
+    open fun init(context: Context?) {}
+
     open fun init(context: Context?, extend: String?) {}
+
+    open fun initApi(api: SpiderApi?) {}
 
     open fun homeContent(filter: Boolean): String = ""
 
@@ -39,6 +43,12 @@ open class Spider {
     open fun manualVideoCheck(): Boolean = false
 
     open fun isVideoFormat(url: String?): Boolean = false
+
+    open fun liveContent(url: String?): String = ""
+
+    open fun proxy(params: Map<String, String>?): Any? = null
+
+    open fun action(action: String?): String = ""
 
     open fun proxyLocal(params: Map<String, String>?): Array<Any>? = null
 

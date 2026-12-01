@@ -5,12 +5,18 @@ package com.blinkbox.tv.spider
  * 所有参数都放在 Bundle 中，返回值统一为 JSON 字符串。
  */
 object SpiderProtocol {
+    const val PROTOCOL_VERSION = 2
+
     const val MSG_CALL = 1
     const val MSG_REPLY = 2
 
     const val KEY_ID = "id"
+    const val KEY_PROTOCOL = "protocol"
     const val KEY_ACTION = "action"
     const val KEY_JAR = "jar"
+    const val KEY_SHA256 = "sha256"
+    const val KEY_GENERATION = "generation"
+    const val KEY_DEADLINE_MS = "deadline_ms"
     const val KEY_API = "api"
     const val KEY_EXTEND = "extend"
     const val KEY_FILTER = "filter"

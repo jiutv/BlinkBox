@@ -28,7 +28,7 @@ import kotlinx.serialization.json.jsonObject
  */
 class SpiderRepository(
     private val client: SpiderClient,
-    private val jarStore: SpiderJarStore,
+    private val jarStore: JarStore,
 ) {
 
     private val json = Json {
@@ -105,7 +105,8 @@ class SpiderRepository(
             return Result.failure(it)
         }
         return client.call(
-            jarPath = jar,
+            jarPath = jar.path,
+            sha256 = jar.sha256,
             api = site.api,
             extend = site.ext.orEmpty(),
             action = action,

@@ -1,6 +1,7 @@
 package com.blinkbox.tv.spider
 
 import android.app.Service
+import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import android.os.Handler
@@ -8,8 +9,10 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.Message
 import android.os.Messenger
+import android.os.Process
 import android.util.Log
 import com.github.catvod.crawler.Spider
+import com.github.catvod.crawler.SpiderApi
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 import dalvik.system.DexClassLoader
@@ -22,13 +25,22 @@ import java.util.concurrent.Executors
  * 运行在独立 :spider 进程的 JAR 宿主。
  *
  * 主进程只通过 Messenger 发送动作，所有类加载、初始化和调用都在这里完成。
- * 故障只影响本进程，不会拖垮 UI 进程。
+ * 单次调用超时会主动结束本进程，主进程重绑后即可恢复。
  */
 class SpiderService : Service() {
 
     private val executor = Executors.newSingleThreadExecutor()
     private val gson = Gson()
     private val spiders = mutableMapOf<String, SpiderEntry>()
+    private val loaders = object : LinkedHashMap<String, DexClassLoader>(4, 0.75f, true) {
+        override fun removeEldestEntry(
+            eldest: MutableMap.MutableEntry<String, DexClassLoader>?,
+        ): Boolean = size > MAX_LOADERS
+    }
+    private val prepared = mutableSetOf<String>()
+    private val spiderApi = SpiderApi()
+    private val watchdog = Handler(Looper.getMainLooper())
+
     private val looperHandler = Handler(Looper.getMainLooper()) { message ->
         if (message.what == SpiderProtocol.MSG_CALL) {
             handle(message)
@@ -42,8 +54,10 @@ class SpiderService : Service() {
     override fun onBind(intent: Intent?): IBinder = messenger.binder
 
     override fun onDestroy() {
-        spiders.values.forEach { runCatching { it.spider.destroy() } }
-        spiders.clear()
+        val entries = synchronized(spiders) {
+            spiders.values.toList().also { spiders.clear() }
+        }
+        entries.forEach { runCatching { it.spider.destroy() } }
         executor.shutdownNow()
         super.onDestroy()
     }
@@ -52,6 +66,15 @@ class SpiderService : Service() {
         val data = message.data ?: return
         val replyTo = message.replyTo ?: return
         val id = data.getString(SpiderProtocol.KEY_ID).orEmpty()
+        val deadline = data.getLong(SpiderProtocol.KEY_DEADLINE_MS)
+            .takeIf { it > 0L } ?: DEFAULT_DEADLINE_MS
+
+        val watchdogTask = Runnable {
+            Log.e(TAG, "Spider 调用超过 ${deadline}ms，结束 :spider 进程")
+            Process.killProcess(Process.myPid())
+        }
+        watchdog.postDelayed(watchdogTask, deadline.coerceIn(MIN_DEADLINE_MS, MAX_DEADLINE_MS))
+
         executor.execute {
             val result = runCatching { execute(data) }
             val reply = Bundle().apply {
@@ -62,7 +85,8 @@ class SpiderService : Service() {
             }
             runCatching {
                 replyTo.send(Message.obtain(null, SpiderProtocol.MSG_REPLY).apply { this.data = reply })
-            }
+            }.onFailure { Log.w(TAG, "回复失败：${it.readable()}") }
+            watchdog.removeCallbacks(watchdogTask)
         }
     }
 
@@ -70,15 +94,25 @@ class SpiderService : Service() {
         val action = data.getString(SpiderProtocol.KEY_ACTION).orEmpty()
         if (action == SpiderProtocol.ACTION_PING) return "pong"
 
-        val jar = data.getString(SpiderProtocol.KEY_JAR).orEmpty()
+        val protocol = data.getInt(SpiderProtocol.KEY_PROTOCOL)
+        if (protocol != 0 && protocol != SpiderProtocol.PROTOCOL_VERSION) {
+            throw IllegalStateException("Spider 协议版本不匹配：$protocol")
+        }
+
+        val jarPath = data.getString(SpiderProtocol.KEY_JAR).orEmpty()
         val api = data.getString(SpiderProtocol.KEY_API).orEmpty()
         val extend = data.getString(SpiderProtocol.KEY_EXTEND).orEmpty()
-        if (jar.isBlank()) throw IllegalStateException("缺少 JAR 地址")
-        val file = File(jar)
-        if (!file.exists()) throw IllegalStateException("JAR 不存在：${file.name}")
+        val sha = data.getString(SpiderProtocol.KEY_SHA256).orEmpty()
+        if (jarPath.isBlank()) throw IllegalStateException("缺少 JAR 地址")
+        val file = File(jarPath)
+        if (!file.exists() || file.length() <= 0L) {
+            throw IllegalStateException("JAR 不存在：${file.name}")
+        }
 
-        val entry = spiders.getOrPut("$jar|$api|$extend") {
-            loadSpider(file, api, extend)
+        val entry = synchronized(spiders) {
+            spiders.getOrPut("${sha.ifBlank { file.absolutePath }}|$api|$extend") {
+                loadSpider(file, sha, api, extend)
+            }
         }
         val spider = entry.spider
         return when (action) {
@@ -113,59 +147,95 @@ class SpiderService : Service() {
         }.orEmpty()
     }
 
-    private fun loadSpider(jar: File, api: String, extend: String): SpiderEntry {
-        val loader = DexClassLoader(
+    private fun loadSpider(jar: File, sha: String, api: String, extend: String): SpiderEntry {
+        val key = sha.ifBlank { jar.absolutePath }
+        val loader = loaders[key] ?: DexClassLoader(
             jar.absolutePath,
             codeCacheDir.absolutePath,
             null,
             javaClass.classLoader,
-        )
+        ).also { loaders[key] = it }
+        prepare(loader, key)
+
         val classes = findSpiderClasses(jar, api, loader)
-        if (classes.isEmpty()) {
-            throw IllegalStateException("JAR 中没有找到 Spider 子类")
-        }
-        val hint = api.removePrefix("csp_").substringAfterLast('.').lowercase()
-        val target = classes.firstOrNull { it.simpleName.lowercase().contains(hint) && hint.isNotBlank() }
+        if (classes.isEmpty()) throw IllegalStateException("JAR 中没有找到 Spider 子类")
+
+        val simple = api.removePrefix("csp_").substringAfterLast('.')
+        val target = classes.firstOrNull { it.simpleName.equals(simple, true) }
+            ?: classes.firstOrNull { simple.isNotBlank() && it.simpleName.contains(simple, true) }
             ?: classes.first()
         val instance = target.getDeclaredConstructor().newInstance()
         val spider = instance as Spider
         spider.init(this, extend)
+        runCatching { spider.initApi(spiderApi) }
+            .onFailure { Log.w(TAG, "initApi 跳过：${it.readable()}") }
         return SpiderEntry(spider)
+    }
+
+    private fun prepare(loader: DexClassLoader, key: String) {
+        if (!prepared.add(key)) return
+        invokeInit(loader)
+        invokeProxy(loader)
+    }
+
+    private fun invokeInit(loader: DexClassLoader) {
+        runCatching {
+            val clazz = Class.forName(INIT_CLASS, true, loader)
+            clazz.getMethod("init", Context::class.java).invoke(null, applicationContext)
+        }.onFailure { error ->
+            if (error !is ClassNotFoundException) {
+                Log.w(TAG, "Init 初始化跳过：${error.readable()}")
+            }
+        }
+    }
+
+    private fun invokeProxy(loader: DexClassLoader) {
+        runCatching {
+            val clazz = Class.forName(PROXY_CLASS, true, loader)
+            val params = HashMap<String, String>()
+            val method = runCatching { clazz.getMethod("proxy", Map::class.java) }
+                .getOrElse { clazz.getMethod("proxy", HashMap::class.java) }
+            method.invoke(null, params)
+        }.onFailure { error ->
+            if (error !is ClassNotFoundException) {
+                Log.w(TAG, "Proxy 初始化跳过：${error.readable()}")
+            }
+        }
     }
 
     private fun findSpiderClasses(jar: File, api: String, loader: DexClassLoader): List<Class<*>> {
         val found = linkedMapOf<String, Class<*>>()
-        val hints = buildList {
-            if (api.contains('.')) add(api)
-            val simple = api.removePrefix("csp_")
-            if (simple.isNotBlank()) {
-                add("com.github.catvod.spider.$simple")
-                add(simple)
-            }
-        }
-        hints.forEach { name ->
+        classHints(api).forEach { name ->
             runCatching { Class.forName(name, false, loader) }.getOrNull()?.let { found[it.name] = it }
         }
         if (found.isEmpty()) {
-            val optimized = File(codeCacheDir, "spider-${jar.name.hashCode()}.dex")
+            val optimized = File(codeCacheDir, "enum-${jar.name.hashCode()}.dex")
             if (optimized.exists()) optimized.delete()
             runCatching {
-                val dex = DexFile.loadDex(jar.absolutePath, optimized.absolutePath, 0)
-                dex.entries().asSequence().forEach { name ->
-                    runCatching { Class.forName(name, false, loader) }.getOrNull()?.let { clazz ->
-                        found[clazz.name] = clazz
+                DexFile.loadDex(jar.absolutePath, optimized.absolutePath, 0).use { dex ->
+                    val entries = dex.entries()
+                    while (entries.hasMoreElements()) {
+                        val name = entries.nextElement()
+                        runCatching { Class.forName(name, false, loader) }.getOrNull()?.let { found[it.name] = it }
                     }
                 }
-                dex.close()
-            }.onFailure {
-                Log.w(TAG, "枚举 JAR 失败：${it.readable()}")
-            }
+            }.onFailure { Log.w(TAG, "枚举 JAR 失败：${it.readable()}") }
         }
         return found.values.filter { clazz ->
             Spider::class.java.isAssignableFrom(clazz) &&
                 !clazz.isInterface &&
                 !Modifier.isAbstract(clazz.modifiers) &&
                 Modifier.isPublic(clazz.modifiers)
+        }
+    }
+
+    private fun classHints(api: String): List<String> = buildList {
+        val trimmed = api.trim()
+        if (trimmed.contains('.')) add(trimmed)
+        val simple = trimmed.removePrefix("csp_").substringAfterLast('.')
+        if (simple.isNotBlank()) {
+            add("com.github.catvod.spider.$simple")
+            add(simple)
         }
     }
 
@@ -197,5 +267,11 @@ class SpiderService : Service() {
 
     private companion object {
         const val TAG = "BlinkSpider"
+        const val MAX_LOADERS = 4
+        const val INIT_CLASS = "com.github.catvod.spider.Init"
+        const val PROXY_CLASS = "com.github.catvod.spider.Proxy"
+        const val DEFAULT_DEADLINE_MS = 25_000L
+        const val MIN_DEADLINE_MS = 3_000L
+        const val MAX_DEADLINE_MS = 60_000L
     }
 }
