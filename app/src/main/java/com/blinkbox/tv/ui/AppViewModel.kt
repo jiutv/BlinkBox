@@ -27,6 +27,10 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import java.net.ConnectException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 
 data class ResumeTarget(
     val item: MediaItem,
@@ -214,8 +218,9 @@ class AppViewModel(
     }
 
     fun refreshHome() {
-        val site = _ui.value.currentSite
-        if (site == null) {
+        val state = _ui.value
+        val sites = state.sites
+        if (sites.isEmpty()) {
             _ui.update {
                 it.copy(
                     home = UiState.EMPTY_FEED,
@@ -225,20 +230,47 @@ class AppViewModel(
             }
             return
         }
+        val preferred = state.currentSite
+        val ordered = buildList {
+            preferred?.let { add(it) }
+            addAll(sites.filter { it.key != preferred?.key })
+        }
         viewModelScope.launch {
             _ui.update { it.copy(homeLoading = true, homeError = null) }
-            api.home(site)
-                .onSuccess { feed ->
-                    _ui.update { it.copy(home = feed, homeLoading = false) }
+            var lastError: Throwable? = null
+            val attempts = ordered.take(6)
+            for (site in attempts) {
+                val result = withTimeoutOrNull(10_000L) { api.home(site) }
+                if (result == null) {
+                    lastError = SocketTimeoutException("首页请求超时")
+                    continue
                 }
-                .onFailure { error ->
+                if (result.isSuccess) {
+                    val feed = result.getOrThrow()
+                    val switched = preferred != null && site.key != preferred.key
                     _ui.update {
                         it.copy(
+                            home = feed,
                             homeLoading = false,
-                            homeError = error.message ?: "首页加载失败",
+                            homeError = null,
+                            currentSiteKey = site.key,
+                            message = if (switched) {
+                                "当前片源不可用，已切换到「${site.name}」"
+                            } else {
+                                it.message
+                            },
                         )
                     }
+                    return@launch
                 }
+                lastError = result.exceptionOrNull()
+            }
+            _ui.update {
+                it.copy(
+                    homeLoading = false,
+                    homeError = "${friendly(lastError)}，可在顶部切换片源",
+                )
+            }
         }
     }
 
@@ -309,7 +341,7 @@ class AppViewModel(
                     _ui.update {
                         it.copy(
                             detailLoading = false,
-                            detailError = error.message ?: "详情加载失败",
+                            detailError = friendly(error),
                         )
                     }
                     runCatching { health.recordDetail(site.key, false, System.currentTimeMillis() - started) }
@@ -343,7 +375,7 @@ class AppViewModel(
                     _ui.update {
                         it.copy(
                             detailLoading = false,
-                            message = "换源失败：${error.message ?: "未知错误"}",
+                            message = "换源失败：${friendly(error)}",
                         )
                     }
                     runCatching { health.recordDetail(site.key, false, System.currentTimeMillis() - started) }
@@ -400,7 +432,7 @@ class AppViewModel(
                     runCatching { health.recordDetail(site.key, true, System.currentTimeMillis() - started) }
                 }
                 .onFailure { error ->
-                    _ui.update { it.copy(message = "继续播放失败：${error.message ?: "未知错误"}") }
+                    _ui.update { it.copy(message = "继续播放失败：${friendly(error)}") }
                     runCatching { health.recordDetail(site.key, false, System.currentTimeMillis() - started) }
                 }
         }
@@ -413,7 +445,10 @@ class AppViewModel(
     suspend fun loadCategory(typeId: String, page: Int): Result<List<MediaItem>> {
         val site = _ui.value.currentSite
             ?: return Result.failure(IllegalStateException("还没有可用站点"))
-        return api.category(site, typeId, page)
+        return api.category(site, typeId, page).fold(
+            onSuccess = { Result.success(it) },
+            onFailure = { Result.failure(IllegalStateException(friendly(it))) },
+        )
     }
 
     suspend fun resolvePlayback(siteKey: String, episode: Episode): Result<PlaybackSource> {
@@ -485,6 +520,13 @@ class AppViewModel(
     private fun currentSiteFor(item: MediaItem): SiteConfig? =
         _ui.value.sites.firstOrNull { it.key == item.siteKey }
             ?: _ui.value.currentSite?.takeIf { item.siteKey.isBlank() }
+
+    private fun friendly(error: Throwable?): String = when (error) {
+        is UnknownHostException -> "无法解析站点域名，请检查网络"
+        is SocketTimeoutException -> "站点连接超时"
+        is ConnectException -> "站点连接失败"
+        else -> error?.message?.takeIf { it.isNotBlank() } ?: "未知错误"
+    }
 
     class Factory(
         private val repository: AppRepository,

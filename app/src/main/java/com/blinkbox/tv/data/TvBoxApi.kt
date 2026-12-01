@@ -105,10 +105,24 @@ class TvBoxApi(
         )
     }
 
-    suspend fun category(site: SiteConfig, typeId: String, page: Int = 1): Result<List<MediaItem>> = runResult {
-        val raw = get(apiUrl(site, "ac=category&t=$typeId&pg=$page"), site.headers)
+    suspend fun category(site: SiteConfig, typeId: String, page: Int = 1): Result<List<MediaItem>> {
+        val first = runResult { fetchCategory(site, "ac=category&t=$typeId&pg=$page") }
+        val firstList = first.getOrNull()
+        if (!firstList.isNullOrEmpty()) return Result.success(firstList)
+        val second = runResult { fetchCategory(site, "ac=detail&t=$typeId&pg=$page") }
+        val secondList = second.getOrNull()
+        if (!secondList.isNullOrEmpty()) return Result.success(secondList)
+        return when {
+            firstList != null -> Result.success(firstList)
+            secondList != null -> Result.success(secondList)
+            else -> first
+        }
+    }
+
+    private suspend fun fetchCategory(site: SiteConfig, query: String): List<MediaItem> {
+        val raw = get(apiUrl(site, query), site.headers)
         val root = json.parseToJsonElement(raw).jsonObject
-        root.array("list").orEmpty().mapNotNull { it.toItem(site) }
+        return root.array("list").orEmpty().mapNotNull { it.toItem(site) }
     }
 
     suspend fun detail(site: SiteConfig, id: String): Result<MediaDetail> = runResult {

@@ -119,6 +119,11 @@ fun CategoryScreen(
                     !end -> GhostButton(text = "加载更多") {
                         scope.launch { load(page + 1) }
                     }
+                    items.isEmpty() -> Text(
+                        text = "当前分类暂无内容，试试其他分类或切换片源",
+                        color = BlinkMuted,
+                        fontSize = 12.sp,
+                    )
                     else -> Text("已经到底啦", color = BlinkMuted, fontSize = 12.sp)
                 }
             }

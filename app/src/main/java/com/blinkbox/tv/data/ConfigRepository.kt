@@ -7,6 +7,9 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.blinkbox.tv.model.TvBoxConfig
 import kotlinx.coroutines.flow.first
+import java.net.ConnectException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 
 private val Context.configDataStore by preferencesDataStore(name = "blinkbox_config")
 
@@ -61,7 +64,7 @@ class ConfigRepository(
         val etag = prefs[Keys.etag].takeIf { prefs[Keys.sourceUrl] == target }
 
         val fetched = api.fetchConfigRaw(target, etag).getOrElse { error ->
-            return LoadResult.Failure(error.message ?: "网络请求失败", keptLastGood = currentRaw.isNotBlank())
+            return LoadResult.Failure(networkMessage(error), keptLastGood = currentRaw.isNotBlank())
         }
 
         if (fetched.notModified && currentRaw.isNotBlank()) {
@@ -84,7 +87,7 @@ class ConfigRepository(
             val depot = config.depotUrls.first()
             val inner = api.fetchConfigRaw(depot, null).getOrElse { error ->
                 return LoadResult.Failure(
-                    "配置仓库加载失败：${error.message ?: "网络错误"}",
+                    "配置仓库加载失败：${networkMessage(error)}",
                     keptLastGood = currentRaw.isNotBlank(),
                 )
             }
@@ -137,6 +140,13 @@ class ConfigRepository(
             prefs[Keys.fetchedAt] = System.currentTimeMillis()
         }
         return config
+    }
+
+    private fun networkMessage(error: Throwable): String = when (error) {
+        is UnknownHostException -> "无法解析配置域名，请检查网络"
+        is SocketTimeoutException -> "配置请求超时"
+        is ConnectException -> "配置服务器连接失败"
+        else -> readable(error)
     }
 
     private fun readable(error: Throwable): String =
