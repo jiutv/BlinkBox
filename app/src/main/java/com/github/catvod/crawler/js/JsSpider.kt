@@ -69,7 +69,7 @@ class JsSpider : Spider {
     }
 
     fun consoleTail(): String = synchronized(consoleBuffer) {
-        consoleBuffer.takeLast(6).joinToString(" | ")
+        consoleBuffer.drop((consoleBuffer.size - 6).coerceAtLeast(0)).joinToString(" | ")
     }
 
     fun isReady(): Boolean = jsObject != null
