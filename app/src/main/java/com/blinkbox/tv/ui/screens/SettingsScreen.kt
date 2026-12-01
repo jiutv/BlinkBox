@@ -91,43 +91,43 @@ fun SettingsScreen(
         modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(start = 44.dp, end = 44.dp, bottom = 60.dp),
+            .padding(horizontal = 14.dp),
     ) {
         // ── 顶部用户 Banner ──────────────────────────────────────
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(24.dp))
+                .clip(RoundedCornerShape(14.dp))
                 .background(Color.White.copy(alpha = 0.045f))
-                .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(24.dp))
-                .padding(24.dp),
+                .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(14.dp))
+                .padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(20.dp),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Box(
                 Modifier
-                    .size(72.dp)
-                    .clip(RoundedCornerShape(36.dp))
+                    .size(46.dp)
+                    .clip(RoundedCornerShape(23.dp))
                     .background(accent.primary.copy(alpha = 0.22f))
-                    .border(2.dp, accent.primary.copy(alpha = 0.5f), RoundedCornerShape(36.dp)),
+                    .border(1.5.dp, accent.primary.copy(alpha = 0.5f), RoundedCornerShape(23.dp)),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Person,
                     contentDescription = null,
                     tint = accent.primary,
-                    modifier = Modifier.size(40.dp),
+                    modifier = Modifier.size(24.dp),
                 )
             }
             Column(modifier = Modifier.weight(1f)) {
-                Text("我的", color = BlinkText, fontSize = 24.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                Text("我的", color = BlinkText, fontSize = 16.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
                 Text(
-                    text = "BlinkBox · 毛玻璃影视聚合客户端",
+                    text = "BlinkBox · 影视聚合客户端",
                     color = BlinkMuted,
-                    fontSize = 12.sp,
-                    modifier = Modifier.padding(top = 4.dp),
+                    fontSize = 10.sp,
+                    modifier = Modifier.padding(top = 2.dp),
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(14.dp), modifier = Modifier.padding(top = 10.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(18.dp), modifier = Modifier.padding(top = 8.dp)) {
                     MiniStat("收藏", "${state.favorites.size}")
                     MiniStat("历史", "${state.history.size}")
                     MiniStat("站点", "${state.sites.size}")
@@ -135,7 +135,7 @@ fun SettingsScreen(
             }
         }
 
-        Spacer(Modifier.height(22.dp))
+        Spacer(Modifier.height(12.dp))
 
         // ── 接口配置 ──────────────────────────────────────
         SettingCardExpandable(
@@ -188,7 +188,7 @@ fun SettingsScreen(
             }
         }
 
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(8.dp))
 
         // ── 网页沙箱 ──────────────────────────────────────
         SettingCardExpandable(
@@ -211,7 +211,7 @@ fun SettingsScreen(
             }
         }
 
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(8.dp))
 
         // ── 壁纸 ──────────────────────────────────────
         SettingCardExpandable(
@@ -235,11 +235,11 @@ fun SettingsScreen(
             }
         }
 
-        Spacer(Modifier.height(26.dp))
+        Spacer(Modifier.height(16.dp))
 
         // 视觉设置分组标题
         SectionTitle("外观")
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(8.dp))
 
         // ── 主题色 ──────────────────────────────────────
         SettingCardExpandable(
@@ -248,15 +248,15 @@ fun SettingsScreen(
             title = "主题色",
             subtitle = "影响高亮、按钮与氛围光斑",
         ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 AccentPalettes.forEachIndexed { index, palette ->
                     Box(
                         Modifier
-                            .size(44.dp)
+                            .size(34.dp)
                             .clip(RoundedCornerShape(50))
                             .background(palette.gradient())
                             .border(
-                                width = if (index == state.settings.accentIndex) 3.dp else 1.dp,
+                                width = if (index == state.settings.accentIndex) 2.dp else 1.dp,
                                 color = if (index == state.settings.accentIndex) Color.White else Color.White.copy(alpha = 0.2f),
                                 shape = RoundedCornerShape(50),
                             )
@@ -266,7 +266,7 @@ fun SettingsScreen(
             }
         }
 
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(8.dp))
 
         // ── 毛玻璃 ──────────────────────────────────────
         SettingCardExpandable(
@@ -289,7 +289,7 @@ fun SettingsScreen(
             }
         }
 
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(8.dp))
 
         // ── 动态氛围 ──────────────────────────────────────
         SettingCardExpandable(
@@ -304,11 +304,11 @@ fun SettingsScreen(
             }
         }
 
-        Spacer(Modifier.height(26.dp))
+        Spacer(Modifier.height(16.dp))
 
         // 数据分组标题
         SectionTitle("数据")
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(8.dp))
 
         // ── 备份 ──────────────────────────────────────
         SettingCardExpandable(
@@ -327,7 +327,7 @@ fun SettingsScreen(
             }
         }
 
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(8.dp))
 
         // ── 诊断 ──────────────────────────────────────
         SettingCardExpandable(
@@ -360,11 +360,12 @@ fun SettingsScreen(
             }
         }
 
-        Spacer(Modifier.height(26.dp))
+        Spacer(Modifier.height(18.dp))
         Text(
-            text = "BlinkBox v1.1.7  ·  收藏 ${state.favorites.size} 部  ·  历史 ${state.history.size} 条  ·  可用站点 ${state.sites.size}",
+            text = "BlinkBox  ·  收藏 ${state.favorites.size} 部  ·  历史 ${state.history.size} 条  ·  可用站点 ${state.sites.size}",
             color = BlinkMuted,
-            fontSize = 11.sp,
+            fontSize = 10.sp,
+            modifier = Modifier.padding(bottom = 16.dp),
         )
     }
 }
@@ -373,8 +374,8 @@ fun SettingsScreen(
 @Composable
 private fun MiniStat(label: String, value: String) {
     Column(horizontalAlignment = Alignment.Start) {
-        Text(value, color = BlinkText, fontSize = 16.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
-        Text(label, color = BlinkMuted, fontSize = 10.sp)
+        Text(value, color = BlinkText, fontSize = 14.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+        Text(label, color = BlinkMuted, fontSize = 9.sp)
     }
 }
 
@@ -384,7 +385,7 @@ private fun SectionTitle(text: String) {
     Text(text, color = BlinkMuted, fontSize = 11.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium)
 }
 
-// ── 带图标的可展开卡片（聚焦高亮 + 右箭头） ──────────────────────────────────────
+// ── 带图标的可展开卡片 ──────────────────────────────────────
 @Composable
 private fun SettingCardExpandable(
     icon: ImageVector,
@@ -394,33 +395,25 @@ private fun SettingCardExpandable(
     content: @Composable () -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
-    val accent = LocalAccent.current
 
     Column(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
-            .background(
-                if (false) accent.primary.copy(alpha = 0.08f)
-                else Color.White.copy(alpha = 0.04f),
-            )
-            .border(
-                1.dp,
-                if (false) accent.primary.copy(alpha = 0.5f) else Color.White.copy(alpha = 0.08f),
-                RoundedCornerShape(20.dp),
-            )
+            .clip(RoundedCornerShape(14.dp))
+            .background(Color.White.copy(alpha = 0.04f))
+            .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(14.dp))
             .clickable { expanded = !expanded }
-            .padding(horizontal = 20.dp, vertical = 16.dp),
+            .padding(horizontal = 12.dp, vertical = 10.dp),
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             // 彩色图标块
             Box(
                 Modifier
-                    .size(44.dp)
-                    .clip(RoundedCornerShape(14.dp))
+                    .size(34.dp)
+                    .clip(RoundedCornerShape(10.dp))
                     .background(iconTint.copy(alpha = 0.18f)),
                 contentAlignment = Alignment.Center,
             ) {
@@ -428,30 +421,27 @@ private fun SettingCardExpandable(
                     imageVector = icon,
                     contentDescription = null,
                     tint = iconTint,
-                    modifier = Modifier.size(24.dp),
+                    modifier = Modifier.size(19.dp),
                 )
             }
 
             // 标题 + 副标题
             Column(modifier = Modifier.weight(1f)) {
-                Text(title, color = BlinkText, fontSize = 15.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
+                Text(title, color = BlinkText, fontSize = 14.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
                 Text(subtitle, color = BlinkMuted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
 
-            // 右箭头（展开时旋转）
             Icon(
                 imageVector = Icons.Rounded.ArrowForwardIos,
                 contentDescription = if (expanded) "收起" else "展开",
-                tint = if (false) accent.primary.copy(alpha = 0.8f) else BlinkMuted,
-                modifier = Modifier
-                    .size(14.dp)
-                    .let { if (expanded) it.clip(RoundedCornerShape(0)) else it },
+                tint = BlinkMuted,
+                modifier = Modifier.size(11.dp),
             )
         }
 
         // 展开内容
         if (expanded) {
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(12.dp))
             content()
         }
     }
@@ -464,27 +454,23 @@ private fun InputRow(value: String, placeholder: String, onChange: (String) -> U
     Box(
         Modifier
             .fillMaxWidth()
-            .height(46.dp)
-            .clip(RoundedCornerShape(23.dp))
+            .height(40.dp)
+            .clip(RoundedCornerShape(20.dp))
             .background(Color.Black.copy(alpha = 0.35f))
-            .border(
-                1.dp,
-                if (false) accent.primary else Color.White.copy(alpha = 0.12f),
-                RoundedCornerShape(23.dp),
-            )
-            .padding(horizontal = 18.dp),
+            .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(20.dp))
+            .padding(horizontal = 14.dp),
         contentAlignment = Alignment.CenterStart,
     ) {
         BasicTextField(
             value = value,
             onValueChange = onChange,
             singleLine = true,
-            textStyle = TextStyle(color = BlinkText, fontSize = 13.sp),
+            textStyle = TextStyle(color = BlinkText, fontSize = 12.sp),
             cursorBrush = SolidColor(accent.primary),
             modifier = Modifier.fillMaxWidth(),
         )
         if (value.isBlank()) {
-            Text(placeholder, color = BlinkMuted.copy(alpha = 0.7f), fontSize = 13.sp)
+            Text(placeholder, color = BlinkMuted.copy(alpha = 0.7f), fontSize = 12.sp)
         }
     }
 }
@@ -495,23 +481,19 @@ private fun ChoiceChip(text: String, selected: Boolean, onClick: () -> Unit) {
     val accent = LocalAccent.current
     Box(
         Modifier
-            .clip(RoundedCornerShape(18.dp))
+            .clip(RoundedCornerShape(14.dp))
             .background(
-                when {
-                    false -> Color.White.copy(alpha = 0.18f)
-                    selected -> accent.primary.copy(alpha = 0.22f)
-                    else -> Color.White.copy(alpha = 0.05f)
-                },
+                if (selected) accent.primary.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.05f),
             )
             .border(
                 1.dp,
-                if (selected || false) accent.primary else Color.White.copy(alpha = 0.1f),
-                RoundedCornerShape(18.dp),
+                if (selected) accent.primary else Color.White.copy(alpha = 0.1f),
+                RoundedCornerShape(14.dp),
             )
             .clickable(onClick = onClick)
-            .padding(horizontal = 18.dp, vertical = 9.dp),
+            .padding(horizontal = 14.dp, vertical = 7.dp),
     ) {
-        Text(text, color = if (selected || false) accent.primary else BlinkMuted, fontSize = 12.sp)
+        Text(text, color = if (selected) accent.primary else BlinkMuted, fontSize = 12.sp)
     }
 }
 

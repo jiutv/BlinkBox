@@ -194,8 +194,8 @@ fun BottomBar(
         modifier = modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .height(62.dp)
-            .background(Color(0xE6100D0A)),
+            .height(54.dp)
+            .background(Color(0xF2100D0A)),
         horizontalArrangement = Arrangement.SpaceEvenly,
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -234,13 +234,13 @@ private fun BottomNavItem(
             imageVector = icon,
             contentDescription = label,
             tint = tint,
-            modifier = Modifier.size(22.dp),
+            modifier = Modifier.size(21.dp),
         )
-        Spacer(Modifier.height(3.dp))
+        Spacer(Modifier.height(2.dp))
         Text(
             text = label,
             color = tint,
-            fontSize = 11.sp,
+            fontSize = 10.sp,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
         )
     }
