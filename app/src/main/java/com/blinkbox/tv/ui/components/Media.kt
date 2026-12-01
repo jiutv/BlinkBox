@@ -87,7 +87,6 @@ fun PosterArt(seed: Int, modifier: Modifier = Modifier, label: String = "") {
 }
 
 /** 手机版 MediaCard — 自适应宽度（调用者传 fillMaxWidth() 即可），2:3 海报。 */
-@Composable
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun MediaCard(
