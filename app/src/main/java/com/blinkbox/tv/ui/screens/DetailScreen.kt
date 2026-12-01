@@ -90,6 +90,7 @@ fun DetailScreen(
     val item = detail.item
     val groups = detail.playGroups.ifEmpty { listOf("默认线路") }
     var groupIndex by remember(detail) { mutableIntStateOf(0) }
+    var posterFailed by remember(item.poster) { mutableStateOf(false) }
     val selectedGroup = groups.getOrElse(groupIndex) { groups.first() }
     val groupEpisodes = detail.episodes.filter { it.group == selectedGroup }.ifEmpty { detail.episodes }
 
@@ -107,7 +108,7 @@ fun DetailScreen(
                     .clip(RoundedCornerShape(20.dp))
                     .background(Color(0xFF0F1626)),
             ) {
-                if (item.poster.isNullOrBlank()) {
+                if (item.poster.isNullOrBlank() || posterFailed) {
                     PosterArt(item.artSeed, Modifier.fillMaxSize(), item.name)
                 } else {
                     AsyncImage(
@@ -115,6 +116,7 @@ fun DetailScreen(
                         contentDescription = item.name,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize(),
+                        onError = { posterFailed = true },
                     )
                 }
                 Box(

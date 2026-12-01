@@ -186,13 +186,43 @@ class SpiderRepository(
             name = name,
             siteKey = site.key,
             siteName = site.name,
-            poster = obj.str("vod_pic", "pic", "vodPic"),
+            poster = obj.str(
+                "vod_pic", "pic", "vodPic",
+                "vod_pic_url", "vodPicUrl",
+                "vod_image", "vodImg",
+                "vod_pic_thumb", "vodPicThumb",
+                "vod_pic_m", "vodPicM",
+            )?.normalizeImage(),
             remarks = obj.str("vod_remarks", "remarks"),
             year = obj.str("vod_year", "year"),
             area = obj.str("vod_area", "area"),
             typeName = obj.str("type_name", "typeName"),
             score = obj.str("vod_score", "score"),
             artSeed = (name.hashCode() and 0x7fffffff) % 97,
+        )
+    }
+
+    /** 图片 URL 规范化：过滤 null、空串、占位、data: 非图片 MIME、不以 http/file 开头的相对路径。 */
+    private fun String.normalizeImage(): String? {
+        val raw = trim()
+        if (raw.isBlank()) return null
+        val lowered = raw.lowercase()
+        if (lowered in INVALID_PIC_PLACEHOLDERS) return null
+        if (lowered.startsWith("data:")) {
+            if (lowered.startsWith("data:image/")) return raw
+            return null
+        }
+        if (!lowered.startsWith("http://") && !lowered.startsWith("https://") && !lowered.startsWith("file://")) {
+            // 相对路径 — 暂时不拼 origin，留空让 UI 显示 PosterArt
+            return null
+        }
+        return raw
+    }
+
+    private companion object {
+        val INVALID_PIC_PLACEHOLDERS = setOf(
+            "null", "none", "无", "暂无", "/", "http://", "https://",
+            "http://null", "https://null",
         )
     }
 

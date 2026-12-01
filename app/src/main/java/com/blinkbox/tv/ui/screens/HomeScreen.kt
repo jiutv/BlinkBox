@@ -242,6 +242,7 @@ private fun HeroBanner(
     onOpenLive: () -> Unit,
 ) {
     val accent = LocalAccent.current
+    var bannerFailed by remember(item?.poster) { mutableStateOf(false) }
     Box(
         Modifier
             .fillMaxWidth()
@@ -250,7 +251,7 @@ private fun HeroBanner(
             .clickable(enabled = item != null) { item?.let(onOpenDetail) },
     ) {
         if (item != null) {
-            if (item.poster.isNullOrBlank()) {
+            if (item.poster.isNullOrBlank() || bannerFailed) {
                 PosterArt(item.artSeed, Modifier.fillMaxSize(), item.name)
             } else {
                 AsyncImage(
@@ -258,6 +259,8 @@ private fun HeroBanner(
                     contentDescription = item.name,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),
+                    onSuccess = { bannerFailed = false },
+                    onError = { bannerFailed = true },
                 )
             }
         }
@@ -314,7 +317,7 @@ private fun HeroBanner(
             Spacer(Modifier.height(18.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 HeroButton(
-                    text = if (loading) "加载中…" else "立即播放",
+                    text = if (loading) "加载中…" else "查看详情",
                     filled = true,
                     onClick = { item?.let(onOpenDetail) },
                 )
@@ -425,6 +428,7 @@ fun FocusText(text: String, onClick: () -> Unit) {
 @Composable
 private fun ContinueCard(entry: HistoryEntry, onClick: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
+    var posterFailed by remember(entry.poster) { mutableStateOf(false) }
     val accent = LocalAccent.current
     Column(
         Modifier
@@ -441,12 +445,13 @@ private fun ContinueCard(entry: HistoryEntry, onClick: () -> Unit) {
                 .height(100.dp)
                 .clip(RoundedCornerShape(10.dp)),
         ) {
-            if (!entry.poster.isNullOrBlank()) {
+            if (!entry.poster.isNullOrBlank() && !posterFailed) {
                 AsyncImage(
                     model = entry.poster,
                     contentDescription = entry.name,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),
+                    onError = { posterFailed = true },
                 )
             } else {
                 PosterArt(seed = entry.artSeed, label = entry.name, modifier = Modifier.fillMaxSize())

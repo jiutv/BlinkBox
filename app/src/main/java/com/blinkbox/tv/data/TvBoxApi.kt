@@ -305,7 +305,13 @@ class TvBoxApi(
             name = name,
             siteKey = site.key,
             siteName = site.name,
-            poster = obj.str("vod_pic", "pic", "vodPic"),
+            poster = obj.str(
+                "vod_pic", "pic", "vodPic",
+                "vod_pic_url", "vodPicUrl",
+                "vod_image", "vodImg",
+                "vod_pic_thumb", "vodPicThumb",
+                "vod_pic_m", "vodPicM",
+            )?.normalizeImage(),
             remarks = obj.str("vod_remarks", "remarks"),
             year = obj.str("vod_year", "year"),
             area = obj.str("vod_area", "area"),
@@ -314,6 +320,26 @@ class TvBoxApi(
             artSeed = (name.hashCode() and 0x7fffffff) % 97,
         )
     }
+
+    private fun String.normalizeImage(): String? {
+        val raw = trim()
+        if (raw.isBlank()) return null
+        val lowered = raw.lowercase()
+        if (lowered in INVALID_PIC_PLACEHOLDERS) return null
+        if (lowered.startsWith("data:")) {
+            if (lowered.startsWith("data:image/")) return raw
+            return null
+        }
+        if (!lowered.startsWith("http://") && !lowered.startsWith("https://") && !lowered.startsWith("file://")) {
+            return null
+        }
+        return raw
+    }
+
+    private val INVALID_PIC_PLACEHOLDERS = setOf(
+        "null", "none", "无", "暂无", "/", "http://", "https://",
+        "http://null", "https://null",
+    )
 
     private companion object {
         const val USER_AGENT = "BlinkBox/1.1 (Android TV)"
