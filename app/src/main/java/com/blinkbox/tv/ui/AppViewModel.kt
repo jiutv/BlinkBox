@@ -260,8 +260,11 @@ class AppViewModel(
         viewModelScope.launch {
             _ui.update { it.copy(homeLoading = true, homeError = null) }
             val healthMap = runCatching { health.snapshot() }.getOrDefault(emptyMap())
+            val now = System.currentTimeMillis()
+            val cooling = healthMap.filterValues { it.isCoolingDown(now) }.keys
             val ranked = sites.sortedByDescending { healthMap[it.key]?.score ?: 0.0 }
-            val ordered = (listOfNotNull(preferred) + ranked)
+            val ready = ranked.filterNot { it.key in cooling }
+            val ordered = (listOfNotNull(preferred?.takeIf { it.key !in cooling }) + ready + ranked)
                 .distinctBy { it.key }
                 .take(6)
             var lastError: Throwable? = null
