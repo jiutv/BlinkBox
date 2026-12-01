@@ -50,8 +50,8 @@ class SpiderClient(private val context: Context) {
     /** 无需加载 JAR/JS 的进程内工具调用（如把 m3u8 内容存入代理服务）。 */
     suspend fun callUtility(
         action: String,
-        configure: Bundle.() -> Unit = {},
         timeoutMs: Long = UTILITY_TIMEOUT_MS,
+        configure: Bundle.() -> Unit = {},
     ): Result<String> = call(
         jarPath = "",
         sha256 = "",
