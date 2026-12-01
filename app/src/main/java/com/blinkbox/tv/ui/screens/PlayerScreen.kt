@@ -7,15 +7,14 @@ import android.content.ContextWrapper
 import android.os.Build
 import android.util.Rational
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -45,8 +44,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -70,6 +67,7 @@ import com.blinkbox.tv.ui.theme.BlinkMuted
 import com.blinkbox.tv.ui.theme.BlinkText
 import com.blinkbox.tv.ui.theme.LocalAccent
 import com.blinkbox.tv.ui.components.PosterArt
+import coil.compose.AsyncImage
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -119,7 +117,6 @@ fun PlayerScreen(
         ?.filter { it.type == C.TRACK_TYPE_AUDIO && it.isSupported }
         .orEmpty()
 
-    // 切换线路 → 跳到该线路第一集
     fun jumpToGroup(gIdx: Int) {
         groupIndex = gIdx
         val targetGroup = groups.getOrNull(gIdx) ?: return
@@ -177,7 +174,6 @@ fun PlayerScreen(
         errorReported = false
         playEpisode(episode, pendingStartMs)
         pendingStartMs = 0L
-        // 同步 groupIndex
         val gIdx = groups.indexOfFirst { it == episode.group }
         if (gIdx >= 0) groupIndex = gIdx
     }
@@ -245,11 +241,11 @@ fun PlayerScreen(
     val accent = LocalAccent.current
 
     Column(Modifier.fillMaxSize().background(Color(0xFF06070D))) {
-        // ── 顶部播放器区域 ──────────────────────────────────
+        // ── 顶部：播放器 16:9 ──────────────────────────────────
         Box(
             Modifier
                 .fillMaxWidth()
-                .height(360.dp),
+                .aspectRatio(16f / 9f),
         ) {
             AndroidView(
                 factory = { ctx ->
@@ -263,228 +259,141 @@ fun PlayerScreen(
                 modifier = Modifier.fillMaxSize(),
             )
 
-            // 左上返回
+            // 左上返回 + 标题
             Row(
                 Modifier
                     .align(Alignment.TopStart)
-                    .padding(start = 24.dp, top = 20.dp),
+                    .padding(start = 12.dp, top = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 BackIconButton(onBack)
-                Spacer(Modifier.width(14.dp))
-                Column {
-                    Text(
-                        text = item.name,
-                        color = BlinkText,
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    Text(
-                        text = currentEpisode?.name.orEmpty() + if (isLive) "" else "  ·  " + item.siteName,
-                        color = BlinkMuted,
-                        fontSize = 12.sp,
-                    )
-                }
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = item.name,
+                    color = Color.White,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                )
             }
 
-            // 左下状态提示
+            // 左下状态
             Text(
                 text = when {
-                    resolving -> "正在解析播放地址…"
+                    resolving -> "解析中…"
                     error != null -> error.orEmpty()
                     else -> ""
                 },
-                color = if (error == null) Color(0x99FFFFFF) else Color(0xFFFF8A8A),
-                fontSize = 12.sp,
+                color = if (error == null) Color(0xBBFFFFFF) else Color(0xFFFF8A8A),
+                fontSize = 11.sp,
                 modifier = Modifier
                     .align(Alignment.BottomStart)
-                    .padding(start = 24.dp, bottom = 18.dp),
+                    .padding(start = 12.dp, bottom = 24.dp),
             )
-
-            // 右下控制按钮（玻璃态浮层）
-            Row(
-                Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(end = 24.dp, bottom = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                ControlPillText(
-                    text = "${speed}x",
-                    onClick = {
-                        speed = when (speed) {
-                            1f -> 1.25f
-                            1.25f -> 1.5f
-                            1.5f -> 2f
-                            else -> 1f
-                        }
-                        applySpeed()
-                    },
-                )
-                if (!isLive) {
-                    ControlPillText(
-                        text = if (subtitles) "字幕" else "字幕×",
-                        onClick = {
-                            subtitles = !subtitles
-                            player.trackSelectionParameters = player.trackSelectionParameters
-                                .buildUpon()
-                                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, !subtitles)
-                                .build()
-                        },
-                    )
-                }
-                if (audioGroups.size > 1) {
-                    ControlPillText(
-                        text = "音轨 ${audioIndex + 1}",
-                        onClick = { cycleAudio() },
-                    )
-                }
-                if (!isLive) {
-                    ControlPillText(
-                        text = if (autoNext) "连播" else "连播×",
-                        onClick = { autoNext = !autoNext },
-                    )
-                }
-                ControlPillText(
-                    text = "画中画",
-                    onClick = { context.findActivity()?.enterPipSafely() },
-                )
-                ControlPillText(
-                    text = "重试",
-                    onClick = {
-                        currentEpisode?.let { playEpisode(it, player.currentPosition.coerceAtLeast(0L)) }
-                    },
-                )
-                ControlPillText(text = "换源", onClick = onFindSources)
-            }
         }
 
-        // ── 下方：详情 + 剧集 ──────────────────────────────────
+        // ── 下方：详情 + 剧集（可滚动） ──────────────────────────────────
         Column(
             Modifier
                 .fillMaxWidth()
                 .fillMaxHeight()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 28.dp, vertical = 20.dp),
+                .padding(horizontal = 14.dp, vertical = 12.dp),
         ) {
-            // 详情卡片（海报 + 信息）
+            // 详情行
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(20.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.Top,
             ) {
-                // 海报
                 Box(
                     Modifier
-                        .width(130.dp)
-                        .height(190.dp)
-                        .clip(RoundedCornerShape(12.dp))
+                        .width(90.dp)
+                        .height(130.dp)
+                        .clip(RoundedCornerShape(8.dp))
                         .background(Color.White.copy(alpha = 0.06f)),
                 ) {
-                    PosterArt(
-                        seed = item.artSeed,
-                        label = item.name,
-                        modifier = Modifier.fillMaxSize(),
-                    )
+                    if (!item.poster.isNullOrBlank()) {
+                        var failed by remember { mutableStateOf(false) }
+                        if (failed) {
+                            PosterArt(item.artSeed, item.name, Modifier.fillMaxSize())
+                        } else {
+                            AsyncImage(
+                                model = item.poster,
+                                contentDescription = item.name,
+                                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize(),
+                                onError = { failed = true },
+                            )
+                        }
+                    } else {
+                        PosterArt(item.artSeed, item.name, Modifier.fillMaxSize())
+                    }
                 }
 
-                // 信息
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = item.name,
                         color = BlinkText,
-                        fontSize = 22.sp,
+                        fontSize = 17.sp,
                         fontWeight = FontWeight.Bold,
                     )
-                    Spacer(Modifier.height(6.dp))
-
+                    Spacer(Modifier.height(4.dp))
                     val meta = buildList {
                         item.typeName?.takeIf { it.isNotBlank() }?.let { add(it) }
                         item.year?.takeIf { it.isNotBlank() }?.let { add(it) }
                         item.area?.takeIf { it.isNotBlank() }?.let { add(it) }
-                        detail?.director?.takeIf { it.isNotBlank() }?.let { add("导演: $it") }
-                        detail?.actors?.takeIf { it.isNotBlank() }?.let { add("主演: $it") }
                         add(item.siteName)
-                    }.joinToString("  ·  ")
+                    }.joinToString(" · ")
                     if (meta.isNotBlank()) {
-                        Text(
-                            text = meta,
-                            color = BlinkMuted,
-                            fontSize = 12.sp,
-                            lineHeight = 18.sp,
-                        )
-                        Spacer(Modifier.height(8.dp))
+                        Text(text = meta, color = BlinkMuted, fontSize = 11.sp)
+                        Spacer(Modifier.height(6.dp))
                     }
-
                     detail?.content?.takeIf { it.isNotBlank() }?.let { content ->
                         Text(
                             text = content,
                             color = BlinkMuted,
                             fontSize = 12.sp,
-                            lineHeight = 18.sp,
-                            maxLines = 3,
+                            lineHeight = 16.sp,
+                            maxLines = 2,
                         )
-                        Spacer(Modifier.height(10.dp))
+                        Spacer(Modifier.height(8.dp))
                     }
-
-                    // 操作按钮
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         ActionChip(
                             text = if (isFavorite) "★ 已收藏" else "☆ 收藏",
                             onClick = onToggleFavorite,
                         )
-                        if (!isLive) {
-                            ActionChip(
-                                text = if (sourceCandidates.isNotEmpty()) "换源 (${sourceCandidates.size})" else "找可看源",
-                                onClick = onFindSources,
-                            )
-                        }
+                        ActionChip(
+                            text = if (!isLive && sourceCandidates.isNotEmpty()) "换源(${sourceCandidates.size})" else "找源",
+                            onClick = onFindSources,
+                        )
                     }
                 }
             }
 
-            // 换源候选列表
+            // 换源候选
             if (sourceSearching || sourceCandidates.isNotEmpty()) {
-                Spacer(Modifier.height(18.dp))
+                Spacer(Modifier.height(16.dp))
                 Text(
-                    text = if (sourceSearching) "正在搜索其他源…" else "换源",
+                    text = if (sourceSearching) "搜索源中…" else "可换源",
                     color = BlinkText,
-                    fontSize = 16.sp,
+                    fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold,
                 )
-                Spacer(Modifier.height(10.dp))
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Spacer(Modifier.height(6.dp))
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     itemsIndexed(sourceCandidates, key = { _, c -> "${c.siteKey}-${c.id}" }) { _, cand ->
-                        var focused by remember { mutableStateOf(false) }
-                        val accent = LocalAccent.current
                         Box(
                             Modifier
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(
-                                    if (focused) accent.primary.copy(alpha = 0.2f)
-                                    else Color.White.copy(alpha = 0.05f),
-                                )
-                                .border(
-                                    1.dp,
-                                    if (focused) accent.primary.copy(alpha = 0.7f) else Color.White.copy(alpha = 0.1f),
-                                    RoundedCornerShape(14.dp),
-                                )
-                                .onFocusChanged { focused = it.isFocused }
-                                .focusable()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Color.White.copy(alpha = 0.06f))
                                 .clickable { onSwitchSource(cand) }
-                                .padding(horizontal = 16.dp, vertical = 10.dp),
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
                         ) {
                             Column {
-                                Text(
-                                    text = cand.name,
-                                    color = BlinkText,
-                                    fontSize = 13.sp,
-                                    maxLines = 1,
-                                )
-                                Text(
-                                    text = cand.siteName,
-                                    color = BlinkMuted,
-                                    fontSize = 11.sp,
-                                )
+                                Text(text = cand.name, color = BlinkText, fontSize = 12.sp, maxLines = 1)
+                                Text(text = cand.siteName, color = BlinkMuted, fontSize = 10.sp)
                             }
                         }
                     }
@@ -492,78 +401,100 @@ fun PlayerScreen(
             }
 
             // ── 播放列表 ──────────────────────────────────
-            Spacer(Modifier.height(22.dp))
-            Text(
-                text = "播放列表  ·  共 ${episodes.size} 集${if (groups.size > 1) "  ·  ${groups.size} 条线路" else ""}",
-                color = BlinkText,
-                fontSize = 16.sp,
-                fontWeight = FontWeight.SemiBold,
-            )
+            Spacer(Modifier.height(18.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "播放列表  ·  共 ${episodes.size} 集${if (groups.size > 1) "  ·  ${groups.size} 线路" else ""}",
+                    color = BlinkText,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+            Spacer(Modifier.height(10.dp))
+
+            // 快速控制按钮行
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                QuickCtrlBtn(text = "${speed}x") {
+                    speed = when (speed) { 1f -> 1.25f; 1.25f -> 1.5f; 1.5f -> 2f; else -> 1f }
+                    applySpeed()
+                }
+                if (!isLive) QuickCtrlBtn(text = if (autoNext) "连播" else "连播×") { autoNext = !autoNext }
+                QuickCtrlBtn(text = "画中画") { context.findActivity()?.enterPipSafely() }
+                QuickCtrlBtn(text = "重试") {
+                    currentEpisode?.let { playEpisode(it, player.currentPosition.coerceAtLeast(0L)) }
+                }
+            }
             Spacer(Modifier.height(12.dp))
 
-            // 线路切换行
+            // 线路切换
             if (groups.size > 1) {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     itemsIndexed(groups) { gIdx, name ->
-                        var focused by remember { mutableStateOf(false) }
+                        val selected = gIdx == groupIndex
                         Box(
                             Modifier
-                                .clip(RoundedCornerShape(18.dp))
+                                .clip(RoundedCornerShape(14.dp))
                                 .background(
-                                    when {
-                                        focused -> Color.White.copy(alpha = 0.18f)
-                                        gIdx == groupIndex -> accent.primary.copy(alpha = 0.22f)
-                                        else -> Color.White.copy(alpha = 0.06f)
-                                    },
+                                    if (selected) accent.primary.copy(alpha = 0.25f) else Color.White.copy(alpha = 0.06f),
                                 )
-                                .border(
-                                    1.dp,
-                                    if (gIdx == groupIndex || focused) accent.primary.copy(alpha = 0.7f) else Color.White.copy(alpha = 0.1f),
-                                    RoundedCornerShape(18.dp),
-                                )
-                                .onFocusChanged { focused = it.isFocused }
-                                .focusable()
                                 .clickable { jumpToGroup(gIdx) }
-                                .padding(horizontal = 16.dp, vertical = 8.dp),
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
                         ) {
                             Text(
                                 text = name,
-                                color = if (gIdx == groupIndex || focused) accent.primary else BlinkMuted,
+                                color = if (selected) accent.primary else BlinkMuted,
                                 fontSize = 12.sp,
                             )
                         }
                     }
                 }
-                Spacer(Modifier.height(14.dp))
+                Spacer(Modifier.height(12.dp))
             }
 
-            // 剧集列表（横向滚动，每组独立一段）
-            groups.forEach { group ->
-                val groupEpisodes = episodes.filter { it.group == group }
-                if (groupEpisodes.isEmpty()) return@forEach
-
-                if (groups.size > 1) {
-                    Text(
-                        text = group,
-                        color = BlinkMuted,
-                        fontSize = 12.sp,
-                        modifier = Modifier.padding(bottom = 8.dp),
-                    )
-                }
-
-                LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    contentPadding = PaddingValues(bottom = 14.dp),
+            // 剧集（3 列网格）
+            val rows = (episodes.size + 2) / 3
+            repeat(rows) { rowIdx ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    itemsIndexed(groupEpisodes, key = { _, ep -> ep.url + ep.name }) { _, ep ->
-                        val epIndex = episodes.indexOfFirst { it.url == ep.url && it.name == ep.name }
-                        EpisodeChip(
-                            name = ep.name,
-                            selected = epIndex == index,
-                            onClick = { index = epIndex },
-                        )
+                    repeat(3) { colIdx ->
+                        val idx = rowIdx * 3 + colIdx
+                        if (idx < episodes.size) {
+                            val ep = episodes[idx]
+                            val selected = idx == index
+                            Box(
+                                Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(
+                                        if (selected) accent.primary.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.05f),
+                                    )
+                                    .clickable { index = idx }
+                                    .padding(vertical = 10.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = ep.name,
+                                    color = if (selected) accent.primary else BlinkText,
+                                    fontSize = 12.sp,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                    maxLines = 1,
+                                )
+                            }
+                        } else {
+                            Spacer(Modifier.weight(1f))
+                        }
                     }
                 }
+                Spacer(Modifier.height(8.dp))
             }
         }
     }
@@ -571,119 +502,48 @@ fun PlayerScreen(
 
 @Composable
 private fun BackIconButton(onBack: () -> Unit) {
-    var focused by remember { mutableStateOf(false) }
-    val accent = LocalAccent.current
     Box(
         Modifier
-            .size(40.dp)
-            .clip(RoundedCornerShape(20.dp))
-            .background(if (focused) accent.primary.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.08f))
-            .border(1.dp, if (focused) accent.primary.copy(alpha = 0.6f) else Color.White.copy(alpha = 0.14f), RoundedCornerShape(20.dp))
-            .onFocusChanged { focused = it.isFocused }
-            .focusable()
+            .size(36.dp)
+            .clip(RoundedCornerShape(18.dp))
+            .background(Color.White.copy(alpha = 0.12f))
             .clickable(onClick = onBack),
         contentAlignment = Alignment.Center,
     ) {
         Icon(
             imageVector = Icons.Rounded.ArrowBackIosNew,
             contentDescription = "返回",
-            tint = if (focused) accent.primary else Color.White.copy(alpha = 0.9f),
-            modifier = Modifier.size(18.dp),
+            tint = Color.White,
+            modifier = Modifier.size(16.dp),
         )
     }
 }
 
 @Composable
-private fun ControlPillText(text: String, onClick: () -> Unit) {
-    var focused by remember { mutableStateOf(false) }
+private fun QuickCtrlBtn(text: String, onClick: () -> Unit) {
     val accent = LocalAccent.current
     Box(
         Modifier
-            .clip(RoundedCornerShape(16.dp))
-            .background(if (focused) accent.primary.copy(alpha = 0.28f) else Color(0x33000000))
-            .border(
-                1.dp,
-                if (focused) accent.primary.copy(alpha = 0.8f) else Color.White.copy(alpha = 0.18f),
-                RoundedCornerShape(16.dp),
-            )
-            .onFocusChanged { focused = it.isFocused }
-            .focusable()
+            .clip(RoundedCornerShape(10.dp))
+            .background(Color.White.copy(alpha = 0.08f))
             .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 8.dp),
+            .padding(horizontal = 12.dp, vertical = 6.dp),
     ) {
-        Text(
-            text = text,
-            color = if (focused) accent.primary else BlinkText,
-            fontSize = 12.sp,
-        )
-    }
-}
-
-@Composable
-private fun EpisodeChip(name: String, selected: Boolean, onClick: () -> Unit) {
-    var focused by remember { mutableStateOf(false) }
-    val accent = LocalAccent.current
-    Box(
-        Modifier
-            .clip(RoundedCornerShape(12.dp))
-            .background(
-                when {
-                    selected -> accent.primary.copy(alpha = 0.28f)
-                    focused -> accent.primary.copy(alpha = 0.16f)
-                    else -> Color.White.copy(alpha = 0.05f)
-                },
-            )
-            .border(
-                1.dp,
-                when {
-                    selected -> accent.primary.copy(alpha = 0.9f)
-                    focused -> accent.primary.copy(alpha = 0.7f)
-                    else -> Color.White.copy(alpha = 0.1f)
-                },
-                RoundedCornerShape(12.dp),
-            )
-            .onFocusChanged { focused = it.isFocused }
-            .focusable()
-            .clickable(onClick = onClick)
-            .padding(horizontal = 18.dp, vertical = 10.dp),
-    ) {
-        Text(
-            text = name,
-            color = when {
-                selected -> accent.primary
-                focused -> accent.primary
-                else -> BlinkText
-            },
-            fontSize = 13.sp,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-        )
+        Text(text = text, color = BlinkText, fontSize = 12.sp)
     }
 }
 
 @Composable
 private fun ActionChip(text: String, onClick: () -> Unit) {
-    var focused by remember { mutableStateOf(false) }
     val accent = LocalAccent.current
     Box(
         Modifier
-            .clip(RoundedCornerShape(14.dp))
-            .background(if (focused) accent.primary.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.06f))
-            .border(
-                1.dp,
-                if (focused) accent.primary.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.12f),
-                RoundedCornerShape(14.dp),
-            )
-            .onFocusChanged { focused = it.isFocused }
-            .focusable()
+            .clip(RoundedCornerShape(10.dp))
+            .background(accent.primary.copy(alpha = 0.18f))
             .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 7.dp),
+            .padding(horizontal = 12.dp, vertical = 6.dp),
     ) {
-        Text(
-            text = text,
-            color = if (focused) accent.primary else BlinkText,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Medium,
-        )
+        Text(text = text, color = accent.primary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
     }
 }
 
