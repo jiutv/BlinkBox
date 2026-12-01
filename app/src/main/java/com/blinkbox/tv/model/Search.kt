@@ -89,14 +89,12 @@ data class SiteHealth(
     fun isCoolingDown(now: Long): Boolean =
         (consecutivePlayFailures >= 3 || consecutiveHomeFailures >= 3) &&
             lastFailureAt > 0L &&
-            now - lastFailureAt < COOLDOWN_MS
+            now - lastFailureAt < SITE_HEALTH_COOLDOWN_MS
 
     private fun ratio(ok: Int, fail: Int): Double {
         val all = ok + fail
         return if (all <= 0) 0.5 else ok.toDouble() / all
     }
-
-    private companion object {
-        const val COOLDOWN_MS = 30 * 60 * 1000L
-    }
 }
+
+private const val SITE_HEALTH_COOLDOWN_MS = 30 * 60 * 1000L
