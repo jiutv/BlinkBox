@@ -156,6 +156,11 @@ class JsLoader {
                 sp = created
                 created.siteKey = key
                 created.init(AppContextHolder.context(), ext)
+                if (!created.isReady()) {
+                    lastError = created.runtimeError ?: "脚本未初始化成功：$api"
+                    destroyLater(created)
+                    return SpiderNull()
+                }
                 if (generation == clearGeneration.get()) {
                     spiders[key] = created
                     lastError = null

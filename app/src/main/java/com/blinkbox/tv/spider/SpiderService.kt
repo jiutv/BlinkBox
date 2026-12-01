@@ -15,6 +15,7 @@ import com.github.catvod.crawler.JsLoader
 import com.github.catvod.crawler.Spider
 import com.github.catvod.crawler.SpiderApi
 import com.github.catvod.crawler.SpiderNull
+import com.github.catvod.crawler.js.JsSpider
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 import dalvik.system.DexClassLoader
@@ -124,7 +125,14 @@ class SpiderService : Service() {
                     "JS 源加载失败：${jsLoader.lastError ?: api.takeLast(80)}",
                 )
             }
-            return dispatch(spider, action, data)
+            val result = dispatch(spider, action, data)
+            if (result.isBlank()) {
+                val detail = (spider as? JsSpider)?.runtimeError
+                if (!detail.isNullOrBlank()) {
+                    throw IllegalStateException("JS $action 无结果：$detail")
+                }
+            }
+            return result
         }
 
         if (BootGuard.isDisabled(sha)) {

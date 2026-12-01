@@ -241,7 +241,16 @@ object FileUtils {
         } catch (_: Throwable) {
             // 缓存损坏，重新下载
         }
-        val data = Http.getString(url)
+        val data = try {
+            Http.getString(url)
+        } catch (error: Throwable) {
+            val mirrored = mirrorUrls(url).firstNotNullOfOrNull { mirror ->
+                runCatching { Http.getString(mirror) }
+                    .getOrNull()
+                    ?.takeIf { it.isNotBlank() }
+            } ?: throw error
+            mirrored
+        }
         runCatching {
             file.parentFile?.mkdirs()
             file.writeText(
@@ -252,6 +261,27 @@ object FileUtils {
             )
         }
         return data
+    }
+
+    /** GitHub 原始地址被墙时的镜像回退。 */
+    private fun mirrorUrls(url: String): List<String> {
+        if (!url.startsWith("http", ignoreCase = true)) return emptyList()
+        val isGithub = url.contains("raw.githubusercontent.com") || url.contains("github.com")
+        val isGitee = url.contains("gitee.com") || url.contains("giteeusercontent.com")
+        if (!isGithub && !isGitee) return emptyList()
+        return buildList {
+            if (isGithub) {
+                add("https://ghfast.top/$url")
+                add("https://gh-proxy.com/$url")
+                add("https://ghproxy.net/$url")
+                if (url.contains("raw.githubusercontent.com")) {
+                    add(url.replace("raw.githubusercontent.com", "raw.gitmirror.com"))
+                }
+            }
+            if (isGitee && url.contains("raw.giteeusercontent.com")) {
+                add(url.replace("raw.giteeusercontent.com", "gitee.com"))
+            }
+        }
     }
 
     private fun readAsset(name: String): String? {

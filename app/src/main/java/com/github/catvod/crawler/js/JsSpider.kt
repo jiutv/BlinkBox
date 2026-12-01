@@ -52,6 +52,13 @@ class JsSpider : Spider {
     private var emptyModuleBytecode: ByteArray? = null
     private val destroyed = AtomicBoolean(false)
 
+    /** 最近一次初始化/调用失败原因，供 :spider 进程回传给主进程诊断。 */
+    @Volatile
+    var runtimeError: String? = null
+        private set
+
+    fun isReady(): Boolean = jsObject != null
+
     @Throws(Exception::class)
     constructor(key: String, api: String, cls: Class<*>?) {
         this.key = "J" + MD5.encode(key)
@@ -150,13 +157,26 @@ class JsSpider : Spider {
     }
 
     private fun call(func: String, vararg args: Any?): Any? {
-        val target = jsObject ?: return null
+        val target = jsObject ?: run {
+            runtimeError = "脚本未初始化成功（$func 无法调用）"
+            return null
+        }
         if (destroyed.get()) return null
+        runtimeError = null
         try {
-            val pending = executor.submit(Callable { Async.run(target, func, args) })
+            val pending = executor.submit(Callable {
+                if (target.getJSFunction(func) == null) {
+                    runtimeError = "脚本未实现 $func()"
+                    return@Callable null
+                }
+                Async.run(target, func, args)
+            })
             val result = pending.get(CALL_TIMEOUT_MS, TimeUnit.MILLISECONDS)
-            return result.get(CALL_TIMEOUT_MS)
+            val value = result.get(CALL_TIMEOUT_MS)
+            if (value == null) runtimeError = "$func() 返回 null"
+            return value
         } catch (e: Exception) {
+            runtimeError = "调用 $func() 失败：${e.message ?: e.javaClass.simpleName}"
             AppLog.i("Executor 提交或等待失败 " + e)
             return null
         }
@@ -177,6 +197,7 @@ class JsSpider : Spider {
             if (cat) call("init", submitAndWait(Callable { cfg(extend) }))
             else call("init", if (Json.valid(extend)) requireNotNull(ctx) { "js context not ready" }.parse(extend) else extend)
         } catch (e: Exception) {
+            runtimeError = "init 失败：${e.message}"
             AppLog.e("JsSpider", "init js spider failed", e)
         }
     }
@@ -309,6 +330,7 @@ class JsSpider : Spider {
 
             val loaded = FileUtils.loadModule(api)
             if (isInvalidModuleContent(loaded)) {
+                runtimeError = "脚本内容为空或下载失败：${api.takeLast(100)}"
                 return@Callable null
             }
             var content: String = loaded ?: return@Callable null
@@ -320,6 +342,7 @@ class JsSpider : Spider {
                     requireNotNull(ctx) { "js context not ready" }.execute(byteFF(b))
                     requireNotNull(ctx) { "js context not ready" }.evaluateModule(String.format(SPIDER_STRING_CODE, key + ".js") + "globalThis." + key + " = globalThis.__JS_SPIDER__;", "tv_box_root.js")
                 } catch (th: Throwable) {
+                    runtimeError = "脚本字节码执行失败：${th.message}"
                     AppLog.i("echo-bytecode-execute-error " + api + ", msg=" + th.message)
                     return@Callable null
                 }
@@ -336,11 +359,24 @@ class JsSpider : Spider {
                     requireNotNull(ctx) { "js context not ready" }.evaluateModule(content, api)
                     requireNotNull(ctx) { "js context not ready" }.evaluateModule(String.format(SPIDER_STRING_CODE, api) + "globalThis." + key + " = globalThis.__JS_SPIDER__;", "tv_box_root.js")
                 } catch (th: Throwable) {
+                    runtimeError = "脚本执行失败：${th.message}"
                     AppLog.i("echo-evaluateModule-error " + api + ", msg=" + th.message)
-                    return@Callable null
                 }
             }
             jsObject = get(requireNotNull(ctx) { "js context not ready" }.globalObject, key) as JSObject?
+            if (jsObject == null && content.contains("__jsEvalReturn") && !content.contains("import ")) {
+                // drpy2/js0 脚本没有 export，模块方式取不到 __jsEvalReturn，退回脚本方式执行
+                try {
+                    val mainCtx = requireNotNull(ctx) { "js context not ready" }
+                    mainCtx.evaluate(content + "\nglobalThis.$key = __jsEvalReturn();")
+                    jsObject = get(mainCtx.globalObject, key) as JSObject?
+                } catch (th: Throwable) {
+                    runtimeError = "脚本执行失败：${th.message}"
+                }
+            }
+            if (jsObject == null) {
+                runtimeError = runtimeError ?: "脚本未导出 __JS_SPIDER__（${api.takeLast(80)}）"
+            }
             jsObject?.hold()
             return@Callable null
         })
