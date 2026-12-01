@@ -172,8 +172,8 @@ class JsSpider : Spider {
                 Async.run(target, func, args)
             })
             val result = pending.get(CALL_TIMEOUT_MS, TimeUnit.MILLISECONDS)
-            val value = result.get(CALL_TIMEOUT_MS)
-            if (value == null) runtimeError = "$func() 返回 null"
+            val value = result?.get(CALL_TIMEOUT_MS)
+            if (result != null && value == null) runtimeError = "$func() 返回 null"
             return value
         } catch (e: Exception) {
             runtimeError = "调用 $func() 失败：${e.message ?: e.javaClass.simpleName}"
