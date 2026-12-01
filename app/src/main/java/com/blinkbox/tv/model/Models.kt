@@ -196,6 +196,7 @@ data class HistoryEntry(
     )
 }
 
+@Serializable
 data class AppSettings(
     val configUrl: String = "",
     val wallpaper: String = "",

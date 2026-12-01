@@ -2,6 +2,7 @@ package com.blinkbox.tv
 
 import android.app.Application
 import com.blinkbox.tv.data.AppRepository
+import com.blinkbox.tv.data.BackupRepository
 import com.blinkbox.tv.data.ConfigRepository
 import com.blinkbox.tv.data.LiveRepository
 import com.blinkbox.tv.data.PlaybackResolver
@@ -18,6 +19,7 @@ class BlinkBoxApp : Application() {
     val configRepository: ConfigRepository by lazy { ConfigRepository(this, api) }
     val liveRepository: LiveRepository by lazy { LiveRepository(api) }
     val playbackResolver: PlaybackResolver by lazy { PlaybackResolver(api) }
+    val backupRepository: BackupRepository by lazy { BackupRepository(this, repository) }
 
     companion object {
         lateinit var instance: BlinkBoxApp

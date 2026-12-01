@@ -1,5 +1,8 @@
 package com.blinkbox.tv.ui.screens
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -53,11 +56,21 @@ fun SettingsScreen(
     onMotion: (Boolean) -> Unit,
     diagnostics: List<String>,
     onClearDiagnostics: () -> Unit,
+    onOpenWeb: (String) -> Unit,
+    onExportBackup: (Uri) -> Unit,
+    onImportBackup: (Uri) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val accent = LocalAccent.current
     var configUrl by remember(state.settings.configUrl) { mutableStateOf(state.settings.configUrl) }
     var wallpaper by remember(state.settings.wallpaper) { mutableStateOf(state.settings.wallpaper) }
+    var sandboxUrl by remember { mutableStateOf("") }
+    val exportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri -> uri?.let(onExportBackup) }
+    val importLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri -> uri?.let(onImportBackup) }
 
     Column(
         modifier
@@ -117,6 +130,25 @@ fun SettingsScreen(
         }
 
         Spacer(Modifier.height(18.dp))
+        SettingCard(
+            title = "网页沙箱（实验）",
+            subtitle = "打开任意网页，自动嗅探 m3u8 / mp4 地址并交给播放器",
+        ) {
+            InputRow(
+                value = sandboxUrl,
+                placeholder = "https://example.com",
+                onChange = { sandboxUrl = it },
+            )
+            Spacer(Modifier.height(12.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                PrimaryButton(text = "打开网页") {
+                    val target = sandboxUrl.trim()
+                    if (target.isNotBlank()) onOpenWeb(target)
+                }
+            }
+        }
+
+        Spacer(Modifier.height(18.dp))
         SettingCard(title = "壁纸", subtitle = "填写图片直链，作为全局背景") {
             InputRow(
                 value = wallpaper,
@@ -170,6 +202,21 @@ fun SettingsScreen(
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 ChoiceChip("开启", state.settings.ambientMotion) { onMotion(true) }
                 ChoiceChip("关闭", !state.settings.ambientMotion) { onMotion(false) }
+            }
+        }
+
+        Spacer(Modifier.height(18.dp))
+        SettingCard(
+            title = "备份与恢复",
+            subtitle = "导出收藏、历史、直播收藏与设置；不包含配置正文和日志",
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                GhostButton(text = "导出备份") {
+                    exportLauncher.launch("blinkbox-backup.json")
+                }
+                GhostButton(text = "导入备份") {
+                    importLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+                }
             }
         }
 

@@ -29,6 +29,7 @@ class MainActivity : ComponentActivity() {
                     health = app.healthStore,
                     liveRepository = app.liveRepository,
                     playbackResolver = app.playbackResolver,
+                    backupRepository = app.backupRepository,
                 )
             }
         }

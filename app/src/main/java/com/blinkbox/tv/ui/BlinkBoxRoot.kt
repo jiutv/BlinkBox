@@ -20,6 +20,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.blinkbox.tv.data.AppRepository
+import com.blinkbox.tv.data.BackupRepository
 import com.blinkbox.tv.data.ConfigRepository
 import com.blinkbox.tv.data.LiveRepository
 import com.blinkbox.tv.data.PlaybackResolver
@@ -40,6 +41,7 @@ import com.blinkbox.tv.ui.screens.LiveScreen
 import com.blinkbox.tv.ui.screens.PlayerScreen
 import com.blinkbox.tv.ui.screens.SearchScreen
 import com.blinkbox.tv.ui.screens.SettingsScreen
+import com.blinkbox.tv.ui.screens.WebSandboxScreen
 import com.blinkbox.tv.ui.theme.BlinkText
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
@@ -53,6 +55,7 @@ sealed interface Screen {
     data object Settings : Screen
     data class Category(val typeId: String, val title: String) : Screen
     data class Detail(val item: MediaItem) : Screen
+    data class WebSandbox(val url: String) : Screen
     data class Player(
         val item: MediaItem,
         val episodes: List<Episode>,
@@ -70,6 +73,7 @@ fun BlinkBoxRoot(
     health: SiteHealthStore,
     liveRepository: LiveRepository,
     playbackResolver: PlaybackResolver,
+    backupRepository: BackupRepository,
 ) {
     val vm: AppViewModel = viewModel(
         factory = AppViewModel.Factory(
@@ -80,6 +84,7 @@ fun BlinkBoxRoot(
             health,
             liveRepository,
             playbackResolver,
+            backupRepository,
         ),
     )
     val searchVm: SearchViewModel = viewModel(factory = SearchViewModel.Factory(searchRepository))
@@ -138,8 +143,10 @@ fun BlinkBoxRoot(
             startPositionMs = current.startPositionMs,
             onBack = { pop() },
             onSwitchSource = {
-                pop()
-                vm.findSources()
+                if (current.item.siteKey != AppViewModel.WebSandboxSiteKey) {
+                    pop()
+                    vm.findSources()
+                }
             },
             onError = { vm.recordPlayError(current.item.siteKey) },
             onResolve = { episode -> vm.resolvePlayback(current.item.siteKey, episode) },
@@ -161,7 +168,7 @@ fun BlinkBoxRoot(
         ) {
             Box(Modifier.fillMaxSize()) {
                 val isHome = current is Screen.Home
-                val isSubPage = current is Screen.Category || current is Screen.Detail
+                val isSubPage = current is Screen.Category || current is Screen.Detail || current is Screen.WebSandbox
                 val contentModifier = Modifier
                     .fillMaxSize()
                     .padding(
@@ -248,6 +255,30 @@ fun BlinkBoxRoot(
                         onMotion = { vm.setAmbientMotion(it) },
                         diagnostics = diagnostics,
                         onClearDiagnostics = { vm.clearDiagnostics() },
+                        onOpenWeb = { push(Screen.WebSandbox(it)) },
+                        onExportBackup = { vm.exportBackup(it) },
+                        onImportBackup = { vm.importBackup(it) },
+                        modifier = contentModifier,
+                    )
+
+                    is Screen.WebSandbox -> WebSandboxScreen(
+                        initialUrl = current.url,
+                        onBack = { pop() },
+                        onPlay = { url, title ->
+                            push(
+                                Screen.Player(
+                                    item = MediaItem(
+                                        id = url,
+                                        name = title.ifBlank { "网页视频" },
+                                        siteKey = AppViewModel.WebSandboxSiteKey,
+                                        siteName = "网页沙箱",
+                                        artSeed = (url.hashCode() and 0x7fffffff) % 97,
+                                    ),
+                                    episodes = listOf(Episode("网页视频", url, "网页沙箱")),
+                                    index = 0,
+                                ),
+                            )
+                        },
                         modifier = contentModifier,
                     )
 

@@ -1,9 +1,11 @@
 package com.blinkbox.tv.ui
 
+import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.blinkbox.tv.data.AppRepository
+import com.blinkbox.tv.data.BackupRepository
 import com.blinkbox.tv.data.ConfigRepository
 import com.blinkbox.tv.data.Diagnostics
 import com.blinkbox.tv.data.LiveRepository
@@ -94,6 +96,7 @@ class AppViewModel(
     private val health: SiteHealthStore,
     private val liveRepository: LiveRepository,
     private val playbackResolver: PlaybackResolver,
+    private val backupRepository: BackupRepository,
 ) : ViewModel() {
 
     private val _ui = MutableStateFlow(UiState())
@@ -480,7 +483,7 @@ class AppViewModel(
     }
 
     suspend fun resolvePlayback(siteKey: String, episode: Episode): Result<PlaybackSource> {
-        if (siteKey == LiveSourceKey) {
+        if (siteKey == LiveSourceKey || siteKey == WebSandboxSiteKey) {
             return Result.success(PlaybackSource(episode.url))
         }
         val site = _ui.value.sites.firstOrNull { it.key == siteKey }
@@ -528,7 +531,7 @@ class AppViewModel(
     }
 
     fun recordPlayback(item: MediaItem, episodeName: String, positionMs: Long, durationMs: Long) {
-        if (item.siteKey == LiveSourceKey) return
+        if (item.siteKey == LiveSourceKey || item.siteKey == WebSandboxSiteKey) return
         viewModelScope.launch {
             repository.recordPlayback(item, episodeName, positionMs, durationMs)
             val key = "${item.siteKey}:${item.id}:$episodeName"
@@ -539,7 +542,7 @@ class AppViewModel(
     }
 
     fun recordPlayError(siteKey: String) {
-        if (siteKey.isBlank() || siteKey == LiveSourceKey) return
+        if (siteKey.isBlank() || siteKey == LiveSourceKey || siteKey == WebSandboxSiteKey) return
         viewModelScope.launch { runCatching { health.recordPlay(siteKey, false) } }
     }
 
@@ -557,6 +560,36 @@ class AppViewModel(
 
     fun clearDiagnostics() {
         Diagnostics.clear()
+    }
+
+    fun exportBackup(uri: Uri) {
+        viewModelScope.launch {
+            _ui.update { it.copy(message = "正在导出备份…") }
+            backupRepository.exportTo(uri)
+                .onSuccess { count ->
+                    _ui.update { it.copy(message = "备份已导出，共 $count 条收藏/历史") }
+                }
+                .onFailure { error ->
+                    _ui.update { it.copy(message = "导出失败：${error.message ?: "未知错误"}") }
+                }
+        }
+    }
+
+    fun importBackup(uri: Uri) {
+        viewModelScope.launch {
+            _ui.update { it.copy(message = "正在恢复备份…") }
+            backupRepository.importFrom(uri)
+                .onSuccess { payload ->
+                    _ui.update {
+                        it.copy(message = "备份已恢复，收藏 ${payload.favorites.size} 条")
+                    }
+                    loadConfig(payload.settings.configUrl)
+                    refreshLive(force = true)
+                }
+                .onFailure { error ->
+                    _ui.update { it.copy(message = "恢复失败：${error.message ?: "未知错误"}") }
+                }
+        }
     }
 
     private fun currentSiteFor(item: MediaItem): SiteConfig? =
@@ -578,6 +611,7 @@ class AppViewModel(
         private val health: SiteHealthStore,
         private val liveRepository: LiveRepository,
         private val playbackResolver: PlaybackResolver,
+        private val backupRepository: BackupRepository,
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T =
@@ -589,10 +623,12 @@ class AppViewModel(
                 health,
                 liveRepository,
                 playbackResolver,
+                backupRepository,
             ) as T
     }
 
     companion object {
         const val LiveSourceKey = "live"
+        const val WebSandboxSiteKey = "web_sandbox"
     }
 }
