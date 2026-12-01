@@ -32,9 +32,14 @@ class PlaybackResolver(
     ): Result<PlaybackSource> {
         val result = resolveSource(episode, site, parses)
         val source = result.getOrNull() ?: return result
-        return Result.success(
-            runCatching { M3u8Purify.wrap(api, spider, source) }.getOrDefault(source),
-        )
+        val purified = try {
+            M3u8Purify.wrap(api, spider, source)
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (ignored: Throwable) {
+            source
+        }
+        return Result.success(purified)
     }
 
     private suspend fun resolveSource(

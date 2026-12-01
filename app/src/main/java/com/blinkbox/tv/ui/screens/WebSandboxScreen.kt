@@ -158,7 +158,11 @@ fun WebSandboxScreen(
                                     if (url !in media && media.size < 12) media.add(url)
                                 }
                             }
-                            if (isAdUrl(url) || com.blinkbox.tv.data.AdBlocker.isAd(url)) return emptyResponse()
+                            if (request?.isForMainFrame == false && !isMediaUrl(url) &&
+                                (isAdUrl(url) || com.blinkbox.tv.data.AdBlocker.isAd(url))
+                            ) {
+                                return emptyResponse()
+                            }
                             return null
                         }
                     }

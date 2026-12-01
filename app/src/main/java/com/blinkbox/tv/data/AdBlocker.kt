@@ -16,7 +16,9 @@ import java.util.regex.Pattern
  */
 object AdBlocker {
 
-    private val rules = ConcurrentHashMap<String, Pattern?>()
+    private val rules = ConcurrentHashMap<String, Pattern>()
+
+    private val broken = ConcurrentHashMap.newKeySet<String>()
 
     @Volatile
     private var current: List<String> = emptyList()
@@ -27,6 +29,7 @@ object AdBlocker {
             .filter { it.isNotEmpty() && !it.startsWith("#EXT") && it.toDoubleOrNull() == null }
             .distinct()
         rules.clear()
+        broken.clear()
         current.forEach { patternOf(it) }
     }
 
@@ -49,12 +52,18 @@ object AdBlocker {
     }
 
     private fun patternOf(rule: String): Pattern? {
-        val existing = rules[rule]
-        if (existing != null || rules.containsKey(rule)) return existing
+        if (broken.contains(rule)) return null
+        rules[rule]?.let { return it }
         val compiled = if (rule.contains('*') || rule.contains('?')) {
-            runCatching { Pattern.compile(wildcardToRegex(rule), Pattern.CASE_INSENSITIVE) }.getOrNull()
+            runCatching {
+                Pattern.compile(wildcardToRegex(rule), Pattern.CASE_INSENSITIVE)
+            }.getOrNull()
         } else {
             runCatching { Pattern.compile(rule, Pattern.CASE_INSENSITIVE) }.getOrNull()
+        }
+        if (compiled == null) {
+            broken.add(rule)
+            return null
         }
         rules[rule] = compiled
         return compiled

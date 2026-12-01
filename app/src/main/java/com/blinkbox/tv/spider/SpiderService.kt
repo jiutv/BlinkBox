@@ -92,13 +92,21 @@ class SpiderService : Service() {
         val deadline = data.getLong(SpiderProtocol.KEY_DEADLINE_MS)
             .takeIf { it > 0L } ?: DEFAULT_DEADLINE_MS
         val sha = data.getString(SpiderProtocol.KEY_SHA256).orEmpty()
+        val action = data.getString(SpiderProtocol.KEY_ACTION).orEmpty()
+        // 工具类调用（如存 m3u8 槽位）不加载 JAR/JS，也不该触发进程级看门狗
+        val utility = action == SpiderProtocol.ACTION_PUT_M3U8
 
         val watchdogTask = Runnable {
             Log.e(TAG, "Spider 调用超过 ${deadline}ms，结束 :spider 进程")
-            BootGuard.markDisabled(sha, "Watchdog ${deadline}ms 超时")
+            if (sha.isNotBlank()) BootGuard.markDisabled(sha, "Watchdog ${deadline}ms 超时")
             Process.killProcess(Process.myPid())
         }
-        watchdog.postDelayed(watchdogTask, deadline.coerceIn(MIN_DEADLINE_MS, MAX_DEADLINE_MS))
+        if (!utility) {
+            watchdog.postDelayed(
+                watchdogTask,
+                deadline.coerceIn(MIN_DEADLINE_MS, MAX_DEADLINE_MS),
+            )
+        }
 
         executor.execute {
             val result = runCatching { execute(data, sha) }

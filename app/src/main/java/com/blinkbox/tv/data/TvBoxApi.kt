@@ -221,6 +221,12 @@ class TvBoxApi(
     suspend fun fetchText(url: String, headers: Map<String, String> = emptyMap()): Result<String> =
         runResult { get(url, headers) }
 
+    /** 同时返回重定向后的最终地址，供 m3u8 相对分片解析使用。 */
+    suspend fun fetchTextWithUrl(
+        url: String,
+        headers: Map<String, String> = emptyMap(),
+    ): Result<Pair<String, String>> = runResult { getWithFinalUrl(url, headers) }
+
     /**
      * 调用 type 1/2 的解析接口，返回可直连的播放地址。
      */
@@ -300,22 +306,23 @@ class TvBoxApi(
         val raw = site.ext?.trim().orEmpty()
         if (raw.isEmpty() || raw.equals("null", true)) return null
         if (raw.startsWith("{") || raw.startsWith("[")) return raw
+        val source = if (raw.startsWith("//")) "https:$raw" else raw
         val now = System.currentTimeMillis()
-        extCache[raw]?.let { (time, value) ->
+        extCache[source]?.let { (time, value) ->
             if (now - time < EXT_CACHE_MS) return value
         }
         val text = when {
-            raw.startsWith("http", ignoreCase = true) -> get(raw, site.headers)
-            raw.startsWith("file://") -> withContext(Dispatchers.IO) {
-                val path = runCatching { java.net.URI(raw).path }.getOrNull()
-                    ?: raw.removePrefix("file://")
+            source.startsWith("http", ignoreCase = true) -> get(source, site.headers)
+            source.startsWith("file://") -> withContext(Dispatchers.IO) {
+                val path = runCatching { java.net.URI(source).path }.getOrNull()
+                    ?: source.removePrefix("file://")
                 File(path).readText()
             }
 
-            raw.startsWith("/") -> withContext(Dispatchers.IO) { File(raw).readText() }
-            else -> get(raw, site.headers)
+            source.startsWith("/") -> withContext(Dispatchers.IO) { File(source).readText() }
+            else -> get(source, site.headers)
         }
-        if (text.isNotBlank()) extCache[raw] = now to text
+        if (text.isNotBlank()) extCache[source] = now to text
         return text
     }
 
@@ -329,6 +336,12 @@ class TvBoxApi(
     }
 
     private suspend fun get(url: String, headers: Map<String, String> = emptyMap()): String =
+        getWithFinalUrl(url, headers).second
+
+    private suspend fun getWithFinalUrl(
+        url: String,
+        headers: Map<String, String> = emptyMap(),
+    ): Pair<String, String> =
         suspendCancellableCoroutine { cont ->
             val host = runCatching { java.net.URI(url).host }.getOrNull() ?: url.take(40)
             Diagnostics.log("http", "GET $host")
@@ -341,7 +354,7 @@ class TvBoxApi(
         call.enqueue(object : Callback {
             override fun onFailure(call: Call, e: IOException) {
                 Diagnostics.log("http", "失败 $host：${e.message ?: e.javaClass.simpleName}")
-                if (cont.isActive) cont.resumeWith(Result.failure<String>(e))
+                if (cont.isActive) cont.resumeWith(Result.failure<Pair<String, String>>(e))
             }
 
             override fun onResponse(call: Call, response: Response) {
@@ -350,15 +363,24 @@ class TvBoxApi(
                         if (!it.isSuccessful) {
                             Diagnostics.log("http", "HTTP ${it.code} $host")
                             if (cont.isActive) {
-                                cont.resumeWith(Result.failure<String>(IOException("HTTP ${it.code}")))
+                                cont.resumeWith(
+                                    Result.failure<Pair<String, String>>(
+                                        IOException("HTTP ${it.code}"),
+                                    ),
+                                )
                             }
                         } else {
+                            val finalUrl = it.request.url.toString()
                             val body = it.body?.string().orEmpty()
-                            if (cont.isActive) cont.resumeWith(Result.success(body))
+                            if (cont.isActive) {
+                                cont.resumeWith(Result.success(finalUrl to body))
+                            }
                         }
                     }
                 } catch (error: Throwable) {
-                    if (cont.isActive) cont.resumeWith(Result.failure<String>(error))
+                    if (cont.isActive) {
+                        cont.resumeWith(Result.failure<Pair<String, String>>(error))
+                    }
                 }
             }
         })

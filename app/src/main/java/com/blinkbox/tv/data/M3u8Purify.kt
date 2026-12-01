@@ -2,6 +2,8 @@ package com.blinkbox.tv.data
 
 import com.blinkbox.tv.model.PlaybackSource
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
@@ -25,18 +27,24 @@ object M3u8Purify {
         source: PlaybackSource,
     ): PlaybackSource {
         if (!isM3u8(source.url)) return source
-        val text = withTimeoutOrNull(FETCH_TIMEOUT_MS) {
-            api.fetchText(source.url, source.headers).getOrNull()
+        if (source.url.startsWith("http://127.0.0.1") || source.url.startsWith("http://localhost")) {
+            return source
+        }
+        val (finalUrl, text) = withTimeoutOrNull(FETCH_TIMEOUT_MS) {
+            api.fetchTextWithUrl(source.url, source.headers).getOrNull()
         } ?: return source
         if (!text.trimStart('\uFEFF', ' ', '\n', '\r', '\t').startsWith("#EXTM3U")) return source
-        val purified = runCatching { M3u8.purify(text, source.url) }.getOrNull() ?: return source
+        val purified = withContext(Dispatchers.Default) {
+            runCatching { M3u8.purify(text, finalUrl) }.getOrNull()
+        } ?: return source
         if (purified == text) return source
         val key = withTimeoutOrNull(STORE_TIMEOUT_MS) {
             spider.putM3u8(purified).getOrNull()
         } ?: return source
         Diagnostics.log("m3u8", "去广告完成，删除 ${M3u8.currentAdCount} 个分片")
         return source.copy(
-            url = "http://127.0.0.1:${com.github.catvod.Proxy.getPort()}/proxyM3u8?k=$key",
+            // 保留 .m3u8 后缀，ExoPlayer 才能按 HLS 解析本地地址
+            url = "http://127.0.0.1:${com.github.catvod.Proxy.getPort()}/proxyM3u8/playlist.m3u8?k=$key",
         )
     }
 }

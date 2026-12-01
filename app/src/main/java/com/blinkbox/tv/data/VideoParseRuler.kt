@@ -97,6 +97,7 @@ object VideoParseRuler {
         return out
     }
 
+    @Synchronized
     fun checkIsVideoForParse(webUrl: String?, url: String): Boolean {
         return try {
             if (isExcluded(webUrl, url)) {
@@ -119,6 +120,7 @@ object VideoParseRuler {
         }
     }
 
+    @Synchronized
     fun isFilter(webUrl: String?, url: String): Boolean {
         return try {
             if (webUrl == null) return false
@@ -129,6 +131,7 @@ object VideoParseRuler {
         }
     }
 
+    @Synchronized
     fun hostScript(url: String): String {
         for ((host, scripts) in hostScripts) {
             if (url.contains(host) && scripts.isNotEmpty()) return scripts[0]

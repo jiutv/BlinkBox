@@ -72,7 +72,7 @@ object WebParse {
         userAgent: String? = null,
         timeoutMs: Long = DEFAULT_TIMEOUT_MS,
     ): Result<PlaybackSource> = withContext(Dispatchers.Main) {
-        val activity = activityRef?.get()?.takeIf { !it.isFinishing } 
+        val activity = activityRef?.get()?.takeIf { !it.isFinishing && !it.isDestroyed }
             ?: return@withContext Result.failure(IllegalStateException("需要在前台页面进行 WebView 解析"))
         val targets = pages.map { it.trim() }.filter { it.isNotEmpty() }
         if (targets.isEmpty()) {
@@ -191,7 +191,10 @@ object WebParse {
                 ): WebResourceResponse? {
                     val url = request?.url?.toString() ?: return null
                     if (url.endsWith("/favicon.ico")) return null
-                    if (AdBlocker.isAd(url)) return emptyResponse()
+                    // 主文档始终放行：ads 规则再宽也不能把解析页本身拦掉
+                    if (request != null && !request.isForMainFrame && AdBlocker.isAd(url)) {
+                        return emptyResponse()
+                    }
                     if (VideoParseRuler.isFilter(videoUrl, url)) return null
                     if (!VideoParseRuler.checkIsVideoForParse(videoUrl, url)) return null
                     val found = LinkedHashMap<String, String>(headers)
