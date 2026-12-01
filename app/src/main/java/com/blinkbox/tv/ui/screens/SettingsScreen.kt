@@ -31,6 +31,8 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.blinkbox.tv.ui.UiState
@@ -49,6 +51,8 @@ fun SettingsScreen(
     onAccent: (Int) -> Unit,
     onGlass: (Float) -> Unit,
     onMotion: (Boolean) -> Unit,
+    diagnostics: List<String>,
+    onClearDiagnostics: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val accent = LocalAccent.current
@@ -167,6 +171,27 @@ fun SettingsScreen(
                 ChoiceChip("开启", state.settings.ambientMotion) { onMotion(true) }
                 ChoiceChip("关闭", !state.settings.ambientMotion) { onMotion(false) }
             }
+        }
+
+        Spacer(Modifier.height(18.dp))
+        SettingCard(title = "诊断日志", subtitle = "最近 8 条网络与加载记录，仅保存在内存") {
+            if (diagnostics.isEmpty()) {
+                Text("暂无日志", color = BlinkMuted, fontSize = 11.sp)
+            } else {
+                diagnostics.takeLast(8).forEach { line ->
+                    Text(
+                        text = line,
+                        color = BlinkMuted,
+                        fontSize = 10.sp,
+                        fontFamily = FontFamily.Monospace,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(vertical = 1.dp),
+                    )
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            GhostButton(text = "清空日志") { onClearDiagnostics() }
         }
 
         Spacer(Modifier.height(26.dp))

@@ -81,6 +81,7 @@ fun PlayerScreen(
     var autoNext by remember { mutableStateOf(true) }
     var audioIndex by remember { mutableIntStateOf(0) }
     var currentTracks by remember { mutableStateOf<Tracks?>(null) }
+    var preloaded by remember { mutableStateOf<Pair<String, PlaybackSource>?>(null) }
     val player = remember {
         val renderers = DefaultRenderersFactory(context).setEnableDecoderFallback(true)
         ExoPlayer.Builder(context, renderers).build()
@@ -104,24 +105,33 @@ fun PlayerScreen(
         player.setPlaybackSpeed(speed)
     }
 
+    fun startSource(source: PlaybackSource, positionMs: Long) {
+        player.setMediaItem(ExoMediaItem.fromUri(source.url), positionMs.coerceAtLeast(0L))
+        player.prepare()
+        player.playWhenReady = true
+        player.setPlaybackSpeed(speed)
+    }
+
     fun playEpisode(episode: Episode, positionMs: Long) {
         error = null
+        val cached = preloaded?.takeIf { it.first == episode.url }?.second
+        if (cached != null) {
+            preloaded = null
+            startSource(cached, positionMs)
+            return
+        }
         scope.launch {
             resolving = true
             val result = onResolve(episode)
             resolving = false
-            result.onSuccess { source ->
-                player.setMediaItem(ExoMediaItem.fromUri(source.url), positionMs.coerceAtLeast(0L))
-                player.prepare()
-                player.playWhenReady = true
-                player.setPlaybackSpeed(speed)
-            }.onFailure { failure ->
-                error = "播放地址解析失败：${failure.message ?: "未知错误"}"
-                if (!errorReported) {
-                    errorReported = true
-                    onError()
+            result.onSuccess { source -> startSource(source, positionMs) }
+                .onFailure { failure ->
+                    error = "播放地址解析失败：${failure.message ?: "未知错误"}"
+                    if (!errorReported) {
+                        errorReported = true
+                        onError()
+                    }
                 }
-            }
         }
     }
 
@@ -137,7 +147,16 @@ fun PlayerScreen(
         while (true) {
             delay(5000)
             val episode = episodes.getOrNull(index) ?: continue
-            onProgress(episode, player.currentPosition.coerceAtLeast(0), player.duration.coerceAtLeast(0))
+            val duration = player.duration
+            if (!isLive && duration > 0L && player.currentPosition.toDouble() > duration * 0.7) {
+                val next = episodes.getOrNull(index + 1)
+                if (next != null && preloaded?.first != next.url) {
+                    onResolve(next).onSuccess { source ->
+                        preloaded = next.url to source
+                    }
+                }
+            }
+            onProgress(episode, player.currentPosition.coerceAtLeast(0), duration.coerceAtLeast(0))
         }
     }
 

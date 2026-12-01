@@ -76,6 +76,7 @@ class ConfigRepository(
 
         val raw = fetched.raw.orEmpty()
         var config = runCatching { ConfigParser.parse(raw, target) }.getOrElse { error ->
+            Diagnostics.log("config", "解析失败：${readable(error)}")
             return LoadResult.Failure(
                 "配置解析失败：${readable(error)}",
                 keptLastGood = currentRaw.isNotBlank(),
@@ -121,7 +122,12 @@ class ConfigRepository(
             prefs[Keys.sourceUrl] = finalUrl
             prefs[Keys.fetchedAt] = System.currentTimeMillis()
         }
-        return LoadResult.Success(config, fromCache = false)
+        return LoadResult.Success(config, fromCache = false).also {
+            Diagnostics.log(
+                "config",
+                "加载成功 sites=${config.remoteSites.size} lives=${config.lives.size} parses=${config.parses.size}",
+            )
+        }
     }
 
     suspend fun rollback(): TvBoxConfig? {

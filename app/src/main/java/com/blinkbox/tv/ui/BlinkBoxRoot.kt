@@ -85,6 +85,7 @@ fun BlinkBoxRoot(
     val searchVm: SearchViewModel = viewModel(factory = SearchViewModel.Factory(searchRepository))
     val state by vm.ui.collectAsState()
     val searchState by searchVm.ui.collectAsState()
+    val diagnostics by vm.diagnostics.collectAsState()
     val stack = remember { mutableStateListOf<Screen>(Screen.Home) }
     val current = stack.lastOrNull() ?: Screen.Home
     val hazeState = remember { HazeState() }
@@ -245,6 +246,8 @@ fun BlinkBoxRoot(
                         onAccent = { vm.setAccent(it) },
                         onGlass = { vm.setGlassStrength(it) },
                         onMotion = { vm.setAmbientMotion(it) },
+                        diagnostics = diagnostics,
+                        onClearDiagnostics = { vm.clearDiagnostics() },
                         modifier = contentModifier,
                     )
 

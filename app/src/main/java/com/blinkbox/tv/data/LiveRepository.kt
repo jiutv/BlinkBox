@@ -3,6 +3,8 @@ package com.blinkbox.tv.data
 import com.blinkbox.tv.model.EpgProgram
 import com.blinkbox.tv.model.LiveBundle
 import com.blinkbox.tv.model.LiveGroup
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * 直播源加载：配置里的内联频道直接使用，外部 M3U / TXT 地址按需拉取，
@@ -33,7 +35,7 @@ class LiveRepository(
                 lastError = textResult.exceptionOrNull()
                 continue
             }
-            val channels = LiveParser.parse(text, group)
+            val channels = withContext(Dispatchers.IO) { LiveParser.parse(text, group) }
             if (channels.isEmpty()) {
                 lastError = IllegalStateException("直播源 ${group.name} 没有解析到频道")
                 continue
@@ -55,12 +57,14 @@ class LiveRepository(
     private suspend fun loadEpg(groups: List<LiveGroup>): Map<String, List<EpgProgram>> {
         val urls = groups.mapNotNull { it.epg?.takeIf { url -> url.isNotBlank() } }
             .distinct()
-            .take(3)
+            .take(2)
         if (urls.isEmpty()) return emptyMap()
         val merged = mutableMapOf<String, List<EpgProgram>>()
         for (url in urls) {
             val text = api.fetchText(url).getOrNull() ?: continue
-            val parsed = runCatching { EpgParser.parse(text) }.getOrDefault(emptyMap())
+            val parsed = withContext(Dispatchers.IO) {
+                runCatching { EpgParser.parse(text) }.getOrDefault(emptyMap())
+            }
             parsed.forEach { (channel, list) ->
                 val existing = merged[channel].orEmpty()
                 merged[channel] = (existing + list)
