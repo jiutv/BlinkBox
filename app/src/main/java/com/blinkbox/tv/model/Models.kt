@@ -47,7 +47,7 @@ data class ConfigLine(
 
 data class ParseConfig(
     val name: String,
-    val type: Int = 1,
+    val type: Int = 0,
     val url: String = "",
     val ext: String? = null,
     val headers: Map<String, String> = emptyMap(),

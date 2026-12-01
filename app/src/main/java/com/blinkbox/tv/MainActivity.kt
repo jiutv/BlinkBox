@@ -8,6 +8,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import com.blinkbox.tv.data.WebParse
 import com.blinkbox.tv.ui.BlinkBoxRoot
 import com.blinkbox.tv.ui.theme.BlinkBoxTheme
 
@@ -26,6 +27,7 @@ class MainActivity : ComponentActivity() {
         }
 
         val app = application as BlinkBoxApp
+        WebParse.attach(this)
         setContent {
             val settings by app.repository.settings.collectAsState(initial = com.blinkbox.tv.model.AppSettings())
             BlinkBoxTheme(accentIndex = settings.accentIndex) {
@@ -42,5 +44,10 @@ class MainActivity : ComponentActivity() {
                 )
             }
         }
+    }
+
+    override fun onDestroy() {
+        WebParse.detach(this)
+        super.onDestroy()
     }
 }

@@ -237,6 +237,7 @@ class ConfigRepository(
     private fun applyNetwork(config: TvBoxConfig) {
         HostMapper.update(config.hosts)
         DohResolver.updateServers(config.doh)
+        VideoParseRuler.update(config.rules)
     }
 
     private fun networkMessage(error: Throwable): String = when (error) {

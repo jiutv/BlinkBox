@@ -60,9 +60,6 @@ object ConfigParser {
         if (sites.isEmpty() && lives.isEmpty()) {
             warnings += "配置中没有解析到任何站点或直播源"
         }
-        if (parses.isNotEmpty() && parses.none { it.type == 1 || it.type == 2 }) {
-            warnings += "解析接口均为 WebView 类型，当前版本可能无法播放"
-        }
 
         return TvBoxConfig(
             spider = globalSpider,
@@ -76,7 +73,12 @@ object ConfigParser {
             flags = root.stringList("flags"),
             hosts = root.stringList("hosts"),
             ads = root.stringList("ads"),
-            rules = root.stringList("rules"),
+            rules = root.array("rules")?.mapNotNull { element ->
+                when (element) {
+                    is JsonPrimitive -> element.content.takeIf { it.isNotBlank() }
+                    else -> element.toString()
+                }
+            }.orEmpty(),
             doh = root.dohList(),
             proxy = root.stringList("proxy"),
             headers = root.headers("headers", "header"),
@@ -316,7 +318,7 @@ object ConfigParser {
             val ext = obj["ext"] as? JsonObject
             ParseConfig(
                 name = obj.string("name")?.takeIf { it.isNotBlank() } ?: url,
-                type = obj.int("type") ?: 1,
+                type = obj.int("type") ?: 0,
                 url = resolveUrl(sourceUrl, url),
                 ext = obj.raw("ext", "extend"),
                 headers = obj.headers("header", "headers"),

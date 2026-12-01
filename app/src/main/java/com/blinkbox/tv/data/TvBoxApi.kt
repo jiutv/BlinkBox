@@ -190,6 +190,15 @@ class TvBoxApi(
             return@runResult PlaybackSource(normalizeUrl(body), parse.headers, PlaybackKind.Parsed)
         }
         val root = json.parseToJsonElement(body).jsonObject
+        val needsWeb = (root["parse"] as? JsonPrimitive)?.let { it.intOrNull ?: it.content.toIntOrNull() } == 1
+        if (needsWeb) {
+            val webUrl = root.str("url") ?: error("解析结果缺少网页地址")
+            throw WebParseRequired(
+                url = normalizeUrl(webUrl),
+                headers = root.headerMap() + parse.headers,
+                userAgent = root.str("ua"),
+            )
+        }
         val url = root.playUrl() ?: error("解析结果缺少播放地址")
         PlaybackSource(
             url = normalizeUrl(url),
