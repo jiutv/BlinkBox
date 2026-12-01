@@ -1,5 +1,6 @@
 package com.blinkbox.tv.ui.screens
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -50,7 +51,12 @@ fun LibraryScreen(
                 title = "收藏",
                 subtitle = "${state.favorites.size} 部",
                 trailing = {
-                    if (state.favorites.isNotEmpty()) FocusText("清空收藏", onClearFavorites)
+                    if (state.favorites.isNotEmpty()) Text(
+                        text = "清空收藏",
+                        color = androidx.compose.ui.graphics.Color(0xFF8B5E3C),
+                        fontSize = 12.sp,
+                        modifier = Modifier.clickable { onClearFavorites() },
+                    )
                 },
             )
         }
@@ -75,7 +81,12 @@ fun LibraryScreen(
                 title = "观看记录",
                 subtitle = "${state.history.size} 条",
                 trailing = {
-                    if (state.history.isNotEmpty()) FocusText("清空记录", onClearHistory)
+                    if (state.history.isNotEmpty()) Text(
+                        text = "清空记录",
+                        color = androidx.compose.ui.graphics.Color(0xFF8B5E3C),
+                        fontSize = 12.sp,
+                        modifier = Modifier.clickable { onClearHistory() },
+                    )
                 },
             )
         }

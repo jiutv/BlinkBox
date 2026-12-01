@@ -189,15 +189,31 @@ fun HomeScreen(
                     }
                 }
                 item {
-                    LazyVerticalGrid(
-                        columns = GridCells.Fixed(3),
-                        contentPadding = PaddingValues(horizontal = 12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    val rows = (section.items.size + 2) / 3
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
-                        modifier = Modifier.height((section.items.size / 3 + 1) * 220.dp),
                     ) {
-                        items(section.items, key = { it.siteKey + it.id }) { item ->
-                            MediaCard(item = item, onClick = { onOpenDetail(item) })
+                        repeat(rows) { rowIdx ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                repeat(3) { colIdx ->
+                                    val idx = rowIdx * 3 + colIdx
+                                    if (idx < section.items.size) {
+                                        MediaCard(
+                                            item = section.items[idx],
+                                            modifier = Modifier.weight(1f),
+                                            onClick = { onOpenDetail(section.items[idx]) },
+                                        )
+                                    } else {
+                                        Spacer(Modifier.weight(1f))
+                                    }
+                                }
+                            }
                         }
                     }
                 }
