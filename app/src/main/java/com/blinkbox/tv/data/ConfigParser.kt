@@ -38,7 +38,7 @@ object ConfigParser {
 
     fun parse(raw: String, sourceUrl: String? = null): TvBoxConfig {
         val warnings = mutableListOf<String>()
-        val root = parseRoot(raw)
+        val root = parseRoot(fixContentPath(sourceUrl, raw))
 
         val message = root.string("msg")
         if (!message.isNullOrBlank()) throw IllegalArgumentException(message)
@@ -82,6 +82,29 @@ object ConfigParser {
             warnings = warnings,
             sourceUrl = sourceUrl,
         )
+    }
+
+    /**
+     * 配置里的 `"./xxx"`、`"../xxx"` 是相对配置文件地址的路径（drpy 的 ext、直播源、壁纸等都会这么写）。
+     * 必须在解析前统一换成绝对 URL，否则 JS 引擎会把相对路径当成代码 eval。
+     */
+    private fun fixContentPath(sourceUrl: String?, content: String): String {
+        if (sourceUrl.isNullOrBlank() || !sourceUrl.startsWith("http", ignoreCase = true)) return content
+        if (!content.contains("\"./") && !content.contains("\"../")) return content
+        val folder = resolveRelative(sourceUrl, "./")
+        val parent = resolveRelative(sourceUrl, "../")
+        var out = content
+        if (out.contains("\"../")) out = out.replace("\"../", "\"$parent")
+        if (out.contains("\"./")) out = out.replace("\"./", "\"$folder")
+        return out
+    }
+
+    private fun resolveRelative(base: String, relative: String): String {
+        val resolved = runCatching { java.net.URI(base).resolve(relative).toString() }.getOrNull()
+        if (!resolved.isNullOrBlank()) return if (resolved.endsWith("/")) resolved else "$resolved/"
+        val clean = base.substringBefore('?').substringBefore('#')
+        val cut = clean.lastIndexOf('/')
+        return if (cut >= 0) clean.substring(0, cut + 1) else "$clean/"
     }
 
     private fun parseRoot(raw: String): JsonObject {
