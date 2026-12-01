@@ -36,5 +36,6 @@ class BlinkBoxApp : Application() {
         super.onCreate()
         instance = this
         com.blinkbox.tv.spider.js.AppContextHolder.init(this)
+        runCatching { com.whl.quickjs.android.QuickJSLoader.init() }
     }
 }
