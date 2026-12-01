@@ -5,6 +5,7 @@ import com.blinkbox.tv.model.Category
 import com.blinkbox.tv.model.Episode
 import com.blinkbox.tv.model.FeedSection
 import com.blinkbox.tv.model.HomeFeed
+import com.blinkbox.tv.model.LiveGroup
 import com.blinkbox.tv.model.MediaDetail
 import com.blinkbox.tv.model.MediaItem
 import com.blinkbox.tv.model.PlaybackKind
@@ -91,6 +92,24 @@ class SpiderRepository(
                 headers = headers,
                 kind = if (looksDirect(url)) PlaybackKind.Direct else PlaybackKind.Parsed,
             )
+        }
+    }
+
+    /** 直播 spider：调用 liveContent 返回 m3u/txt/JSON 文本。 */
+    suspend fun live(group: LiveGroup): Result<String> {
+        val api = group.spiderApi?.takeIf { it.isNotBlank() }
+            ?: return Result.failure(IllegalArgumentException("直播源缺少 api"))
+        val site = SiteConfig(
+            key = "live:${group.name}:$api",
+            name = group.name,
+            type = 3,
+            api = api,
+            ext = group.spiderExt,
+            jar = group.spiderJar,
+            headers = group.headers,
+        )
+        return call(site, SpiderProtocol.ACTION_LIVE) {
+            putString(SpiderProtocol.KEY_URL, "")
         }
     }
 

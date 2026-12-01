@@ -196,6 +196,8 @@ class SpiderService : Service() {
             parseList(data.getString(SpiderProtocol.KEY_VIP_FLAGS)),
         )
 
+        SpiderProtocol.ACTION_LIVE -> spider.liveContent(data.getString(SpiderProtocol.KEY_URL))
+
         else -> throw IllegalArgumentException("未知动作：$action")
     }.orEmpty()
 

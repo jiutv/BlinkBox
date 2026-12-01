@@ -12,6 +12,7 @@ import kotlinx.coroutines.withContext
  */
 class LiveRepository(
     private val api: TvBoxApi,
+    private val spider: SpiderRepository,
 ) {
 
     suspend fun load(groups: List<LiveGroup>): Result<LiveBundle> {
@@ -22,6 +23,25 @@ class LiveRepository(
         for (group in groups) {
             if (group.channels.isNotEmpty()) {
                 loaded += group
+                continue
+            }
+            if (!group.spiderApi.isNullOrBlank()) {
+                val result = spider.live(group)
+                val text = result.getOrNull()
+                if (text.isNullOrBlank()) {
+                    lastError = result.exceptionOrNull()
+                        ?: IllegalStateException("直播源 ${group.name} 返回空数据")
+                    continue
+                }
+                val channels = withContext(Dispatchers.IO) { LiveParser.parse(text, group) }
+                if (channels.isEmpty()) {
+                    lastError = IllegalStateException("直播源 ${group.name} 没有解析到频道")
+                    continue
+                }
+                loaded += group.copy(
+                    channels = channels,
+                    epg = group.epg ?: LiveParser.epgUrl(text),
+                )
                 continue
             }
             val source = group.sourceUrl?.takeIf { it.isNotBlank() } ?: continue

@@ -2,6 +2,10 @@ package com.blinkbox.tv.data
 
 import com.blinkbox.tv.model.LiveChannel
 import com.blinkbox.tv.model.LiveGroup
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 
 /**
  * 直播源解析：同时支持 M3U（#EXTINF）与常见 TXT（`分组,#genre#` + `名称,地址`）格式。
@@ -18,6 +22,11 @@ object LiveParser {
     }
 
     fun parse(text: String, group: LiveGroup): List<LiveChannel> {
+        val trimmed = text.trimStart('\uFEFF', ' ', '\n', '\r', '\t')
+        if (trimmed.startsWith("[") || trimmed.startsWith("{")) {
+            val parsed = runCatching { parseJson(trimmed, group) }.getOrNull()
+            if (!parsed.isNullOrEmpty()) return parsed
+        }
         val channels = mutableListOf<LiveChannel>()
         var pending: Pending? = null
         var currentGroup = group.name
@@ -61,6 +70,50 @@ object LiveParser {
         }
         return channels.distinctBy { it.name to it.url }
     }
+
+    /** 直播 spider 常见返回：`[{group/name, channels:[{name, urls, logo, ...}]}]`。 */
+    private fun parseJson(text: String, fallback: LiveGroup): List<LiveChannel> {
+        val root = json.parseToJsonElement(text)
+        val groups = when (root) {
+            is JsonArray -> root
+            is JsonObject -> JsonArray(listOf(root))
+            else -> return emptyList()
+        }
+        val out = mutableListOf<LiveChannel>()
+        groups.forEach { element ->
+            val obj = element as? JsonObject ?: return@forEach
+            val groupName = obj.text("group") ?: obj.text("name") ?: fallback.name
+            val channels = obj["channels"] as? JsonArray
+                ?: obj["channel"] as? JsonArray
+                ?: return@forEach
+            channels.forEach { channelElement ->
+                val channel = channelElement as? JsonObject ?: return@forEach
+                val name = channel.text("name") ?: return@forEach
+                val url = channel.text("urls", "url") ?: return@forEach
+                out += LiveChannel(
+                    name = name,
+                    url = url,
+                    logo = channel.text("logo"),
+                    group = channel.text("group") ?: groupName,
+                    artSeed = name.hashCode().and(0x7fffffff) % 97,
+                    tvgId = channel.text("tvg-id", "tvgId"),
+                    tvgName = channel.text("tvg-name", "tvgName"),
+                    catchup = channel.text("catchup"),
+                )
+            }
+        }
+        return out.distinctBy { it.name to it.url }
+    }
+
+    private fun JsonObject.text(vararg keys: String): String? =
+        keys.firstNotNullOfOrNull { key ->
+            when (val value = this[key]) {
+                is JsonPrimitive -> value.content.takeIf { it.isNotBlank() }
+                is JsonArray -> (value.firstOrNull() as? JsonPrimitive)
+                    ?.content?.takeIf { it.isNotBlank() }
+                else -> null
+            }
+        }
 
     private fun parseExtInf(line: String): Pending {
         val name = line.substringAfterLast(',').trim()
@@ -115,4 +168,6 @@ object LiveParser {
         val tvgName: String?,
         val catchup: String?,
     )
+
+    private val json = Json { isLenient = true; ignoreUnknownKeys = true }
 }

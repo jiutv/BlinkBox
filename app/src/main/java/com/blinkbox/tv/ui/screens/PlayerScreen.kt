@@ -57,8 +57,11 @@ import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.PlayerView
+import com.blinkbox.tv.data.PlaybackHttp
 import com.blinkbox.tv.model.Episode
 import com.blinkbox.tv.model.MediaDetail
 import com.blinkbox.tv.model.MediaItem
@@ -139,7 +142,11 @@ fun PlayerScreen(
     }
 
     fun startSource(source: PlaybackSource, positionMs: Long) {
-        player.setMediaItem(ExoMediaItem.fromUri(source.url), positionMs.coerceAtLeast(0L))
+        val dataSource = OkHttpDataSource.Factory(PlaybackHttp.client)
+            .setDefaultRequestProperties(source.headers)
+        val mediaSource = DefaultMediaSourceFactory(dataSource)
+            .createMediaSource(ExoMediaItem.fromUri(source.url))
+        player.setMediaSource(mediaSource, positionMs.coerceAtLeast(0L))
         player.prepare()
         player.playWhenReady = true
         player.setPlaybackSpeed(speed)

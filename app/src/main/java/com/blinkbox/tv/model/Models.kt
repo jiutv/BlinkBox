@@ -156,6 +156,10 @@ data class LiveGroup(
     val sourceUrl: String? = null,
     val ua: String? = null,
     val headers: Map<String, String> = emptyMap(),
+    /** 直播 spider（JS/JAR）来源；非空时通过 :spider 进程调用 liveContent。 */
+    val spiderApi: String? = null,
+    val spiderExt: String? = null,
+    val spiderJar: String? = null,
 )
 
 data class EpgProgram(

@@ -53,7 +53,8 @@ object ConfigParser {
         }
 
         val sites = parseSites(root, sourceUrl, warnings)
-        val lives = parseLives(root, sourceUrl, warnings)
+        val globalSpider = root.string("spider")?.let { resolveUrl(sourceUrl, it) }
+        val lives = parseLives(root, sourceUrl, globalSpider, warnings)
         val parses = parseParses(root, sourceUrl)
 
         if (sites.isEmpty() && lives.isEmpty()) {
@@ -64,7 +65,7 @@ object ConfigParser {
         }
 
         return TvBoxConfig(
-            spider = root.string("spider")?.let { resolveUrl(sourceUrl, it) },
+            spider = globalSpider,
             wallpaper = root.string("wallpaper", "wallPaper", "wallpaperUrl", "wallPaperUrl")
                 ?.let { resolveUrl(sourceUrl, it) },
             logo = root.string("logo"),
@@ -236,6 +237,7 @@ object ConfigParser {
     private fun parseLives(
         root: JsonObject,
         sourceUrl: String?,
+        globalSpider: String?,
         warnings: MutableList<String>,
     ): List<LiveGroup> {
         val element = root.element("lives") ?: return emptyList()
@@ -255,16 +257,19 @@ object ConfigParser {
             val ua = obj.string("ua", "userAgent")
             val headers = obj.headers("header", "headers")
             val liveUrl = obj.string("url")?.let { resolveUrl(sourceUrl, it) }
+            val spiderApi = obj.string("api")?.let { resolveUrl(sourceUrl, it) }
+            val spiderJar = obj.string("jar")?.let { resolveUrl(sourceUrl, it) } ?: globalSpider
+            val spiderExt = obj.raw("ext", "extend")
             val channels = obj.array("channels")
                 ?.mapNotNull { it.asChannel(name) }
                 .orEmpty()
 
             if (channels.isNotEmpty()) {
-                LiveGroup(name, channels, epg, liveUrl, ua, headers)
+                LiveGroup(name, channels, epg, liveUrl, ua, headers, spiderApi, spiderExt, spiderJar)
             } else if (!liveUrl.isNullOrBlank()) {
                 val playlist = liveUrl.endsWith(".m3u", true) || liveUrl.endsWith(".txt", true)
                 if (playlist || liveUrl.contains("genre", true)) {
-                    LiveGroup(name, emptyList(), epg, liveUrl, ua, headers)
+                    LiveGroup(name, emptyList(), epg, liveUrl, ua, headers, spiderApi, spiderExt, spiderJar)
                 } else {
                     LiveGroup(
                         name = name,
@@ -282,6 +287,17 @@ object ConfigParser {
                         headers = headers,
                     )
                 }
+            } else if (!spiderApi.isNullOrBlank()) {
+                // 直播 spider：通过 :spider 进程调用 liveContent 拉取频道
+                LiveGroup(
+                    name = name,
+                    epg = epg,
+                    ua = ua,
+                    headers = headers,
+                    spiderApi = spiderApi,
+                    spiderExt = spiderExt,
+                    spiderJar = spiderJar,
+                )
             } else {
                 skipped++
                 null

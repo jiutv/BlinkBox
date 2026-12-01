@@ -23,7 +23,7 @@ class BlinkBoxApp : Application() {
     val spiderRepository: SpiderRepository by lazy { SpiderRepository(spiderClient, jarStore) }
     val searchRepository: SearchRepository by lazy { SearchRepository(api, healthStore, spiderRepository) }
     val configRepository: ConfigRepository by lazy { ConfigRepository(this, api) }
-    val liveRepository: LiveRepository by lazy { LiveRepository(api) }
+    val liveRepository: LiveRepository by lazy { LiveRepository(api, spiderRepository) }
     val playbackResolver: PlaybackResolver by lazy { PlaybackResolver(api, spiderRepository) }
     val backupRepository: BackupRepository by lazy { BackupRepository(this, repository) }
 
