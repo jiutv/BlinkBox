@@ -129,9 +129,12 @@ class SpiderService : Service() {
             }
             val result = dispatch(spider, action, data)
             if (result.isBlank()) {
-                val detail = (spider as? JsSpider)?.runtimeError
+                val js = spider as? JsSpider
+                val detail = js?.runtimeError
                 if (!detail.isNullOrBlank()) {
-                    throw IllegalStateException("JS $action 无结果：$detail")
+                    val tail = js.consoleTail()
+                    val suffix = if (tail.isNotBlank()) "｜脚本日志：$tail" else ""
+                    throw IllegalStateException("JS $action 无结果：$detail$suffix")
                 }
             }
             return result
@@ -339,7 +342,7 @@ class SpiderService : Service() {
             .joinToString(" <- ") { error ->
                 error.javaClass.simpleName + (error.message?.let { ": $it" } ?: "")
             }
-            .take(500)
+            .take(1200)
 
     private data class SpiderEntry(val spider: Spider)
 

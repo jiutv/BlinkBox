@@ -28,6 +28,7 @@ import org.json.JSONObject
 import java.io.ByteArrayInputStream
 import java.lang.reflect.Method
 import java.nio.charset.Charset
+import java.util.ArrayDeque
 import java.util.HashMap
 import java.util.Locale
 import java.util.concurrent.Callable
@@ -56,6 +57,20 @@ class JsSpider : Spider {
     @Volatile
     var runtimeError: String? = null
         private set
+
+    private val consoleBuffer = ArrayDeque<String>()
+
+    private fun recordConsole(text: String?) {
+        if (text.isNullOrBlank()) return
+        synchronized(consoleBuffer) {
+            consoleBuffer.addLast(text.take(300))
+            while (consoleBuffer.size > 20) consoleBuffer.removeFirst()
+        }
+    }
+
+    fun consoleTail(): String = synchronized(consoleBuffer) {
+        consoleBuffer.takeLast(6).joinToString(" | ")
+    }
 
     fun isReady(): Boolean = jsObject != null
 
@@ -194,8 +209,16 @@ class JsSpider : Spider {
     override fun init(context: Context?, extend: String?) {
         try {
             global?.setSiteKey(siteKey)
-            if (cat) call("init", submitAndWait(Callable { cfg(extend) }))
-            else call("init", if (Json.valid(extend)) requireNotNull(ctx) { "js context not ready" }.parse(extend) else extend)
+            if (cat) {
+                call("init", submitAndWait(Callable { cfg(extend) }))
+            } else {
+                val parsed = if (Json.valid(extend)) {
+                    runCatching { requireNotNull(ctx) { "js context not ready" }.parse(extend) }.getOrNull()
+                } else {
+                    null
+                }
+                call("init", parsed ?: extend)
+            }
         } catch (e: Exception) {
             runtimeError = "init 失败：${e.message}"
             AppLog.e("JsSpider", "init js spider failed", e)
@@ -402,6 +425,15 @@ class JsSpider : Spider {
             }
 
             override fun getModuleBytecode(moduleName: String): ByteArray? {
+                // drpy 的 ./模板.js、./gbk.js 等会被解析成远端 URL，优先命中内置 assets/js/lib
+                val rawBase = moduleName.substringAfterLast('/').substringBefore('?')
+                val base = runCatching {
+                    java.net.URLDecoder.decode(rawBase, "UTF-8")
+                }.getOrDefault(rawBase)
+                val local = FileUtils.loadModule(base)
+                if (!isInvalidModuleContent(local)) {
+                    return compileModule(base, local ?: return compileEmptyModule(moduleName))
+                }
                 val ss = FileUtils.loadModule(moduleName)
                 if (isInvalidModuleContent(ss)) {
                     return compileEmptyModule(moduleName)
@@ -438,18 +470,22 @@ class JsSpider : Spider {
         })
         requireNotNull(ctx) { "js context not ready" }.setConsole(object : QuickJSContext.Console {
             override fun log(s: String?) {
+                recordConsole(s)
                 AppLog.i("echo-QuJs " + s)
             }
 
             override fun info(s: String?) {
+                recordConsole(s)
                 AppLog.i("echo-QuJs " + s)
             }
 
             override fun warn(s: String?) {
+                recordConsole(s)
                 AppLog.i("echo-QuJs " + s)
             }
 
             override fun error(s: String?) {
+                recordConsole(s)
                 AppLog.i("echo-QuJs " + s)
             }
         })
