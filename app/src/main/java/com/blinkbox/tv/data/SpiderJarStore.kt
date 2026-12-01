@@ -41,9 +41,12 @@ class SpiderJarStore(
                 .url(raw)
                 .header("User-Agent", "BlinkBox/1.0 (Android TV)")
                 .build()
+            Diagnostics.log("spider", "JAR 下载 ${displayUrl(raw)}")
             val temp = File(dir, target.name + ".tmp")
             client.newCall(request).execute().use { response ->
-                check(response.isSuccessful) { "JAR 下载失败：HTTP ${response.code}" }
+                check(response.isSuccessful) {
+                    "JAR 下载失败：HTTP ${response.code}（${displayUrl(raw)}）"
+                }
                 val body = response.body ?: error("JAR 响应为空")
                 check(body.contentLength() in -1L..MAX_BYTES) { "JAR 体积过大" }
                 temp.outputStream().use { output ->
@@ -62,5 +65,7 @@ class SpiderJarStore(
 
     private companion object {
         const val MAX_BYTES = 30L * 1024 * 1024
+
+        fun displayUrl(url: String): String = url.substringBefore('?').take(180)
     }
 }
