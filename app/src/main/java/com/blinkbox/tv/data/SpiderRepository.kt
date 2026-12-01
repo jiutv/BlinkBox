@@ -106,7 +106,10 @@ class SpiderRepository(
                 api = site.api,
                 extend = site.ext.orEmpty(),
                 action = action,
-                configure = configure,
+                configure = {
+                    putString(SpiderProtocol.KEY_SITE_KEY, site.key)
+                    configure()
+                },
                 timeoutMs = JS_TIMEOUT_MS,
             )
             result.onFailure {

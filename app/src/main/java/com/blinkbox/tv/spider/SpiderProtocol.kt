@@ -19,6 +19,7 @@ object SpiderProtocol {
     const val KEY_DEADLINE_MS = "deadline_ms"
     const val KEY_API = "api"
     const val KEY_EXTEND = "extend"
+    const val KEY_SITE_KEY = "site_key"
     const val KEY_FILTER = "filter"
     const val KEY_TID = "tid"
     const val KEY_PAGE = "page"

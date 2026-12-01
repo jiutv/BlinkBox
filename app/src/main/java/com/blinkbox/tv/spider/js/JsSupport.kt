@@ -241,16 +241,21 @@ object FileUtils {
         } catch (_: Throwable) {
             // 缓存损坏，重新下载
         }
-        val data = try {
-            Http.getString(url)
-        } catch (error: Throwable) {
-            val mirrored = mirrorUrls(url).firstNotNullOfOrNull { mirror ->
-                runCatching { Http.getString(mirror) }
-                    .getOrNull()
-                    ?.takeIf { it.isNotBlank() }
-            } ?: throw error
-            mirrored
+        var lastError: Throwable? = null
+        var data: String? = null
+        for (candidate in listOf(url) + mirrorUrls(url)) {
+            try {
+                val text = Http.getString(candidate)
+                if (looksLikeScript(text)) {
+                    data = text
+                    break
+                }
+                lastError = IllegalStateException("返回内容不是 JS：${text.take(40)}")
+            } catch (error: Throwable) {
+                lastError = error
+            }
         }
+        if (data == null) throw lastError ?: IllegalStateException("下载失败")
         runCatching {
             file.parentFile?.mkdirs()
             file.writeText(
@@ -261,6 +266,17 @@ object FileUtils {
             )
         }
         return data
+    }
+
+    private fun looksLikeScript(text: String?): Boolean {
+        if (text.isNullOrBlank()) return false
+        val trimmed = text.trimStart('\uFEFF', ' ', '\n', '\r', '\t')
+        if (trimmed.isEmpty()) return false
+        val lower = trimmed.lowercase()
+        return !trimmed.startsWith("<") &&
+            !lower.startsWith("404") &&
+            !lower.startsWith("not found") &&
+            !lower.startsWith("{\"code\":404")
     }
 
     /** GitHub 原始地址被墙时的镜像回退。 */

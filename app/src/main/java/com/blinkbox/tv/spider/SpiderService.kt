@@ -119,7 +119,9 @@ class SpiderService : Service() {
         // JS 源：api 指向 .js，不需要 JAR，也不需要 BootGuard 的 JAR 禁用状态
         if (isJsApi(api)) {
             val jsJar = data.getString(SpiderProtocol.KEY_JAR).orEmpty()
-            val spider = jsLoader.getSpider("js|$api|$extend", api, extend, jsJar)
+            val siteKey = data.getString(SpiderProtocol.KEY_SITE_KEY).orEmpty()
+                .ifBlank { "js|$api|$extend" }
+            val spider = jsLoader.getSpider(siteKey, api, extend, jsJar)
             if (spider is SpiderNull) {
                 throw IllegalStateException(
                     "JS 源加载失败：${jsLoader.lastError ?: api.takeLast(80)}",
