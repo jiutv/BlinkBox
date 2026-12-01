@@ -19,11 +19,11 @@ object BootGuard {
 
     private const val TAG = "BlinkBootGuard"
 
-    /** Spider 调用超过这个时间还没返回，就认为 Looper 被卡死。 */
-    private const val WATCH_MS = 1_500L
+    /** Spider API 调用超过这个时间还没返回，就认为 Looper 被卡死。 */
+    private const val WATCH_MS = 10_000L
 
-    /** Init.init(Context) 超过 800ms 就说明 JAR 有问题。 */
-    private const val INIT_WINDOW_MS = 800L
+    /** Init.init(Context) 超过 3s 就说明 JAR 有问题。 */
+    private const val INIT_WINDOW_MS = 3_000L
 
     /** 启动后 30s 清空 disabled，给 JAR 第二次机会。 */
     private const val STABLE_RESET_MS = 30_000L

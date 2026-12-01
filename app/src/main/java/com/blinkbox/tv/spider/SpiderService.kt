@@ -84,9 +84,7 @@ class SpiderService : Service() {
         watchdog.postDelayed(watchdogTask, deadline.coerceIn(MIN_DEADLINE_MS, MAX_DEADLINE_MS))
 
         executor.execute {
-            BootGuard.beforeCall(sha)
-            val result = runCatching { execute(data) }
-            BootGuard.afterCall(sha)
+            val result = runCatching { execute(data, sha) }
             val reply = Bundle().apply {
                 putString(SpiderProtocol.KEY_ID, id)
                 putBoolean(SpiderProtocol.KEY_OK, result.isSuccess)
@@ -100,7 +98,7 @@ class SpiderService : Service() {
         }
     }
 
-    private fun execute(data: Bundle): String {
+    private fun execute(data: Bundle, sha: String): String {
         val action = data.getString(SpiderProtocol.KEY_ACTION).orEmpty()
         if (action == SpiderProtocol.ACTION_PING) return "pong"
 
@@ -112,7 +110,6 @@ class SpiderService : Service() {
         val jarPath = data.getString(SpiderProtocol.KEY_JAR).orEmpty()
         val api = data.getString(SpiderProtocol.KEY_API).orEmpty()
         val extend = data.getString(SpiderProtocol.KEY_EXTEND).orEmpty()
-        val sha = data.getString(SpiderProtocol.KEY_SHA256).orEmpty()
         if (BootGuard.isDisabled(sha)) {
             throw IllegalStateException(
                 "${SpiderProtocol.ERR_DISABLED_PREFIX} JAR 已被禁用（sha=${sha.take(8)}），跳过本次调用"
@@ -124,42 +121,50 @@ class SpiderService : Service() {
             throw IllegalStateException("JAR 不存在：${file.name}")
         }
 
+        // loadSpider 不在 BootGuard 监测内 — 大 JAR 首次加载（DexClassLoader + DexFile 枚举）2~3s 是正常的
         val entry = synchronized(spiders) {
             spiders.getOrPut("${sha.ifBlank { file.absolutePath }}|$api|$extend") {
                 loadSpider(file, sha, api, extend)
             }
         }
         val spider = entry.spider
-        return when (action) {
-            SpiderProtocol.ACTION_HOME -> spider.homeContent(data.getBoolean(SpiderProtocol.KEY_FILTER))
-            SpiderProtocol.ACTION_CATEGORY -> {
-                val extendMap = parseMap(data.getString(SpiderProtocol.KEY_EXTEND_MAP))
-                spider.categoryContent(
-                    data.getString(SpiderProtocol.KEY_TID),
-                    data.getString(SpiderProtocol.KEY_PAGE),
-                    data.getBoolean(SpiderProtocol.KEY_FILTER),
-                    extendMap,
+
+        // BootGuard 只包真正的 Spider API 调用
+        BootGuard.beforeCall(sha)
+        try {
+            return when (action) {
+                SpiderProtocol.ACTION_HOME -> spider.homeContent(data.getBoolean(SpiderProtocol.KEY_FILTER))
+                SpiderProtocol.ACTION_CATEGORY -> {
+                    val extendMap = parseMap(data.getString(SpiderProtocol.KEY_EXTEND_MAP))
+                    spider.categoryContent(
+                        data.getString(SpiderProtocol.KEY_TID),
+                        data.getString(SpiderProtocol.KEY_PAGE),
+                        data.getBoolean(SpiderProtocol.KEY_FILTER),
+                        extendMap,
+                    )
+                }
+
+                SpiderProtocol.ACTION_DETAIL -> {
+                    val ids = parseList(data.getString(SpiderProtocol.KEY_IDS))
+                    spider.detailContent(ids)
+                }
+
+                SpiderProtocol.ACTION_SEARCH -> spider.searchContent(
+                    data.getString(SpiderProtocol.KEY_KEYWORD),
+                    data.getBoolean(SpiderProtocol.KEY_QUICK),
                 )
-            }
 
-            SpiderProtocol.ACTION_DETAIL -> {
-                val ids = parseList(data.getString(SpiderProtocol.KEY_IDS))
-                spider.detailContent(ids)
-            }
+                SpiderProtocol.ACTION_PLAYER -> spider.playerContent(
+                    data.getString(SpiderProtocol.KEY_FLAG),
+                    data.getString(SpiderProtocol.KEY_URL),
+                    parseList(data.getString(SpiderProtocol.KEY_VIP_FLAGS)),
+                )
 
-            SpiderProtocol.ACTION_SEARCH -> spider.searchContent(
-                data.getString(SpiderProtocol.KEY_KEYWORD),
-                data.getBoolean(SpiderProtocol.KEY_QUICK),
-            )
-
-            SpiderProtocol.ACTION_PLAYER -> spider.playerContent(
-                data.getString(SpiderProtocol.KEY_FLAG),
-                data.getString(SpiderProtocol.KEY_URL),
-                parseList(data.getString(SpiderProtocol.KEY_VIP_FLAGS)),
-            )
-
-            else -> throw IllegalArgumentException("未知动作：$action")
-        }.orEmpty()
+                else -> throw IllegalArgumentException("未知动作：$action")
+            }.orEmpty()
+        } finally {
+            BootGuard.afterCall(sha)
+        }
     }
 
     private fun loadSpider(jar: File, sha: String, api: String, extend: String): SpiderEntry {
@@ -200,13 +205,26 @@ class SpiderService : Service() {
     }
 
     private fun invokeInit(loader: DexClassLoader) {
+        // 兼容老设备 DexClassLoader 异步加载 — 第一次 loadClass 可能 ClassNotFound
         runCatching {
-            val clazz = Class.forName(INIT_CLASS, true, loader)
-            clazz.getMethod("init", Context::class.java).invoke(null, applicationContext)
-        }.onFailure { error ->
-            if (error !is ClassNotFoundException) {
-                Log.w(TAG, "Init 初始化跳过：${error.readable()}")
+            var initOk = false
+            repeat(INIT_RETRY_COUNT) { attempt ->
+                try {
+                    val clazz = Class.forName(INIT_CLASS, true, loader)
+                    clazz.getMethod("init", Context::class.java).invoke(null, applicationContext)
+                    initOk = true
+                    Log.i(TAG, "Init.init 成功（attempt ${attempt + 1}）")
+                    return@repeat
+                } catch (e: ClassNotFoundException) {
+                    Thread.sleep(INIT_RETRY_MS) // Dex 还在后台加载
+                } catch (e: Throwable) {
+                    Log.w(TAG, "Init attempt ${attempt + 1}: ${e.readable()}")
+                    Thread.sleep(INIT_RETRY_MS)
+                }
             }
+            if (!initOk) Log.w(TAG, "Init.init 全部重试失败")
+        }.onFailure { error ->
+            Log.w(TAG, "Init 初始化跳过：${error.readable()}")
         }
     }
 
@@ -297,5 +315,7 @@ class SpiderService : Service() {
         const val DEFAULT_DEADLINE_MS = 25_000L
         const val MIN_DEADLINE_MS = 3_000L
         const val MAX_DEADLINE_MS = 60_000L
+        const val INIT_RETRY_COUNT = 5
+        const val INIT_RETRY_MS = 200L
     }
 }
