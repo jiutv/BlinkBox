@@ -193,9 +193,14 @@ fun BottomBar(
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .glass(
+                hazeState = hazeState,
+                strength = strength,
+                shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp),
+                borderAlpha = 0.10f,
+            )
             .navigationBarsPadding()
-            .height(54.dp)
-            .background(Color(0xF2100D0A)),
+            .height(54.dp),
         horizontalArrangement = Arrangement.SpaceEvenly,
         verticalAlignment = Alignment.CenterVertically,
     ) {
