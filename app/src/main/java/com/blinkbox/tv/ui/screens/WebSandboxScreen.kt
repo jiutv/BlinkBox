@@ -9,7 +9,6 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -54,11 +53,6 @@ fun WebSandboxScreen(
     var pageTitle by remember { mutableStateOf("网页沙箱") }
     var error by remember { mutableStateOf<String?>(null) }
     val media = remember { mutableStateListOf<String>() }
-
-    BackHandler {
-        val view = webView
-        if (view?.canGoBack() == true) view.goBack() else onBack()
-    }
 
     DisposableEffect(Unit) {
         onDispose {

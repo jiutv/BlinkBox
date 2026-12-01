@@ -129,7 +129,11 @@ fun BlinkBoxRoot(
         vm.openDetail(item)
     }
 
-    BackHandler(enabled = stack.size > 1) { pop() }
+    // 非首页时，系统返回键直接回到首页
+    BackHandler(enabled = current !is Screen.Home) {
+        stack.clear()
+        stack.add(Screen.Home)
+    }
 
     LaunchedEffect(state.message) {
         if (state.message != null) {
