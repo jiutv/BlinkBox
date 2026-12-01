@@ -36,6 +36,7 @@ object SpiderProtocol {
 
     const val ACTION_PING = "ping"
     const val ACTION_HOME = "home"
+    const val ACTION_HOME_VOD = "home_vod"
     const val ACTION_CATEGORY = "category"
     const val ACTION_DETAIL = "detail"
     const val ACTION_SEARCH = "search"

@@ -42,7 +42,9 @@ class SpiderRepository(
         val raw = call(site, SpiderProtocol.ACTION_HOME) {
             putBoolean(SpiderProtocol.KEY_FILTER, true)
         }.getOrElse { return Result.failure(it) }
-        return runCatching { parseHome(site, raw) }
+        // TVBox/AVBox 的首页推荐列表来自单独的 homeVod()，drpy2 的 home() 只返回分类
+        val vodRaw = call(site, SpiderProtocol.ACTION_HOME_VOD) {}.getOrNull()
+        return runCatching { parseHome(site, raw, vodRaw) }
     }
 
     suspend fun category(site: SiteConfig, typeId: String, page: Int): Result<List<MediaItem>> {
@@ -88,6 +90,11 @@ class SpiderRepository(
                 obj.str("url", "playUrl", "vod_url") ?: error("Spider 没有返回播放地址"),
             )
             val headers = obj.obj("header")?.headers().orEmpty()
+            val parse = (obj["parse"] as? JsonPrimitive)?.content?.trim()?.toIntOrNull() ?: 0
+            if (parse == 1) {
+                // parse=1：地址是解析页，需要 WebView 嗅探真实播放地址
+                throw WebParseRequired(url, headers, obj.str("ua", "userAgent"))
+            }
             PlaybackSource(
                 url = url,
                 headers = headers,
@@ -161,14 +168,20 @@ class SpiderRepository(
         }
     }
 
-    private fun parseHome(site: SiteConfig, raw: String): HomeFeed {
+    private fun parseHome(site: SiteConfig, raw: String, vodRaw: String?): HomeFeed {
         val root = root(raw)
         val categories = root.array("class").orEmpty().mapNotNull { element ->
             val obj = element as? JsonObject ?: return@mapNotNull null
             val id = obj.str("type_id", "typeId") ?: return@mapNotNull null
             Category(id, obj.str("type_name", "typeName") ?: id)
         }
-        val items = root.array("list").orEmpty().mapNotNull { it.toItem(site) }
+        val homeItems = root.array("list").orEmpty().mapNotNull { it.toItem(site) }
+        val vodItems = vodRaw?.let { homeRaw ->
+            runCatching {
+                root(homeRaw).array("list").orEmpty().mapNotNull { it.toItem(site) }
+            }.getOrDefault(emptyList())
+        }.orEmpty()
+        val items = (homeItems + vodItems).distinctBy { it.id }
         val sections = items.groupBy { it.typeName ?: "推荐" }
             .map { (title, list) -> FeedSection(title, list) }
         return HomeFeed(

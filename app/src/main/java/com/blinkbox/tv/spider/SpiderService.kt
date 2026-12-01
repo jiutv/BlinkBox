@@ -181,6 +181,7 @@ class SpiderService : Service() {
 
     private fun dispatch(spider: Spider, action: String, data: Bundle): String = when (action) {
         SpiderProtocol.ACTION_HOME -> spider.homeContent(data.getBoolean(SpiderProtocol.KEY_FILTER))
+        SpiderProtocol.ACTION_HOME_VOD -> spider.homeVideoContent()
         SpiderProtocol.ACTION_CATEGORY -> {
             val extendMap = parseMap(data.getString(SpiderProtocol.KEY_EXTEND_MAP))
             spider.categoryContent(

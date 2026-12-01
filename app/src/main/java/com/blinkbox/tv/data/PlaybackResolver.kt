@@ -30,9 +30,23 @@ class PlaybackResolver(
         site: SiteConfig?,
         parses: List<ParseConfig>,
     ): Result<PlaybackSource> {
+        var lastError: Throwable? = null
+
         if (site?.isSpider == true) {
             val spiderResult = spider.player(site, episode)
             if (spiderResult.isSuccess) return spiderResult
+            val error = spiderResult.exceptionOrNull()
+            if (error is WebParseRequired) {
+                // spider 返回 parse=1：地址是解析页，直接交给嗅探 WebView
+                val web = WebParse.resolve(
+                    error.url,
+                    listOf(error.url),
+                    error.headers,
+                    error.userAgent,
+                )
+                if (web.isSuccess) return web
+                lastError = web.exceptionOrNull() ?: error
+            }
         }
         val raw = episode.url.trim()
         val proxied = raw.startsWith("proxy://")
@@ -51,12 +65,11 @@ class PlaybackResolver(
             it.url.isNotBlank() && (it.type == 0 || it.type == 3)
         }
         if (jsonParsers.isEmpty() && webParsers.isEmpty()) {
-            val message = if (parses.isEmpty()) {
-                "该配置没有提供解析接口"
-            } else {
-                "解析接口均不可用"
-            }
-            return Result.failure(IllegalStateException(message))
+            return Result.failure(
+                lastError ?: IllegalStateException(
+                    if (parses.isEmpty()) "该配置没有提供解析接口" else "解析接口均不可用",
+                ),
+            )
         }
 
         val attempts = ArrayList<suspend () -> Result<PlaybackSource>>(jsonParsers.size + 1)
