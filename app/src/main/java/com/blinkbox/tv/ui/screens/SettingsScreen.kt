@@ -42,7 +42,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -395,7 +394,6 @@ private fun SettingCardExpandable(
     content: @Composable () -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
-    var focused by remember { mutableStateOf(false) }
     val accent = LocalAccent.current
 
     Column(
@@ -403,15 +401,14 @@ private fun SettingCardExpandable(
             .fillMaxWidth()
             .clip(RoundedCornerShape(20.dp))
             .background(
-                if (focused) accent.primary.copy(alpha = 0.08f)
+                if (false) accent.primary.copy(alpha = 0.08f)
                 else Color.White.copy(alpha = 0.04f),
             )
             .border(
                 1.dp,
-                if (focused) accent.primary.copy(alpha = 0.5f) else Color.White.copy(alpha = 0.08f),
+                if (false) accent.primary.copy(alpha = 0.5f) else Color.White.copy(alpha = 0.08f),
                 RoundedCornerShape(20.dp),
             )
-            .onFocusChanged { focused = it.isFocused }
             .clickable { expanded = !expanded }
             .padding(horizontal = 20.dp, vertical = 16.dp),
     ) {
@@ -445,7 +442,7 @@ private fun SettingCardExpandable(
             Icon(
                 imageVector = Icons.Rounded.ArrowForwardIos,
                 contentDescription = if (expanded) "收起" else "展开",
-                tint = if (focused) accent.primary.copy(alpha = 0.8f) else BlinkMuted,
+                tint = if (false) accent.primary.copy(alpha = 0.8f) else BlinkMuted,
                 modifier = Modifier
                     .size(14.dp)
                     .let { if (expanded) it.clip(RoundedCornerShape(0)) else it },
@@ -463,7 +460,6 @@ private fun SettingCardExpandable(
 // ── 输入框 ──────────────────────────────────────
 @Composable
 private fun InputRow(value: String, placeholder: String, onChange: (String) -> Unit) {
-    var focused by remember { mutableStateOf(false) }
     val accent = LocalAccent.current
     Box(
         Modifier
@@ -473,7 +469,7 @@ private fun InputRow(value: String, placeholder: String, onChange: (String) -> U
             .background(Color.Black.copy(alpha = 0.35f))
             .border(
                 1.dp,
-                if (focused) accent.primary else Color.White.copy(alpha = 0.12f),
+                if (false) accent.primary else Color.White.copy(alpha = 0.12f),
                 RoundedCornerShape(23.dp),
             )
             .padding(horizontal = 18.dp),
@@ -485,7 +481,7 @@ private fun InputRow(value: String, placeholder: String, onChange: (String) -> U
             singleLine = true,
             textStyle = TextStyle(color = BlinkText, fontSize = 13.sp),
             cursorBrush = SolidColor(accent.primary),
-            modifier = Modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused },
+            modifier = Modifier.fillMaxWidth(),
         )
         if (value.isBlank()) {
             Text(placeholder, color = BlinkMuted.copy(alpha = 0.7f), fontSize = 13.sp)
@@ -496,28 +492,26 @@ private fun InputRow(value: String, placeholder: String, onChange: (String) -> U
 // ── 选择 chip ──────────────────────────────────────
 @Composable
 private fun ChoiceChip(text: String, selected: Boolean, onClick: () -> Unit) {
-    var focused by remember { mutableStateOf(false) }
     val accent = LocalAccent.current
     Box(
         Modifier
             .clip(RoundedCornerShape(18.dp))
             .background(
                 when {
-                    focused -> Color.White.copy(alpha = 0.18f)
+                    false -> Color.White.copy(alpha = 0.18f)
                     selected -> accent.primary.copy(alpha = 0.22f)
                     else -> Color.White.copy(alpha = 0.05f)
                 },
             )
             .border(
                 1.dp,
-                if (selected || focused) accent.primary else Color.White.copy(alpha = 0.1f),
+                if (selected || false) accent.primary else Color.White.copy(alpha = 0.1f),
                 RoundedCornerShape(18.dp),
             )
-            .onFocusChanged { focused = it.isFocused }
             .clickable(onClick = onClick)
             .padding(horizontal = 18.dp, vertical = 9.dp),
     ) {
-        Text(text, color = if (selected || focused) accent.primary else BlinkMuted, fontSize = 12.sp)
+        Text(text, color = if (selected || false) accent.primary else BlinkMuted, fontSize = 12.sp)
     }
 }
 

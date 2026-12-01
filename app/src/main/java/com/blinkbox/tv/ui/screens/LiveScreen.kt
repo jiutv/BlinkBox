@@ -29,7 +29,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -153,21 +152,19 @@ fun LiveScreen(
 
 @Composable
 private fun LiveFilterChip(text: String, selected: Boolean, onClick: () -> Unit) {
-    var focused by remember { mutableStateOf(false) }
     val accent = LocalAccent.current
     Text(
         text = text,
-        color = if (selected || focused) accent.primary else BlinkMuted,
+        color = if (selected || false) accent.primary else BlinkMuted,
         fontSize = 12.sp,
         modifier = Modifier
             .clip(RoundedCornerShape(50))
             .background(Color.White.copy(alpha = if (selected) 0.12f else 0.05f))
             .border(
                 1.dp,
-                if (selected || focused) accent.primary.copy(alpha = 0.6f) else Color.White.copy(alpha = 0.08f),
+                if (selected || false) accent.primary.copy(alpha = 0.6f) else Color.White.copy(alpha = 0.08f),
                 RoundedCornerShape(50),
             )
-            .onFocusChanged { focused = it.isFocused }
             .clickable(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 7.dp),
     )
@@ -182,19 +179,17 @@ private fun ChannelCard(
     onToggleFavorite: () -> Unit,
     onClick: () -> Unit,
 ) {
-    var focused by remember { mutableStateOf(false) }
     val accent = LocalAccent.current
     Column(
         Modifier
             .width(210.dp)
             .clip(RoundedCornerShape(16.dp))
-            .background(Color.White.copy(alpha = if (focused) 0.12f else 0.05f))
+            .background(Color.White.copy(alpha = if (false) 0.12f else 0.05f))
             .border(
                 1.dp,
-                if (focused) accent.primary else Color.White.copy(alpha = 0.1f),
+                if (false) accent.primary else Color.White.copy(alpha = 0.1f),
                 RoundedCornerShape(16.dp),
             )
-            .onFocusChanged { focused = it.isFocused }
             .clickable(onClick = onClick)
             .padding(14.dp),
     ) {
@@ -241,7 +236,7 @@ private fun ChannelCard(
             Spacer(Modifier.width(6.dp))
             Text(
                 text = channel.name,
-                color = if (focused) accent.primary else BlinkText,
+                color = if (false) accent.primary else BlinkText,
                 fontSize = 13.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,

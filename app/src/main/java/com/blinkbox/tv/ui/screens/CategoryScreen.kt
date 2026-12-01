@@ -36,7 +36,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -159,21 +158,19 @@ fun CategoryScreen(
 
 @Composable
 private fun BackButton(onBack: () -> Unit) {
-    var focused by remember { mutableStateOf(false) }
     val accent = LocalAccent.current
     Box(
         Modifier
             .size(44.dp)
             .clip(RoundedCornerShape(22.dp))
-            .background(if (focused) accent.primary.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.06f))
-            .clickable(onClick = onBack)
-            .onFocusChanged { focused = it.isFocused },
+            .background(if (false) accent.primary.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.06f))
+            .clickable(onClick = onBack),
         contentAlignment = Alignment.Center,
     ) {
         Icon(
             imageVector = Icons.Rounded.ArrowBackIosNew,
             contentDescription = "返回",
-            tint = if (focused) accent.primary else Color.White.copy(alpha = 0.88f),
+            tint = if (false) accent.primary else Color.White.copy(alpha = 0.88f),
             modifier = Modifier.size(20.dp),
         )
     }
@@ -181,20 +178,18 @@ private fun BackButton(onBack: () -> Unit) {
 
 @Composable
 private fun GhostButton(text: String, onClick: () -> Unit) {
-    var focused by remember { mutableStateOf(false) }
     val accent = LocalAccent.current
     Box(
         Modifier
             .clip(RoundedCornerShape(20.dp))
-            .background(if (focused) accent.primary.copy(alpha = 0.25f) else Color.White.copy(alpha = 0.06f))
+            .background(if (false) accent.primary.copy(alpha = 0.25f) else Color.White.copy(alpha = 0.06f))
             .clickable(onClick = onClick)
-            .onFocusChanged { focused = it.isFocused }
             .padding(horizontal = 22.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             text = text,
-            color = if (focused) accent.primary else BlinkMuted,
+            color = if (false) accent.primary else BlinkMuted,
             fontSize = 13.sp,
             fontWeight = FontWeight.Medium,
         )

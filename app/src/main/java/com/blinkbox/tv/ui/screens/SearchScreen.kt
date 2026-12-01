@@ -38,7 +38,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
@@ -66,7 +65,6 @@ fun SearchScreen(
 ) {
     val accent = LocalAccent.current
     var query by remember { mutableStateOf("") }
-    var fieldFocused by remember { mutableStateOf(false) }
     val fieldFocus = remember { FocusRequester() }
 
     fun runSearch(keyword: String) {
@@ -103,7 +101,7 @@ fun SearchScreen(
                     .background(Color.White.copy(alpha = 0.07f))
                     .border(
                         1.dp,
-                        if (fieldFocused) accent.primary else Color.White.copy(alpha = 0.16f),
+                        if (false) accent.primary else Color.White.copy(alpha = 0.16f),
                         RoundedCornerShape(26.dp),
                     )
                     .padding(horizontal = 20.dp),
@@ -119,8 +117,7 @@ fun SearchScreen(
                     keyboardActions = KeyboardActions(onSearch = { runSearch(query) }),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .focusRequester(fieldFocus)
-                        .onFocusChanged { fieldFocused = it.isFocused },
+                        .focusRequester(fieldFocus),
                 )
                 if (query.isBlank()) {
                     Text("想看点什么？", color = BlinkMuted, fontSize = 16.sp)
@@ -283,17 +280,15 @@ private fun SourceChip(source: SourceState) {
 
 @Composable
 private fun SuggestionChip(text: String, onClick: () -> Unit) {
-    var focused by remember { mutableStateOf(false) }
     val accent = LocalAccent.current
     Box(
         Modifier
             .clip(RoundedCornerShape(16.dp))
-            .background(if (focused) accent.primary.copy(alpha = 0.2f) else Color.White.copy(alpha = 0.05f))
-            .border(1.dp, if (focused) accent.primary else Color.White.copy(alpha = 0.1f), RoundedCornerShape(16.dp))
-            .onFocusChanged { focused = it.isFocused }
+            .background(if (false) accent.primary.copy(alpha = 0.2f) else Color.White.copy(alpha = 0.05f))
+            .border(1.dp, if (false) accent.primary else Color.White.copy(alpha = 0.1f), RoundedCornerShape(16.dp))
             .clickable(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 7.dp),
     ) {
-        Text(text = text, color = if (focused) accent.primary else BlinkMuted, fontSize = 12.sp)
+        Text(text = text, color = if (false) accent.primary else BlinkMuted, fontSize = 12.sp)
     }
 }
