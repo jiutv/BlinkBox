@@ -76,7 +76,7 @@ object ConfigParser {
             hosts = root.stringList("hosts"),
             ads = root.stringList("ads"),
             rules = root.stringList("rules"),
-            doh = root.stringList("doh"),
+            doh = root.dohList(),
             proxy = root.stringList("proxy"),
             headers = root.headers("headers", "header"),
             warnings = warnings,
@@ -335,6 +335,19 @@ object ConfigParser {
                 else -> null
             }
         }
+    }
+
+    /** `doh` 可能是字符串数组，也可能是 `{name,url}` 对象数组。 */
+    private fun JsonObject.dohList(): List<String> {
+        val array = element("doh") as? JsonArray ?: return emptyList()
+        return array.mapNotNull { element ->
+            when (element) {
+                is JsonPrimitive -> element.content.takeIf { it.isNotBlank() }
+                is JsonObject -> element.string("url", "api")
+                else -> null
+            }
+        }.filter { it.startsWith("http://") || it.startsWith("https://") }
+            .distinct()
     }
 
     private fun JsonObject.headers(vararg keys: String): Map<String, String> {

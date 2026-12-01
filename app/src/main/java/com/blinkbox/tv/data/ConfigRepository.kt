@@ -68,7 +68,7 @@ class ConfigRepository(
         if (raw.isBlank()) return null
         val source = prefs[Keys.sourceUrl].orEmpty()
         val config = runCatching { ConfigParser.parse(raw, source.ifBlank { null }) }.getOrNull() ?: return null
-        HostMapper.update(config.hosts)
+        applyNetwork(config)
         return config
     }
 
@@ -99,6 +99,7 @@ class ConfigRepository(
             val config = runCatching { ConfigParser.parse(currentRaw, prefs[Keys.sourceUrl]) }.getOrNull()
                 ?: return LoadResult.Failure("缓存配置解析失败", keptLastGood = false)
             store.edit { it[Keys.fetchedAt] = System.currentTimeMillis() }
+            applyNetwork(config)
             return LoadResult.Success(config, fromCache = true)
         }
 
@@ -147,7 +148,7 @@ class ConfigRepository(
             prefs[Keys.sourceUrl] = finalUrl
             prefs[Keys.fetchedAt] = System.currentTimeMillis()
         }
-        HostMapper.update(config.hosts)
+        applyNetwork(config)
         return LoadResult.Success(config, fromCache = false).also {
             Diagnostics.log(
                 "config",
@@ -229,8 +230,13 @@ class ConfigRepository(
             prefs[Keys.etag] = ""
             prefs[Keys.fetchedAt] = System.currentTimeMillis()
         }
-        HostMapper.update(config.hosts)
+        applyNetwork(config)
         return config
+    }
+
+    private fun applyNetwork(config: TvBoxConfig) {
+        HostMapper.update(config.hosts)
+        DohResolver.updateServers(config.doh)
     }
 
     private fun networkMessage(error: Throwable): String = when (error) {

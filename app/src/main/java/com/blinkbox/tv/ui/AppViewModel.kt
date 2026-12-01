@@ -8,6 +8,7 @@ import com.blinkbox.tv.data.AppRepository
 import com.blinkbox.tv.data.BackupRepository
 import com.blinkbox.tv.data.ConfigRepository
 import com.blinkbox.tv.data.Diagnostics
+import com.blinkbox.tv.data.DohResolver
 import com.blinkbox.tv.data.LiveRepository
 import com.blinkbox.tv.data.PlaybackResolver
 import com.blinkbox.tv.data.SearchRepository
@@ -117,6 +118,7 @@ class AppViewModel(
             ) { settings, favorites, history, liveFavorites ->
                 UserData(settings, favorites, history, liveFavorites)
             }.collect { data ->
+                DohResolver.setEnabled(data.settings.dohEnabled)
                 _ui.update {
                     it.copy(
                         settings = data.settings,
@@ -129,6 +131,7 @@ class AppViewModel(
         }
         viewModelScope.launch {
             val settings = repository.currentSettings()
+            DohResolver.setEnabled(settings.dohEnabled)
             val status = configRepository.status()
             val stored = if (settings.configUrl.isNotBlank()) configRepository.stored() else null
             val config = stored ?: TvBoxConfig()
@@ -553,6 +556,11 @@ class AppViewModel(
 
     fun setAmbientMotion(enabled: Boolean) {
         viewModelScope.launch { repository.updateSettings { it.copy(ambientMotion = enabled) } }
+    }
+
+    fun setDohEnabled(enabled: Boolean) {
+        DohResolver.setEnabled(enabled)
+        viewModelScope.launch { repository.updateSettings { it.copy(dohEnabled = enabled) } }
     }
 
     fun testCurrentSpiderSite() {

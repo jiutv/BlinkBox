@@ -31,6 +31,7 @@ class AppRepository(context: Context) {
         val accentIndex = intPreferencesKey("accent_index")
         val glassStrength = floatPreferencesKey("glass_strength")
         val ambientMotion = intPreferencesKey("ambient_motion")
+        val dohEnabled = intPreferencesKey("doh_enabled")
         val favorites = stringPreferencesKey("favorites")
         val history = stringPreferencesKey("history")
         val liveFavorites = stringPreferencesKey("live_favorites")
@@ -44,6 +45,7 @@ class AppRepository(context: Context) {
             accentIndex = prefs[Keys.accentIndex] ?: 0,
             glassStrength = prefs[Keys.glassStrength] ?: 0.65f,
             ambientMotion = (prefs[Keys.ambientMotion] ?: 1) == 1,
+            dohEnabled = (prefs[Keys.dohEnabled] ?: 0) == 1,
         )
     }
 
@@ -71,6 +73,7 @@ class AppRepository(context: Context) {
             prefs[Keys.accentIndex] = next.accentIndex
             prefs[Keys.glassStrength] = next.glassStrength
             prefs[Keys.ambientMotion] = if (next.ambientMotion) 1 else 0
+            prefs[Keys.dohEnabled] = if (next.dohEnabled) 1 else 0
         }
     }
 
@@ -172,6 +175,7 @@ class AppRepository(context: Context) {
             prefs[Keys.accentIndex] = settings.accentIndex
             prefs[Keys.glassStrength] = settings.glassStrength
             prefs[Keys.ambientMotion] = if (settings.ambientMotion) 1 else 0
+            prefs[Keys.dohEnabled] = if (settings.dohEnabled) 1 else 0
             prefs[Keys.favorites] = json.encodeToString(ListSerializer(Favorite.serializer()), favorites)
             prefs[Keys.history] = json.encodeToString(ListSerializer(HistoryEntry.serializer()), history)
             prefs[Keys.liveFavorites] = json.encodeToString(ListSerializer(String.serializer()), liveFavorites.toList())

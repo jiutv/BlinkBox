@@ -334,7 +334,7 @@ class JarStore(
         const val HEX = "0123456789abcdef"
 
         fun defaultClient(): OkHttpClient = OkHttpClient.Builder()
-            .dns(HostMapper.dns)
+            .dns(DohResolver)
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)
             .followRedirects(true)
