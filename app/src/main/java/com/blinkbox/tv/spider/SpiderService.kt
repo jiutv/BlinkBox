@@ -212,12 +212,15 @@ class SpiderService : Service() {
             val optimized = File(codeCacheDir, "enum-${jar.name.hashCode()}.dex")
             if (optimized.exists()) optimized.delete()
             runCatching {
-                DexFile.loadDex(jar.absolutePath, optimized.absolutePath, 0).use { dex ->
+                val dex = DexFile.loadDex(jar.absolutePath, optimized.absolutePath, 0)
+                try {
                     val entries = dex.entries()
                     while (entries.hasMoreElements()) {
                         val name = entries.nextElement()
                         runCatching { Class.forName(name, false, loader) }.getOrNull()?.let { found[it.name] = it }
                     }
+                } finally {
+                    dex.close()
                 }
             }.onFailure { Log.w(TAG, "枚举 JAR 失败：${it.readable()}") }
         }
