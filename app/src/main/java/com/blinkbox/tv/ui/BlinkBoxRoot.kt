@@ -13,6 +13,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -155,14 +157,13 @@ fun BlinkBoxRoot(
         val detail = state.detail ?: return@LaunchedEffect
         val pending = pendingPlayerPush.remove(detail.item.id) ?: return@LaunchedEffect
         if (detail.episodes.isEmpty()) {
-            vm.setMessage("这部片子暂时没有可播放线路")
             return@LaunchedEffect
         }
         push(
             Screen.Player(
                 item = detail.item,
                 episodes = detail.episodes,
-                index = pending.index,
+                index = pending.startIndex,
                 startPositionMs = pending.startMs,
                 detailForUi = detail,
             ),
@@ -328,8 +329,6 @@ fun BlinkBoxRoot(
                         loadPage = { typeId, page -> vm.loadCategory(typeId, page) },
                         modifier = contentModifier,
                     )
-
-                    is Screen.Detail -> Unit
                 }
             }
         }
