@@ -108,7 +108,7 @@ class ConfigRepository(
         }
         if (config.remoteSites.isEmpty() && config.lives.isEmpty() && config.spiderSites.isEmpty()) {
             val reason = if (config.sites.isNotEmpty()) {
-                "站点类型暂不支持（当前支持 type 0/1，type 3 需开启 Spider）"
+                "站点类型暂不支持（当前支持 type 0/1 直连接口，type 3 Spider JAR）"
             } else {
                 "没有可用的点播或直播源"
             }

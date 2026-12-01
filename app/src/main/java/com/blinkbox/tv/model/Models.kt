@@ -61,9 +61,10 @@ data class TvBoxConfig(
     val spiderSites: List<SiteConfig> get() = sites.filter { it.isSpider && it.api.isNotBlank() }
     val unsupportedSiteCount: Int get() = sites.count { !it.isWebApi && !it.isSpider }
 
-    fun playableSites(includeSpider: Boolean): List<SiteConfig> {
+    /** 所有可用站点：type 0/1 Web API + type 3 Spider JAR。Spider 永远开启，无需开关。 */
+    fun playableSites(): List<SiteConfig> {
         val usable = sites.filter { site ->
-            site.api.isNotBlank() && (site.isWebApi || (includeSpider && site.isSpider))
+            site.api.isNotBlank() && (site.isWebApi || site.isSpider)
         }
         return usable.map { site ->
             if (site.isSpider && site.jar.isNullOrBlank()) site.copy(jar = spider) else site
@@ -215,5 +216,4 @@ data class AppSettings(
     val accentIndex: Int = 0,
     val glassStrength: Float = 0.65f,
     val ambientMotion: Boolean = true,
-    val spiderEnabled: Boolean = false,
 )

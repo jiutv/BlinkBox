@@ -132,7 +132,7 @@ class AppViewModel(
             val status = configRepository.status()
             val stored = if (settings.configUrl.isNotBlank()) configRepository.stored() else null
             val config = stored ?: TvBoxConfig()
-            val sites = config.playableSites(settings.spiderEnabled)
+            val sites = config.playableSites()
             _ui.update {
                 it.copy(
                     settings = settings,
@@ -182,7 +182,7 @@ class AppViewModel(
             _ui.update { it.copy(configLoading = true, configMessage = "正在加载配置…") }
             when (val result = configRepository.load(target)) {
                 is ConfigRepository.LoadResult.Success -> {
-                    val sites = result.config.playableSites(_ui.value.settings.spiderEnabled)
+                    val sites = result.config.playableSites()
                     val status = configRepository.status()
                     val warning = result.config.warnings.take(2).joinToString("；")
                     val base = if (result.fromCache) {
@@ -228,7 +228,7 @@ class AppViewModel(
                 _ui.update { it.copy(message = "没有可回滚的配置") }
                 return@launch
             }
-            val sites = config.playableSites(_ui.value.settings.spiderEnabled)
+            val sites = config.playableSites()
             val status = configRepository.status()
             _ui.update {
                 it.copy(
@@ -543,25 +543,6 @@ class AppViewModel(
 
     fun setAmbientMotion(enabled: Boolean) {
         viewModelScope.launch { repository.updateSettings { it.copy(ambientMotion = enabled) } }
-    }
-
-    fun setSpiderEnabled(enabled: Boolean) {
-        viewModelScope.launch {
-            repository.updateSettings { it.copy(spiderEnabled = enabled) }
-            val sites = _ui.value.config.playableSites(enabled)
-            _ui.update {
-                it.copy(
-                    sites = sites,
-                    currentSiteKey = sites.firstOrNull()?.key.orEmpty(),
-                    message = if (enabled) {
-                        "已启用实验性 Spider 站点（独立进程）"
-                    } else {
-                        "已关闭 Spider 站点"
-                    },
-                )
-            }
-            refreshHome()
-        }
     }
 
     fun testCurrentSpiderSite() {

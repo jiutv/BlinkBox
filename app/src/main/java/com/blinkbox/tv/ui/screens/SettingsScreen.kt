@@ -56,8 +56,6 @@ fun SettingsScreen(
     onAccent: (Int) -> Unit,
     onGlass: (Float) -> Unit,
     onMotion: (Boolean) -> Unit,
-    onSpider: (Boolean) -> Unit,
-    onTestSpider: () -> Unit,
     diagnostics: List<String>,
     onClearDiagnostics: () -> Unit,
     onOpenWeb: (String) -> Unit,
@@ -208,25 +206,6 @@ fun SettingsScreen(
                 ChoiceChip("开启", state.settings.ambientMotion) { onMotion(true) }
                 ChoiceChip("关闭", !state.settings.ambientMotion) { onMotion(false) }
             }
-        }
-
-        Spacer(Modifier.height(18.dp))
-        SettingCard(
-            title = "Spider 运行时（实验）",
-            subtitle = "type 3 站点在 :spider 独立进程加载 JAR，默认关闭",
-        ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                ChoiceChip("开启", state.settings.spiderEnabled) { onSpider(true) }
-                ChoiceChip("关闭", !state.settings.spiderEnabled) { onSpider(false) }
-            }
-            Text(
-                text = "开启后会显示配置里的 type 3 站点。JAR 只在独立进程运行，崩溃不会影响主界面。",
-                color = BlinkMuted,
-                fontSize = 10.sp,
-                modifier = Modifier.padding(top = 10.dp),
-            )
-            Spacer(Modifier.height(10.dp))
-            GhostButton(text = "测试当前站点") { onTestSpider() }
         }
 
         Spacer(Modifier.height(18.dp))

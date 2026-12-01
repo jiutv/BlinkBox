@@ -261,8 +261,6 @@ fun BlinkBoxRoot(
                         onOpenWeb = { push(Screen.WebSandbox(it)) },
                         onExportBackup = { vm.exportBackup(it) },
                         onImportBackup = { vm.importBackup(it) },
-                        onSpider = { vm.setSpiderEnabled(it) },
-                        onTestSpider = { vm.testCurrentSpiderSite() },
                         modifier = contentModifier,
                     )
 
