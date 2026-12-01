@@ -127,6 +127,20 @@ class AppRepository(context: Context) {
         store.edit { prefs -> prefs.remove(Keys.history) }
     }
 
+    suspend fun removeHistory(siteKey: String, id: String) {
+        val current = history.first().filterNot { it.siteKey == siteKey && it.id == id }
+        store.edit { prefs ->
+            prefs[Keys.history] = json.encodeToString(ListSerializer(HistoryEntry.serializer()), current)
+        }
+    }
+
+    suspend fun removeFavorite(siteKey: String, id: String) {
+        val current = favorites.first().filterNot { it.siteKey == siteKey && it.id == id }
+        store.edit { prefs ->
+            prefs[Keys.favorites] = json.encodeToString(ListSerializer(Favorite.serializer()), current)
+        }
+    }
+
     suspend fun clearFavorites() {
         store.edit { prefs -> prefs.remove(Keys.favorites) }
     }

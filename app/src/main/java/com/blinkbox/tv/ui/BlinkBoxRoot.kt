@@ -280,6 +280,8 @@ fun BlinkBoxRoot(
                         onOpenDetail = { item -> openPlayerFromItem(item) },
                         onClearHistory = { vm.clearHistory() },
                         onClearFavorites = { vm.clearFavorites() },
+                        onRemoveHistory = { entry -> vm.removeHistory(entry.siteKey, entry.id) },
+                        onRemoveFavorite = { favorite -> vm.removeFavorite(favorite.siteKey, favorite.id) },
                         modifier = contentModifier,
                     )
 

@@ -1,8 +1,10 @@
 package com.blinkbox.tv.ui.components
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -86,17 +88,20 @@ fun PosterArt(seed: Int, modifier: Modifier = Modifier, label: String = "") {
 
 /** 手机版 MediaCard — 自适应宽度（调用者传 fillMaxWidth() 即可），2:3 海报。 */
 @Composable
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
 fun MediaCard(
     item: MediaItem,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null,
 ) {
     var loading by remember(item.poster) { mutableStateOf(true) }
     var failed by remember(item.poster) { mutableStateOf(false) }
     Column(
         modifier = modifier
             .clip(RoundedCornerShape(10.dp))
-            .clickable(onClick = onClick),
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick),
     ) {
         Box(
             Modifier

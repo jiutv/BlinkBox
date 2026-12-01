@@ -589,6 +589,20 @@ class AppViewModel(
         viewModelScope.launch { repository.clearFavorites() }
     }
 
+    fun removeHistory(siteKey: String, id: String) {
+        viewModelScope.launch {
+            repository.removeHistory(siteKey, id)
+            _ui.update { it.copy(message = "已删除 1 条观看记录") }
+        }
+    }
+
+    fun removeFavorite(siteKey: String, id: String) {
+        viewModelScope.launch {
+            repository.removeFavorite(siteKey, id)
+            _ui.update { it.copy(message = "已取消收藏") }
+        }
+    }
+
     fun consumeMessage() {
         _ui.update { it.copy(message = null) }
     }
