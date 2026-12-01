@@ -4,7 +4,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -38,7 +37,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
@@ -59,7 +57,7 @@ enum class NavTab(val label: String) {
     Settings("我的"),
 }
 
-/** 悬浮在头图之上的片源栏：左侧片源选择，右侧搜索。 */
+/** 首页顶部栏：左侧 App 名 + 片源选择，右侧搜索。 */
 @Composable
 fun HomeTopBar(
     siteName: String,
@@ -80,51 +78,51 @@ fun HomeTopBar(
         modifier = modifier
             .fillMaxWidth()
             .statusBarsPadding()
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box {
             Row(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(20.dp))
+                    .clip(RoundedCornerShape(16.dp))
                     .clickable { menuOpen = true }
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                    .padding(horizontal = 6.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Bolt,
                     contentDescription = null,
                     tint = accent.primary,
-                    modifier = Modifier.size(20.dp),
+                    modifier = Modifier.size(18.dp),
                 )
-                Spacer(Modifier.width(6.dp))
+                Spacer(Modifier.width(5.dp))
                 Text(
                     text = "BlinkBox",
                     color = contentColor,
-                    fontSize = 17.sp,
+                    fontSize = 15.sp,
                     fontWeight = FontWeight.Bold,
                 )
-                Spacer(Modifier.width(8.dp))
+                Spacer(Modifier.width(6.dp))
                 Box(
                     Modifier
                         .width(1.dp)
-                        .height(14.dp)
+                        .height(12.dp)
                         .background(Color.White.copy(alpha = if (overHero) 0.35f else 0.24f)),
                 )
-                Spacer(Modifier.width(8.dp))
+                Spacer(Modifier.width(6.dp))
                 Text(
                     text = siteName,
                     color = contentColor.copy(alpha = 0.86f),
-                    fontSize = 14.sp,
+                    fontSize = 13.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.widthIn(max = 110.dp),
+                    modifier = Modifier.widthIn(max = 90.dp),
                 )
                 Icon(
                     imageVector = Icons.Rounded.KeyboardArrowDown,
                     contentDescription = "选择片源",
                     tint = mutedColor,
-                    modifier = Modifier.size(18.dp),
+                    modifier = Modifier.size(16.dp),
                 )
             }
             DropdownMenu(
@@ -160,7 +158,7 @@ fun HomeTopBar(
         Spacer(Modifier.weight(1f))
         Box(
             modifier = Modifier
-                .size(36.dp)
+                .size(34.dp)
                 .clip(RoundedCornerShape(50))
                 .background(searchBg)
                 .clickable(onClick = onSearch),
@@ -170,13 +168,13 @@ fun HomeTopBar(
                 imageVector = Icons.Rounded.Search,
                 contentDescription = "搜索",
                 tint = contentColor,
-                modifier = Modifier.size(20.dp),
+                modifier = Modifier.size(18.dp),
             )
         }
     }
 }
 
-/** 底部导航：首页 / 直播 / 我的 / 设置。 */
+/** 手机底部 NavigationBar — Material 3 风格，4 tab。 */
 @Composable
 fun BottomBar(
     current: NavTab?,
@@ -195,10 +193,8 @@ fun BottomBar(
         modifier = modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(horizontal = 16.dp, vertical = 10.dp)
-            .height(64.dp)
-            .glass(hazeState, strength, RoundedCornerShape(26.dp))
-            .padding(horizontal = 10.dp),
+            .height(62.dp)
+            .background(Color(0xE6100D0A)),
         horizontalArrangement = Arrangement.SpaceEvenly,
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -223,16 +219,13 @@ private fun BottomNavItem(
     modifier: Modifier = Modifier,
 ) {
     val accent = LocalAccent.current
-    var focused by remember { mutableStateOf(false) }
-    val tint = if (selected || focused) accent.primary else BlinkMuted
+    val tint = if (selected) accent.primary else BlinkMuted
     Column(
         modifier = modifier
             .fillMaxHeight()
-            .clip(RoundedCornerShape(18.dp))
-            .background(if (selected) accent.primary.copy(alpha = 0.12f) else Color.Transparent)
-            .onFocusChanged { focused = it.isFocused }
+            .clip(RoundedCornerShape(14.dp))
             .clickable(onClick = onClick)
-            .padding(vertical = 8.dp),
+            .padding(vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
@@ -242,11 +235,11 @@ private fun BottomNavItem(
             tint = tint,
             modifier = Modifier.size(22.dp),
         )
-        Spacer(Modifier.height(4.dp))
+        Spacer(Modifier.height(3.dp))
         Text(
             text = label,
             color = tint,
-            fontSize = 10.sp,
+            fontSize = 11.sp,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
         )
     }

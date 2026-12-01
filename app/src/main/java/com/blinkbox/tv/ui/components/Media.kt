@@ -1,7 +1,5 @@
 package com.blinkbox.tv.ui.components
 
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -16,7 +14,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -28,8 +25,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -48,21 +43,17 @@ private val posterColors = listOf(
     Color(0xFF3A1B2A), Color(0xFF1F2E1B), Color(0xFF202A3D),
 )
 
-/** 默认卡片宽度，调用者传 fillMaxWidth() 会覆盖它。 */
-private val DEFAULT_WIDTH = 140.dp
-
-/** 没有海报时按种子生成一张渐变艺术图，保证离线也有完整视觉。 */
+/** 没有海报时按种子生成一张渐变艺术图。 */
 @Composable
 fun PosterArt(seed: Int, modifier: Modifier = Modifier, label: String = "") {
     val accent = LocalAccent.current
     val base = posterColors[(seed and 0x7fffffff) % posterColors.size]
     Box(
-        modifier
-            .background(
-                Brush.linearGradient(
-                    colors = listOf(base, base.copy(alpha = 0.55f), Color(0xFF070A12)),
-                ),
+        modifier.background(
+            Brush.linearGradient(
+                colors = listOf(base, base.copy(alpha = 0.55f), Color(0xFF070A12)),
             ),
+        ),
         contentAlignment = Alignment.Center,
     ) {
         Box(
@@ -92,38 +83,26 @@ fun PosterArt(seed: Int, modifier: Modifier = Modifier, label: String = "") {
     }
 }
 
+/** 手机版 MediaCard — 自适应宽度（调用者传 fillMaxWidth() 即可），2:3 海报。 */
 @Composable
 fun MediaCard(
     item: MediaItem,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
-    var focused by remember { mutableStateOf(false) }
     var loading by remember(item.poster) { mutableStateOf(true) }
     var failed by remember(item.poster) { mutableStateOf(false) }
-    val scale by animateFloatAsState(if (focused) 1.06f else 1f, tween(160), label = "cardScale")
-    val accent = LocalAccent.current
     Column(
-        modifier = Modifier
-            .width(DEFAULT_WIDTH)
-            .then(modifier)
-            .scale(scale)
-            .onFocusChanged { focused = it.isFocused }
-            .clip(RoundedCornerShape(14.dp))
-            .clickable(onClick = onClick)
-            .padding(4.dp),
+        modifier = modifier
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick),
     ) {
         Box(
             Modifier
                 .fillMaxWidth()
                 .aspectRatio(2f / 3f)
-                .clip(RoundedCornerShape(12.dp))
-                .background(Color(0xFF1A130E))
-                .border(
-                    width = if (focused) 2.dp else 0.dp,
-                    color = if (focused) accent.primary else Color.Transparent,
-                    shape = RoundedCornerShape(12.dp),
-                ),
+                .clip(RoundedCornerShape(10.dp))
+                .background(Color(0xFF1A130E)),
         ) {
             if (item.poster.isNullOrBlank() || failed) {
                 PosterArt(item.artSeed, Modifier.fillMaxSize(), item.name)
@@ -167,22 +146,21 @@ fun MediaCard(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier
                         .align(Alignment.TopStart)
-                        .padding(8.dp)
-                        .clip(RoundedCornerShape(6.dp))
+                        .padding(6.dp)
+                        .clip(RoundedCornerShape(4.dp))
                         .background(Color.Black.copy(alpha = 0.55f))
-                        .padding(horizontal = 6.dp, vertical = 3.dp),
+                        .padding(horizontal = 5.dp, vertical = 2.dp),
                 )
             }
         }
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(6.dp))
         Text(
             text = item.name,
-            color = if (focused) accent.primary else BlinkText,
+            color = BlinkText,
             fontSize = 13.sp,
             fontWeight = FontWeight.Medium,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(horizontal = 2.dp),
         )
         if (!item.typeName.isNullOrBlank()) {
             Text(
@@ -190,7 +168,6 @@ fun MediaCard(
                 color = BlinkMuted,
                 fontSize = 11.sp,
                 maxLines = 1,
-                modifier = Modifier.padding(horizontal = 2.dp, vertical = 2.dp),
             )
         }
     }
@@ -211,20 +188,20 @@ fun SectionHeader(
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
                 Modifier
-                    .size(width = 4.dp, height = 20.dp)
+                    .size(width = 4.dp, height = 18.dp)
                     .clip(RoundedCornerShape(2.dp))
                     .background(LocalAccent.current.gradient()),
             )
-            Spacer(Modifier.width(10.dp))
+            Spacer(Modifier.width(8.dp))
             Text(
                 text = title,
                 color = BlinkText,
-                fontSize = 20.sp,
+                fontSize = 17.sp,
                 fontWeight = FontWeight.SemiBold,
                 style = MaterialTheme.typography.titleLarge,
             )
             if (!subtitle.isNullOrBlank()) {
-                Spacer(Modifier.width(10.dp))
+                Spacer(Modifier.width(8.dp))
                 Text(text = subtitle, color = BlinkMuted, fontSize = 12.sp)
             }
         }
