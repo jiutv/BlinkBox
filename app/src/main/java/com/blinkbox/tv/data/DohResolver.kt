@@ -42,6 +42,8 @@ object DohResolver : Dns {
     }
 
     override fun lookup(hostname: String): List<InetAddress> {
+        // 与 AVBox 一致：IP 字面量（含 127.0.0.1 本地代理）直接走系统解析，不查 DoH
+        if (isIpLiteral(hostname)) return Dns.SYSTEM.lookup(hostname)
         if (!enabled) return fallback.lookup(hostname)
         for (url in (servers + defaults).distinct()) {
             val resolver = build(url) ?: continue
@@ -49,6 +51,13 @@ object DohResolver : Dns {
             if (!result.isNullOrEmpty()) return result
         }
         return fallback.lookup(hostname)
+    }
+
+    private fun isIpLiteral(host: String): Boolean {
+        if (host.contains(':')) return true
+        val parts = host.split('.')
+        if (parts.size != 4) return false
+        return parts.all { part -> part.toIntOrNull()?.let { it in 0..255 } == true }
     }
 
     private fun build(url: String): Dns? {

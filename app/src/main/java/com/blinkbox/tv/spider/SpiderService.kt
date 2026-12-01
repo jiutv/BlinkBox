@@ -16,6 +16,7 @@ import com.github.catvod.crawler.Spider
 import com.github.catvod.crawler.SpiderApi
 import com.github.catvod.crawler.SpiderNull
 import com.github.catvod.crawler.js.JsSpider
+import com.blinkbox.tv.spider.server.ProxyServer
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 import dalvik.system.DexClassLoader
@@ -55,12 +56,22 @@ class SpiderService : Service() {
     }
     private val messenger = Messenger(looperHandler)
 
+    override fun onCreate() {
+        super.onCreate()
+        BootGuard.start()
+        // JS 源的 getProxy()/js2Proxy() 需要本地 HTTP 服务；与 JAR/JS 同进程才能直接回传流
+        ProxyServer.start(this, jsLoader)
+    }
+
     override fun onBind(intent: Intent?): IBinder {
         BootGuard.start()
         return messenger.binder
     }
 
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
+
     override fun onDestroy() {
+        ProxyServer.stop()
         BootGuard.stop()
         val entries = synchronized(spiders) {
             spiders.values.toList().also { spiders.clear() }

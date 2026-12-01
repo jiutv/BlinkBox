@@ -22,10 +22,12 @@ class PlaybackResolver(
             val spiderResult = spider.player(site, episode)
             if (spiderResult.isSuccess) return spiderResult
         }
-        val direct = episode.url.trim()
+        val raw = episode.url.trim()
+        val proxied = raw.startsWith("proxy://")
+        val direct = com.github.catvod.Proxy.normalize(raw)
         if (direct.isBlank()) return Result.failure(IllegalArgumentException("播放地址为空"))
         val baseHeaders = site?.headers.orEmpty()
-        if (looksDirect(direct)) {
+        if (proxied || looksDirect(direct)) {
             return Result.success(PlaybackSource(direct, baseHeaders))
         }
 

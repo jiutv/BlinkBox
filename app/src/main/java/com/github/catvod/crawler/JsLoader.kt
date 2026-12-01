@@ -199,7 +199,9 @@ class JsLoader {
 
     fun proxyInvoke(params: Map<String, String>?): Array<Any?>? {
         try {
-            val proxyFun = spiders[recentKey]
+            val requested = params?.get("siteKey")?.trim().orEmpty()
+            val proxyFun = requested.takeIf { it.isNotEmpty() }?.let { spiders[it] }
+                ?: spiders[recentKey]
             if (proxyFun != null) {
                 return SpiderReaper.track(proxyFun) { proxyFun.proxyLocal(params) }
             }

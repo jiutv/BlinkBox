@@ -84,8 +84,9 @@ class SpiderRepository(
         }.getOrElse { return Result.failure(it) }
         return runCatching {
             val obj = root(raw)
-            val url = obj.str("url", "playUrl", "vod_url")
-                ?: error("Spider 没有返回播放地址")
+            val url = com.github.catvod.Proxy.normalize(
+                obj.str("url", "playUrl", "vod_url") ?: error("Spider 没有返回播放地址"),
+            )
             val headers = obj.obj("header")?.headers().orEmpty()
             PlaybackSource(
                 url = url,

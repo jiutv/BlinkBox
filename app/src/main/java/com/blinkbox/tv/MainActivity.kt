@@ -1,5 +1,6 @@
 package com.blinkbox.tv
 
+import android.content.Intent
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -16,6 +17,13 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+
+        // 常驻 :spider 进程：本地代理服务（JS getProxy）要在播放期间持续可用
+        runCatching {
+            startService(Intent(this, com.blinkbox.tv.spider.SpiderService::class.java))
+        }.onFailure {
+            android.util.Log.w("BlinkBox", "启动 Spider 服务失败：${it.message}")
+        }
 
         val app = application as BlinkBoxApp
         setContent {
