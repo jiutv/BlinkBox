@@ -526,7 +526,7 @@ private fun StrengthPill(
     ) {
         Text(
             text = text,
-            color = if (selected) accent else BlinkMuted,
+            color = if (selected) accent.primary else BlinkMuted,
             fontSize = 12.sp,
             fontWeight = if (selected) androidx.compose.ui.text.font.FontWeight.SemiBold else androidx.compose.ui.text.font.FontWeight.Normal,
         )
