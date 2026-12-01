@@ -48,6 +48,9 @@ private val posterColors = listOf(
     Color(0xFF3A1B2A), Color(0xFF1F2E1B), Color(0xFF202A3D),
 )
 
+/** 默认卡片宽度，调用者传 fillMaxWidth() 会覆盖它。 */
+private val DEFAULT_WIDTH = 140.dp
+
 /** 没有海报时按种子生成一张渐变艺术图，保证离线也有完整视觉。 */
 @Composable
 fun PosterArt(seed: Int, modifier: Modifier = Modifier, label: String = "") {
@@ -96,11 +99,14 @@ fun MediaCard(
     onClick: () -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
+    var loading by remember(item.poster) { mutableStateOf(true) }
+    var failed by remember(item.poster) { mutableStateOf(false) }
     val scale by animateFloatAsState(if (focused) 1.06f else 1f, tween(160), label = "cardScale")
     val accent = LocalAccent.current
     Column(
-        modifier = modifier
-            .width(140.dp)
+        modifier = Modifier
+            .width(DEFAULT_WIDTH)
+            .then(modifier)
             .scale(scale)
             .onFocusChanged { focused = it.isFocused }
             .clip(RoundedCornerShape(14.dp))
@@ -119,7 +125,7 @@ fun MediaCard(
                     shape = RoundedCornerShape(12.dp),
                 ),
         ) {
-            if (item.poster.isNullOrBlank()) {
+            if (item.poster.isNullOrBlank() || failed) {
                 PosterArt(item.artSeed, Modifier.fillMaxSize(), item.name)
             } else {
                 AsyncImage(
@@ -127,7 +133,20 @@ fun MediaCard(
                     contentDescription = item.name,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),
+                    onSuccess = { loading = false; failed = false },
+                    onLoading = { loading = true },
+                    onError = { loading = false; failed = true },
                 )
+                if (loading) {
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .background(Color(0x99070A12)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        PosterArt(item.artSeed, Modifier.fillMaxSize(), item.name)
+                    }
+                }
             }
             Box(
                 Modifier

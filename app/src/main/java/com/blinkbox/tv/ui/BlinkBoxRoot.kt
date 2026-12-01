@@ -294,6 +294,7 @@ fun BlinkBoxRoot(
                             vm.openDetail(item)
                             push(Screen.Detail(item))
                         },
+                        onBack = { pop() },
                         loadPage = { typeId, page -> vm.loadCategory(typeId, page) },
                         modifier = contentModifier,
                     )
