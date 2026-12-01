@@ -25,9 +25,12 @@ object HostMapper {
         }
     }
 
-    val dns: Dns = Dns { hostname ->
-        val target = mapping[hostname]?.takeIf { it.isNotBlank() } ?: return@Dns Dns.SYSTEM.lookup(hostname)
-        runCatching { Dns.SYSTEM.lookup(target) }
-            .getOrElse { listOf(InetAddress.getByName(target)) }
+    val dns: Dns = object : Dns {
+        override fun lookup(hostname: String): List<InetAddress> {
+            val target = mapping[hostname]?.takeIf { it.isNotBlank() }
+                ?: return Dns.SYSTEM.lookup(hostname)
+            return runCatching { Dns.SYSTEM.lookup(target) }
+                .getOrElse { listOf(InetAddress.getByName(target)) }
+        }
     }
 }
