@@ -11,8 +11,10 @@ import android.os.Message
 import android.os.Messenger
 import android.os.Process
 import android.util.Log
+import com.github.catvod.crawler.JsLoader
 import com.github.catvod.crawler.Spider
 import com.github.catvod.crawler.SpiderApi
+import com.github.catvod.crawler.SpiderNull
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 import dalvik.system.DexClassLoader
@@ -39,6 +41,7 @@ class SpiderService : Service() {
     }
     private val prepared = mutableSetOf<String>()
     private val spiderApi = SpiderApi()
+    private val jsLoader = JsLoader()
     private val watchdog = Handler(Looper.getMainLooper())
 
     private val looperHandler = Handler(Looper.getMainLooper()) { message ->
@@ -64,6 +67,7 @@ class SpiderService : Service() {
         entries.forEach { runCatching { it.spider.destroy() } }
         spiders.clear()
         loaders.clear()
+        runCatching { JsLoader.destroy() }
         executor.shutdownNow()
         super.onDestroy()
     }
@@ -110,6 +114,14 @@ class SpiderService : Service() {
         val jarPath = data.getString(SpiderProtocol.KEY_JAR).orEmpty()
         val api = data.getString(SpiderProtocol.KEY_API).orEmpty()
         val extend = data.getString(SpiderProtocol.KEY_EXTEND).orEmpty()
+
+        // JS 源：api 指向 .js，不需要 JAR，也不需要 BootGuard 的 JAR 禁用状态
+        if (isJsApi(api)) {
+            val spider = jsLoader.getSpider("js|$api|$extend", api, extend, null)
+            if (spider is SpiderNull) throw IllegalStateException("JS 源加载失败：${api.takeLast(60)}")
+            return dispatch(spider, action, data)
+        }
+
         if (BootGuard.isDisabled(sha)) {
             throw IllegalStateException(
                 "${SpiderProtocol.ERR_DISABLED_PREFIX} JAR 已被禁用（sha=${sha.take(8)}），跳过本次调用"
@@ -132,40 +144,45 @@ class SpiderService : Service() {
         // BootGuard 只包真正的 Spider API 调用
         BootGuard.beforeCall(sha)
         try {
-            return when (action) {
-                SpiderProtocol.ACTION_HOME -> spider.homeContent(data.getBoolean(SpiderProtocol.KEY_FILTER))
-                SpiderProtocol.ACTION_CATEGORY -> {
-                    val extendMap = parseMap(data.getString(SpiderProtocol.KEY_EXTEND_MAP))
-                    spider.categoryContent(
-                        data.getString(SpiderProtocol.KEY_TID),
-                        data.getString(SpiderProtocol.KEY_PAGE),
-                        data.getBoolean(SpiderProtocol.KEY_FILTER),
-                        extendMap,
-                    )
-                }
-
-                SpiderProtocol.ACTION_DETAIL -> {
-                    val ids = parseList(data.getString(SpiderProtocol.KEY_IDS))
-                    spider.detailContent(ids)
-                }
-
-                SpiderProtocol.ACTION_SEARCH -> spider.searchContent(
-                    data.getString(SpiderProtocol.KEY_KEYWORD),
-                    data.getBoolean(SpiderProtocol.KEY_QUICK),
-                )
-
-                SpiderProtocol.ACTION_PLAYER -> spider.playerContent(
-                    data.getString(SpiderProtocol.KEY_FLAG),
-                    data.getString(SpiderProtocol.KEY_URL),
-                    parseList(data.getString(SpiderProtocol.KEY_VIP_FLAGS)),
-                )
-
-                else -> throw IllegalArgumentException("未知动作：$action")
-            }.orEmpty()
+            return dispatch(spider, action, data)
         } finally {
             BootGuard.afterCall(sha)
         }
     }
+
+    private fun dispatch(spider: Spider, action: String, data: Bundle): String = when (action) {
+        SpiderProtocol.ACTION_HOME -> spider.homeContent(data.getBoolean(SpiderProtocol.KEY_FILTER))
+        SpiderProtocol.ACTION_CATEGORY -> {
+            val extendMap = parseMap(data.getString(SpiderProtocol.KEY_EXTEND_MAP))
+            spider.categoryContent(
+                data.getString(SpiderProtocol.KEY_TID),
+                data.getString(SpiderProtocol.KEY_PAGE).orEmpty(),
+                data.getBoolean(SpiderProtocol.KEY_FILTER),
+                extendMap,
+            )
+        }
+
+        SpiderProtocol.ACTION_DETAIL -> {
+            val ids = parseList(data.getString(SpiderProtocol.KEY_IDS))
+            spider.detailContent(ids)
+        }
+
+        SpiderProtocol.ACTION_SEARCH -> spider.searchContent(
+            data.getString(SpiderProtocol.KEY_KEYWORD),
+            data.getBoolean(SpiderProtocol.KEY_QUICK),
+        )
+
+        SpiderProtocol.ACTION_PLAYER -> spider.playerContent(
+            data.getString(SpiderProtocol.KEY_FLAG),
+            data.getString(SpiderProtocol.KEY_URL).orEmpty(),
+            parseList(data.getString(SpiderProtocol.KEY_VIP_FLAGS)),
+        )
+
+        else -> throw IllegalArgumentException("未知动作：$action")
+    }.orEmpty()
+
+    private fun isJsApi(api: String): Boolean =
+        api.trim().substringBefore('?').lowercase().endsWith(".js")
 
     private fun loadSpider(jar: File, sha: String, api: String, extend: String): SpiderEntry {
         val key = sha.ifBlank { jar.absolutePath }

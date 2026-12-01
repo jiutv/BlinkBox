@@ -100,6 +100,17 @@ class SpiderRepository(
         configure: Bundle.() -> Unit,
     ): Result<String> {
         if (!site.isSpider) return Result.failure(IllegalStateException("不是 Spider 站点"))
+        if (site.isJsSource) {
+            return client.call(
+                jarPath = "",
+                api = site.api,
+                extend = site.ext.orEmpty(),
+                action = action,
+                configure = configure,
+            ).onFailure {
+                Diagnostics.log("spider", "${site.name} JS $action 失败：${it.message}")
+            }
+        }
         val jar = jarStore.ensure(site).getOrElse {
             Diagnostics.log("spider", "${site.name} JAR 失败：${it.message}")
             return Result.failure(it)

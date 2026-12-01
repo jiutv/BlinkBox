@@ -27,6 +27,10 @@ data class SiteConfig(
     val isWebApi: Boolean get() = type == 0 || type == 1
 
     val isSpider: Boolean get() = type == 3
+
+    /** type 3 且 api 指向 .js 脚本的 JS 源（无需 JAR）。 */
+    val isJsSource: Boolean
+        get() = isSpider && api.trim().substringBefore('?').lowercase().endsWith(".js")
 }
 
 /** 配置仓库（`urls` 聚合）中的一条线路。 */
@@ -74,7 +78,7 @@ data class TvBoxConfig(
             site.api.isNotBlank() && (site.isWebApi || site.isSpider)
         }
         return usable.map { site ->
-            if (site.isSpider && site.jar.isNullOrBlank()) site.copy(jar = spider) else site
+            if (site.isSpider && !site.isJsSource && site.jar.isNullOrBlank()) site.copy(jar = spider) else site
         }
     }
 }

@@ -35,5 +35,6 @@ class BlinkBoxApp : Application() {
     override fun onCreate() {
         super.onCreate()
         instance = this
+        com.blinkbox.tv.spider.js.AppContextHolder.init(this)
     }
 }

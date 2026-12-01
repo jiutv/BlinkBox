@@ -22,6 +22,9 @@ object OkHttp {
     fun client(): OkHttpClient = client
 
     @JvmStatic
+    fun dns(): okhttp3.Dns = com.blinkbox.tv.data.DohResolver
+
+    @JvmStatic
     fun newCall(request: Request): Call = client.newCall(request)
 
     @JvmStatic
