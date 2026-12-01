@@ -1,0 +1,42 @@
+package com.blinkbox.tv.data
+
+import com.blinkbox.tv.model.PlaybackSource
+
+import kotlinx.coroutines.withTimeoutOrNull
+
+/**
+ * 点播 m3u8 去广告：拉取播放列表 → M3u8 净化 → 存入 :spider 进程的 /proxyM3u8 槽位。
+ * 任一环节失败都回退原地址，不影响正常播放。
+ */
+object M3u8Purify {
+
+    private const val FETCH_TIMEOUT_MS = 5_000L
+
+    private const val STORE_TIMEOUT_MS = 8_000L
+
+    fun isM3u8(url: String): Boolean {
+        val path = url.substringBefore('?').substringBefore('#').lowercase()
+        return path.endsWith(".m3u8") || path.endsWith(".m3u")
+    }
+
+    suspend fun wrap(
+        api: TvBoxApi,
+        spider: SpiderRepository,
+        source: PlaybackSource,
+    ): PlaybackSource {
+        if (!isM3u8(source.url)) return source
+        val text = withTimeoutOrNull(FETCH_TIMEOUT_MS) {
+            api.fetchText(source.url, source.headers).getOrNull()
+        } ?: return source
+        if (!text.trimStart('\uFEFF', ' ', '\n', '\r', '\t').startsWith("#EXTM3U")) return source
+        val purified = runCatching { M3u8.purify(text, source.url) }.getOrNull() ?: return source
+        if (purified == text) return source
+        val key = withTimeoutOrNull(STORE_TIMEOUT_MS) {
+            spider.putM3u8(purified).getOrNull()
+        } ?: return source
+        Diagnostics.log("m3u8", "去广告完成，删除 ${M3u8.currentAdCount} 个分片")
+        return source.copy(
+            url = "http://127.0.0.1:${com.github.catvod.Proxy.getPort()}/proxyM3u8?k=$key",
+        )
+    }
+}

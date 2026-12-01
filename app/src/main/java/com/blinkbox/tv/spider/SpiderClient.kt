@@ -47,6 +47,21 @@ class SpiderClient(private val context: Context) {
         return Result.failure(lastError ?: IllegalStateException("Spider 调用失败"))
     }
 
+    /** 无需加载 JAR/JS 的进程内工具调用（如把 m3u8 内容存入代理服务）。 */
+    suspend fun callUtility(
+        action: String,
+        configure: Bundle.() -> Unit = {},
+        timeoutMs: Long = UTILITY_TIMEOUT_MS,
+    ): Result<String> = call(
+        jarPath = "",
+        sha256 = "",
+        api = "",
+        extend = "",
+        action = action,
+        configure = configure,
+        timeoutMs = timeoutMs,
+    )
+
     private suspend fun invoke(
         jarPath: String,
         sha256: String?,
@@ -163,6 +178,7 @@ class SpiderClient(private val context: Context) {
     private companion object {
         const val TAG = "BlinkSpiderClient"
         const val TIMEOUT_MS = 25_000L
+        const val UTILITY_TIMEOUT_MS = 8_000L
         const val MAX_ATTEMPTS = 2
         const val WATCHDOG_MARGIN_MS = 1_000L
         const val MIN_DEADLINE_MS = 3_000L

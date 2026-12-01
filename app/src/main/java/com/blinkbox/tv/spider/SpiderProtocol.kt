@@ -30,6 +30,7 @@ object SpiderProtocol {
     const val KEY_URL = "url"
     const val KEY_VIP_FLAGS = "vip_flags"
     const val KEY_EXTEND_MAP = "extend_map"
+    const val KEY_M3U8_CONTENT = "m3u8_content"
     const val KEY_OK = "ok"
     const val KEY_DATA = "data"
     const val KEY_ERROR = "error"
@@ -42,6 +43,9 @@ object SpiderProtocol {
     const val ACTION_SEARCH = "search"
     const val ACTION_PLAYER = "player"
     const val ACTION_LIVE = "live"
+
+    /** 把净化后的 m3u8 存入 :spider 进程的代理服务，返回槽位 key。 */
+    const val ACTION_PUT_M3U8 = "put_m3u8"
 
     /** 错误消息前缀：JAR 已被 :spider 进程的 BootGuard 禁用，主进程不该再重试。 */
     const val ERR_DISABLED_PREFIX = "SPIDER_DISABLED:"

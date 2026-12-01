@@ -103,6 +103,12 @@ class SpiderRepository(
         }
     }
 
+    /** 把净化后的 m3u8 交给 :spider 进程的 /proxyM3u8 槽位，返回槽位 key。 */
+    suspend fun putM3u8(content: String): Result<String> =
+        client.callUtility(SpiderProtocol.ACTION_PUT_M3U8) {
+            putString(SpiderProtocol.KEY_M3U8_CONTENT, content)
+        }.mapCatching { it.trim().ifBlank { error("m3u8 槽位 key 为空") } }
+
     /** 直播 spider：调用 liveContent 返回 m3u/txt/JSON 文本。 */
     suspend fun live(group: LiveGroup): Result<String> {
         val api = group.spiderApi?.takeIf { it.isNotBlank() }

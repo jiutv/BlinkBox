@@ -191,6 +191,7 @@ object WebParse {
                 ): WebResourceResponse? {
                     val url = request?.url?.toString() ?: return null
                     if (url.endsWith("/favicon.ico")) return null
+                    if (AdBlocker.isAd(url)) return emptyResponse()
                     if (VideoParseRuler.isFilter(videoUrl, url)) return null
                     if (!VideoParseRuler.checkIsVideoForParse(videoUrl, url)) return null
                     val found = LinkedHashMap<String, String>(headers)

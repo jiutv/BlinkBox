@@ -17,6 +17,7 @@ import com.github.catvod.crawler.SpiderApi
 import com.github.catvod.crawler.SpiderNull
 import com.github.catvod.crawler.js.JsSpider
 import com.blinkbox.tv.spider.server.ProxyServer
+import com.blinkbox.tv.spider.server.RemoteServer
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 import dalvik.system.DexClassLoader
@@ -117,6 +118,11 @@ class SpiderService : Service() {
     private fun execute(data: Bundle, sha: String): String {
         val action = data.getString(SpiderProtocol.KEY_ACTION).orEmpty()
         if (action == SpiderProtocol.ACTION_PING) return "pong"
+        if (action == SpiderProtocol.ACTION_PUT_M3U8) {
+            return RemoteServer.putM3u8Content(
+                data.getString(SpiderProtocol.KEY_M3U8_CONTENT).orEmpty(),
+            )
+        }
 
         val protocol = data.getInt(SpiderProtocol.KEY_PROTOCOL)
         if (protocol != 0 && protocol != SpiderProtocol.PROTOCOL_VERSION) {

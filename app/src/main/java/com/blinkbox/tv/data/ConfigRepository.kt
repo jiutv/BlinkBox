@@ -238,6 +238,8 @@ class ConfigRepository(
         HostMapper.update(config.hosts)
         DohResolver.updateServers(config.doh)
         VideoParseRuler.update(config.rules)
+        M3u8.updateAds(config.ads)
+        AdBlocker.update(config.ads)
     }
 
     private fun networkMessage(error: Throwable): String = when (error) {

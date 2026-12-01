@@ -30,6 +30,18 @@ class PlaybackResolver(
         site: SiteConfig?,
         parses: List<ParseConfig>,
     ): Result<PlaybackSource> {
+        val result = resolveSource(episode, site, parses)
+        val source = result.getOrNull() ?: return result
+        return Result.success(
+            runCatching { M3u8Purify.wrap(api, spider, source) }.getOrDefault(source),
+        )
+    }
+
+    private suspend fun resolveSource(
+        episode: Episode,
+        site: SiteConfig?,
+        parses: List<ParseConfig>,
+    ): Result<PlaybackSource> {
         var lastError: Throwable? = null
 
         if (site?.isSpider == true) {
