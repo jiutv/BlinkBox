@@ -128,6 +128,25 @@ data class LiveGroup(
     val headers: Map<String, String> = emptyMap(),
 )
 
+data class EpgProgram(
+    val channelId: String,
+    val title: String,
+    val startMs: Long,
+    val endMs: Long,
+) {
+    fun isLive(now: Long): Boolean = now >= startMs && now < endMs
+
+    fun progress(now: Long): Float {
+        val total = (endMs - startMs).coerceAtLeast(1L)
+        return ((now - startMs).toFloat() / total).coerceIn(0f, 1f)
+    }
+}
+
+data class LiveBundle(
+    val groups: List<LiveGroup> = emptyList(),
+    val programs: Map<String, List<EpgProgram>> = emptyMap(),
+)
+
 @Serializable
 data class Favorite(
     val siteKey: String,

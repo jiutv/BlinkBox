@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
 
 private val Context.dataStore by preferencesDataStore(name = "blinkbox_prefs")
@@ -31,6 +32,7 @@ class AppRepository(context: Context) {
         val ambientMotion = intPreferencesKey("ambient_motion")
         val favorites = stringPreferencesKey("favorites")
         val history = stringPreferencesKey("history")
+        val liveFavorites = stringPreferencesKey("live_favorites")
     }
 
     val settings: Flow<AppSettings> = store.data.map { prefs ->
@@ -50,6 +52,10 @@ class AppRepository(context: Context) {
     val history: Flow<List<HistoryEntry>> = store.data.map { prefs ->
         (decode(prefs[Keys.history], ListSerializer(HistoryEntry.serializer())) ?: emptyList())
             .sortedByDescending { it.updatedAt }
+    }
+
+    val liveFavorites: Flow<Set<String>> = store.data.map { prefs ->
+        (decode(prefs[Keys.liveFavorites], ListSerializer(String.serializer())) ?: emptyList()).toSet()
     }
 
     suspend fun currentSettings(): AppSettings = settings.first()
@@ -123,6 +129,35 @@ class AppRepository(context: Context) {
 
     suspend fun clearFavorites() {
         store.edit { prefs -> prefs.remove(Keys.favorites) }
+    }
+
+    suspend fun toggleLiveFavorite(key: String): Boolean {
+        if (key.isBlank()) return false
+        val current = liveFavorites.first().toMutableSet()
+        val added = current.add(key)
+        if (!added) current.remove(key)
+        store.edit { prefs ->
+            prefs[Keys.liveFavorites] = json.encodeToString(ListSerializer(String.serializer()), current.toList())
+        }
+        return added
+    }
+
+    suspend fun replaceAll(
+        settings: AppSettings,
+        favorites: List<Favorite>,
+        history: List<HistoryEntry>,
+        liveFavorites: Set<String>,
+    ) {
+        store.edit { prefs ->
+            prefs[Keys.configUrl] = settings.configUrl
+            prefs[Keys.wallpaper] = settings.wallpaper
+            prefs[Keys.accentIndex] = settings.accentIndex
+            prefs[Keys.glassStrength] = settings.glassStrength
+            prefs[Keys.ambientMotion] = if (settings.ambientMotion) 1 else 0
+            prefs[Keys.favorites] = json.encodeToString(ListSerializer(Favorite.serializer()), favorites)
+            prefs[Keys.history] = json.encodeToString(ListSerializer(HistoryEntry.serializer()), history)
+            prefs[Keys.liveFavorites] = json.encodeToString(ListSerializer(String.serializer()), liveFavorites.toList())
+        }
     }
 
     private fun <T> decode(raw: String?, serializer: kotlinx.serialization.KSerializer<T>): T? {

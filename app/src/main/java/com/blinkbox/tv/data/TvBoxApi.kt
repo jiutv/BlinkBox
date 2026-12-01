@@ -240,6 +240,8 @@ class TvBoxApi(
 
     private suspend fun get(url: String, headers: Map<String, String> = emptyMap()): String =
         suspendCancellableCoroutine { cont ->
+            val host = runCatching { java.net.URI(url).host }.getOrNull() ?: url.take(40)
+            Diagnostics.log("http", "GET $host")
             val builder = Request.Builder()
                 .url(url)
                 .header("User-Agent", USER_AGENT)
@@ -248,6 +250,7 @@ class TvBoxApi(
         cont.invokeOnCancellation { call.cancel() }
         call.enqueue(object : Callback {
             override fun onFailure(call: Call, e: IOException) {
+                Diagnostics.log("http", "失败 $host：${e.message ?: e.javaClass.simpleName}")
                 if (cont.isActive) cont.resumeWith(Result.failure<String>(e))
             }
 
@@ -255,6 +258,7 @@ class TvBoxApi(
                 try {
                     response.use {
                         if (!it.isSuccessful) {
+                            Diagnostics.log("http", "HTTP ${it.code} $host")
                             if (cont.isActive) {
                                 cont.resumeWith(Result.failure<String>(IOException("HTTP ${it.code}")))
                             }

@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.blinkbox.tv.data.AppRepository
 import com.blinkbox.tv.data.ConfigRepository
+import com.blinkbox.tv.data.Diagnostics
 import com.blinkbox.tv.data.LiveRepository
 import com.blinkbox.tv.data.PlaybackResolver
 import com.blinkbox.tv.data.SearchRepository
@@ -12,9 +13,11 @@ import com.blinkbox.tv.data.SiteHealthStore
 import com.blinkbox.tv.data.TvBoxApi
 import com.blinkbox.tv.model.AppSettings
 import com.blinkbox.tv.model.Episode
+import com.blinkbox.tv.model.EpgProgram
 import com.blinkbox.tv.model.Favorite
 import com.blinkbox.tv.model.HistoryEntry
 import com.blinkbox.tv.model.HomeFeed
+import com.blinkbox.tv.model.LiveChannel
 import com.blinkbox.tv.model.LiveGroup
 import com.blinkbox.tv.model.MediaDetail
 import com.blinkbox.tv.model.MediaItem
@@ -40,6 +43,13 @@ data class ResumeTarget(
     val token: Long,
 )
 
+private data class UserData(
+    val settings: AppSettings,
+    val favorites: List<Favorite>,
+    val history: List<HistoryEntry>,
+    val liveFavorites: Set<String>,
+)
+
 data class UiState(
     val settings: AppSettings = AppSettings(),
     val config: TvBoxConfig = TvBoxConfig(),
@@ -58,6 +68,8 @@ data class UiState(
     val sourceCandidates: List<MediaItem> = emptyList(),
     val sourceSearching: Boolean = false,
     val liveGroups: List<LiveGroup> = emptyList(),
+    val livePrograms: Map<String, List<EpgProgram>> = emptyMap(),
+    val liveFavorites: Set<String> = emptySet(),
     val liveLoading: Boolean = false,
     val liveLoaded: Boolean = false,
     val liveError: String? = null,
@@ -86,16 +98,27 @@ class AppViewModel(
 
     private val _ui = MutableStateFlow(UiState())
     val ui: StateFlow<UiState> = _ui.asStateFlow()
+    val diagnostics: StateFlow<List<String>> = Diagnostics.lines
 
     private val recordedPlay = mutableSetOf<String>()
 
     init {
         viewModelScope.launch {
-            combine(repository.settings, repository.favorites, repository.history) { settings, favorites, history ->
-                Triple(settings, favorites, history)
-            }.collect { (settings, favorites, history) ->
+            combine(
+                repository.settings,
+                repository.favorites,
+                repository.history,
+                repository.liveFavorites,
+            ) { settings, favorites, history, liveFavorites ->
+                UserData(settings, favorites, history, liveFavorites)
+            }.collect { data ->
                 _ui.update {
-                    it.copy(settings = settings, favorites = favorites, history = history)
+                    it.copy(
+                        settings = data.settings,
+                        favorites = data.favorites,
+                        history = data.history,
+                        liveFavorites = data.liveFavorites,
+                    )
                 }
             }
         }
@@ -231,22 +254,25 @@ class AppViewModel(
             return
         }
         val preferred = state.currentSite
-        val ordered = buildList {
-            preferred?.let { add(it) }
-            addAll(sites.filter { it.key != preferred?.key })
-        }
         viewModelScope.launch {
             _ui.update { it.copy(homeLoading = true, homeError = null) }
+            val healthMap = runCatching { health.snapshot() }.getOrDefault(emptyMap())
+            val ranked = sites.sortedByDescending { healthMap[it.key]?.score ?: 0.0 }
+            val ordered = (listOfNotNull(preferred) + ranked)
+                .distinctBy { it.key }
+                .take(6)
             var lastError: Throwable? = null
-            val attempts = ordered.take(6)
-            for (site in attempts) {
+            for (site in ordered) {
+                val started = System.currentTimeMillis()
                 val result = withTimeoutOrNull(10_000L) { api.home(site) }
                 if (result == null) {
                     lastError = SocketTimeoutException("首页请求超时")
+                    runCatching { health.recordHome(site.key, false, 10_000L) }
                     continue
                 }
                 if (result.isSuccess) {
                     val feed = result.getOrThrow()
+                    runCatching { health.recordHome(site.key, true, System.currentTimeMillis() - started) }
                     val switched = preferred != null && site.key != preferred.key
                     _ui.update {
                         it.copy(
@@ -264,6 +290,7 @@ class AppViewModel(
                     return@launch
                 }
                 lastError = result.exceptionOrNull()
+                runCatching { health.recordHome(site.key, false, System.currentTimeMillis() - started) }
             }
             _ui.update {
                 it.copy(
@@ -286,13 +313,14 @@ class AppViewModel(
         viewModelScope.launch {
             _ui.update { it.copy(liveLoading = true, liveError = null) }
             liveRepository.load(groups)
-                .onSuccess { loaded ->
+                .onSuccess { bundle ->
                     _ui.update {
                         it.copy(
-                            liveGroups = loaded,
+                            liveGroups = bundle.groups,
+                            livePrograms = bundle.programs,
                             liveLoading = false,
                             liveLoaded = true,
-                            liveError = if (loaded.isEmpty()) "直播源没有解析到频道" else null,
+                            liveError = if (bundle.groups.isEmpty()) "直播源没有解析到频道" else null,
                         )
                     }
                 }
@@ -466,6 +494,16 @@ class AppViewModel(
         }
     }
 
+    fun toggleLiveFavorite(channel: LiveChannel) {
+        val key = channel.tvgId ?: channel.tvgName ?: channel.name
+        viewModelScope.launch {
+            val added = repository.toggleLiveFavorite(key)
+            _ui.update {
+                it.copy(message = if (added) "已收藏 ${channel.name}" else "已取消收藏 ${channel.name}")
+            }
+        }
+    }
+
     fun saveConfigUrl(url: String) {
         viewModelScope.launch {
             repository.updateSettings { it.copy(configUrl = url.trim()) }
@@ -515,6 +553,10 @@ class AppViewModel(
 
     fun consumeMessage() {
         _ui.update { it.copy(message = null) }
+    }
+
+    fun clearDiagnostics() {
+        Diagnostics.clear()
     }
 
     private fun currentSiteFor(item: MediaItem): SiteConfig? =

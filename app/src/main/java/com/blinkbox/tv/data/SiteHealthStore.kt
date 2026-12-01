@@ -37,6 +37,22 @@ class SiteHealthStore(context: Context) {
     fun sort(map: Map<String, SiteHealth>, sites: List<SiteConfig>): List<SiteConfig> =
         sites.sortedByDescending { map[it.key]?.score ?: 0.0 }
 
+    suspend fun recordHome(siteKey: String, success: Boolean, costMs: Long) = mutate(siteKey) { current ->
+        if (success) {
+            current.copy(
+                homeOk = current.homeOk + 1,
+                consecutiveHomeFailures = 0,
+                lastLatencyMs = if (costMs > 0L) costMs else current.lastLatencyMs,
+            )
+        } else {
+            current.copy(
+                homeFail = current.homeFail + 1,
+                consecutiveHomeFailures = current.consecutiveHomeFailures + 1,
+                lastFailureAt = System.currentTimeMillis(),
+            )
+        }
+    }
+
     suspend fun recordSearch(siteKey: String, success: Boolean, costMs: Long) = mutate(siteKey) { current ->
         if (success) {
             current.copy(
@@ -66,6 +82,7 @@ class SiteHealthStore(context: Context) {
             current.copy(
                 playFail = current.playFail + 1,
                 consecutivePlayFailures = current.consecutivePlayFailures + 1,
+                lastFailureAt = System.currentTimeMillis(),
             )
         }
     }

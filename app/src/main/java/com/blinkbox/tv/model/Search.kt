@@ -62,24 +62,41 @@ data class SiteHealth(
     val detailFail: Int = 0,
     val playOk: Int = 0,
     val playFail: Int = 0,
+    val homeOk: Int = 0,
+    val homeFail: Int = 0,
     val lastLatencyMs: Long = 0L,
     val consecutivePlayFailures: Int = 0,
+    val consecutiveHomeFailures: Int = 0,
+    val lastFailureAt: Long = 0L,
     val updatedAt: Long = 0L,
 ) {
     val score: Double
         get() {
-            val total = searchOk + searchFail + detailOk + detailFail + playOk + playFail
+            val total = searchOk + searchFail + detailOk + detailFail + playOk + playFail + homeOk + homeFail
             if (total <= 0) return 0.0
             val playRate = ratio(playOk, playFail)
             val searchRate = ratio(searchOk, searchFail)
             val detailRate = ratio(detailOk, detailFail)
+            val homeRate = ratio(homeOk, homeFail)
             val latencyPenalty = (lastLatencyMs / 2000.0).coerceIn(0.0, 1.5) * 0.6
-            val failPenalty = consecutivePlayFailures.coerceAtMost(3) * 1.2
-            return (playRate * 0.5 + searchRate * 0.3 + detailRate * 0.2) * 10.0 - latencyPenalty - failPenalty
+            val playPenalty = consecutivePlayFailures.coerceAtMost(3) * 1.2
+            val homePenalty = consecutiveHomeFailures.coerceAtMost(3) * 0.8
+            val cooling = if (isCoolingDown(System.currentTimeMillis())) 6.0 else 0.0
+            return (homeRate * 0.25 + playRate * 0.35 + searchRate * 0.2 + detailRate * 0.2) * 10.0 -
+                latencyPenalty - playPenalty - homePenalty - cooling
         }
+
+    fun isCoolingDown(now: Long): Boolean =
+        (consecutivePlayFailures >= 3 || consecutiveHomeFailures >= 3) &&
+            lastFailureAt > 0L &&
+            now - lastFailureAt < COOLDOWN_MS
 
     private fun ratio(ok: Int, fail: Int): Double {
         val all = ok + fail
         return if (all <= 0) 0.5 else ok.toDouble() / all
+    }
+
+    private companion object {
+        const val COOLDOWN_MS = 30 * 60 * 1000L
     }
 }

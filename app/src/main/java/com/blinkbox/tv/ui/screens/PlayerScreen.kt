@@ -40,6 +40,8 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaItem as ExoMediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.TrackSelectionOverride
+import androidx.media3.common.Tracks
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
@@ -76,11 +78,27 @@ fun PlayerScreen(
     var pendingStartMs by remember { mutableStateOf(startPositionMs) }
     var speed by remember { mutableFloatStateOf(1f) }
     var subtitles by remember { mutableStateOf(true) }
+    var autoNext by remember { mutableStateOf(true) }
+    var audioIndex by remember { mutableIntStateOf(0) }
+    var currentTracks by remember { mutableStateOf<Tracks?>(null) }
     val player = remember {
         val renderers = DefaultRenderersFactory(context).setEnableDecoderFallback(true)
         ExoPlayer.Builder(context, renderers).build()
     }
     val groups = remember(episodes) { episodes.map { it.group }.distinct() }
+    val audioGroups = currentTracks?.groups
+        ?.filter { it.type == C.TRACK_TYPE_AUDIO && it.isSupported }
+        .orEmpty()
+
+    fun cycleAudio() {
+        if (audioGroups.isEmpty()) return
+        audioIndex = (audioIndex + 1) % audioGroups.size
+        val group = audioGroups[audioIndex]
+        player.trackSelectionParameters = player.trackSelectionParameters
+            .buildUpon()
+            .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, 0))
+            .build()
+    }
 
     fun applySpeed() {
         player.setPlaybackSpeed(speed)
@@ -148,6 +166,13 @@ fun PlayerScreen(
                     retryCount = 0
                     applySpeed()
                 }
+                if (playbackState == Player.STATE_ENDED && autoNext && !isLive && index < episodes.lastIndex) {
+                    index += 1
+                }
+            }
+
+            override fun onTracksChanged(tracks: Tracks) {
+                currentTracks = tracks
             }
         }
         player.addListener(listener)
@@ -229,6 +254,12 @@ fun PlayerScreen(
                         .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, !subtitles)
                         .build()
                 }
+            }
+            if (audioGroups.size > 1) {
+                GhostButton(text = "音轨 ${audioIndex + 1}/${audioGroups.size}") { cycleAudio() }
+            }
+            if (!isLive) {
+                GhostButton(text = if (autoNext) "连播开" else "连播关") { autoNext = !autoNext }
             }
             GhostButton(text = "画中画") { context.findActivity()?.enterPipSafely() }
             GhostButton(text = "重试") {

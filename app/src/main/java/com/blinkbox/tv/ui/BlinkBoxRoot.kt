@@ -200,9 +200,12 @@ fun BlinkBoxRoot(
 
                     Screen.Live -> LiveScreen(
                         groups = state.liveGroups,
+                        programs = state.livePrograms,
+                        favorites = state.liveFavorites,
                         loading = state.liveLoading,
                         error = state.liveError,
                         onRetry = { vm.refreshLive(force = true) },
+                        onToggleFavorite = { vm.toggleLiveFavorite(it) },
                         onPlay = { channel ->
                             push(
                                 Screen.Player(
