@@ -294,6 +294,7 @@ fun BlinkBoxRoot(
                     Screen.Settings -> SettingsScreen(
                         state = state,
                         onSaveConfig = { vm.saveConfigUrl(it) },
+                        onSelectConfigLine = { vm.selectConfigLine(it) },
                         onRollbackConfig = { vm.rollbackConfig() },
                         onReloadConfig = { vm.loadConfig(state.settings.configUrl) },
                         onSaveWallpaper = { vm.saveWallpaper(it) },

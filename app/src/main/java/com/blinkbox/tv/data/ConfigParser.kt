@@ -1,5 +1,6 @@
 package com.blinkbox.tv.data
 
+import com.blinkbox.tv.model.ConfigLine
 import com.blinkbox.tv.model.LiveChannel
 import com.blinkbox.tv.model.LiveGroup
 import com.blinkbox.tv.model.ParseConfig
@@ -45,8 +46,8 @@ object ConfigParser {
         val depots = parseDepots(root)
         if (depots.isNotEmpty()) {
             return TvBoxConfig(
-                depotUrls = depots,
-                warnings = listOf("该地址是配置仓库，已自动选择第一个配置"),
+                depotLines = depots,
+                warnings = listOf("该地址是配置仓库，已自动选择可用线路"),
                 sourceUrl = sourceUrl,
             )
         }
@@ -142,15 +143,22 @@ object ConfigParser {
 
     // ---- sections ----
 
-    private fun parseDepots(root: JsonObject): List<String> {
+    private fun parseDepots(root: JsonObject): List<ConfigLine> {
+        // 带 sites 的配置即使有 urls 也按普通配置处理
+        if (root.element("sites") != null) return emptyList()
         val array = root.element("urls") as? JsonArray ?: return emptyList()
         return array.mapNotNull { element ->
             when (element) {
                 is JsonPrimitive -> element.content.takeIf { it.isNotBlank() }
-                is JsonObject -> element.string("url", "api")
+                    ?.let { ConfigLine(name = it, url = it) }
+                is JsonObject -> {
+                    val url = element.string("url", "api")?.takeIf { it.isNotBlank() }
+                        ?: return@mapNotNull null
+                    ConfigLine(name = element.string("name")?.takeIf { it.isNotBlank() } ?: url, url = url)
+                }
                 else -> null
             }
-        }
+        }.distinctBy { it.url }
     }
 
     private fun parseSites(

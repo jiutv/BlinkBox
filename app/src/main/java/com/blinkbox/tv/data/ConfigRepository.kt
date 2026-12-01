@@ -1,12 +1,17 @@
 package com.blinkbox.tv.data
 
 import android.content.Context
+import android.net.Uri
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.blinkbox.tv.model.ConfigLine
 import com.blinkbox.tv.model.TvBoxConfig
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
+import java.io.File
 import java.net.ConnectException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
@@ -14,12 +19,18 @@ import java.net.UnknownHostException
 private val Context.configDataStore by preferencesDataStore(name = "blinkbox_config")
 
 /**
- * 配置生命周期：请求 → 解析 → 校验 → 差异写入 → 保留上一份。
+ * 配置生命周期：归一化 → 请求/读取 → 解码 → 解析 → 校验 → 差异写入 → 保留上一份。
+ *
+ * 对齐 AVBox 的配置加载能力：
+ * - `clan://` / `file://` / `content://` / 免协议头地址；
+ * - `;pk;` 密钥、Base64 包裹、AES 加密配置；
+ * - `urls` 聚合配置仓：按顺序尝试所有线路（支持嵌套），可记住用户选择的线路；
+ * - 配置内 `hosts` 域名映射立即生效。
  *
  * 只有校验通过的配置才会替换当前配置；失败时上一份配置仍然可用。
  */
 class ConfigRepository(
-    context: Context,
+    private val context: Context,
     private val api: TvBoxApi,
 ) {
 
@@ -37,12 +48,28 @@ class ConfigRepository(
         val hasRollback: Boolean = false,
     )
 
+    private data class Fetched(
+        val raw: String,
+        val etag: String?,
+        val notModified: Boolean,
+    )
+
+    private data class LoadedLine(
+        val line: ConfigLine,
+        val config: TvBoxConfig,
+        val raw: String,
+        val url: String,
+        val etag: String?,
+    )
+
     suspend fun stored(): TvBoxConfig? {
         val prefs = store.data.first()
         val raw = prefs[Keys.current].orEmpty()
         if (raw.isBlank()) return null
         val source = prefs[Keys.sourceUrl].orEmpty()
-        return runCatching { ConfigParser.parse(raw, source.ifBlank { null }) }.getOrNull()
+        val config = runCatching { ConfigParser.parse(raw, source.ifBlank { null }) }.getOrNull() ?: return null
+        HostMapper.update(config.hosts)
+        return config
     }
 
     suspend fun status(): Status {
@@ -55,27 +82,28 @@ class ConfigRepository(
         )
     }
 
-    suspend fun load(url: String): LoadResult {
+    suspend fun load(url: String, preferredLine: String? = null): LoadResult {
         val target = url.trim()
         if (target.isBlank()) return LoadResult.Failure("配置地址为空", keptLastGood = false)
 
         val prefs = store.data.first()
         val currentRaw = prefs[Keys.current].orEmpty()
-        val etag = prefs[Keys.etag].takeIf { prefs[Keys.sourceUrl] == target }
+        val resolved = ConfigCodec.resolve(target)
+        val etag = prefs[Keys.etag].takeIf { prefs[Keys.sourceUrl] == resolved.url }
 
-        val fetched = api.fetchConfigRaw(target, etag).getOrElse { error ->
+        val fetched = fetch(resolved, etag).getOrElse { error ->
             return LoadResult.Failure(networkMessage(error), keptLastGood = currentRaw.isNotBlank())
         }
 
         if (fetched.notModified && currentRaw.isNotBlank()) {
-            val config = runCatching { ConfigParser.parse(currentRaw, target) }.getOrNull()
+            val config = runCatching { ConfigParser.parse(currentRaw, prefs[Keys.sourceUrl]) }.getOrNull()
                 ?: return LoadResult.Failure("缓存配置解析失败", keptLastGood = false)
             store.edit { it[Keys.fetchedAt] = System.currentTimeMillis() }
             return LoadResult.Success(config, fromCache = true)
         }
 
-        val raw = fetched.raw.orEmpty()
-        var config = runCatching { ConfigParser.parse(raw, target) }.getOrElse { error ->
+        val raw = ConfigCodec.decode(fetched.raw, resolved.key)
+        var config = runCatching { ConfigParser.parse(raw, resolved.url) }.getOrElse { error ->
             Diagnostics.log("config", "解析失败：${readable(error)}")
             return LoadResult.Failure(
                 "配置解析失败：${readable(error)}",
@@ -83,29 +111,26 @@ class ConfigRepository(
             )
         }
         var finalRaw = raw
-        var finalUrl = target
-        if (config.depotUrls.isNotEmpty()) {
-            val depot = config.depotUrls.first()
-            val inner = api.fetchConfigRaw(depot, null).getOrElse { error ->
-                return LoadResult.Failure(
-                    "配置仓库加载失败：${networkMessage(error)}",
-                    keptLastGood = currentRaw.isNotBlank(),
-                )
-            }
-            val innerRaw = inner.raw.orEmpty()
-            val innerConfig = runCatching { ConfigParser.parse(innerRaw, depot) }.getOrElse { error ->
-                return LoadResult.Failure(
-                    "仓库内配置解析失败：${readable(error)}",
-                    keptLastGood = currentRaw.isNotBlank(),
-                )
-            }
-            if (innerConfig.depotUrls.isNotEmpty()) {
-                return LoadResult.Failure("配置仓库存在多层嵌套，已停止加载", keptLastGood = currentRaw.isNotBlank())
-            }
-            finalRaw = innerRaw
-            finalUrl = depot
-            config = innerConfig.copy(warnings = (config.warnings + innerConfig.warnings).distinct())
+        var finalUrl = resolved.url
+        var finalEtag = fetched.etag
+
+        if (config.depotLines.isNotEmpty()) {
+            val lines = config.depotLines
+            val picked = loadFromDepot(lines, preferredLine) ?: return LoadResult.Failure(
+                "配置仓库的所有线路都不可用",
+                keptLastGood = currentRaw.isNotBlank(),
+            )
+            config = picked.config.copy(
+                depotLines = lines,
+                activeLineUrl = picked.line.url,
+                warnings = (config.warnings + picked.config.warnings + "配置仓库：已使用线路「${picked.line.name}」")
+                    .distinct(),
+            )
+            finalRaw = picked.raw
+            finalUrl = picked.url
+            finalEtag = picked.etag
         }
+
         if (config.remoteSites.isEmpty() && config.lives.isEmpty() && config.spiderSites.isEmpty()) {
             val reason = if (config.sites.isNotEmpty()) {
                 "站点类型暂不支持（当前支持 type 0/1 直连接口，type 3 Spider JAR）"
@@ -118,10 +143,11 @@ class ConfigRepository(
         store.edit { prefs ->
             if (currentRaw.isNotBlank()) prefs[Keys.previous] = currentRaw
             prefs[Keys.current] = finalRaw
-            prefs[Keys.etag] = fetched.etag.orEmpty()
+            prefs[Keys.etag] = finalEtag.orEmpty()
             prefs[Keys.sourceUrl] = finalUrl
             prefs[Keys.fetchedAt] = System.currentTimeMillis()
         }
+        HostMapper.update(config.hosts)
         return LoadResult.Success(config, fromCache = false).also {
             Diagnostics.log(
                 "config",
@@ -129,6 +155,64 @@ class ConfigRepository(
             )
         }
     }
+
+    /**
+     * 依次尝试配置仓库中的每条线路，优先用户指定的线路；嵌套仓库会展开后继续尝试。
+     */
+    private suspend fun loadFromDepot(lines: List<ConfigLine>, preferredLine: String?): LoadedLine? {
+        val queue = ArrayDeque<ConfigLine>()
+        preferredLine?.let { preferred ->
+            lines.firstOrNull { it.url == preferred }?.let { queue.addLast(it) }
+        }
+        lines.forEach { queue.addLast(it) }
+        val visited = mutableSetOf<String>()
+        while (queue.isNotEmpty() && visited.size < MAX_DEPOT_LINES) {
+            val line = queue.removeFirst()
+            if (!visited.add(line.url)) continue
+            val resolved = ConfigCodec.resolve(line.url)
+            val fetched = fetch(resolved, null).getOrElse {
+                Diagnostics.log("config", "仓库线路不可用：${line.name}（${readable(it)}）")
+                continue
+            }
+            if (fetched.notModified) continue
+            val raw = ConfigCodec.decode(fetched.raw, resolved.key)
+            val parsed = runCatching { ConfigParser.parse(raw, resolved.url) }.getOrElse {
+                Diagnostics.log("config", "仓库线路解析失败：${line.name}（${readable(it)}）")
+                continue
+            }
+            if (parsed.depotLines.isNotEmpty()) {
+                parsed.depotLines.forEach { queue.addLast(it) }
+                continue
+            }
+            if (parsed.remoteSites.isEmpty() && parsed.lives.isEmpty() && parsed.spiderSites.isEmpty()) {
+                Diagnostics.log("config", "仓库线路没有可用内容：${line.name}")
+                continue
+            }
+            return LoadedLine(line, parsed, raw, resolved.url, fetched.etag)
+        }
+        return null
+    }
+
+    private suspend fun fetch(resolved: ConfigCodec.Resolved, etag: String?): Result<Fetched> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                when {
+                    resolved.url.startsWith("content://") -> Fetched(readContent(resolved.url), null, false)
+                    resolved.url.startsWith("file://") -> {
+                        val path = resolved.localPath ?: Uri.decode(resolved.url.removePrefix("file://"))
+                        Fetched(File(path).readText(), null, false)
+                    }
+                    else -> {
+                        val response = api.fetchConfigRaw(resolved.url, etag).getOrThrow()
+                        Fetched(response.raw.orEmpty(), response.etag, response.notModified)
+                    }
+                }
+            }
+        }
+
+    private fun readContent(url: String): String =
+        context.contentResolver.openInputStream(Uri.parse(url))?.bufferedReader()?.use { it.readText() }
+            ?: error("无法读取本地配置")
 
     suspend fun rollback(): TvBoxConfig? {
         val prefs = store.data.first()
@@ -145,6 +229,7 @@ class ConfigRepository(
             prefs[Keys.etag] = ""
             prefs[Keys.fetchedAt] = System.currentTimeMillis()
         }
+        HostMapper.update(config.hosts)
         return config
     }
 
@@ -163,6 +248,10 @@ class ConfigRepository(
             ?.take(160)
             ?.takeIf { it.isNotBlank() }
             ?: "格式错误"
+
+    private companion object {
+        const val MAX_DEPOT_LINES = 24
+    }
 
     private object Keys {
         val current = stringPreferencesKey("config_current")

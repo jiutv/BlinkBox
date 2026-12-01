@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -62,6 +63,7 @@ import com.blinkbox.tv.ui.theme.LocalAccent
 fun SettingsScreen(
     state: UiState,
     onSaveConfig: (String) -> Unit,
+    onSelectConfigLine: (String) -> Unit,
     onReloadConfig: () -> Unit,
     onRollbackConfig: () -> Unit,
     onSaveWallpaper: (String) -> Unit,
@@ -185,6 +187,29 @@ fun SettingsScreen(
                     fontSize = 11.sp,
                     modifier = Modifier.padding(top = 4.dp),
                 )
+            }
+            if (state.config.depotLines.size > 1) {
+                Text(
+                    text = "配置线路",
+                    color = BlinkMuted,
+                    fontSize = 11.sp,
+                    modifier = Modifier.padding(top = 12.dp),
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 6.dp)
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    state.config.depotLines.forEach { line ->
+                        ChoiceChip(
+                            text = line.name.take(16),
+                            selected = line.url == state.config.activeLineUrl,
+                            onClick = { onSelectConfigLine(line.url) },
+                        )
+                    }
+                }
             }
         }
 

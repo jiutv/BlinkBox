@@ -29,6 +29,12 @@ data class SiteConfig(
     val isSpider: Boolean get() = type == 3
 }
 
+/** 配置仓库（`urls` 聚合）中的一条线路。 */
+data class ConfigLine(
+    val name: String,
+    val url: String,
+)
+
 data class ParseConfig(
     val name: String,
     val type: Int = 1,
@@ -53,7 +59,8 @@ data class TvBoxConfig(
     val doh: List<String> = emptyList(),
     val proxy: List<String> = emptyList(),
     val headers: Map<String, String> = emptyMap(),
-    val depotUrls: List<String> = emptyList(),
+    val depotLines: List<ConfigLine> = emptyList(),
+    val activeLineUrl: String? = null,
     val warnings: List<String> = emptyList(),
     val sourceUrl: String? = null,
 ) {
@@ -212,6 +219,7 @@ data class HistoryEntry(
 @Serializable
 data class AppSettings(
     val configUrl: String = "",
+    val configLine: String = "",
     val wallpaper: String = "",
     val accentIndex: Int = 0,
     val glassStrength: Float = 0.65f,

@@ -38,6 +38,7 @@ import java.util.concurrent.TimeUnit
  */
 class TvBoxApi(
     private val client: OkHttpClient = OkHttpClient.Builder()
+        .dns(HostMapper.dns)
         .connectTimeout(12, TimeUnit.SECONDS)
         .readTimeout(15, TimeUnit.SECONDS)
         .followRedirects(true)

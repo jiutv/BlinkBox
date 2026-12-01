@@ -144,7 +144,7 @@ class AppViewModel(
                 )
             }
             if (settings.configUrl.isNotBlank()) {
-                loadConfig(settings.configUrl)
+                loadConfig(settings.configUrl, settings.configLine)
             } else {
                 refreshHome()
             }
@@ -157,7 +157,7 @@ class AppViewModel(
         refreshHome()
     }
 
-    fun loadConfig(url: String?) {
+    fun loadConfig(url: String?, preferredLine: String? = null) {
         val target = url?.trim().orEmpty()
         if (target.isBlank()) {
             viewModelScope.launch {
@@ -180,7 +180,7 @@ class AppViewModel(
 
         viewModelScope.launch {
             _ui.update { it.copy(configLoading = true, configMessage = "正在加载配置…") }
-            when (val result = configRepository.load(target)) {
+            when (val result = configRepository.load(target, preferredLine)) {
                 is ConfigRepository.LoadResult.Success -> {
                     val sites = result.config.playableSites()
                     val status = configRepository.status()
@@ -524,8 +524,18 @@ class AppViewModel(
 
     fun saveConfigUrl(url: String) {
         viewModelScope.launch {
-            repository.updateSettings { it.copy(configUrl = url.trim()) }
+            repository.updateSettings { it.copy(configUrl = url.trim(), configLine = "") }
             loadConfig(url)
+        }
+    }
+
+    /** 切换配置仓库中的线路，配置地址保持不变。 */
+    fun selectConfigLine(lineUrl: String) {
+        val target = _ui.value.settings.configUrl
+        if (target.isBlank()) return
+        viewModelScope.launch {
+            repository.updateSettings { it.copy(configLine = lineUrl) }
+            loadConfig(target, lineUrl)
         }
     }
 
@@ -632,7 +642,7 @@ class AppViewModel(
                     _ui.update {
                         it.copy(message = "备份已恢复，收藏 ${payload.favorites.size} 条")
                     }
-                    loadConfig(payload.settings.configUrl)
+                    loadConfig(payload.settings.configUrl, payload.settings.configLine)
                     refreshLive(force = true)
                 }
                 .onFailure { error ->

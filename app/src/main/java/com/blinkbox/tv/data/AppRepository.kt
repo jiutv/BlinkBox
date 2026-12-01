@@ -26,6 +26,7 @@ class AppRepository(context: Context) {
 
     private object Keys {
         val configUrl = stringPreferencesKey("config_url")
+        val configLine = stringPreferencesKey("config_line")
         val wallpaper = stringPreferencesKey("wallpaper")
         val accentIndex = intPreferencesKey("accent_index")
         val glassStrength = floatPreferencesKey("glass_strength")
@@ -38,6 +39,7 @@ class AppRepository(context: Context) {
     val settings: Flow<AppSettings> = store.data.map { prefs ->
         AppSettings(
             configUrl = prefs[Keys.configUrl].orEmpty(),
+            configLine = prefs[Keys.configLine].orEmpty(),
             wallpaper = prefs[Keys.wallpaper].orEmpty(),
             accentIndex = prefs[Keys.accentIndex] ?: 0,
             glassStrength = prefs[Keys.glassStrength] ?: 0.65f,
@@ -64,6 +66,7 @@ class AppRepository(context: Context) {
         val next = transform(currentSettings())
         store.edit { prefs ->
             prefs[Keys.configUrl] = next.configUrl
+            prefs[Keys.configLine] = next.configLine
             prefs[Keys.wallpaper] = next.wallpaper
             prefs[Keys.accentIndex] = next.accentIndex
             prefs[Keys.glassStrength] = next.glassStrength
@@ -164,6 +167,7 @@ class AppRepository(context: Context) {
     ) {
         store.edit { prefs ->
             prefs[Keys.configUrl] = settings.configUrl
+            prefs[Keys.configLine] = settings.configLine
             prefs[Keys.wallpaper] = settings.wallpaper
             prefs[Keys.accentIndex] = settings.accentIndex
             prefs[Keys.glassStrength] = settings.glassStrength
