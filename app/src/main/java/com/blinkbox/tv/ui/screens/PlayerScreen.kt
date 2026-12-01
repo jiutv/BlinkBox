@@ -316,7 +316,7 @@ fun PlayerScreen(
                     if (!item.poster.isNullOrBlank()) {
                         var failed by remember { mutableStateOf(false) }
                         if (failed) {
-                            PosterArt(item.artSeed, item.name, Modifier.fillMaxSize())
+                            PosterArt(item.artSeed, Modifier.fillMaxSize(), item.name)
                         } else {
                             AsyncImage(
                                 model = item.poster,
@@ -327,7 +327,7 @@ fun PlayerScreen(
                             )
                         }
                     } else {
-                        PosterArt(item.artSeed, item.name, Modifier.fillMaxSize())
+                        PosterArt(item.artSeed, Modifier.fillMaxSize(), item.name)
                     }
                 }
 
