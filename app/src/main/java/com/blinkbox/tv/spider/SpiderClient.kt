@@ -109,7 +109,7 @@ class SpiderClient(private val context: Context) {
         continuation.invokeOnCancellation { unbind() }
 
         val intent = Intent(appContext, SpiderService::class.java).apply {
-            action = SpiderProtocol.ACTION_PING
+            setAction(SpiderProtocol.ACTION_PING)
         }
         bound = runCatching {
             appContext.bindService(intent, serviceConnection, Context.BIND_AUTO_CREATE)
