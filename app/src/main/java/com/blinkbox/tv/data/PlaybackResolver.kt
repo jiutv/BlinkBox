@@ -4,14 +4,26 @@ import com.blinkbox.tv.model.Episode
 import com.blinkbox.tv.model.ParseConfig
 import com.blinkbox.tv.model.PlaybackSource
 import com.blinkbox.tv.model.SiteConfig
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 
 /**
- * 播放地址决策：Spider 站点交给独立进程，普通站点直链优先，其次按配置顺序尝试 type 1/2 解析接口。
+ * 播放地址决策：Spider 站点交给独立进程，普通站点直链优先，
+ * 其余解析接口（JSON / WebView）并发竞速，先成功的先播。
  */
 class PlaybackResolver(
     private val api: TvBoxApi,
     private val spider: SpiderRepository,
 ) {
+
+    private companion object {
+        const val TOTAL_TIMEOUT_MS = 30_000L
+    }
 
     suspend fun resolve(
         episode: Episode,
@@ -31,45 +43,13 @@ class PlaybackResolver(
             return Result.success(PlaybackSource(direct, baseHeaders))
         }
 
-        var lastError: Throwable? = null
-
-        // 1) JSON 解析接口（type 1/2）
+        // 并行竞速：所有 JSON 解析接口 + 网页解析聚合页同时开跑，谁先拿到播放地址谁赢
         val jsonParsers = parses.filter {
             it.url.isNotBlank() && (it.type == 1 || it.type == 2)
         }
-        for (parse in jsonParsers) {
-            val merged = parse.copy(headers = baseHeaders + parse.headers)
-            val result = api.resolveParse(merged, direct)
-            if (result.isSuccess) {
-                return Result.success(result.getOrThrow())
-            }
-            val error = result.exceptionOrNull()
-            if (error is WebParseRequired) {
-                // 解析接口返回 {"parse":1,"url":...}，需要 WebView 继续嗅探
-                val web = WebParse.resolve(
-                    direct,
-                    listOf(error.url),
-                    baseHeaders + error.headers,
-                    error.userAgent,
-                )
-                if (web.isSuccess) return web
-                lastError = web.exceptionOrNull() ?: error
-            } else {
-                lastError = error
-            }
+        val webParsers = parses.filter {
+            it.url.isNotBlank() && (it.type == 0 || it.type == 3)
         }
-
-        // 2) 网页解析接口（type 0 / SuperParse）：按播放 flag 选择，未匹配则使用全部
-        val webParsers = parses.filter { it.url.isNotBlank() && (it.type == 0 || it.type == 3) }
-        if (webParsers.isNotEmpty()) {
-            val matched = webParsers.filter { matchesFlag(it, episode.group) }
-            val selected = matched.ifEmpty { webParsers }
-            val pages = selected.map { webParseUrl(it, direct) }
-            val web = WebParse.resolve(direct, pages, baseHeaders)
-            if (web.isSuccess) return web
-            lastError = web.exceptionOrNull() ?: lastError
-        }
-
         if (jsonParsers.isEmpty() && webParsers.isEmpty()) {
             val message = if (parses.isEmpty()) {
                 "该配置没有提供解析接口"
@@ -78,7 +58,71 @@ class PlaybackResolver(
             }
             return Result.failure(IllegalStateException(message))
         }
-        return Result.failure(lastError ?: IllegalStateException("解析失败"))
+
+        val attempts = ArrayList<suspend () -> Result<PlaybackSource>>(jsonParsers.size + 1)
+        for (parse in jsonParsers) {
+            attempts += {
+                val merged = parse.copy(headers = baseHeaders + parse.headers)
+                val result = api.resolveParse(merged, direct)
+                val error = result.exceptionOrNull()
+                if (error is WebParseRequired) {
+                    // 解析接口返回 {"parse":1,"url":...}，这条线路继续用 WebView 嗅探
+                    WebParse.resolve(
+                        direct,
+                        listOf(error.url),
+                        baseHeaders + error.headers,
+                        error.userAgent,
+                    )
+                } else {
+                    result
+                }
+            }
+        }
+        if (webParsers.isNotEmpty()) {
+            // 多个网页接口聚合到同一个隐藏 WebView 的 iframe 里并发加载
+            val selected = webParsers.filter { matchesFlag(it, episode.group) }.ifEmpty { webParsers }
+            val pages = selected.map { webParseUrl(it, direct) }
+            attempts += { WebParse.resolve(direct, pages, baseHeaders) }
+        }
+        return race(attempts)
+    }
+
+    /**
+     * 多个解析线路并发执行，第一个成功的结果胜出；其余线路（含 WebView）立即取消。
+     */
+    private suspend fun race(
+        attempts: List<suspend () -> Result<PlaybackSource>>,
+    ): Result<PlaybackSource> = coroutineScope {
+        val winner = CompletableDeferred<Result<PlaybackSource>>()
+        val firstFailure = AtomicReference<Throwable?>(null)
+        val remaining = AtomicInteger(attempts.size)
+        val jobs = attempts.map { attempt ->
+            launch {
+                val result = try {
+                    attempt()
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (th: Throwable) {
+                    Result.failure(th)
+                }
+                if (result.isSuccess) {
+                    winner.complete(result)
+                } else {
+                    firstFailure.compareAndSet(null, result.exceptionOrNull())
+                    if (remaining.decrementAndGet() == 0) {
+                        winner.complete(
+                            Result.failure(
+                                firstFailure.get() ?: IllegalStateException("解析失败"),
+                            ),
+                        )
+                    }
+                }
+            }
+        }
+        val result = withTimeoutOrNull(TOTAL_TIMEOUT_MS) { winner.await() }
+            ?: Result.failure(IllegalStateException("解析超时"))
+        jobs.forEach { it.cancel() }
+        result
     }
 
     private fun matchesFlag(parse: ParseConfig, flag: String): Boolean =
