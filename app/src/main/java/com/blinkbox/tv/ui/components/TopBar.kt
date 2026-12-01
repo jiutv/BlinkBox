@@ -69,8 +69,12 @@ fun HomeTopBar(
     onRefresh: () -> Unit,
     onSearch: () -> Unit,
     modifier: Modifier = Modifier,
+    overHero: Boolean = false,
 ) {
     val accent = LocalAccent.current
+    val contentColor = if (overHero) Color.White else BlinkText
+    val mutedColor = if (overHero) Color.White.copy(alpha = 0.72f) else BlinkMuted
+    val searchBg = if (overHero) Color.White.copy(alpha = 0.18f) else Color.Black.copy(alpha = 0.38f)
     var menuOpen by remember { mutableStateOf(false) }
     Row(
         modifier = modifier
@@ -96,7 +100,7 @@ fun HomeTopBar(
                 Spacer(Modifier.width(6.dp))
                 Text(
                     text = "BlinkBox",
-                    color = BlinkText,
+                    color = contentColor,
                     fontSize = 17.sp,
                     fontWeight = FontWeight.Bold,
                 )
@@ -105,12 +109,12 @@ fun HomeTopBar(
                     Modifier
                         .width(1.dp)
                         .height(14.dp)
-                        .background(Color.White.copy(alpha = 0.24f)),
+                        .background(Color.White.copy(alpha = if (overHero) 0.35f else 0.24f)),
                 )
                 Spacer(Modifier.width(8.dp))
                 Text(
                     text = siteName,
-                    color = BlinkText.copy(alpha = 0.86f),
+                    color = contentColor.copy(alpha = 0.86f),
                     fontSize = 14.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -119,7 +123,7 @@ fun HomeTopBar(
                 Icon(
                     imageVector = Icons.Rounded.KeyboardArrowDown,
                     contentDescription = "选择片源",
-                    tint = BlinkMuted,
+                    tint = mutedColor,
                     modifier = Modifier.size(18.dp),
                 )
             }
@@ -158,14 +162,14 @@ fun HomeTopBar(
             modifier = Modifier
                 .size(36.dp)
                 .clip(RoundedCornerShape(50))
-                .background(Color.Black.copy(alpha = 0.38f))
+                .background(searchBg)
                 .clickable(onClick = onSearch),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 imageVector = Icons.Rounded.Search,
                 contentDescription = "搜索",
-                tint = BlinkText,
+                tint = contentColor,
                 modifier = Modifier.size(20.dp),
             )
         }

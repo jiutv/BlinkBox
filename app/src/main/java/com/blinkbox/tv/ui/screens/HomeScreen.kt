@@ -18,7 +18,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -34,7 +33,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -243,6 +241,8 @@ private fun HeroBanner(
 ) {
     val accent = LocalAccent.current
     var bannerFailed by remember(item?.poster) { mutableStateOf(false) }
+    val heroColor = item?.artSeed?.heroColor() ?: accent.primary
+
     Box(
         Modifier
             .fillMaxWidth()
@@ -250,6 +250,7 @@ private fun HeroBanner(
             .background(Color(0xFF1A130E))
             .clickable(enabled = item != null) { item?.let(onOpenDetail) },
     ) {
+        // 封面图层
         if (item != null) {
             if (item.poster.isNullOrBlank() || bannerFailed) {
                 PosterArt(item.artSeed, Modifier.fillMaxSize(), item.name)
@@ -264,19 +265,37 @@ private fun HeroBanner(
                 )
             }
         }
+
+        // 顶部半透黑蒙层 — 保证 TopBar 白色文字可读
         Box(
             Modifier
-                .fillMaxSize()
+                .fillMaxWidth()
+                .height(120.dp)
+                .align(Alignment.TopCenter)
                 .background(
                     Brush.verticalGradient(
                         0f to Color.Black.copy(alpha = 0.55f),
-                        0.28f to Color.Transparent,
-                        0.58f to Color.Black.copy(alpha = 0.25f),
-                        1f to BlinkInk,
+                        1f to Color.Transparent,
                     ),
                 ),
         )
 
+        // 底部主色渐变 — 让封面图自然"流"到下方内容区
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(140.dp)
+                .align(Alignment.BottomCenter)
+                .background(
+                    Brush.verticalGradient(
+                        0f to Color.Transparent,
+                        0.6f to heroColor.copy(alpha = 0.18f),
+                        1f to heroColor.copy(alpha = 0.42f),
+                    ),
+                ),
+        )
+
+        // TopBar — 透明叠加在封面上，图标/文字保持默认颜色
         HomeTopBar(
             siteName = siteName,
             sites = sites,
@@ -284,55 +303,20 @@ private fun HeroBanner(
             onSelectSite = onSelectSite,
             onRefresh = onRefresh,
             onSearch = onOpenSearch,
+            overHero = true,
             modifier = Modifier.align(Alignment.TopCenter),
         )
-
-        Column(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .padding(start = 24.dp, end = 24.dp, bottom = 30.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Text(
-                text = item?.name ?: "欢迎使用 BlinkBox",
-                color = Color.White,
-                fontSize = 32.sp,
-                fontWeight = FontWeight.Bold,
-                textAlign = TextAlign.Center,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Spacer(Modifier.height(8.dp))
-            Text(
-                text = item?.let {
-                    listOfNotNull(it.typeName, it.year, it.area, it.remarks).joinToString(" · ")
-                } ?: "在设置中填写 TVBox 配置地址，即可加载站点与直播源。",
-                color = Color.White.copy(alpha = 0.72f),
-                fontSize = 13.sp,
-                textAlign = TextAlign.Center,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Spacer(Modifier.height(18.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                HeroButton(
-                    text = if (loading) "加载中…" else "查看详情",
-                    filled = true,
-                    onClick = { item?.let(onOpenDetail) },
-                )
-                HeroButton(text = "电视直播", filled = false, onClick = onOpenLive)
-            }
-            if (loading) {
-                Spacer(Modifier.height(12.dp))
-                CircularProgressIndicator(
-                    color = accent.primary,
-                    strokeWidth = 2.dp,
-                    modifier = Modifier.height(18.dp).width(18.dp),
-                )
-            }
-        }
     }
+}
+
+/** 从 artSeed 派生出一个"hero 氛围色" — 保证同一部图每次颜色一致。 */
+private fun Int.heroColor(): Color {
+    val palette = listOf(
+        Color(0xFFD4A574), Color(0xFFA78BFA), Color(0xFF38BDF8),
+        Color(0xFFF472B6), Color(0xFF4ADE80), Color(0xFFFB923C),
+        Color(0xFF818CF8), Color(0xFFF87171), Color(0xFF22D3EE),
+    )
+    return palette[(this and 0x7fffffff) % palette.size]
 }
 
 @Composable
@@ -345,30 +329,49 @@ private fun CategoryChip(
     val accent = LocalAccent.current
     var focused by remember { mutableStateOf(false) }
     val isActive = selected || focused
+    val bg = when {
+        filled -> accent.primary
+        isActive -> accent.primary.copy(alpha = 0.18f)
+        else -> Color.White.copy(alpha = 0.05f)
+    }
+    val border = when {
+        filled -> accent.primary.copy(alpha = 0.8f)
+        isActive -> accent.primary.copy(alpha = 0.6f)
+        else -> Color.White.copy(alpha = 0.08f)
+    }
     Box(
         Modifier
-            .clip(RoundedCornerShape(16.dp))
-            .background(
-                when {
-                    filled -> accent.primary
-                    isActive -> Color.White.copy(alpha = 0.16f)
-                    else -> Color.White.copy(alpha = 0.06f)
-                },
-            )
+            .clip(RoundedCornerShape(14.dp))
+            .background(bg)
             .onFocusChanged { focused = it.isFocused }
             .clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 8.dp),
     ) {
-        Text(
-            text = text,
-            color = when {
-                filled -> Color(0xFF1B0E05)
-                isActive -> accent.primary
-                else -> BlinkText.copy(alpha = 0.82f)
-            },
-            fontSize = 13.sp,
-            fontWeight = if (filled) FontWeight.SemiBold else FontWeight.Normal,
-        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            // 选中/聚焦时的左侧强调条
+            if (isActive) {
+                Box(
+                    Modifier
+                        .width(3.dp)
+                        .height(14.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(accent.primary),
+                )
+                Spacer(Modifier.width(8.dp))
+            }
+            Text(
+                text = text,
+                color = when {
+                    filled -> Color(0xFF1B0E05)
+                    isActive -> accent.primary
+                    else -> BlinkText.copy(alpha = 0.78f)
+                },
+                fontSize = 13.sp,
+                fontWeight = if (filled) FontWeight.SemiBold else FontWeight.Normal,
+            )
+        }
     }
 }
 
