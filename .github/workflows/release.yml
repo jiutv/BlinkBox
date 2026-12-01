@@ -117,13 +117,13 @@ jobs:
       - name: Collect APK
         run: |
           mkdir -p dist
-          cp app/build/outputs/apk/release/app-release.apk "dist/BlinkBox-v${{ steps.version.outputs.name }}.apk"
+          cp app/build/outputs/apk/release/app-release.apk "dist/BlinkBox-${{ steps.version.outputs.name }}.apk"
           ls -lh dist
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: BlinkBox-v${{ steps.version.outputs.name }}
+          name: BlinkBox-${{ steps.version.outputs.name }}
           path: dist/*.apk
           if-no-files-found: error
 
@@ -133,15 +133,14 @@ jobs:
         run: |
           set -euo pipefail
           TAG="v${{ steps.version.outputs.name }}"
-          # 同 tag 已存在（比如重跑）就只把新 APK 追加上去，整体不失败
+          APK="dist/BlinkBox-${{ steps.version.outputs.name }}.apk"
           if gh release view "$TAG" --json tagName >/dev/null 2>&1; then
-            echo "Tag $TAG already exists; appending APK only."
-            gh release upload "$TAG" "dist/BlinkBox-${{ steps.version.outputs.name }}.apk" \
-              --clobber || echo "(upload skipped)"
+            echo "Tag $TAG already exists; appending APK."
+            gh release upload "$TAG" "$APK" --clobber || echo "(upload skipped)"
           else
             gh release create "$TAG" \
-              "dist/BlinkBox-${{ steps.version.outputs.name }}.apk#BlinkBox v${{ steps.version.outputs.name }} APK" \
+              "$APK#BlinkBox $TAG APK" \
               --target main \
-              --title "BlinkBox v${{ steps.version.outputs.name }}" \
-              --notes "BlinkBox Android TV 自动构建 · 版本 v${{ steps.version.outputs.name }} (versionCode ${{ steps.version.outputs.code }}) · 提交 ${{ github.sha }} · 下载 APK 后侧载到 Android TV / 手机即可安装。"
+              --title "BlinkBox $TAG" \
+              --notes "BlinkBox Android TV 自动构建 · 版本 $TAG (versionCode ${{ steps.version.outputs.code }}) · 提交 ${{ github.sha }} · 下载 APK 后侧载到 Android TV / 手机即可安装。"
           fi
