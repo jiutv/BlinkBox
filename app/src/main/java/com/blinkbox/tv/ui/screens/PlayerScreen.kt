@@ -382,7 +382,7 @@ fun PlayerScreen(
                 ) {
                     PosterArt(
                         seed = item.artSeed,
-                        title = item.name,
+                        label = item.name,
                         modifier = Modifier.fillMaxSize(),
                     )
                 }

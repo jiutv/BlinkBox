@@ -329,6 +329,8 @@ fun BlinkBoxRoot(
                         loadPage = { typeId, page -> vm.loadCategory(typeId, page) },
                         modifier = contentModifier,
                     )
+
+                    is Screen.Player -> Unit // PlayerScreen 在 if(current is Screen.Player) 块单独渲染
                 }
             }
         }
