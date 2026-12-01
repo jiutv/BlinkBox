@@ -73,7 +73,16 @@ jobs:
               MAJOR="${MAJOR:-1}"
               MINOR="${MINOR:-0}"
               PATCH="${PATCH:-0}"
+              # patch 单字符位：9 之后 minor+1，patch 归 0
               PATCH=$((PATCH + 1))
+              if [ "$PATCH" -gt 9 ]; then
+                PATCH=0
+                MINOR=$((MINOR + 1))
+                if [ "$MINOR" -gt 9 ]; then
+                  MINOR=0
+                  MAJOR=$((MAJOR + 1))
+                fi
+              fi
               VERSION_NAME="${MAJOR}.${MINOR}.${PATCH}"
             else
               VERSION_NAME="1.0.0"
@@ -85,7 +94,8 @@ jobs:
           elif [ -n "$GRADLE_CODE" ]; then
             VERSION_CODE="$GRADLE_CODE"
           else
-            VERSION_CODE="$(awk -F. '{printf "%d%02d%02d", $1, $2, $3}' <<< "$VERSION_NAME")"
+            # MAJOR.MINOR.PATCH → MAJOR*10000 + MINOR*100 + PATCH，足够表示 minor 两位数
+            VERSION_CODE="$(awk -F. '{ printf "%d", $1 * 10000 + $2 * 100 + $3 }' <<< "$VERSION_NAME")"
           fi
 
           echo "name=${VERSION_NAME}" >> "$GITHUB_OUTPUT"
@@ -121,8 +131,17 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release create "v${{ steps.version.outputs.name }}" \
-            "dist/BlinkBox-v${{ steps.version.outputs.name }}.apk#BlinkBox v${{ steps.version.outputs.name }} APK" \
-            --target main \
-            --title "BlinkBox v${{ steps.version.outputs.name }}" \
-            --notes "BlinkBox Android TV 自动构建 · 版本 v${{ steps.version.outputs.name }} (versionCode ${{ steps.version.outputs.code }}) · 提交 ${{ github.sha }} · 下载 APK 后侧载到 Android TV / 手机即可安装。"
+          set -euo pipefail
+          TAG="v${{ steps.version.outputs.name }}"
+          # 同 tag 已存在（比如重跑）就只把新 APK 追加上去，整体不失败
+          if gh release view "$TAG" --json tagName >/dev/null 2>&1; then
+            echo "Tag $TAG already exists; appending APK only."
+            gh release upload "$TAG" "dist/BlinkBox-${{ steps.version.outputs.name }}.apk" \
+              --clobber || echo "(upload skipped)"
+          else
+            gh release create "$TAG" \
+              "dist/BlinkBox-${{ steps.version.outputs.name }}.apk#BlinkBox v${{ steps.version.outputs.name }} APK" \
+              --target main \
+              --title "BlinkBox v${{ steps.version.outputs.name }}" \
+              --notes "BlinkBox Android TV 自动构建 · 版本 v${{ steps.version.outputs.name }} (versionCode ${{ steps.version.outputs.code }}) · 提交 ${{ github.sha }} · 下载 APK 后侧载到 Android TV / 手机即可安装。"
+          fi
