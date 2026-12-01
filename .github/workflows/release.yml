@@ -4,6 +4,15 @@ on:
   push:
     branches: [ main ]
   workflow_dispatch:
+    inputs:
+      versionName:
+        description: 覆盖版本号（留空则读 gradle.properties）
+        required: false
+        default: ''
+      versionCode:
+        description: 覆盖 versionCode（留空则读 gradle.properties）
+        required: false
+        default: ''
 
 permissions:
   contents: write
@@ -41,26 +50,47 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          LATEST_TAG="$(gh release list --limit 1 --json tagName --jq '.[0].tagName // empty' 2>/dev/null || true)"
-          MAJOR=1
-          MINOR=0
-          PATCH=0
-          if [ -n "$LATEST_TAG" ]; then
-            VERSION_RAW="${LATEST_TAG#v}"
-            MAJOR="${VERSION_RAW%%.*}"
-            REST="${VERSION_RAW#*.}"
-            MINOR="${REST%%.*}"
-            PATCH="${REST##*.}"
-            MAJOR="${MAJOR:-1}"
-            MINOR="${MINOR:-0}"
-            PATCH="${PATCH:-0}"
-            PATCH=$((PATCH + 1))
+
+          # 优先级：workflow_dispatch 输入 > gradle.properties > 自动递增
+          INPUT_NAME="${{ inputs.versionName }}"
+          INPUT_CODE="${{ inputs.versionCode }}"
+
+          GRADLE_NAME="$(sed -n 's/^versionName *= *\(.*\)$/\1/p' gradle.properties | tail -n1 | tr -d '[:space:]')"
+          GRADLE_CODE="$(sed -n 's/^versionCode *= *\(.*\)$/\1/p' gradle.properties | tail -n1 | tr -d '[:space:]')"
+
+          if [ -n "$INPUT_NAME" ]; then
+            VERSION_NAME="$INPUT_NAME"
+          elif [ -n "$GRADLE_NAME" ]; then
+            VERSION_NAME="$GRADLE_NAME"
+          else
+            LATEST_TAG="$(gh release list --limit 1 --json tagName --jq '.[0].tagName // empty' 2>/dev/null || true)"
+            if [ -n "$LATEST_TAG" ]; then
+              VERSION_RAW="${LATEST_TAG#v}"
+              MAJOR="${VERSION_RAW%%.*}"
+              REST="${VERSION_RAW#*.}"
+              MINOR="${REST%%.*}"
+              PATCH="${REST##*.}"
+              MAJOR="${MAJOR:-1}"
+              MINOR="${MINOR:-0}"
+              PATCH="${PATCH:-0}"
+              PATCH=$((PATCH + 1))
+              VERSION_NAME="${MAJOR}.${MINOR}.${PATCH}"
+            else
+              VERSION_NAME="1.0.0"
+            fi
           fi
-          VERSION_NAME="${MAJOR}.${MINOR}.${PATCH}"
-          VERSION_CODE=$((MAJOR * 10000 + MINOR * 100 + PATCH))
+
+          if [ -n "$INPUT_CODE" ]; then
+            VERSION_CODE="$INPUT_CODE"
+          elif [ -n "$GRADLE_CODE" ]; then
+            VERSION_CODE="$GRADLE_CODE"
+          else
+            VERSION_CODE="$(awk -F. '{printf "%d%02d%02d", $1, $2, $3}' <<< "$VERSION_NAME")"
+          fi
+
           echo "name=${VERSION_NAME}" >> "$GITHUB_OUTPUT"
           echo "code=${VERSION_CODE}" >> "$GITHUB_OUTPUT"
-          echo "Next version: v${VERSION_NAME} (${VERSION_CODE}), previous tag: ${LATEST_TAG:-none}"
+          echo "Resolved version: v${VERSION_NAME} (${VERSION_CODE})"
 
       - name: Build release APK
         env:
