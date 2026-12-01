@@ -19,12 +19,12 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.LiveTv
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -55,8 +55,8 @@ enum class NavTab(val label: String) {
     Home("首页"),
     Search("搜索"),
     Live("直播"),
-    Library("我的"),
-    Settings("设置"),
+    Library("记录"),
+    Settings("我的"),
 }
 
 /** 悬浮在头图之上的片源栏：左侧片源选择，右侧搜索。 */
@@ -188,8 +188,8 @@ fun BottomBar(
     val items = listOf(
         NavTab.Home to Icons.Rounded.Home,
         NavTab.Live to Icons.Rounded.LiveTv,
-        NavTab.Library to Icons.Rounded.Person,
-        NavTab.Settings to Icons.Rounded.Settings,
+        NavTab.Library to Icons.Rounded.History,
+        NavTab.Settings to Icons.Rounded.Person,
     )
     Row(
         modifier = modifier

@@ -40,7 +40,7 @@ fun LibraryScreen(
     ) {
         item {
             Column {
-                Text("我的收藏", color = BlinkText, fontSize = 28.sp)
+                Text("记录", color = BlinkText, fontSize = 28.sp)
                 Text("收藏与观看记录都保存在本机", color = BlinkMuted, fontSize = 12.sp)
             }
         }

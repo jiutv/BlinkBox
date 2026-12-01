@@ -81,7 +81,7 @@ fun SettingsScreen(
             .verticalScroll(rememberScrollState())
             .padding(start = 44.dp, end = 44.dp, bottom = 60.dp),
     ) {
-        Text("设置", color = BlinkText, fontSize = 28.sp)
+        Text("我的", color = BlinkText, fontSize = 28.sp)
         Text(
             text = "BlinkBox · 毛玻璃影视聚合客户端",
             color = BlinkMuted,
