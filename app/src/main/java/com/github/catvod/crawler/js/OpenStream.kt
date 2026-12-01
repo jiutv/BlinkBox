@@ -9,7 +9,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 class OpenStream(private val call: Call, private val response: Response, val sessionId: Int? = null) {
 
-    private val source: BufferedSource = response.body.source()
+    private val source: BufferedSource = requireNotNull(response.body).source()
 
     private val buffer = Buffer()
 

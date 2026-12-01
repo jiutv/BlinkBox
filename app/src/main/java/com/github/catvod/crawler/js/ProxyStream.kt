@@ -7,7 +7,7 @@ import okhttp3.Response
 
 class ProxyStream(private val response: Response) : InputStream() {
 
-    private val delegate: InputStream = response.body.byteStream()
+    private val delegate: InputStream = requireNotNull(response.body).byteStream()
 
     private val closed = AtomicBoolean(false)
 

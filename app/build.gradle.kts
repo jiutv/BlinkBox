@@ -89,6 +89,7 @@ dependencies {
     implementation(libs.okhttp)
     implementation(libs.okhttp.dnsoverhttps)
     implementation(libs.quickjs.wrapper)
+    implementation(libs.quickjs.wrapper.java)
     implementation(libs.jsoup)
     implementation(libs.gson)
     implementation(libs.kotlinx.serialization.json)

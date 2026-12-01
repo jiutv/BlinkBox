@@ -71,7 +71,7 @@ class Connect {
         @JvmStatic
         fun read(res: Response): Result {
             try {
-                return Result(res.code, res.headers, res.body.bytes())
+                return Result(res.code, res.headers, res.body?.bytes() ?: ByteArray(0))
             } finally {
                 res.close()
             }
