@@ -63,26 +63,34 @@ import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import com.blinkbox.tv.model.Episode
+import com.blinkbox.tv.model.MediaDetail
 import com.blinkbox.tv.model.MediaItem
 import com.blinkbox.tv.model.PlaybackSource
 import com.blinkbox.tv.ui.theme.BlinkMuted
 import com.blinkbox.tv.ui.theme.BlinkText
 import com.blinkbox.tv.ui.theme.LocalAccent
+import com.blinkbox.tv.ui.components.PosterArt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @Composable
 fun PlayerScreen(
     item: MediaItem,
-    episodes: List<Episode>,
+    detail: MediaDetail?,
+    isFavorite: Boolean,
+    sourceCandidates: List<MediaItem>,
+    sourceSearching: Boolean,
     initialIndex: Int,
     startPositionMs: Long,
     onBack: () -> Unit,
-    onSwitchSource: () -> Unit,
+    onToggleFavorite: () -> Unit,
+    onFindSources: () -> Unit,
+    onSwitchSource: (MediaItem) -> Unit,
     onError: () -> Unit,
     onResolve: suspend (Episode) -> Result<PlaybackSource>,
     onProgress: (Episode, Long, Long) -> Unit,
 ) {
+    val episodes = detail?.episodes ?: emptyList()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val isLive = item.siteKey == "live"
@@ -346,13 +354,11 @@ fun PlayerScreen(
                         currentEpisode?.let { playEpisode(it, player.currentPosition.coerceAtLeast(0L)) }
                     },
                 )
-                if (!isLive) {
-                    ControlPillText(text = "换源", onClick = onSwitchSource)
-                }
+                ControlPillText(text = "换源", onClick = onFindSources)
             }
         }
 
-        // ── 下方剧集区域 ──────────────────────────────────
+        // ── 下方：详情 + 剧集 ──────────────────────────────────
         Column(
             Modifier
                 .fillMaxWidth()
@@ -360,10 +366,137 @@ fun PlayerScreen(
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 28.dp, vertical = 20.dp),
         ) {
+            // 详情卡片（海报 + 信息）
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(20.dp),
+                verticalAlignment = Alignment.Top,
+            ) {
+                // 海报
+                Box(
+                    Modifier
+                        .width(130.dp)
+                        .height(190.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color.White.copy(alpha = 0.06f)),
+                ) {
+                    PosterArt(
+                        seed = item.artSeed,
+                        title = item.name,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+
+                // 信息
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = item.name,
+                        color = BlinkText,
+                        fontSize = 22.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Spacer(Modifier.height(6.dp))
+
+                    val meta = buildList {
+                        item.typeName?.takeIf { it.isNotBlank() }?.let { add(it) }
+                        item.year?.takeIf { it.isNotBlank() }?.let { add(it) }
+                        item.area?.takeIf { it.isNotBlank() }?.let { add(it) }
+                        detail?.director?.takeIf { it.isNotBlank() }?.let { add("导演: $it") }
+                        detail?.actors?.takeIf { it.isNotBlank() }?.let { add("主演: $it") }
+                        add(item.siteName)
+                    }.joinToString("  ·  ")
+                    if (meta.isNotBlank()) {
+                        Text(
+                            text = meta,
+                            color = BlinkMuted,
+                            fontSize = 12.sp,
+                            lineHeight = 18.sp,
+                        )
+                        Spacer(Modifier.height(8.dp))
+                    }
+
+                    detail?.content?.takeIf { it.isNotBlank() }?.let { content ->
+                        Text(
+                            text = content,
+                            color = BlinkMuted,
+                            fontSize = 12.sp,
+                            lineHeight = 18.sp,
+                            maxLines = 3,
+                        )
+                        Spacer(Modifier.height(10.dp))
+                    }
+
+                    // 操作按钮
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        ActionChip(
+                            text = if (isFavorite) "★ 已收藏" else "☆ 收藏",
+                            onClick = onToggleFavorite,
+                        )
+                        if (!isLive) {
+                            ActionChip(
+                                text = if (sourceCandidates.isNotEmpty()) "换源 (${sourceCandidates.size})" else "找可看源",
+                                onClick = onFindSources,
+                            )
+                        }
+                    }
+                }
+            }
+
+            // 换源候选列表
+            if (sourceSearching || sourceCandidates.isNotEmpty()) {
+                Spacer(Modifier.height(18.dp))
+                Text(
+                    text = if (sourceSearching) "正在搜索其他源…" else "换源",
+                    color = BlinkText,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Spacer(Modifier.height(10.dp))
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    itemsIndexed(sourceCandidates, key = { _, c -> "${c.siteKey}-${c.id}" }) { _, cand ->
+                        var focused by remember { mutableStateOf(false) }
+                        val accent = LocalAccent.current
+                        Box(
+                            Modifier
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(
+                                    if (focused) accent.primary.copy(alpha = 0.2f)
+                                    else Color.White.copy(alpha = 0.05f),
+                                )
+                                .border(
+                                    1.dp,
+                                    if (focused) accent.primary.copy(alpha = 0.7f) else Color.White.copy(alpha = 0.1f),
+                                    RoundedCornerShape(14.dp),
+                                )
+                                .onFocusChanged { focused = it.isFocused }
+                                .focusable()
+                                .clickable { onSwitchSource(cand) }
+                                .padding(horizontal = 16.dp, vertical = 10.dp),
+                        ) {
+                            Column {
+                                Text(
+                                    text = cand.name,
+                                    color = BlinkText,
+                                    fontSize = 13.sp,
+                                    maxLines = 1,
+                                )
+                                Text(
+                                    text = cand.siteName,
+                                    color = BlinkMuted,
+                                    fontSize = 11.sp,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ── 播放列表 ──────────────────────────────────
+            Spacer(Modifier.height(22.dp))
             Text(
-                text = "播放列表",
+                text = "播放列表  ·  共 ${episodes.size} 集${if (groups.size > 1) "  ·  ${groups.size} 条线路" else ""}",
                 color = BlinkText,
-                fontSize = 18.sp,
+                fontSize = 16.sp,
                 fontWeight = FontWeight.SemiBold,
             )
             Spacer(Modifier.height(12.dp))
@@ -523,6 +656,33 @@ private fun EpisodeChip(name: String, selected: Boolean, onClick: () -> Unit) {
             },
             fontSize = 13.sp,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+        )
+    }
+}
+
+@Composable
+private fun ActionChip(text: String, onClick: () -> Unit) {
+    var focused by remember { mutableStateOf(false) }
+    val accent = LocalAccent.current
+    Box(
+        Modifier
+            .clip(RoundedCornerShape(14.dp))
+            .background(if (focused) accent.primary.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.06f))
+            .border(
+                1.dp,
+                if (focused) accent.primary.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.12f),
+                RoundedCornerShape(14.dp),
+            )
+            .onFocusChanged { focused = it.isFocused }
+            .focusable()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 7.dp),
+    ) {
+        Text(
+            text = text,
+            color = if (focused) accent.primary else BlinkText,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium,
         )
     }
 }

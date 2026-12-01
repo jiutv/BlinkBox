@@ -35,7 +35,6 @@ import com.blinkbox.tv.ui.components.BottomBar
 import com.blinkbox.tv.ui.components.NavTab
 import com.blinkbox.tv.ui.components.glass
 import com.blinkbox.tv.ui.screens.CategoryScreen
-import com.blinkbox.tv.ui.screens.DetailScreen
 import com.blinkbox.tv.ui.screens.HomeScreen
 import com.blinkbox.tv.ui.screens.LibraryScreen
 import com.blinkbox.tv.ui.screens.LiveScreen
@@ -55,15 +54,17 @@ sealed interface Screen {
     data object Library : Screen
     data object Settings : Screen
     data class Category(val typeId: String, val title: String) : Screen
-    data class Detail(val item: MediaItem) : Screen
     data class WebSandbox(val url: String) : Screen
     data class Player(
         val item: MediaItem,
         val episodes: List<Episode>,
         val index: Int,
         val startPositionMs: Long = 0L,
+        val detailForUi: com.blinkbox.tv.model.MediaDetail? = null,
     ) : Screen
 }
+
+private data class PendingPlayer(val startIndex: Int, val startMs: Long)
 
 @Composable
 fun BlinkBoxRoot(
@@ -97,6 +98,7 @@ fun BlinkBoxRoot(
     val stack = remember { mutableStateListOf<Screen>(Screen.Home) }
     val current = stack.lastOrNull() ?: Screen.Home
     val hazeState = remember { HazeState() }
+    val pendingPlayerPush = remember { mutableStateMapOf<String, PendingPlayer>() }
 
     fun push(screen: Screen) {
         stack.add(screen)
@@ -119,6 +121,12 @@ fun BlinkBoxRoot(
         )
     }
 
+    // 统一的"点影片 → 拉详情 → 进播放器"流程
+    fun openPlayerFromItem(item: MediaItem, startIndex: Int = 0, startMs: Long = 0L) {
+        pendingPlayerPush[item.id] = PendingPlayer(startIndex, startMs)
+        vm.openDetail(item)
+    }
+
     BackHandler(enabled = stack.size > 1) { pop() }
 
     LaunchedEffect(state.message) {
@@ -130,8 +138,35 @@ fun BlinkBoxRoot(
 
     LaunchedEffect(state.resume?.token) {
         val resume = state.resume ?: return@LaunchedEffect
-        push(Screen.Player(resume.item, resume.episodes, resume.index, resume.positionMs))
+        push(
+            Screen.Player(
+                item = resume.item,
+                episodes = resume.episodes,
+                index = resume.index,
+                startPositionMs = resume.positionMs,
+                detailForUi = state.detail,
+            ),
+        )
         vm.consumeResume()
+    }
+
+    // 异步把 openDetail 的结果 → push PlayerScreen
+    LaunchedEffect(state.detail?.item?.id) {
+        val detail = state.detail ?: return@LaunchedEffect
+        val pending = pendingPlayerPush.remove(detail.item.id) ?: return@LaunchedEffect
+        if (detail.episodes.isEmpty()) {
+            vm.setMessage("这部片子暂时没有可播放线路")
+            return@LaunchedEffect
+        }
+        push(
+            Screen.Player(
+                item = detail.item,
+                episodes = detail.episodes,
+                index = pending.index,
+                startPositionMs = pending.startMs,
+                detailForUi = detail,
+            ),
+        )
     }
 
     LaunchedEffect(current) {
@@ -139,17 +174,26 @@ fun BlinkBoxRoot(
     }
 
     if (current is Screen.Player) {
+        val detailItem = state.detail?.item ?: current.item
         PlayerScreen(
             item = current.item,
-            episodes = current.episodes,
+            detail = current.detailForUi ?: state.detail,
+            isFavorite = state.favorites.any {
+                it.siteKey == detailItem.siteKey && it.id == detailItem.id
+            },
+            sourceCandidates = state.sourceCandidates.filterNot {
+                it.siteKey == detailItem.siteKey && it.id == detailItem.id
+            },
+            sourceSearching = state.sourceSearching,
             initialIndex = current.index,
             startPositionMs = current.startPositionMs,
             onBack = { pop() },
-            onSwitchSource = {
-                if (current.item.siteKey != AppViewModel.WebSandboxSiteKey) {
-                    pop()
-                    vm.findSources()
-                }
+            onToggleFavorite = { vm.toggleFavorite(detailItem) },
+            onFindSources = { vm.findSources() },
+            onSwitchSource = { candidate ->
+                vm.switchDetail(candidate)
+                // 重新拉 detail 后自动 push 新 PlayerScreen
+                openPlayerFromItem(candidate)
             },
             onError = { vm.recordPlayError(current.item.siteKey) },
             onResolve = { episode -> vm.resolvePlayback(current.item.siteKey, episode) },
@@ -171,7 +215,7 @@ fun BlinkBoxRoot(
         ) {
             Box(Modifier.fillMaxSize()) {
                 val isHome = current is Screen.Home
-                val isSubPage = current is Screen.Category || current is Screen.Detail || current is Screen.WebSandbox
+                val isSubPage = current is Screen.Category || current is Screen.WebSandbox
                 val contentModifier = Modifier
                     .fillMaxSize()
                     .padding(
@@ -185,10 +229,7 @@ fun BlinkBoxRoot(
                 when (current) {
                     Screen.Home -> HomeScreen(
                         state = state,
-                        onOpenDetail = { item ->
-                            vm.openDetail(item)
-                            push(Screen.Detail(item))
-                        },
+                        onOpenDetail = { item -> openPlayerFromItem(item) },
                         onOpenCategory = { typeId, title -> push(Screen.Category(typeId, title)) },
                         onOpenLive = { goTab(NavTab.Live) },
                         onOpenSearch = { goTab(NavTab.Search) },
@@ -202,10 +243,7 @@ fun BlinkBoxRoot(
                         state = searchState,
                         onSearch = { keyword -> searchVm.search(keyword, state.sites) },
                         onClear = { searchVm.clear() },
-                        onOpenDetail = { item ->
-                            vm.openDetail(item)
-                            push(Screen.Detail(item))
-                        },
+                        onOpenDetail = { item -> openPlayerFromItem(item) },
                         modifier = contentModifier,
                     )
 
@@ -238,10 +276,7 @@ fun BlinkBoxRoot(
 
                     Screen.Library -> LibraryScreen(
                         state = state,
-                        onOpenDetail = { item ->
-                            vm.openDetail(item)
-                            push(Screen.Detail(item))
-                        },
+                        onOpenDetail = { item -> openPlayerFromItem(item) },
                         onClearHistory = { vm.clearHistory() },
                         onClearFavorites = { vm.clearFavorites() },
                         modifier = contentModifier,
@@ -288,47 +323,13 @@ fun BlinkBoxRoot(
                     is Screen.Category -> CategoryScreen(
                         title = current.title,
                         typeId = current.typeId,
-                        onOpenDetail = { item ->
-                            vm.openDetail(item)
-                            push(Screen.Detail(item))
-                        },
+                        onOpenDetail = { item -> openPlayerFromItem(item) },
                         onBack = { pop() },
                         loadPage = { typeId, page -> vm.loadCategory(typeId, page) },
                         modifier = contentModifier,
                     )
 
-                    is Screen.Detail -> {
-                        val detailItem = state.detail?.item ?: current.item
-                        DetailScreen(
-                            detail = state.detail,
-                            loading = state.detailLoading,
-                            error = state.detailError,
-                            isFavorite = state.favorites.any {
-                                it.siteKey == detailItem.siteKey && it.id == detailItem.id
-                            },
-                            sourceCandidates = state.sourceCandidates.filterNot {
-                                it.siteKey == detailItem.siteKey && it.id == detailItem.id
-                            },
-                            sourceSearching = state.sourceSearching,
-                            onFindSources = { vm.findSources() },
-                            onSwitchSource = { vm.switchDetail(it) },
-                            onRetry = { vm.openDetail(current.item) },
-                            onToggleFavorite = { vm.toggleFavorite(detailItem) },
-                            onPlay = { episodes, index ->
-                                val episode = episodes.getOrNull(index)
-                                val resume = state.history.firstOrNull {
-                                    it.siteKey == detailItem.siteKey &&
-                                        it.id == detailItem.id &&
-                                        it.episodeName == episode?.name
-                                }?.positionMs ?: 0L
-                                push(Screen.Player(detailItem, episodes, index, resume))
-                            },
-                            onBack = { pop() },
-                            modifier = contentModifier,
-                        )
-                    }
-
-                    is Screen.Player -> Unit
+                    is Screen.Detail -> Unit
                 }
             }
         }
