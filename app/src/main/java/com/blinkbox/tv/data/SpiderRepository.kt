@@ -101,15 +101,21 @@ class SpiderRepository(
     ): Result<String> {
         if (!site.isSpider) return Result.failure(IllegalStateException("不是 Spider 站点"))
         if (site.isJsSource) {
-            return client.call(
-                jarPath = "",
+            val result = client.call(
+                jarPath = site.jar.orEmpty(),
                 api = site.api,
                 extend = site.ext.orEmpty(),
                 action = action,
                 configure = configure,
-            ).onFailure {
+                timeoutMs = JS_TIMEOUT_MS,
+            )
+            result.onFailure {
                 Diagnostics.log("spider", "${site.name} JS $action 失败：${it.message}")
             }
+            if (result.isSuccess && result.getOrNull().orEmpty().isBlank()) {
+                Diagnostics.log("spider", "${site.name} JS $action 返回空数据（脚本内部异常或未实现）")
+            }
+            return result
         }
         val jar = jarStore.ensure(site).getOrElse {
             Diagnostics.log("spider", "${site.name} JAR 失败：${it.message}")
@@ -263,5 +269,10 @@ class SpiderRepository(
             url.startsWith("rtmp://") ||
             url.startsWith("rtsp://") ||
             url.startsWith("udp://")
+    }
+
+    private companion object {
+        /** JS 源首次初始化需要下载脚本并建 QuickJS 上下文，给足时间。 */
+        const val JS_TIMEOUT_MS = 45_000L
     }
 }

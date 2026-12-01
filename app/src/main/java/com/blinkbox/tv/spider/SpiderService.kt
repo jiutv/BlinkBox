@@ -117,8 +117,13 @@ class SpiderService : Service() {
 
         // JS 源：api 指向 .js，不需要 JAR，也不需要 BootGuard 的 JAR 禁用状态
         if (isJsApi(api)) {
-            val spider = jsLoader.getSpider("js|$api|$extend", api, extend, null)
-            if (spider is SpiderNull) throw IllegalStateException("JS 源加载失败：${api.takeLast(60)}")
+            val jsJar = data.getString(SpiderProtocol.KEY_JAR).orEmpty()
+            val spider = jsLoader.getSpider("js|$api|$extend", api, extend, jsJar)
+            if (spider is SpiderNull) {
+                throw IllegalStateException(
+                    "JS 源加载失败：${jsLoader.lastError ?: api.takeLast(80)}",
+                )
+            }
             return dispatch(spider, action, data)
         }
 
@@ -181,8 +186,12 @@ class SpiderService : Service() {
         else -> throw IllegalArgumentException("未知动作：$action")
     }.orEmpty()
 
-    private fun isJsApi(api: String): Boolean =
-        api.trim().substringBefore('?').lowercase().endsWith(".js")
+    private fun isJsApi(api: String): Boolean {
+        val normalized = api.trim().lowercase()
+        return normalized.endsWith(".js") ||
+            normalized.contains(".js?") ||
+            normalized.contains(".js;")
+    }
 
     private fun loadSpider(jar: File, sha: String, api: String, extend: String): SpiderEntry {
         val key = sha.ifBlank { jar.absolutePath }

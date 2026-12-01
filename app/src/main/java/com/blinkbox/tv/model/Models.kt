@@ -30,7 +30,13 @@ data class SiteConfig(
 
     /** type 3 且 api 指向 .js 脚本的 JS 源（无需 JAR）。 */
     val isJsSource: Boolean
-        get() = isSpider && api.trim().substringBefore('?').lowercase().endsWith(".js")
+        get() {
+            if (!isSpider) return false
+            val normalized = api.trim().lowercase()
+            return normalized.endsWith(".js") ||
+                normalized.contains(".js?") ||
+                normalized.contains(".js;")
+        }
 }
 
 /** 配置仓库（`urls` 聚合）中的一条线路。 */

@@ -24,6 +24,11 @@ class JsLoader {
     @Volatile
     private var recentKey: String = ""
 
+    /** 最近一次 JS 源加载失败原因，供 :spider 进程回传给主进程。 */
+    @Volatile
+    var lastError: String? = null
+        private set
+
     private val clearGeneration: AtomicLong = AtomicLong(0)
     private val creationLock: Any = Any()
     private val destroyExecutor = Executors.newSingleThreadExecutor { r -> Thread(r, "js-loader-destroy") }
@@ -153,17 +158,28 @@ class JsLoader {
                 created.init(AppContextHolder.context(), ext)
                 if (generation == clearGeneration.get()) {
                     spiders[key] = created
+                    lastError = null
                     return created
                 }
                 destroyLater(created)
                 return SpiderNull()
             } catch (th: Throwable) {
+                lastError = th.readableChain()
+                Log.e("JSLoader", "echo-getSpider-error api=$api", th)
                 AppLog.i("echo-getSpider-error " + th.message)
                 sp?.let { destroyLater(it) }
             }
             return SpiderNull()
         }
     }
+
+    private fun Throwable.readableChain(): String =
+        generateSequence(this) { it.cause }
+            .take(5)
+            .joinToString(" <- ") { error ->
+                error.javaClass.simpleName + (error.message?.let { ": $it" } ?: "")
+            }
+            .take(400)
 
     private fun destroyLater(spider: Spider) {
         destroyExecutor.execute {

@@ -37,5 +37,6 @@ class BlinkBoxApp : Application() {
         instance = this
         com.blinkbox.tv.spider.js.AppContextHolder.init(this)
         runCatching { com.whl.quickjs.android.QuickJSLoader.init() }
+            .onFailure { android.util.Log.e("BlinkBox", "QuickJS 初始化失败", it) }
     }
 }
