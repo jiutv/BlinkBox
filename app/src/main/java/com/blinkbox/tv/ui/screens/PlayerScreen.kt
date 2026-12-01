@@ -143,7 +143,7 @@ fun PlayerScreen(
 
     fun startSource(source: PlaybackSource, positionMs: Long) {
         val dataSource = OkHttpDataSource.Factory(PlaybackHttp.client)
-            .setDefaultRequestProperties(source.headers)
+            .setDefaultRequestProperties(com.blinkbox.tv.data.UserAgents.resolveHeaders(source.headers))
         val mediaSource = DefaultMediaSourceFactory(dataSource)
             .createMediaSource(ExoMediaItem.fromUri(source.url))
         player.setMediaSource(mediaSource, positionMs.coerceAtLeast(0L))

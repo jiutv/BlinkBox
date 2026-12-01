@@ -89,7 +89,7 @@ class SpiderRepository(
             val url = com.github.catvod.Proxy.normalize(
                 obj.str("url", "playUrl", "vod_url") ?: error("Spider 没有返回播放地址"),
             )
-            val headers = obj.obj("header")?.headers().orEmpty()
+            val headers = UserAgents.resolveHeaders(obj.obj("header")?.headers().orEmpty())
             val parse = (obj["parse"] as? JsonPrimitive)?.content?.trim()?.toIntOrNull() ?: 0
             if (parse == 1) {
                 // parse=1：地址是解析页，需要 WebView 嗅探真实播放地址

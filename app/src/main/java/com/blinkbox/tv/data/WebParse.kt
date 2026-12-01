@@ -78,6 +78,7 @@ object WebParse {
         if (targets.isEmpty()) {
             return@withContext Result.failure(IllegalStateException("没有可用的 Web 解析接口"))
         }
+        val requestHeaders = UserAgents.resolveHeaders(headers)
         suspendCancellableCoroutine { continuation ->
             val handler = Handler(Looper.getMainLooper())
             val container = FrameLayout(activity).apply {
@@ -140,7 +141,7 @@ object WebParse {
             settings.blockNetworkImage = true
             settings.cacheMode = WebSettings.LOAD_DEFAULT
             settings.defaultTextEncodingName = "utf-8"
-            settings.userAgentString = userAgent?.takeIf { it.isNotBlank() } ?: DESKTOP_UA
+            settings.userAgentString = UserAgents.resolve(userAgent) ?: DESKTOP_UA
             settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
             CookieManager.getInstance().setAcceptThirdPartyCookies(webView, true)
 
@@ -197,7 +198,7 @@ object WebParse {
                     }
                     if (VideoParseRuler.isFilter(videoUrl, url)) return null
                     if (!VideoParseRuler.checkIsVideoForParse(videoUrl, url)) return null
-                    val found = LinkedHashMap<String, String>(headers)
+                    val found = LinkedHashMap<String, String>(requestHeaders)
                     request.requestHeaders?.forEach { (key, value) ->
                         when {
                             key.equals("user-agent", true) -> found["User-Agent"] = value
@@ -220,7 +221,7 @@ object WebParse {
             }
 
             if (targets.size == 1) {
-                runCatching { webView.loadUrl(targets.first(), headers) }
+                runCatching { webView.loadUrl(targets.first(), requestHeaders) }
                     .onFailure { finish(Result.failure(it)) }
             } else {
                 runCatching {

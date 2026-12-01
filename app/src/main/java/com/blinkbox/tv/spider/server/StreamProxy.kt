@@ -130,7 +130,12 @@ object StreamProxy {
         headerKey: String,
     ) {
         val value = params[paramKey]?.takeIf { it.isNotEmpty() } ?: return
-        builder.header(headerKey, value)
+        val resolved = if (headerKey.equals("User-Agent", ignoreCase = true)) {
+            com.blinkbox.tv.data.UserAgents.resolve(value) ?: value
+        } else {
+            value
+        }
+        builder.header(headerKey, resolved)
     }
 
     @Throws(IOException::class)

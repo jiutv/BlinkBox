@@ -348,7 +348,14 @@ class TvBoxApi(
             val builder = Request.Builder()
                 .url(url)
                 .header("User-Agent", USER_AGENT)
-            headers.forEach { (name, value) -> builder.header(name, value) }
+            headers.forEach { (name, value) ->
+                val resolved = if (name.equals("User-Agent", ignoreCase = true)) {
+                    UserAgents.resolve(value) ?: value
+                } else {
+                    value
+                }
+                builder.header(name, resolved)
+            }
             val call = client.newCall(builder.build())
         cont.invokeOnCancellation { call.cancel() }
         call.enqueue(object : Callback {
