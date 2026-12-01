@@ -564,6 +564,26 @@ class AppViewModel(
         }
     }
 
+    fun testCurrentSpiderSite() {
+        val site = _ui.value.currentSite
+        if (site == null || !site.isSpider) {
+            _ui.update { it.copy(message = "当前不是 Spider 站点，请先在顶部切换到 type 3 站点") }
+            return
+        }
+        viewModelScope.launch {
+            _ui.update { it.copy(message = "正在测试「${site.name}」…") }
+            val result = spiderRepository.home(site)
+            val text = if (result.isSuccess) {
+                val feed = result.getOrThrow()
+                "Spider 测试成功：${feed.sections.size} 个栏目，${feed.sections.sumOf { it.items.size }} 个节目"
+            } else {
+                "Spider 测试失败：${friendly(result.exceptionOrNull())}"
+            }
+            Diagnostics.log("spider", "${site.name} 自检：$text")
+            _ui.update { it.copy(message = text) }
+        }
+    }
+
     fun recordPlayback(item: MediaItem, episodeName: String, positionMs: Long, durationMs: Long) {
         if (item.siteKey == LiveSourceKey || item.siteKey == WebSandboxSiteKey) return
         viewModelScope.launch {

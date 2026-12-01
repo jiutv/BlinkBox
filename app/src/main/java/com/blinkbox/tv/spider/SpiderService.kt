@@ -186,7 +186,12 @@ class SpiderService : Service() {
     }
 
     private fun Throwable.readable(): String =
-        "${javaClass.simpleName}: ${message ?: "未知错误"}"
+        generateSequence(this) { it.cause }
+            .take(4)
+            .joinToString(" <- ") { error ->
+                error.javaClass.simpleName + (error.message?.let { ": $it" } ?: "")
+            }
+            .take(500)
 
     private data class SpiderEntry(val spider: Spider)
 

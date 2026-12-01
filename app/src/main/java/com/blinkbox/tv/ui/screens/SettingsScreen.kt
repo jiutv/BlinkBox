@@ -33,6 +33,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
@@ -55,6 +57,7 @@ fun SettingsScreen(
     onGlass: (Float) -> Unit,
     onMotion: (Boolean) -> Unit,
     onSpider: (Boolean) -> Unit,
+    onTestSpider: () -> Unit,
     diagnostics: List<String>,
     onClearDiagnostics: () -> Unit,
     onOpenWeb: (String) -> Unit,
@@ -63,6 +66,7 @@ fun SettingsScreen(
     modifier: Modifier = Modifier,
 ) {
     val accent = LocalAccent.current
+    val clipboard = LocalClipboardManager.current
     var configUrl by remember(state.settings.configUrl) { mutableStateOf(state.settings.configUrl) }
     var wallpaper by remember(state.settings.wallpaper) { mutableStateOf(state.settings.wallpaper) }
     var sandboxUrl by remember { mutableStateOf("") }
@@ -221,6 +225,8 @@ fun SettingsScreen(
                 fontSize = 10.sp,
                 modifier = Modifier.padding(top = 10.dp),
             )
+            Spacer(Modifier.height(10.dp))
+            GhostButton(text = "测试当前站点") { onTestSpider() }
         }
 
         Spacer(Modifier.height(18.dp))
@@ -256,7 +262,12 @@ fun SettingsScreen(
                 }
             }
             Spacer(Modifier.height(10.dp))
-            GhostButton(text = "清空日志") { onClearDiagnostics() }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                GhostButton(text = "复制日志") {
+                    clipboard.setText(AnnotatedString(diagnostics.joinToString("\n")))
+                }
+                GhostButton(text = "清空日志") { onClearDiagnostics() }
+            }
         }
 
         Spacer(Modifier.height(26.dp))

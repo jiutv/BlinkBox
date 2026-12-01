@@ -262,6 +262,7 @@ fun BlinkBoxRoot(
                         onExportBackup = { vm.exportBackup(it) },
                         onImportBackup = { vm.importBackup(it) },
                         onSpider = { vm.setSpiderEnabled(it) },
+                        onTestSpider = { vm.testCurrentSpiderSite() },
                         modifier = contentModifier,
                     )
 
