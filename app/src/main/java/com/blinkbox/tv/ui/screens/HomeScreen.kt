@@ -45,6 +45,7 @@ import com.blinkbox.tv.ui.components.PosterArt
 import com.blinkbox.tv.ui.theme.BlinkMuted
 import com.blinkbox.tv.ui.theme.BlinkText
 import com.blinkbox.tv.ui.theme.LocalAccent
+import dev.chrisbanes.haze.HazeState
 
 private val HERO_HEIGHT = 220.dp
 
@@ -58,6 +59,8 @@ fun HomeScreen(
     onResume: (HistoryEntry) -> Unit,
     onSelectSite: (String) -> Unit,
     onRefresh: () -> Unit,
+    hazeState: HazeState,
+    glassStrength: Float,
     modifier: Modifier = Modifier,
 ) {
     val accent = LocalAccent.current
@@ -79,6 +82,8 @@ fun HomeScreen(
                 onRefresh = onRefresh,
                 onOpenSearch = onOpenSearch,
                 onOpenLive = onOpenLive,
+                hazeState = hazeState,
+                glassStrength = glassStrength,
             )
         }
 
@@ -246,6 +251,8 @@ private fun HeroBanner(
     onRefresh: () -> Unit,
     onOpenSearch: () -> Unit,
     onOpenLive: () -> Unit,
+    hazeState: HazeState,
+    glassStrength: Float,
 ) {
     var bannerFailed by remember(item?.poster) { mutableStateOf(false) }
     val heroColor = item?.artSeed?.heroColor() ?: LocalAccent.current.primary
@@ -307,6 +314,8 @@ private fun HeroBanner(
             onRefresh = onRefresh,
             onSearch = onOpenSearch,
             overHero = true,
+            hazeState = hazeState,
+            glassStrength = glassStrength,
             modifier = Modifier.align(Alignment.TopCenter),
         )
     }

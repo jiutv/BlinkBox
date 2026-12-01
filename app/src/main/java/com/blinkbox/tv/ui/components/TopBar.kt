@@ -1,6 +1,5 @@
 package com.blinkbox.tv.ui.components
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -23,7 +22,6 @@ import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.LiveTv
-import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -58,7 +56,7 @@ enum class NavTab(val label: String) {
     Settings("我的"),
 }
 
-/** 首页顶部栏：左侧 App 名 + 片源选择，右侧搜索。 */
+/** 首页顶部栏：左侧片源选择（毛玻璃），右侧搜索（毛玻璃）。 */
 @Composable
 fun HomeTopBar(
     siteName: String,
@@ -67,57 +65,44 @@ fun HomeTopBar(
     onSelectSite: (String) -> Unit,
     onRefresh: () -> Unit,
     onSearch: () -> Unit,
+    hazeState: HazeState,
+    glassStrength: Float,
     modifier: Modifier = Modifier,
     overHero: Boolean = false,
 ) {
     val accent = LocalAccent.current
     val contentColor = if (overHero) Color.White else BlinkText
     val mutedColor = if (overHero) Color.White.copy(alpha = 0.72f) else BlinkMuted
-    val searchBg = if (overHero) Color.White.copy(alpha = 0.18f) else Color.Black.copy(alpha = 0.38f)
     var menuOpen by remember { mutableStateOf(false) }
     Row(
         modifier = modifier
             .fillMaxWidth()
             .statusBarsPadding()
-            .padding(horizontal = 14.dp, vertical = 10.dp),
+            .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box {
             Row(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(16.dp))
+                    .clip(RoundedCornerShape(20.dp))
+                    .glass(
+                        hazeState = hazeState,
+                        strength = glassStrength,
+                        shape = RoundedCornerShape(20.dp),
+                        borderAlpha = 0.12f,
+                    )
                     .clickable { menuOpen = true }
-                    .padding(horizontal = 6.dp, vertical = 4.dp),
+                    .padding(horizontal = 12.dp, vertical = 7.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.Bolt,
-                    contentDescription = null,
-                    tint = accent.primary,
-                    modifier = Modifier.size(18.dp),
-                )
-                Spacer(Modifier.width(5.dp))
-                Text(
-                    text = "BlinkBox",
-                    color = contentColor,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Bold,
-                )
-                Spacer(Modifier.width(6.dp))
-                Box(
-                    Modifier
-                        .width(1.dp)
-                        .height(12.dp)
-                        .background(Color.White.copy(alpha = if (overHero) 0.35f else 0.24f)),
-                )
-                Spacer(Modifier.width(6.dp))
                 Text(
                     text = siteName,
-                    color = contentColor.copy(alpha = 0.86f),
+                    color = contentColor,
                     fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.widthIn(max = 90.dp),
+                    modifier = Modifier.widthIn(max = 150.dp),
                 )
                 Icon(
                     imageVector = Icons.Rounded.KeyboardArrowDown,
@@ -161,7 +146,12 @@ fun HomeTopBar(
             modifier = Modifier
                 .size(34.dp)
                 .clip(RoundedCornerShape(50))
-                .background(searchBg)
+                .glass(
+                    hazeState = hazeState,
+                    strength = glassStrength,
+                    shape = RoundedCornerShape(50),
+                    borderAlpha = 0.12f,
+                )
                 .clickable(onClick = onSearch),
             contentAlignment = Alignment.Center,
         ) {
@@ -188,7 +178,7 @@ fun BottomBar(
         NavTab.Home to Icons.Rounded.Home,
         NavTab.Live to Icons.Rounded.LiveTv,
         NavTab.Library to Icons.Rounded.History,
-        NavTab.Settings to Icons.Rounded.Person,
+        NavTab.Settings to Icons.Rounded.Bolt,
     )
     Row(
         modifier = modifier

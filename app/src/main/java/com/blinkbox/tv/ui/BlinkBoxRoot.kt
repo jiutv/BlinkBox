@@ -237,6 +237,8 @@ fun BlinkBoxRoot(
                         onResume = { vm.resumeHistory(it) },
                         onSelectSite = { vm.selectSite(it) },
                         onRefresh = { vm.refreshHome() },
+                        hazeState = hazeState,
+                        glassStrength = state.settings.glassStrength,
                         modifier = contentModifier,
                     )
 

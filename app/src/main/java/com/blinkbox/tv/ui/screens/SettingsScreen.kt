@@ -279,12 +279,17 @@ fun SettingsScreen(
                 else -> "厚重"
             },
         ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 listOf(0.35f to "轻盈", 0.65f to "标准", 0.9f to "厚重").forEach { (value, label) ->
-                    ChoiceChip(
+                    StrengthPill(
                         text = label,
                         selected = kotlin.math.abs(state.settings.glassStrength - value) < 0.05f,
-                    ) { onGlass(value) }
+                        modifier = Modifier.weight(1f),
+                        onClick = { onGlass(value) },
+                    )
                 }
             }
         }
@@ -494,6 +499,37 @@ private fun ChoiceChip(text: String, selected: Boolean, onClick: () -> Unit) {
             .padding(horizontal = 14.dp, vertical = 7.dp),
     ) {
         Text(text, color = if (selected) accent.primary else BlinkMuted, fontSize = 12.sp)
+    }
+}
+
+// ── 等宽胶囊（毛玻璃强度左右胶囊） ──────────────────────────────────────
+@Composable
+private fun StrengthPill(
+    text: String,
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    val accent = LocalAccent.current
+    Box(
+        modifier = modifier
+            .height(34.dp)
+            .clip(RoundedCornerShape(17.dp))
+            .background(if (selected) accent.primary.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.05f))
+            .border(
+                1.dp,
+                if (selected) accent.primary.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.08f),
+                RoundedCornerShape(17.dp),
+            )
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = text,
+            color = if (selected) accent else BlinkMuted,
+            fontSize = 12.sp,
+            fontWeight = if (selected) androidx.compose.ui.text.font.FontWeight.SemiBold else androidx.compose.ui.text.font.FontWeight.Normal,
+        )
     }
 }
 
