@@ -38,7 +38,7 @@ import com.blinkbox.tv.ui.components.AmbientBackground
 import com.blinkbox.tv.ui.components.BottomBar
 import com.blinkbox.tv.ui.components.NavTab
 import com.blinkbox.tv.ui.components.glass
-import com.blinkbox.tv.ui.screens.CategoryScreen
+import com.blinkbox.tv.ui.screens.HomeChannel
 import com.blinkbox.tv.ui.screens.HomeScreen
 import com.blinkbox.tv.ui.screens.LibraryScreen
 import com.blinkbox.tv.ui.screens.LiveScreen
@@ -57,7 +57,6 @@ sealed interface Screen {
     data object Live : Screen
     data object Library : Screen
     data object Settings : Screen
-    data class Category(val typeId: String, val title: String) : Screen
     data class WebSandbox(val url: String) : Screen
     data class Player(
         val item: MediaItem,
@@ -103,6 +102,8 @@ fun BlinkBoxRoot(
     val current = stack.lastOrNull() ?: Screen.Home
     val hazeState = remember { HazeState() }
     val pendingPlayerPush = remember { mutableStateMapOf<String, PendingPlayer>() }
+    // 首页频道状态放在这里：进详情再返回时仍停留在原来的分类频道
+    var homeChannel by remember { mutableStateOf<HomeChannel>(HomeChannel.Main) }
     // 从首页空状态点「去配置」时，进设置页自动展开接口配置卡片
     var autoExpandConfig by remember { mutableStateOf(false) }
 
@@ -116,6 +117,7 @@ fun BlinkBoxRoot(
 
     fun goTab(tab: NavTab) {
         autoExpandConfig = false
+        if (tab == NavTab.Home) homeChannel = HomeChannel.Main
         stack.clear()
         stack.add(
             when (tab) {
@@ -225,7 +227,7 @@ fun BlinkBoxRoot(
         ) {
             Box(Modifier.fillMaxSize()) {
                 val isHome = current is Screen.Home
-                val isSubPage = current is Screen.Category || current is Screen.WebSandbox
+                val isSubPage = current is Screen.WebSandbox
                 val contentModifier = Modifier
                     .fillMaxSize()
                     .padding(
@@ -239,12 +241,19 @@ fun BlinkBoxRoot(
                 when (current) {
                     Screen.Home -> HomeScreen(
                         state = state,
+                        channel = homeChannel,
+                        onChannelChange = { homeChannel = it },
+                        loadCategoryPage = { typeId, page, extend ->
+                            vm.loadCategoryPage(typeId, page, extend)
+                        },
                         onOpenDetail = { item -> openPlayerFromItem(item) },
-                        onOpenCategory = { typeId, title -> push(Screen.Category(typeId, title)) },
                         onOpenLive = { goTab(NavTab.Live) },
                         onOpenSearch = { goTab(NavTab.Search) },
                         onResume = { vm.resumeHistory(it) },
-                        onSelectSite = { vm.selectSite(it) },
+                        onSelectSite = {
+                            homeChannel = HomeChannel.Main
+                            vm.selectSite(it)
+                        },
                         onRefresh = { vm.refreshHome() },
                         onOpenConfig = {
                             goTab(NavTab.Settings)
@@ -348,15 +357,6 @@ fun BlinkBoxRoot(
                                 ),
                             )
                         },
-                        modifier = contentModifier,
-                    )
-
-                    is Screen.Category -> CategoryScreen(
-                        title = current.title,
-                        typeId = current.typeId,
-                        onOpenDetail = { item -> openPlayerFromItem(item) },
-                        onBack = { pop() },
-                        loadPage = { typeId, page, extend -> vm.loadCategoryPage(typeId, page, extend) },
                         modifier = contentModifier,
                     )
 

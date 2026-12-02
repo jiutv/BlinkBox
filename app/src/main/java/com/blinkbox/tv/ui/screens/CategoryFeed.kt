@@ -1,11 +1,8 @@
 package com.blinkbox.tv.ui.screens
 
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,14 +19,11 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items as gridItems
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ArrowBackIosNew
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -44,7 +38,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -64,12 +57,18 @@ import kotlinx.coroutines.launch
  * - 用 epoch 丢弃切换筛选后返回的旧请求，避免晚到的结果污染列表；
  * - 用 Set 去重，重复页不进入列表，也不让它卡住分页；
  * - 失败只记录失败页，重试仍请求同一页，不会跳页或重复追加。
+ *
+ * 同时持有筛选条件和网格滚动位置，首页内切换频道再切回来时可以原地恢复。
  */
-private class CategoryPager(
+@OptIn(ExperimentalFoundationApi::class)
+internal class CategoryPager(
     private val typeId: String,
     private val loadPage: suspend (String, Int, Map<String, String>) -> Result<CategoryPage>,
 ) {
     val items = mutableStateListOf<MediaItem>()
+    val selected = mutableStateMapOf<String, String>()
+    val gridState = LazyGridState()
+
     var filters by mutableStateOf<List<FilterGroup>>(emptyList())
         private set
     var loading by mutableStateOf(false)
@@ -90,19 +89,24 @@ private class CategoryPager(
     private var nextPage = 1
     private var failedPage = 0
 
+    /** 首次进入分类频道时加载；已有数据或正在加载时不重复请求 */
+    suspend fun ensureLoaded() {
+        if (page == 0 && !loading && error == null) reload()
+    }
+
     /** 首屏 / 切换筛选：清空后重新加载第一页 */
-    suspend fun reload(extend: Map<String, String>) = load(1, extend, reset = true)
+    suspend fun reload() = load(1, selected.toMap(), reset = true)
 
     /** 触底加载下一页 */
-    suspend fun loadMore(extend: Map<String, String>) {
+    suspend fun loadMore() {
         if (loading || end) return
-        load(nextPage, extend, reset = false)
+        load(nextPage, selected.toMap(), reset = false)
     }
 
     /** 失败重试：仍请求失败的那一页 */
-    suspend fun retry(extend: Map<String, String>) {
+    suspend fun retry() {
         if (loading) return
-        load(failedPage.takeIf { it > 0 } ?: nextPage, extend, reset = false)
+        load(failedPage.takeIf { it > 0 } ?: nextPage, selected.toMap(), reset = false)
     }
 
     private suspend fun load(targetPage: Int, extend: Map<String, String>, reset: Boolean) {
@@ -151,30 +155,25 @@ private class CategoryPager(
     }
 }
 
+/**
+ * 首页内嵌的分类频道内容：没有返回按钮和页面标题，
+ * 顶部标签栏由 HomeScreen 负责，这里只负责筛选 + 分页网格。
+ */
 @Composable
-fun CategoryScreen(
-    title: String,
-    typeId: String,
+internal fun CategoryFeed(
+    pager: CategoryPager,
     onOpenDetail: (MediaItem) -> Unit,
-    onBack: () -> Unit = {},
-    loadPage: suspend (String, Int, Map<String, String>) -> Result<CategoryPage>,
     modifier: Modifier = Modifier,
 ) {
     val accent = LocalAccent.current
     val scope = rememberCoroutineScope()
-    val pager = remember(typeId) { CategoryPager(typeId, loadPage) }
-    val selected = remember(typeId) { mutableStateMapOf<String, String>() }
-    val gridState = rememberLazyGridState()
 
-    LaunchedEffect(typeId) {
-        gridState.scrollToItem(0)
-        pager.reload(selected.toMap())
-    }
+    LaunchedEffect(pager) { pager.ensureLoaded() }
 
     // 触底自动翻页（参考 TVBox 的 loadMore 监听）：距离末尾 3 个位置时预加载
-    val nearEnd by remember(gridState) {
+    val nearEnd by remember(pager) {
         derivedStateOf {
-            val info = gridState.layoutInfo
+            val info = pager.gridState.layoutInfo
             val last = info.visibleItemsInfo.lastOrNull()?.index ?: -1
             info.totalItemsCount > 0 && last >= info.totalItemsCount - 3
         }
@@ -183,7 +182,7 @@ fun CategoryScreen(
         if (!nearEnd || pager.page == 0 || pager.loading || pager.end || pager.error != null) {
             return@LaunchedEffect
         }
-        pager.loadMore(selected.toMap())
+        pager.loadMore()
     }
 
     val summary = when {
@@ -200,33 +199,23 @@ fun CategoryScreen(
 
     LazyVerticalGrid(
         columns = GridCells.Adaptive(minSize = 96.dp),
-        state = gridState,
+        state = pager.gridState,
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 60.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 96.dp),
         horizontalArrangement = Arrangement.spacedBy(18.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {
         item(span = { GridItemSpan(maxLineSpan) }) {
             Column {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    BackButton(onBack = onBack)
-                    Spacer(Modifier.width(12.dp))
-                    Column {
-                        Text(text = title, color = accent.primary, fontSize = 28.sp)
-                        if (summary.isNotEmpty()) {
-                            Text(
-                                text = summary + pageLabel,
-                                color = BlinkMuted,
-                                fontSize = 12.sp,
-                                modifier = Modifier.padding(top = 2.dp),
-                            )
-                        }
-                    }
+                if (summary.isNotEmpty()) {
+                    Text(
+                        text = summary + pageLabel,
+                        color = BlinkMuted,
+                        fontSize = 12.sp,
+                        modifier = Modifier.padding(bottom = 6.dp),
+                    )
                 }
                 if (pager.filters.isNotEmpty()) {
-                    Spacer(Modifier.height(12.dp))
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         pager.filters.forEach { group ->
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -243,13 +232,13 @@ fun CategoryScreen(
                                     items(group.values) { value ->
                                         FilterChip(
                                             text = value.name,
-                                            active = selected[group.key].orEmpty() == value.value,
+                                            active = pager.selected[group.key].orEmpty() == value.value,
                                         ) {
-                                            if (selected[group.key] == value.value) return@FilterChip
-                                            selected[group.key] = value.value
+                                            if (pager.selected[group.key] == value.value) return@FilterChip
+                                            pager.selected[group.key] = value.value
                                             scope.launch {
-                                                gridState.scrollToItem(0)
-                                                pager.reload(selected.toMap())
+                                                pager.gridState.scrollToItem(0)
+                                                pager.reload()
                                             }
                                         }
                                     }
@@ -283,7 +272,7 @@ fun CategoryScreen(
                         Text(pager.error.orEmpty(), color = BlinkMuted, fontSize = 12.sp)
                         Spacer(Modifier.height(8.dp))
                         GhostButton(text = "重试") {
-                            scope.launch { pager.retry(selected.toMap()) }
+                            scope.launch { pager.retry() }
                         }
                     }
 
@@ -321,52 +310,6 @@ private fun FilterChip(text: String, active: Boolean, onClick: () -> Unit) {
             color = if (active) accent.primary else Color.White.copy(alpha = 0.75f),
             fontSize = 12.sp,
             fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
-        )
-    }
-}
-
-@Composable
-private fun BackButton(onBack: () -> Unit) {
-    val accent = LocalAccent.current
-    Box(
-        Modifier
-            .size(36.dp)
-            .clip(RoundedCornerShape(18.dp))
-            .background(Color.White.copy(alpha = 0.06f))
-            .clickable(onClick = onBack),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(
-            imageVector = Icons.Rounded.ArrowBackIosNew,
-            contentDescription = "返回",
-            tint = Color.White.copy(alpha = 0.88f),
-            modifier = Modifier.size(18.dp),
-        )
-    }
-}
-
-@Composable
-private fun GhostButton(text: String, onClick: () -> Unit) {
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.95f else 1f,
-        animationSpec = tween(140), label = "catG",
-    )
-    Box(
-        Modifier
-            .scale(scale)
-            .clip(RoundedCornerShape(24.dp))
-            .background(if (pressed) Color.White.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.06f))
-            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
-            .padding(horizontal = 22.dp, vertical = 11.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = text,
-            color = BlinkText,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Medium,
         )
     }
 }

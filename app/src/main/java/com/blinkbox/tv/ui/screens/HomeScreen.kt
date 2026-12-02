@@ -1,5 +1,6 @@
 package com.blinkbox.tv.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -21,6 +22,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -64,6 +66,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import com.blinkbox.tv.model.Category
+import com.blinkbox.tv.model.CategoryPage
 import com.blinkbox.tv.model.HistoryEntry
 import com.blinkbox.tv.model.MediaItem
 import com.blinkbox.tv.ui.UiState
@@ -84,11 +88,19 @@ import kotlinx.coroutines.delay
 private fun heroHeight(screenHeightDp: Int): Dp =
     (screenHeightDp * 0.54f).dp.coerceIn(320.dp, 520.dp)
 
+/** 首页内的频道：主页 或 某个分类。分类不再单独成页，只在首页内切换。 */
+sealed interface HomeChannel {
+    data object Main : HomeChannel
+    data class Category(val typeId: String, val title: String) : HomeChannel
+}
+
 @Composable
 fun HomeScreen(
     state: UiState,
+    channel: HomeChannel,
+    onChannelChange: (HomeChannel) -> Unit,
+    loadCategoryPage: suspend (String, Int, Map<String, String>) -> Result<CategoryPage>,
     onOpenDetail: (MediaItem) -> Unit,
-    onOpenCategory: (String, String) -> Unit,
     onOpenLive: () -> Unit,
     onOpenSearch: () -> Unit,
     onResume: (HistoryEntry) -> Unit,
@@ -99,7 +111,14 @@ fun HomeScreen(
     glassStrength: Float,
     modifier: Modifier = Modifier,
 ) {
+    // 分类频道属于首页的一部分：按返回键先回主页频道，再按才退出。
+    BackHandler(enabled = channel is HomeChannel.Category) {
+        onChannelChange(HomeChannel.Main)
+    }
+
     val accent = LocalAccent.current
+    // typeId -> 分页状态，切回主页再进分类时保留数据和滚动位置
+    val pagers = remember { HashMap<String, CategoryPager>() }
 
     // ── 完全未配置接口：用专门的空状态替代 Hero 占位 + 报错文字 ──
     val configMissing = state.sites.isEmpty() && state.settings.configUrl.isBlank()
@@ -133,6 +152,17 @@ fun HomeScreen(
             .fillMaxSize()
             .background(if (hasWallpaper) Color.Transparent else pageBg),
     ) {
+    if (channel is HomeChannel.Category) {
+        CategoryChannel(
+            channel = channel,
+            categories = state.home.categories,
+            onSelect = onChannelChange,
+            currentSiteKey = state.currentSiteKey,
+            pagers = pagers,
+            loadPage = loadCategoryPage,
+            onOpenDetail = onOpenDetail,
+        )
+    } else {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(bottom = 96.dp),
@@ -205,7 +235,7 @@ fun HomeScreen(
                         item { CategoryChip(text = "主页", selected = true, filled = true) {} }
                         items(state.home.categories, key = { it.id }) { category ->
                             CategoryChip(text = category.name, selected = false) {
-                                onOpenCategory(category.id, category.name)
+                                onChannelChange(HomeChannel.Category(category.id, category.name))
                             }
                         }
                     }
@@ -305,6 +335,90 @@ fun HomeScreen(
             }
         }
     }
+    }
+    }
+}
+
+// ── 首页内嵌的分类频道：常驻标签栏 + 分页网格，无返回按钮 ──
+@Composable
+private fun CategoryChannel(
+    channel: HomeChannel.Category,
+    categories: List<Category>,
+    onSelect: (HomeChannel) -> Unit,
+    currentSiteKey: String,
+    pagers: MutableMap<String, CategoryPager>,
+    loadPage: suspend (String, Int, Map<String, String>) -> Result<CategoryPage>,
+    onOpenDetail: (MediaItem) -> Unit,
+) {
+    // 同一个片源下按 typeId 复用分页状态；换片源后 typeId 含义可能变化，分开缓存
+    val pager = pagers.getOrPut("$currentSiteKey:${channel.typeId}") {
+        CategoryPager(channel.typeId, loadPage)
+    }
+    Column(Modifier.fillMaxSize()) {
+        CategoryTabBar(
+            categories = categories,
+            currentId = channel.typeId,
+            onSelect = onSelect,
+        )
+        CategoryFeed(
+            pager = pager,
+            onOpenDetail = onOpenDetail,
+            modifier = Modifier.weight(1f),
+        )
+    }
+}
+
+@Composable
+private fun CategoryTabBar(
+    categories: List<Category>,
+    currentId: String,
+    onSelect: (HomeChannel) -> Unit,
+) {
+    LazyRow(
+        modifier = Modifier
+            .fillMaxWidth()
+            .statusBarsPadding(),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(20.dp),
+    ) {
+        item {
+            CategoryTab(text = "主页", selected = false) { onSelect(HomeChannel.Main) }
+        }
+        items(categories, key = { it.id }) { category ->
+            CategoryTab(
+                text = category.name,
+                selected = category.id == currentId,
+            ) {
+                onSelect(HomeChannel.Category(category.id, category.name))
+            }
+        }
+    }
+}
+
+@Composable
+private fun CategoryTab(text: String, selected: Boolean, onClick: () -> Unit) {
+    val accent = LocalAccent.current
+    Column(
+        modifier = Modifier
+            .clip(RoundedCornerShape(8.dp))
+            .clickable(onClick = onClick)
+            .padding(top = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(
+            text = text,
+            color = if (selected) accent.primary else BlinkText.copy(alpha = 0.72f),
+            fontSize = 16.sp,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+        )
+        Spacer(Modifier.height(6.dp))
+        Box(
+            Modifier
+                .width(22.dp)
+                .height(2.dp)
+                .clip(RoundedCornerShape(1.dp))
+                .background(if (selected) accent.primary else Color.Transparent),
+        )
     }
 }
 
