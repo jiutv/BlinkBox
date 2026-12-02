@@ -1,1 +1,134 @@
 # BlinkBox
+
+一个原生 Android 影视聚合客户端：支持 TVBox 标准配置接口、点播/直播、JS/JAR 蜘蛛、网页嗅探与 m3u8 去广。
+
+> 本项目不提供、不内置任何音视频内容，所有内容均来自你自行配置的第三方接口。仅供学习与技术交流使用。
+
+## 功能
+
+### 配置与站源
+- 支持 TVBox 标准 JSON 配置（`type` 0 / 1 / 4），可添加多条配置线路并一键切换、回滚
+- 首页推荐、分类、详情、搜索、播放全链路走配置接口
+- JS 蜘蛛：QuickJS 引擎，内置 `cat.js`、`cheerio`、`crypto-js` 等常用库
+- JAR 蜘蛛：运行在独立 `:spider` 进程，带看门狗与超时保护，崩溃不影响主进程
+- 网页源：WebView 嗅探（拦截 m3u8/mp4 请求）+ 可配置嗅探规则
+- 站源健康度记录，连续失败会提示切换片源
+
+### 点播
+- 分类浏览，支持接口下发的多维筛选（地区 / 年份 / 类型等），选择后自动重载
+- 多线路、多剧集切换，自动连播、跳过片头片尾（按配置）
+- 播放记录、收藏、续播、搜索历史
+- 播放失败自动换源 / 手动换源
+
+### 直播
+- M3U、TXT（`分组,#genre#`）两种主流格式，支持 XMLTV 节目单
+- 频道收藏、分组浏览、当前/下一节目展示
+- 多线路频道（`urls` 数组）在播放页直接切换线路
+- 频道级 `ua` / `header`，兼容 M3U 的 `http-user-agent`、`http-referrer`
+
+### 播放器
+- Media3 / ExoPlayer，支持 HLS、多音轨、字幕选择、倍速、画面比例
+- 画中画、后台播放
+- OkHttp 数据源，支持自定义 Header 与 `MOBILE_UA` / `PC_UA` 占位符解析
+
+### 去广
+- m3u8 净化：本地 HTTP 代理重写播放列表，按规则剔除广告分片，播放器无感知
+
+### 界面
+- Jetpack Compose + Material3，深色影院风格
+- 毛玻璃面板、动态主题色、环境动效可调
+- 手机 / 平板自适应
+
+## 下载安装
+
+前往 [Releases](https://github.com/jiutv/BlinkBox/releases) 下载最新 `BlinkBox-vX.Y.Z.apk` 安装即可。
+
+- 最低系统：Android 6.0（API 23）
+- 目标系统：Android 15（API 35）
+
+首次启动后进入「设置」填写配置接口地址，例如：
+
+```
+https://example.com/tvbox/config.json
+```
+
+保存后会自动拉取站点、分类与直播列表。
+
+## 配置说明
+
+使用 TVBox 生态通用的 JSON 配置，主要字段：
+
+| 字段 | 说明 |
+| --- | --- |
+| `sites` | 站点列表，`type` 0/1 为 JSON/XML 接口，`type` 4 为带 `ext` 的接口，`type` 3 为 JS 蜘蛛 |
+| `lives` | 直播源，支持 M3U / TXT 地址或 spider |
+| `parses` | 解析器列表 |
+| `flags` | 播放器、广告规则等标记 |
+| `wallpaper` | 启动背景 |
+| `spider` | JAR 蜘蛛地址 |
+
+分类接口返回的 `filters` 会自动渲染为筛选条；筛选值按 TVBox 约定通过 `f`（type 0/1）或 `ext`（type 4）回传。
+
+## 自行构建
+
+环境要求：JDK 17、Android SDK 35。
+
+```bash
+# Debug
+./gradlew :app:assembleDebug
+
+# Release（需签名）
+KEYSTORE_PATH=/path/to/release.jks \
+KEYSTORE_PASSWORD=****** \
+KEY_ALIAS=blinkbox \
+KEY_PASSWORD=****** \
+./gradlew :app:assembleRelease
+```
+
+产物位于 `app/build/outputs/apk/`。
+
+签名也可直接把 keystore 放到 `keystore/blinkbox-release.jks`，默认口令见 `app/build.gradle.kts`（仅用于本地调试，请自行替换）。
+
+## 持续集成
+
+推送到 `main` 后 GitHub Actions 会自动：
+
+1. 用 JDK 17 + Android SDK 35 构建签名 APK
+2. 按 `1.0.9 → 1.1.0` 规则递增版本号并打 tag
+3. 创建 GitHub Release 并上传 APK
+
+## 技术栈
+
+- Kotlin + Jetpack Compose + Material3
+- Media3 / ExoPlayer（HLS、OkHttp DataSource）
+- OkHttp + DNS over HTTPS
+- QuickJS（JS 蜘蛛）、Jsoup
+- NanoHTTPD（本地 m3u8 代理）
+- kotlinx.serialization、DataStore
+- Coil（图片加载）
+
+## 目录结构
+
+```
+app/src/main/java/com/blinkbox/tv/
+├── data/      # 配置解析、TVBox API、直播、播放地址解析、m3u8 净化
+├── model/     # 数据模型
+├── spider/    # JS / JAR 蜘蛛，独立 :spider 进程
+└── ui/        # Compose 界面与 ViewModel
+```
+
+## 已知限制
+
+- Python 源（Chaquopy）暂未支持
+- 直播回看（catchup）仅解析字段，尚未提供节目单选择入口
+- 配置暂不支持定时静默刷新
+
+## 免责声明
+
+本项目仅提供播放与管理工具，不存储、不传播任何影视资源。所有内容均来自用户自行添加的第三方接口，开发者不对内容的合法性、准确性与可用性负责。请在国家法律法规允许的范围内使用，因使用本软件产生的一切后果由使用者自行承担。
+
+## 开源协议
+
+本项目基于 [GNU General Public License v3.0](LICENSE) 发布。
+
+部分解析逻辑与思路参考 / 移植自 TVBox 生态的开源项目（同样采用 GPL-3.0），在此致谢。
