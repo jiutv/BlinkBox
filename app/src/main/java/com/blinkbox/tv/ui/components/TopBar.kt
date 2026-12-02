@@ -94,6 +94,7 @@ fun HomeTopBar(
                         strength = (glassStrength + 0.15f).coerceAtMost(1f),
                         shape = RoundedCornerShape(24.dp),
                         borderAlpha = 0.16f,
+                        accent = accent.primary,
                     )
                     .clickable { menuOpen = true }
                     .padding(horizontal = 14.dp, vertical = 7.dp),
@@ -180,6 +181,7 @@ fun HomeTopBar(
                     strength = (glassStrength + 0.15f).coerceAtMost(1f),
                     shape = RoundedCornerShape(22.dp),
                     borderAlpha = 0.16f,
+                    accent = accent.primary,
                 )
                 .clickable(onClick = onSearch)
                 .padding(horizontal = 12.dp, vertical = 6.dp),
@@ -232,6 +234,7 @@ fun BottomBar(
                 strength = (strength + 0.15f).coerceAtMost(1f),
                 shape = RoundedCornerShape(32.dp),
                 borderAlpha = 0.16f,
+                accent = accent.primary,
             )
             .padding(horizontal = 6.dp, vertical = 4.dp)
             .height(48.dp),

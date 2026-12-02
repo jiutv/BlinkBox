@@ -383,14 +383,20 @@ fun BlinkBoxRoot(
                 .align(Alignment.BottomCenter)
                 .padding(bottom = if (currentTab != null) 96.dp else 40.dp),
         ) {
+            val accent = com.blinkbox.tv.ui.theme.LocalAccent.current
             Box(
                 Modifier
-                    .glass(hazeState, state.settings.glassStrength, shape = androidx.compose.foundation.shape.RoundedCornerShape(22.dp))
+                    .glass(
+                        hazeState,
+                        state.settings.glassStrength,
+                        shape = androidx.compose.foundation.shape.RoundedCornerShape(22.dp),
+                        accent = accent.primary,
+                    )
                     .padding(horizontal = 26.dp, vertical = 14.dp),
             ) {
                 androidx.compose.material3.Text(
                     text = state.message.orEmpty(),
-                    color = BlinkText,
+                    color = com.blinkbox.tv.ui.theme.BlinkText,
                     fontSize = 14.sp,
                 )
             }
