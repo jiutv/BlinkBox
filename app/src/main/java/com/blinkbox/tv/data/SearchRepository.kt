@@ -159,20 +159,20 @@ class SearchRepository(
     suspend fun hotTitles(): List<String> {
         val today = SimpleDateFormat("yyyy-MM-dd", Locale.CHINA).format(Date())
         if (hotCacheDay == today && hotCache.isNotEmpty()) return hotCache
-        val year = Calendar.getInstance().get(Calendar.YEAR)
         val text = withTimeoutOrNull(HOT_TIMEOUT_MS) {
             api.fetchText(
-                "$DOUBAN_HOT_URL$year,$year",
+                DOUBAN_HOT_URL,
                 mapOf("Referer" to DOUBAN_REFERER, "User-Agent" to BROWSER_UA),
             ).getOrNull()
         } ?: return hotCache
         val titles = runCatching {
-            json.parseToJsonElement(text).jsonObject["data"]?.jsonArray.orEmpty()
-                .mapNotNull { element ->
-                    val value = (element as? JsonObject)?.get("title")?.jsonPrimitive?.content
-                    value?.takeIf { it.isNotBlank() && !it.equals("null", ignoreCase = true) }
-                }
-                .take(HOT_LIMIT)
+            val root = json.parseToJsonElement(text).jsonObject
+            val array = root["subject_collection_items"]?.jsonArray
+                ?: root["data"]?.jsonArray.orEmpty()
+            array.mapNotNull { element ->
+                val value = (element as? JsonObject)?.get("title")?.jsonPrimitive?.content
+                value?.takeIf { it.isNotBlank() && !it.equals("null", ignoreCase = true) }
+            }.take(HOT_LIMIT)
         }.getOrDefault(emptyList())
         if (titles.isNotEmpty()) {
             hotCache = titles
@@ -236,12 +236,15 @@ class SearchRepository(
         const val HOT_LIMIT = 20
         const val SUGGEST_LIMIT = 10
         const val DOUBAN_HOT_URL =
-            "https://movie.douban.com/j/new_search_subjects?sort=U&range=0,10&tags=&playable=1&start=0&year_range="
-        const val DOUBAN_REFERER = "https://movie.douban.com/"
+            "https://frodo.douban.com/api/v2/subject_collection/subject_real_time_hotest/items" +
+                "?apikey=0ac44ae016490db2204ce0a042db2916"
+        const val DOUBAN_REFERER =
+            "https://servicewechat.com/wx2f9b06c1de1ccfca/84/page-frame.html"
         const val SUGGEST_URL = "https://suggest.video.iqiyi.com/?if=mobile&key="
         const val BROWSER_UA =
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
-                "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+            "Mozilla/5.0 (Windows NT 6.1; WOW64) AppleWebKit/537.36 (KHTML, like Gecko) " +
+                "Chrome/53.0.2785.143 Safari/537.36 MicroMessenger/7.0.9.501 " +
+                "NetType/WIFI MiniProgramEnv/Windows WindowsWechat"
         val PUNCTUATION = Regex("[\\s\\p{Punct}·，。！？：；、“”‘’（）【】《》]+")
 
         fun aggregateKey(name: String, year: String?): String =

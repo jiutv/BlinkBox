@@ -13,6 +13,7 @@ import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * 直播源加载：配置里的内联频道直接使用，外部 M3U / TXT 地址按需拉取，
@@ -24,6 +25,10 @@ class LiveRepository(
 ) {
 
     private val epgCache = ConcurrentHashMap<String, List<EpgProgram>>()
+
+    /** 节目单服务整体不可用时，暂时停一段时间，避免每轮刷新都刷几十个失败请求。 */
+    @Volatile
+    private var epgBlockedUntil = 0L
 
     suspend fun load(groups: List<LiveGroup>): Result<LiveBundle> {
         if (groups.isEmpty()) return Result.success(LiveBundle())
@@ -92,17 +97,38 @@ class LiveRepository(
         val template = groups.firstNotNullOfOrNull { group ->
             group.epg?.takeIf { it.contains("{name}") }
         }
-        if (template != null) {
+        if (template != null && System.currentTimeMillis() >= epgBlockedUntil) {
             val channels = groups
                 .filter { it.epg?.contains("{name}") == true }
                 .flatMap { it.channels }
                 .distinctBy { it.name }
                 .take(MAX_TEMPLATE_CHANNELS)
             val gate = Semaphore(4)
+            val failures = AtomicInteger(0)
+            val success = AtomicInteger(0)
             val results = coroutineScope {
                 channels.map { channel ->
-                    async(Dispatchers.IO) { gate.withPermit { fetchChannelEpg(template, channel, date) } }
+                    async(Dispatchers.IO) {
+                        gate.withPermit {
+                            // 连续失败且一个都没成功：服务大概率不可达，停止剩余请求
+                            if (failures.get() >= EPG_MAX_FAILURES && success.get() == 0) {
+                                channel.name to emptyList()
+                            } else {
+                                val pair = fetchChannelEpg(template, channel, date)
+                                if (pair == null) {
+                                    failures.incrementAndGet()
+                                    channel.name to emptyList()
+                                } else {
+                                    success.incrementAndGet()
+                                    pair
+                                }
+                            }
+                        }
+                    }
                 }.awaitAll()
+            }
+            if (success.get() == 0 && failures.get() >= EPG_MAX_FAILURES) {
+                epgBlockedUntil = System.currentTimeMillis() + EPG_BLOCK_MS
             }
             results.forEach { (channel, list) -> merge(merged, channel, list) }
         }
@@ -132,14 +158,14 @@ class LiveRepository(
         template: String,
         channel: LiveChannel,
         date: String,
-    ): Pair<String, List<EpgProgram>> {
+    ): Pair<String, List<EpgProgram>>? {
         val key = channelKey(channel)
         val cacheKey = "$key|$date"
         epgCache[cacheKey]?.let { return key to it }
         val url = template.replace("{name}", channel.name).replace("{date}", date)
         val text = withTimeoutOrNull(EPG_TIMEOUT_MS) {
             api.fetchText(url).getOrNull()
-        } ?: return key to emptyList()
+        } ?: return null
         val parsed = runCatching {
             EpgParser.parseJson(text, key, date)[key].orEmpty()
         }.getOrDefault(emptyList())
@@ -172,6 +198,8 @@ class LiveRepository(
         const val EPG_TIMEOUT_MS = 6_000L
         const val WHOLE_EPG_TIMEOUT_MS = 12_000L
         const val MAX_TEMPLATE_CHANNELS = 30
+        const val EPG_MAX_FAILURES = 3
+        const val EPG_BLOCK_MS = 15 * 60 * 1000L
         const val MAX_EPG_CACHE = 600
     }
 }

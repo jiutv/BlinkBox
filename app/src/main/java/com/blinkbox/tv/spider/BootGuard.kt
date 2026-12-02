@@ -19,8 +19,11 @@ object BootGuard {
 
     private const val TAG = "BlinkBootGuard"
 
-    /** Spider API 调用超过这个时间还没返回，就认为 Looper 被卡死。 */
-    private const val WATCH_MS = 10_000L
+    /**
+     * 调用耗时超过这个时间才判定 JAR 卡死。
+     * 必须大于 :spider 进程里单次调用的看门狗上限（60s），否则网络慢一点就会被误判禁用。
+     */
+    private const val WATCH_MS = 120_000L
 
     /** Init.init(Context) 超过 3s 就说明 JAR 有问题。 */
     private const val INIT_WINDOW_MS = 3_000L
