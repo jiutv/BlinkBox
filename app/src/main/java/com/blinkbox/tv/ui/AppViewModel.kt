@@ -496,7 +496,7 @@ class AppViewModel(
         val site = _ui.value.currentSite
             ?: return Result.failure(IllegalStateException("还没有可用站点"))
         val result = if (site.isSpider) {
-            spiderRepository.category(site, typeId, page).map { CategoryPage(it) }
+            spiderRepository.category(site, typeId, page, extend).map { CategoryPage(it) }
         } else {
             api.category(site, typeId, page, extend)
         }

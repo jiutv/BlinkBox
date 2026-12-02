@@ -4,6 +4,8 @@ import android.os.Bundle
 import com.blinkbox.tv.model.Category
 import com.blinkbox.tv.model.Episode
 import com.blinkbox.tv.model.FeedSection
+import com.blinkbox.tv.model.FilterGroup
+import com.blinkbox.tv.model.FilterValue
 import com.blinkbox.tv.model.HomeFeed
 import com.blinkbox.tv.model.LiveGroup
 import com.blinkbox.tv.model.MediaDetail
@@ -47,12 +49,23 @@ class SpiderRepository(
         return runCatching { parseHome(site, raw, vodRaw) }
     }
 
-    suspend fun category(site: SiteConfig, typeId: String, page: Int): Result<List<MediaItem>> {
+    suspend fun category(
+        site: SiteConfig,
+        typeId: String,
+        page: Int,
+        extend: Map<String, String> = emptyMap(),
+    ): Result<List<MediaItem>> {
+        val extendMap = extend.filterValues { it.isNotBlank() }
+        val extendJson = if (extendMap.isEmpty()) {
+            "{}"
+        } else {
+            JsonObject(extendMap.mapValues { (_, value) -> JsonPrimitive(value) }).toString()
+        }
         val raw = call(site, SpiderProtocol.ACTION_CATEGORY) {
             putString(SpiderProtocol.KEY_TID, typeId)
             putString(SpiderProtocol.KEY_PAGE, page.toString())
-            putBoolean(SpiderProtocol.KEY_FILTER, false)
-            putString(SpiderProtocol.KEY_EXTEND_MAP, "{}")
+            putBoolean(SpiderProtocol.KEY_FILTER, extendMap.isNotEmpty())
+            putString(SpiderProtocol.KEY_EXTEND_MAP, extendJson)
         }.getOrElse { return Result.failure(it) }
         return runCatching {
             root(raw).array("list").orEmpty().mapNotNull { it.toItem(site) }
@@ -179,7 +192,7 @@ class SpiderRepository(
         val categories = root.array("class").orEmpty().mapNotNull { element ->
             val obj = element as? JsonObject ?: return@mapNotNull null
             val id = obj.str("type_id", "typeId") ?: return@mapNotNull null
-            Category(id, obj.str("type_name", "typeName") ?: id)
+            Category(id, obj.str("type_name", "typeName") ?: id, parseFilters(root, id))
         }
         val homeItems = root.array("list").orEmpty().mapNotNull { it.toItem(site) }
         val vodItems = vodRaw?.let { homeRaw ->
@@ -197,6 +210,30 @@ class SpiderRepository(
             sections = sections,
             banner = items.firstOrNull(),
         )
+    }
+
+    private fun parseFilters(root: JsonObject, typeId: String): List<FilterGroup> {
+        val element = root["filters"] ?: return emptyList()
+        val groups = when (element) {
+            is JsonArray -> element
+            is JsonObject -> when (val entry = element[typeId]) {
+                is JsonArray -> entry
+                is JsonObject -> (entry["value"] as? JsonArray) ?: return emptyList()
+                else -> return emptyList()
+            }
+            else -> return emptyList()
+        }
+        return groups.mapNotNull { group ->
+            val obj = group as? JsonObject ?: return@mapNotNull null
+            val key = obj.str("key") ?: return@mapNotNull null
+            val name = obj.str("name") ?: key
+            val values = obj.array("value").orEmpty().mapNotNull { item ->
+                val valueObj = item as? JsonObject ?: return@mapNotNull null
+                val valueName = valueObj.str("n", "name") ?: return@mapNotNull null
+                FilterValue(valueName, valueObj.str("v", "value") ?: "")
+            }
+            if (values.isEmpty()) null else FilterGroup(key, name, values)
+        }
     }
 
     private fun parseDetail(site: SiteConfig, raw: String, fallbackId: String): MediaDetail {
