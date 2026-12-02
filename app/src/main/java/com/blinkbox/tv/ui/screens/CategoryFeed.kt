@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyRow
@@ -48,7 +49,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.blinkbox.tv.model.CategoryPage
@@ -195,24 +195,12 @@ internal fun CategoryFeed(
         pager.loadMore()
     }
 
-    Column(modifier.fillMaxSize()) {
-        if (pager.filters.isNotEmpty()) {
-            CategoryFilterBar(
-                pager = pager,
-                onApplied = {
-                    scope.launch {
-                        pager.gridState.scrollToItem(0)
-                        pager.reload()
-                    }
-                },
-            )
-        }
-
+    Box(modifier.fillMaxSize()) {
         LazyVerticalGrid(
             columns = GridCells.Adaptive(minSize = 96.dp),
             state = pager.gridState,
-            modifier = Modifier.fillMaxWidth().weight(1f),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 96.dp),
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 96.dp),
             horizontalArrangement = Arrangement.spacedBy(18.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
@@ -255,65 +243,70 @@ internal fun CategoryFeed(
                 }
             }
         }
+
+        if (pager.filters.isNotEmpty()) {
+            CategoryFilterFab(
+                pager = pager,
+                onApplied = {
+                    scope.launch {
+                        pager.gridState.scrollToItem(0)
+                        pager.reload()
+                    }
+                },
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .navigationBarsPadding()
+                    .padding(end = 20.dp, bottom = 88.dp),
+            )
+        }
     }
 }
 
-/** 筛选入口：只占一行，点开底部面板选择，避免挤占影片区域。 */
+/** 筛选浮动按钮：贴在底部导航栏右上方，点开底部面板选择。 */
 @Composable
-private fun CategoryFilterBar(
+private fun CategoryFilterFab(
     pager: CategoryPager,
     onApplied: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val accent = LocalAccent.current
     var open by remember { mutableStateOf(false) }
     val activeCount = pager.selected.values.count { it.isNotBlank() }
-    val summary = pager.filters.mapNotNull { group ->
-        val value = pager.selected[group.key].orEmpty()
-        if (value.isBlank()) {
-            null
-        } else {
-            group.values.firstOrNull { it.value == value }?.name ?: value
-        }
-    }.joinToString(" · ")
 
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        Row(
+    Box(modifier) {
+        Box(
             modifier = Modifier
-                .clip(RoundedCornerShape(18.dp))
-                .background(accent.primary.copy(alpha = 0.10f))
-                .border(1.dp, accent.primary.copy(alpha = 0.45f), RoundedCornerShape(18.dp))
-                .clickable { open = true }
-                .padding(horizontal = 12.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                .size(48.dp)
+                .clip(RoundedCornerShape(24.dp))
+                .background(Color(0xF21E1712))
+                .border(1.dp, accent.primary.copy(alpha = 0.45f), RoundedCornerShape(24.dp))
+                .clickable { open = true },
+            contentAlignment = Alignment.Center,
         ) {
             Icon(
                 imageVector = Icons.Rounded.Tune,
-                contentDescription = null,
+                contentDescription = "筛选",
                 tint = accent.primary,
-                modifier = Modifier.size(16.dp),
-            )
-            Text(
-                text = if (activeCount > 0) "筛选 $activeCount" else "筛选",
-                color = accent.primary,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.size(20.dp),
             )
         }
-        Text(
-            text = summary.ifEmpty { "全部分类" },
-            color = if (summary.isEmpty()) BlinkMuted.copy(alpha = 0.75f) else BlinkText.copy(alpha = 0.88f),
-            fontSize = 12.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
+        if (activeCount > 0) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .size(16.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(accent.primary),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = activeCount.toString(),
+                    color = Color(0xFF1B0E05),
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+        }
     }
 
     if (open) {
