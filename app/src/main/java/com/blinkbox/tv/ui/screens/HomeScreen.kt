@@ -1,5 +1,6 @@
 package com.blinkbox.tv.ui.screens
 
+import androidx.compose.animation.core.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -47,9 +48,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
@@ -66,6 +71,8 @@ import com.blinkbox.tv.ui.components.HomeTopBar
 import com.blinkbox.tv.ui.components.MediaCard
 import com.blinkbox.tv.ui.components.PosterArt
 import com.blinkbox.tv.ui.components.formatRating
+import com.blinkbox.tv.ui.components.pageTintOf
+import com.blinkbox.tv.ui.components.rememberPosterSeed
 import com.blinkbox.tv.ui.theme.BlinkInk
 import com.blinkbox.tv.ui.theme.BlinkMuted
 import com.blinkbox.tv.ui.theme.BlinkText
@@ -114,8 +121,20 @@ fun HomeScreen(
         .distinctBy { "${it.siteKey}:${it.id}" }
         .take(10)
 
+    // ── 页面底色跟随海报主色（参考 TVBox 首页 heroSeed 做法）──
+    // Hero 用透明度渐隐融进这层底色，整页同一色系，不会再出现"上图下黑"的硬分界。
+    var heroSeed by remember { mutableStateOf<Color?>(null) }
+    val tintTarget = heroSeed?.let { pageTintOf(it) } ?: BlinkInk
+    val pageBg by animateColorAsState(tintTarget, animationSpec = tween(420), label = "home-tint")
+    val hasWallpaper = state.settings.wallpaper.isNotBlank()
+
+    Box(
+        modifier
+            .fillMaxSize()
+            .background(if (hasWallpaper) Color.Transparent else pageBg),
+    ) {
     LazyColumn(
-        modifier = modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(bottom = 96.dp),
     ) {
         item {
@@ -132,6 +151,7 @@ fun HomeScreen(
                 onOpenLive = onOpenLive,
                 hazeState = hazeState,
                 glassStrength = glassStrength,
+                onHeroTint = { heroSeed = it },
             )
         }
 
@@ -285,6 +305,7 @@ fun HomeScreen(
             }
         }
     }
+    }
 }
 
 // ── 未配置接口空状态：参考 AVBox，居中图标 + 标题 + 主操作按钮 ──
@@ -397,6 +418,7 @@ private fun HeroBanner(
     onOpenLive: () -> Unit,
     hazeState: HazeState,
     glassStrength: Float,
+    onHeroTint: (Color?) -> Unit,
 ) {
     val accent = LocalAccent.current
     val pagerState = rememberPagerState(pageCount = { (if (items.isEmpty()) 1 else items.size).coerceAtLeast(1) })
@@ -417,18 +439,39 @@ private fun HeroBanner(
     // 当前页 item
     val currentItem = items.getOrNull(currentPage)
 
+    // 把当前海报主色上报给页面，用同一色系作为整页底色
+    val heroSeed = rememberPosterSeed(currentItem?.poster)
+    LaunchedEffect(heroSeed) { onHeroTint(heroSeed) }
+
     val heroH = heroHeight(LocalConfiguration.current.screenHeightDp)
 
     Box(
         Modifier
             .fillMaxWidth()
-            .height(heroH)
-            .background(BlinkInk),
+            .height(heroH),
     ) {
         // ── Pager：每页一张海报，撑满整个 Hero，点击进入详情 ──
+        // 底部用 DstIn 把海报自身的 alpha 渐隐到 0，露出页面底色，天然无缝。
         HorizontalPager(
             state = pagerState,
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                .drawWithContent {
+                    drawContent()
+                    drawRect(
+                        brush = Brush.verticalGradient(
+                            0.45f to Color.White,
+                            0.55f to Color.White.copy(alpha = 0.78f),
+                            0.65f to Color.White.copy(alpha = 0.53f),
+                            0.75f to Color.White.copy(alpha = 0.30f),
+                            0.85f to Color.White.copy(alpha = 0.10f),
+                            0.93f to Color.White.copy(alpha = 0.03f),
+                            1f to Color.Transparent,
+                        ),
+                        blendMode = BlendMode.DstIn,
+                    )
+                },
             userScrollEnabled = items.isNotEmpty(),
         ) { page ->
             val item = items.getOrNull(page)
@@ -454,22 +497,6 @@ private fun HeroBanner(
                 }
             }
         }
-
-        // ── AVBox 式渐隐：海报下半段逐步融进页面底色，底边与页面完全同色 ──
-        Box(
-            Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        0.34f to Color.Transparent,
-                        0.50f to Color.Black.copy(alpha = 0.18f),
-                        0.68f to Color.Black.copy(alpha = 0.50f),
-                        0.84f to BlinkInk.copy(alpha = 0.86f),
-                        0.95f to BlinkInk,
-                        1f to BlinkInk,
-                    ),
-                ),
-        )
 
         // 顶部深色遮罩（确保顶部栏可辨识）
         Box(
