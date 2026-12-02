@@ -757,7 +757,7 @@ private fun CategoryChip(
     // AVBox 风格：全圆角胶囊，浅色半透明底，不再整颗实心高亮
     val highlighted = filled || selected
     val bg = if (highlighted) {
-        accent.primary.copy(alpha = 0.16f)
+        accent.primary.copy(alpha = 0.10f)
     } else {
         Color.White.copy(alpha = 0.07f)
     }
@@ -767,7 +767,7 @@ private fun CategoryChip(
             .background(bg)
             .border(
                 1.dp,
-                if (highlighted) accent.primary.copy(alpha = 0.35f) else Color.White.copy(alpha = 0.06f),
+                if (highlighted) accent.primary.copy(alpha = 0.45f) else Color.White.copy(alpha = 0.06f),
                 RoundedCornerShape(16.dp),
             )
             .clickable(onClick = onClick)

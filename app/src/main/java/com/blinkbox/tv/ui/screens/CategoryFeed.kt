@@ -2,7 +2,10 @@ package com.blinkbox.tv.ui.screens
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,7 +17,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -23,8 +25,14 @@ import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -40,6 +48,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.blinkbox.tv.model.CategoryPage
@@ -186,88 +195,196 @@ internal fun CategoryFeed(
         pager.loadMore()
     }
 
-    LazyVerticalGrid(
-        columns = GridCells.Adaptive(minSize = 96.dp),
-        state = pager.gridState,
-        modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 96.dp),
-        horizontalArrangement = Arrangement.spacedBy(18.dp),
-        verticalArrangement = Arrangement.spacedBy(20.dp),
-    ) {
+    Column(modifier.fillMaxSize()) {
         if (pager.filters.isNotEmpty()) {
-            item(span = { GridItemSpan(maxLineSpan) }) {
-                Column {
-                    pager.filters.forEach { group ->
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(bottom = 8.dp),
-                        ) {
-                            Text(
-                                text = group.name,
-                                color = BlinkMuted,
-                                fontSize = 12.sp,
-                                modifier = Modifier.width(64.dp),
-                            )
-                            LazyRow(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                modifier = Modifier.weight(1f),
-                            ) {
-                                items(group.values) { value ->
-                                    FilterChip(
-                                        text = value.name,
-                                        active = pager.selected[group.key].orEmpty() == value.value,
-                                    ) {
-                                        if (pager.selected[group.key] == value.value) return@FilterChip
-                                        pager.selected[group.key] = value.value
-                                        scope.launch {
-                                            pager.gridState.scrollToItem(0)
-                                            pager.reload()
-                                        }
-                                    }
-                                }
-                            }
-                        }
+            CategoryFilterBar(
+                pager = pager,
+                onApplied = {
+                    scope.launch {
+                        pager.gridState.scrollToItem(0)
+                        pager.reload()
                     }
-                    Spacer(Modifier.height(6.dp))
-                }
-            }
-        }
-
-        gridItems(pager.items, key = { it.siteKey + it.id }) { item ->
-            MediaCard(
-                item = item,
-                modifier = Modifier.fillMaxWidth(),
-                onClick = { onOpenDetail(item) },
+                },
             )
         }
 
-        item(span = { GridItemSpan(maxLineSpan) }) {
-            Box(Modifier.fillMaxWidth().height(72.dp), contentAlignment = Alignment.Center) {
-                when {
-                    pager.loading -> CircularProgressIndicator(
-                        color = accent.primary,
-                        strokeWidth = 3.dp,
-                        modifier = Modifier.size(22.dp),
-                    )
+        LazyVerticalGrid(
+            columns = GridCells.Adaptive(minSize = 96.dp),
+            state = pager.gridState,
+            modifier = Modifier.fillMaxWidth().weight(1f),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 96.dp),
+            horizontalArrangement = Arrangement.spacedBy(18.dp),
+            verticalArrangement = Arrangement.spacedBy(20.dp),
+        ) {
+            gridItems(pager.items, key = { it.siteKey + it.id }) { item ->
+                MediaCard(
+                    item = item,
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = { onOpenDetail(item) },
+                )
+            }
 
-                    pager.error != null -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(pager.error.orEmpty(), color = BlinkMuted, fontSize = 12.sp)
-                        Spacer(Modifier.height(8.dp))
-                        GhostButton(text = "重试") {
-                            scope.launch { pager.retry() }
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                Box(Modifier.fillMaxWidth().height(72.dp), contentAlignment = Alignment.Center) {
+                    when {
+                        pager.loading -> CircularProgressIndicator(
+                            color = accent.primary,
+                            strokeWidth = 3.dp,
+                            modifier = Modifier.size(22.dp),
+                        )
+
+                        pager.error != null -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(pager.error.orEmpty(), color = BlinkMuted, fontSize = 12.sp)
+                            Spacer(Modifier.height(8.dp))
+                            GhostButton(text = "重试") {
+                                scope.launch { pager.retry() }
+                            }
+                        }
+
+                        pager.end && pager.items.isNotEmpty() ->
+                            Text("已经到底啦", color = BlinkMuted, fontSize = 12.sp)
+
+                        pager.items.isEmpty() && pager.page > 0 -> Text(
+                            text = "当前分类暂无内容，试试其他分类或切换片源",
+                            color = BlinkMuted,
+                            fontSize = 12.sp,
+                        )
+
+                        else -> Unit
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** 筛选入口：只占一行，点开底部面板选择，避免挤占影片区域。 */
+@Composable
+private fun CategoryFilterBar(
+    pager: CategoryPager,
+    onApplied: () -> Unit,
+) {
+    val accent = LocalAccent.current
+    var open by remember { mutableStateOf(false) }
+    val activeCount = pager.selected.values.count { it.isNotBlank() }
+    val summary = pager.filters.mapNotNull { group ->
+        val value = pager.selected[group.key].orEmpty()
+        if (value.isBlank()) {
+            null
+        } else {
+            group.values.firstOrNull { it.value == value }?.name ?: value
+        }
+    }.joinToString(" · ")
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Row(
+            modifier = Modifier
+                .clip(RoundedCornerShape(18.dp))
+                .background(accent.primary.copy(alpha = 0.10f))
+                .border(1.dp, accent.primary.copy(alpha = 0.45f), RoundedCornerShape(18.dp))
+                .clickable { open = true }
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Tune,
+                contentDescription = null,
+                tint = accent.primary,
+                modifier = Modifier.size(16.dp),
+            )
+            Text(
+                text = if (activeCount > 0) "筛选 $activeCount" else "筛选",
+                color = accent.primary,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+        }
+        Text(
+            text = summary.ifEmpty { "全部分类" },
+            color = if (summary.isEmpty()) BlinkMuted.copy(alpha = 0.75f) else BlinkText.copy(alpha = 0.88f),
+            fontSize = 12.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+    }
+
+    if (open) {
+        CategoryFilterSheet(
+            pager = pager,
+            onDismiss = { open = false },
+            onConfirm = {
+                open = false
+                onApplied()
+            },
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun CategoryFilterSheet(
+    pager: CategoryPager,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit,
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val scope = rememberCoroutineScope()
+    // 草稿选择：点「确定」才应用到列表，直接关掉不影响当前结果
+    val draft = remember { mutableStateMapOf<String, String>().apply { putAll(pager.selected) } }
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = Color(0xF21E1712),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(start = 20.dp, end = 20.dp, bottom = 24.dp),
+        ) {
+            Text(
+                text = "筛选",
+                color = BlinkText,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Bold,
+            )
+            Spacer(Modifier.height(14.dp))
+            pager.filters.forEach { group ->
+                Text(text = group.name, color = BlinkMuted, fontSize = 12.sp)
+                Spacer(Modifier.height(8.dp))
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(group.values) { value ->
+                        FilterChip(
+                            text = value.name,
+                            active = draft[group.key].orEmpty() == value.value,
+                        ) {
+                            draft[group.key] = value.value
                         }
                     }
-
-                    pager.end && pager.items.isNotEmpty() ->
-                        Text("已经到底啦", color = BlinkMuted, fontSize = 12.sp)
-
-                    pager.items.isEmpty() && pager.page > 0 -> Text(
-                        text = "当前分类暂无内容，试试其他分类或切换片源",
-                        color = BlinkMuted,
-                        fontSize = 12.sp,
-                    )
-
-                    else -> Unit
+                }
+                Spacer(Modifier.height(16.dp))
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                    GhostButton(text = "重置") { draft.clear() }
+                }
+                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                    PrimaryButton(text = "确定") {
+                        pager.selected.clear()
+                        pager.selected.putAll(draft.filterValues { it.isNotBlank() })
+                        scope.launch { sheetState.hide() }.invokeOnCompletion { onConfirm() }
+                    }
                 }
             }
         }
@@ -281,7 +398,12 @@ private fun FilterChip(text: String, active: Boolean, onClick: () -> Unit) {
         Modifier
             .clip(RoundedCornerShape(16.dp))
             .background(
-                if (active) accent.primary.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.06f),
+                if (active) accent.primary.copy(alpha = 0.12f) else Color.White.copy(alpha = 0.05f),
+            )
+            .border(
+                1.dp,
+                if (active) accent.primary.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.10f),
+                RoundedCornerShape(16.dp),
             )
             .clickable(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 7.dp),
@@ -289,7 +411,7 @@ private fun FilterChip(text: String, active: Boolean, onClick: () -> Unit) {
     ) {
         Text(
             text = text,
-            color = if (active) accent.primary else Color.White.copy(alpha = 0.75f),
+            color = if (active) accent.primary else BlinkText.copy(alpha = 0.78f),
             fontSize = 12.sp,
             fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
         )
