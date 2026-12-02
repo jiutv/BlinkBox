@@ -184,7 +184,10 @@ class TvBoxApi(
         val raw = get(apiUrl(site, query), site.headers)
         val root = json.parseToJsonElement(raw).jsonObject
         val items = root.array("list").orEmpty().mapNotNull { it.toItem(site) }
-        return CategoryPage(items, parseFilters(root, typeId))
+        // TVBox 接口通常返回 pagecount / total，用于判断是否还有下一页
+        val pageCount = root.str("pagecount")?.toIntOrNull()?.coerceAtLeast(0) ?: 0
+        val total = root.str("total")?.toIntOrNull()?.coerceAtLeast(0) ?: 0
+        return CategoryPage(items, parseFilters(root, typeId), pageCount, total)
     }
 
     private fun parseFilters(root: JsonObject, typeId: String): List<FilterGroup> {

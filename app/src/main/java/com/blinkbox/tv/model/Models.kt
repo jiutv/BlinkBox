@@ -109,6 +109,10 @@ data class FilterValue(
 data class CategoryPage(
     val items: List<MediaItem>,
     val filters: List<FilterGroup> = emptyList(),
+    /** 接口返回的总页数，0 表示接口未提供 */
+    val pageCount: Int = 0,
+    /** 接口返回的总条数，0 表示接口未提供 */
+    val total: Int = 0,
 )
 
 data class MediaItem(
