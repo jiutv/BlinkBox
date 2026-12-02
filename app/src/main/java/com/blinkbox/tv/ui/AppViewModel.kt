@@ -527,7 +527,10 @@ class AppViewModel(
             return Result.success(PlaybackSource(episode.url))
         }
         val site = _ui.value.sites.firstOrNull { it.key == siteKey }
-        return playbackResolver.resolve(episode, site, _ui.value.config.parses)
+        return playbackResolver.resolve(
+            episode, site, _ui.value.config.parses,
+            filterAds = _ui.value.settings.filterAds,
+        )
     }
 
     fun toggleFavorite(item: MediaItem) {
@@ -583,6 +586,10 @@ class AppViewModel(
     fun setDohEnabled(enabled: Boolean) {
         DohResolver.setEnabled(enabled)
         viewModelScope.launch { repository.updateSettings { it.copy(dohEnabled = enabled) } }
+    }
+
+    fun setFilterAds(enabled: Boolean) {
+        viewModelScope.launch { repository.updateSettings { it.copy(filterAds = enabled) } }
     }
 
     fun testCurrentSpiderSite() {

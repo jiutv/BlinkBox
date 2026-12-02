@@ -29,14 +29,19 @@ class PlaybackResolver(
         episode: Episode,
         site: SiteConfig?,
         parses: List<ParseConfig>,
+        filterAds: Boolean = true,
     ): Result<PlaybackSource> {
         val result = resolveSource(episode, site, parses)
         val source = result.getOrNull() ?: return result
-        val purified = try {
-            M3u8Purify.wrap(api, spider, source)
-        } catch (cancelled: kotlinx.coroutines.CancellationException) {
-            throw cancelled
-        } catch (ignored: Throwable) {
+        val purified = if (filterAds) {
+            try {
+                M3u8Purify.wrap(api, spider, source)
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (ignored: Throwable) {
+                source
+            }
+        } else {
             source
         }
         return Result.success(purified)

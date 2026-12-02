@@ -27,6 +27,7 @@ import androidx.compose.material.icons.rounded.ArrowForwardIos
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.BlurOn
+import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.Image
@@ -71,6 +72,7 @@ fun SettingsScreen(
     onGlass: (Float) -> Unit,
     onMotion: (Boolean) -> Unit,
     onDoh: (Boolean) -> Unit,
+    onFilterAds: (Boolean) -> Unit,
     diagnostics: List<String>,
     onClearDiagnostics: () -> Unit,
     onOpenWeb: (String) -> Unit,
@@ -352,6 +354,25 @@ fun SettingsScreen(
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 ChoiceChip("开启", state.settings.ambientMotion) { onMotion(true) }
                 ChoiceChip("关闭", !state.settings.ambientMotion) { onMotion(false) }
+            }
+        }
+
+        Spacer(Modifier.height(8.dp))
+
+        // ── 过滤广告 ──────────────────────────────────────
+        SettingCardExpandable(
+            icon = Icons.Rounded.Block,
+            iconTint = Color(0xFF38BDF8),
+            title = "过滤广告",
+            subtitle = if (state.settings.filterAds) {
+                "自动清理 m3u8 中的广告分片"
+            } else {
+                "已关闭，按原始播放列表播放"
+            },
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                ChoiceChip("开启", state.settings.filterAds) { onFilterAds(true) }
+                ChoiceChip("关闭", !state.settings.filterAds) { onFilterAds(false) }
             }
         }
 

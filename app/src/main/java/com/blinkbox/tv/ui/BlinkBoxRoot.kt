@@ -309,6 +309,7 @@ fun BlinkBoxRoot(
                         onGlass = { vm.setGlassStrength(it) },
                         onMotion = { vm.setAmbientMotion(it) },
                         onDoh = { vm.setDohEnabled(it) },
+                        onFilterAds = { vm.setFilterAds(it) },
                         diagnostics = diagnostics,
                         onClearDiagnostics = { vm.clearDiagnostics() },
                         onOpenWeb = { push(Screen.WebSandbox(it)) },

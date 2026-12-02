@@ -261,4 +261,5 @@ data class AppSettings(
     val glassStrength: Float = 0.65f,
     val ambientMotion: Boolean = true,
     val dohEnabled: Boolean = false,
+    val filterAds: Boolean = true,
 )

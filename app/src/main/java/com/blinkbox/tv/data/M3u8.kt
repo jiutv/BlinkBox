@@ -855,7 +855,7 @@ object M3u8 {
 
     private fun toAbsoluteUrl(baseUrl: String, url: String?): String {
         if (url == null) return ""
-        val line = url.trim { it <= ' ' }
+        val line = url.trim { it <= ' ' }.replace("\\/", "/")
         if (line.isEmpty() || line.startsWith("http://") || line.startsWith("https://")) return line
         return resolveUrl(baseUrl, line)
     }
@@ -1058,7 +1058,10 @@ object M3u8 {
      */
     private fun resolveUrl(baseUrl: String, url: String?): String {
         if (url == null) return ""
-        val ref = url.trim { it <= ' ' }
+        // 部分爬虫 / JSON 序列化器会把 URI 里的 / 写成 \/（JSON 字符串转义），
+        // 这里统一还原，否则 java.net.URI 会把反斜杠当作路径字符，最终拼出
+        // https:\/\/host\/path 这种播放器无法识别的地址。
+        val ref = url.trim { it <= ' ' }.replace("\\/", "/")
         if (ref.isEmpty()) return ref
         if (ABSOLUTE_URI.containsMatchIn(ref)) return ref
         val base = baseUrl.trim { it <= ' ' }
