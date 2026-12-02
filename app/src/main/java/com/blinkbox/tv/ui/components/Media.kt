@@ -37,15 +37,64 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import com.blinkbox.tv.model.MediaItem
 import com.blinkbox.tv.ui.theme.BlinkMuted
 import com.blinkbox.tv.ui.theme.BlinkText
 import com.blinkbox.tv.ui.theme.LocalAccent
+
+/**
+ * TVBox 常见图片地址附带请求头后缀：`url@Referer=xxx@User-Agent=xxx`。
+ * Coil 不认识这种后缀，直接当 URL 会 404/403，这里拆成真实地址 + header。
+ */
+data class ImageSpec(val url: String, val headers: Map<String, String>)
+
+private val IMAGE_HEADER_MARKERS = listOf("@Referer=", "@User-Agent=")
+
+fun parseImageSpec(raw: String): ImageSpec {
+    val text = raw.trim()
+    val found = IMAGE_HEADER_MARKERS.mapNotNull { marker ->
+        text.indexOf(marker, ignoreCase = true).takeIf { it >= 0 }?.let { it to marker }
+    }.sortedBy { it.first }
+    if (found.isEmpty()) return ImageSpec(text, emptyMap())
+    val url = text.substring(0, found.first().first).trim()
+    val headers = buildMap {
+        found.forEachIndexed { index, (start, marker) ->
+            val valueStart = start + marker.length
+            val valueEnd = found.getOrNull(index + 1)?.first ?: text.length
+            val value = text.substring(valueStart, valueEnd).trim().trim('`').trim()
+            if (value.isNotEmpty()) {
+                val name = if (marker.contains("referer", ignoreCase = true)) "Referer" else "User-Agent"
+                put(name, value)
+            }
+        }
+    }
+    return ImageSpec(url, headers)
+}
+
+/** 把带 header 后缀的图片地址转成 Coil 可用的 model；普通地址原样返回。 */
+@Composable
+fun rememberImageModel(raw: String?): Any? {
+    val context = LocalContext.current.applicationContext
+    return remember(raw) {
+        val value = raw?.takeIf { it.isNotBlank() } ?: return@remember null
+        val spec = parseImageSpec(value)
+        if (spec.headers.isEmpty()) {
+            spec.url
+        } else {
+            ImageRequest.Builder(context)
+                .data(spec.url)
+                .apply { spec.headers.forEach { (name, header) -> setHeader(name, header) } }
+                .build()
+        }
+    }
+}
 
 private val posterColors = listOf(
     Color(0xFF1B2A4A), Color(0xFF2A1B46), Color(0xFF12333A),
@@ -149,7 +198,7 @@ fun MediaCard(
                 PosterArt(item.artSeed, Modifier.fillMaxSize(), item.name)
             } else {
                 AsyncImage(
-                    model = item.poster,
+                    model = rememberImageModel(item.poster),
                     contentDescription = item.name,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),

@@ -74,6 +74,7 @@ import com.blinkbox.tv.ui.components.MediaCard
 import com.blinkbox.tv.ui.components.PosterArt
 import com.blinkbox.tv.ui.components.formatRating
 import com.blinkbox.tv.ui.components.pageTintOf
+import com.blinkbox.tv.ui.components.rememberImageModel
 import com.blinkbox.tv.ui.components.rememberPosterSeed
 import com.blinkbox.tv.ui.theme.BlinkInk
 import com.blinkbox.tv.ui.theme.BlinkMuted
@@ -619,7 +620,7 @@ private fun HeroBanner(
                     PosterArt(seed = item.artSeed, modifier = Modifier.fillMaxSize(), label = item.name)
                 } else {
                     AsyncImage(
-                        model = item.poster,
+                        model = rememberImageModel(item.poster),
                         contentDescription = item.name,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize(),
@@ -862,7 +863,7 @@ private fun ContinueCard(entry: HistoryEntry, onClick: () -> Unit) {
                 var posterFailed by remember(entry.poster) { mutableStateOf(false) }
                 if (!posterFailed) {
                     AsyncImage(
-                        model = entry.poster,
+                        model = rememberImageModel(entry.poster),
                         contentDescription = entry.name,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize(),

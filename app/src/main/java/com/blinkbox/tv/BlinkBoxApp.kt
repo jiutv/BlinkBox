@@ -41,12 +41,17 @@ class BlinkBoxApp : Application(), ImageLoaderFactory {
             .addInterceptor { chain ->
                 val request = chain.request()
                 val builder = request.newBuilder()
-                    .header(
+                // 图片地址自带的 header（@Referer= / @User-Agent=）优先，不被覆盖
+                if (request.header("User-Agent") == null) {
+                    builder.header(
                         "User-Agent",
                         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
                             "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
                     )
-                if (request.url.host.contains("douban", ignoreCase = true)) {
+                }
+                if (request.url.host.contains("douban", ignoreCase = true) &&
+                    request.header("Referer") == null
+                ) {
                     builder.header("Referer", "https://movie.douban.com/")
                 }
                 chain.proceed(builder.build())

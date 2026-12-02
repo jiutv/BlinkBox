@@ -53,8 +53,10 @@ fun pageTintOf(seed: Color, ratio: Float = 0.24f): Color {
 private suspend fun loadSeed(context: Context, url: String): Color? {
     return try {
         seedCache.get(url)?.let { return Color(it) }
+        val spec = parseImageSpec(url)
         val request = ImageRequest.Builder(context)
-            .data(url)
+            .data(spec.url)
+            .apply { spec.headers.forEach { (name, value) -> setHeader(name, value) } }
             .size(32)
             .allowHardware(false)
             .build()

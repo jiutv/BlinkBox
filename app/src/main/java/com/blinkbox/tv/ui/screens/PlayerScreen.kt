@@ -77,6 +77,7 @@ import com.blinkbox.tv.ui.theme.BlinkMuted
 import com.blinkbox.tv.ui.theme.BlinkText
 import com.blinkbox.tv.ui.theme.LocalAccent
 import com.blinkbox.tv.ui.components.PosterArt
+import com.blinkbox.tv.ui.components.rememberImageModel
 import coil.compose.AsyncImage
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -342,7 +343,7 @@ fun PlayerScreen(
                             PosterArt(item.artSeed, Modifier.fillMaxSize(), item.name)
                         } else {
                             AsyncImage(
-                                model = item.poster,
+                                model = rememberImageModel(item.poster),
                                 contentDescription = item.name,
                                 contentScale = androidx.compose.ui.layout.ContentScale.Crop,
                                 modifier = Modifier.fillMaxSize(),
