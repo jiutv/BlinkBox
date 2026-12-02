@@ -74,8 +74,6 @@ sealed interface Screen {
     ) : Screen
 }
 
-private data class PendingPlayer(val startIndex: Int, val startMs: Long)
-
 @Composable
 fun BlinkBoxRoot(
     repository: AppRepository,
@@ -110,8 +108,6 @@ fun BlinkBoxRoot(
     val stack = remember { mutableStateListOf<Screen>(Screen.Home) }
     val current = stack.lastOrNull() ?: Screen.Home
     val hazeState = remember { HazeState() }
-    // 只保留一个待进入的播放请求：openDetail 会取消上一次请求，不会并发
-    var pendingPlayer by remember { mutableStateOf<PendingPlayer?>(null) }
     // 首页频道状态放在这里：进详情再返回时仍停留在原来的分类频道
     var homeChannel by remember { mutableStateOf<HomeChannel>(HomeChannel.Main) }
     // 从首页空状态点「去配置」时，进设置页自动展开接口配置卡片
@@ -139,9 +135,22 @@ fun BlinkBoxRoot(
         )
     }
 
-    // 统一的"点影片 → 拉详情 → 进播放器"流程
+    // 点影片立刻进播放页，详情在播放页内部异步加载；豆瓣条目直接去搜索页
     fun openPlayerFromItem(item: MediaItem, startIndex: Int = 0, startMs: Long = 0L) {
-        pendingPlayer = PendingPlayer(startIndex, startMs)
+        if (item.id.startsWith("msearch:", ignoreCase = true)) {
+            searchVm.search(item.name, state.sites)
+            goTab(NavTab.Search)
+            return
+        }
+        push(
+            Screen.Player(
+                item = item,
+                episodes = emptyList(),
+                index = startIndex,
+                startPositionMs = startMs,
+                detailForUi = null,
+            ),
+        )
         vm.openDetail(item)
     }
 
@@ -172,32 +181,15 @@ fun BlinkBoxRoot(
         vm.consumeResume()
     }
 
-    // 异步把 openDetail 的结果 → push PlayerScreen
+    // 详情加载完成后更新当前播放页（不额外 push，避免点开后还要等一层）
     LaunchedEffect(state.detailToken) {
         val detail = state.detail ?: return@LaunchedEffect
-        // msearch: 会把番剧映射到别的站点，detail.item.id 与点击时的 id 不同，因此不按 id 匹配
-        val pending = pendingPlayer ?: return@LaunchedEffect
-        pendingPlayer = null
-        if (detail.episodes.isEmpty()) {
-            vm.notify("《${detail.item.name}》暂无可用剧集")
-            return@LaunchedEffect
-        }
-        push(
-            Screen.Player(
-                item = detail.item,
-                episodes = detail.episodes,
-                index = pending.startIndex,
-                startPositionMs = pending.startMs,
-                detailForUi = detail,
-            ),
+        val top = stack.lastOrNull() as? Screen.Player ?: return@LaunchedEffect
+        stack[stack.lastIndex] = top.copy(
+            item = detail.item,
+            episodes = detail.episodes,
+            detailForUi = detail,
         )
-    }
-
-    // 详情失败时清掉等待中的点击，避免残留
-    LaunchedEffect(state.detailError) {
-        if (state.detailError != null) {
-            pendingPlayer = null
-        }
     }
 
     LaunchedEffect(current) {
@@ -205,10 +197,13 @@ fun BlinkBoxRoot(
     }
 
     if (current is Screen.Player) {
-        val detailItem = state.detail?.item ?: current.item
+        val detailItem = current.detailForUi?.item ?: current.item
         PlayerScreen(
             item = current.item,
-            detail = current.detailForUi ?: state.detail,
+            detail = current.detailForUi ?: state.detail?.takeIf {
+                it.item.siteKey == current.item.siteKey && it.item.id == current.item.id
+            },
+            detailError = state.detailError,
             isFavorite = state.favorites.any {
                 it.siteKey == detailItem.siteKey && it.id == detailItem.id
             },
@@ -222,8 +217,6 @@ fun BlinkBoxRoot(
             onToggleFavorite = { vm.toggleFavorite(detailItem) },
             onFindSources = { vm.findSources() },
             onSwitchSource = { candidate ->
-                vm.switchDetail(candidate)
-                // 重新拉 detail 后自动 push 新 PlayerScreen
                 openPlayerFromItem(candidate)
             },
             onError = { vm.recordPlayError(current.item.siteKey) },
@@ -285,6 +278,7 @@ fun BlinkBoxRoot(
 
                     Screen.Search -> SearchScreen(
                         state = searchState,
+                        onBack = { goTab(NavTab.Home) },
                         onSearch = { keyword -> searchVm.search(keyword, state.sites) },
                         onQueryChange = { searchVm.suggest(it) },
                         onSelectSource = { searchVm.selectSource(it) },
@@ -408,52 +402,6 @@ fun BlinkBoxRoot(
                     .padding(bottom = 14.dp),
                 onSelect = { goTab(it) },
             )
-        }
-
-        // 点击影片后立刻给反馈；超过 350ms 才出现，避免快源闪烁
-        var showOpening by remember { mutableStateOf(false) }
-        LaunchedEffect(pendingPlayer, state.detailLoading) {
-            if (pendingPlayer != null && state.detailLoading) {
-                delay(350)
-                showOpening = true
-            } else {
-                showOpening = false
-            }
-        }
-        if (showOpening) {
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .background(Color(0x66000000)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Box(
-                    Modifier
-                        .glass(
-                            hazeState,
-                            state.settings.glassStrength,
-                            shape = RoundedCornerShape(22.dp),
-                            accent = com.blinkbox.tv.ui.theme.LocalAccent.current.primary,
-                        )
-                        .padding(horizontal = 22.dp, vertical = 16.dp),
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(18.dp),
-                            color = com.blinkbox.tv.ui.theme.LocalAccent.current.primary,
-                            strokeWidth = 2.dp,
-                        )
-                        Text(
-                            text = if (state.sourceSearching) "正在查找可用片源…" else "正在打开…",
-                            color = BlinkText,
-                            fontSize = 14.sp,
-                        )
-                    }
-                }
-            }
         }
 
         AnimatedVisibility(

@@ -35,6 +35,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowBackIosNew
 import androidx.compose.material3.Icon
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -86,6 +87,7 @@ import kotlinx.coroutines.launch
 fun PlayerScreen(
     item: MediaItem,
     detail: MediaDetail?,
+    detailError: String? = null,
     isFavorite: Boolean,
     sourceCandidates: List<MediaItem>,
     sourceSearching: Boolean,
@@ -183,7 +185,7 @@ fun PlayerScreen(
         }
     }
 
-    LaunchedEffect(index) {
+    LaunchedEffect(index, episodes) {
         val episode = episodes.getOrNull(index) ?: return@LaunchedEffect
         retryCount = 0
         errorReported = false
@@ -283,6 +285,17 @@ fun PlayerScreen(
                 modifier = Modifier.fillMaxSize(),
             )
 
+            // 详情还没回来时，先给一个加载反馈，页面本身已经打开
+            if (detail == null && detailError == null) {
+                CircularProgressIndicator(
+                    color = accent.primary,
+                    strokeWidth = 2.dp,
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .size(26.dp),
+                )
+            }
+
             // 左上返回 + 标题
             Row(
                 Modifier
@@ -304,11 +317,14 @@ fun PlayerScreen(
             // 左下状态
             Text(
                 text = when {
-                    resolving -> "解析中…"
                     error != null -> error.orEmpty()
+                    resolving -> "解析中…"
+                    detailError != null -> "加载失败：$detailError"
+                    detail == null -> "正在加载剧集…"
+                    episodes.isEmpty() -> "暂无可用剧集"
                     else -> ""
                 },
-                color = if (error == null) Color(0xBBFFFFFF) else Color(0xFFFF8A8A),
+                color = if (error == null && detailError == null) Color(0xBBFFFFFF) else Color(0xFFFF8A8A),
                 fontSize = 11.sp,
                 modifier = Modifier
                     .align(Alignment.BottomStart)

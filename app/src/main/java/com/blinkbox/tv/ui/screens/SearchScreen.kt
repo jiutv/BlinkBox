@@ -29,12 +29,14 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ArrowBackIosNew
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.CircularProgressIndicator
@@ -74,6 +76,7 @@ import com.blinkbox.tv.ui.theme.LocalAccent
 @Composable
 fun SearchScreen(
     state: SearchUiState,
+    onBack: () -> Unit,
     onSearch: (String) -> Unit,
     onQueryChange: (String) -> Unit,
     onSelectSource: (String?) -> Unit,
@@ -84,7 +87,7 @@ fun SearchScreen(
     modifier: Modifier = Modifier,
 ) {
     val accent = LocalAccent.current
-    var query by remember { mutableStateOf("") }
+    var query by remember { mutableStateOf(state.keyword) }
     val fieldFocus = remember { FocusRequester() }
 
     fun submit(text: String) {
@@ -92,6 +95,11 @@ fun SearchScreen(
         if (target.isBlank()) return
         query = target
         onSearch(target)
+    }
+
+    // 外部（豆瓣 msearch）跳过来时，自动同步关键词
+    LaunchedEffect(state.keyword) {
+        if (state.keyword.isNotBlank()) query = state.keyword
     }
 
     LaunchedEffect(Unit) {
@@ -103,16 +111,28 @@ fun SearchScreen(
             .fillMaxSize()
             .padding(horizontal = 16.dp),
     ) {
-        Text("搜索", color = BlinkText, fontSize = 28.sp, fontWeight = FontWeight.ExtraBold)
-        Text(
-            text = "跨站点聚合搜索，可在播放页换源",
-            color = BlinkMuted,
-            fontSize = 12.sp,
-            modifier = Modifier.padding(top = 4.dp),
-        )
-        Spacer(Modifier.height(14.dp))
-
         Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = 0.06f))
+                    .border(1.dp, Color.White.copy(alpha = 0.12f), CircleShape)
+                    .combinedClickable(
+                        indication = null,
+                        interactionSource = remember { MutableInteractionSource() },
+                        onClick = onBack,
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.ArrowBackIosNew,
+                    contentDescription = "返回",
+                    tint = BlinkText,
+                    modifier = Modifier.size(16.dp),
+                )
+            }
+            Spacer(Modifier.width(10.dp))
             Box(
                 Modifier
                     .weight(1f)
@@ -183,23 +203,10 @@ fun SearchScreen(
         }
 
         Spacer(Modifier.height(16.dp))
-        Box(Modifier.fillMaxWidth().weight(1f)) {
-            when {
-                query.trim().isEmpty() -> IdlePanel(
-                    history = state.history,
-                    hot = state.hot,
-                    onSearch = { submit(it) },
-                    onRemoveHistory = onRemoveHistory,
-                    onClearHistory = onClearHistory,
-                )
-
-                query.trim() != state.keyword -> SuggestionPanel(
-                    query = query.trim(),
-                    suggestions = state.suggestions,
-                    onSearch = { submit(it) },
-                )
-
-                else -> ResultsPanel(
+        val showResults = query.trim().isNotEmpty() && query.trim() == state.keyword
+        if (showResults) {
+            Box(Modifier.fillMaxWidth().weight(1f)) {
+                ResultsPanel(
                     state = state,
                     onSelectSource = onSelectSource,
                     onViewMode = onViewMode,
@@ -207,24 +214,36 @@ fun SearchScreen(
                     onOpenDetail = onOpenDetail,
                 )
             }
+        } else {
+            IdleContent(
+                modifier = Modifier.fillMaxWidth().weight(1f),
+                history = state.history,
+                hot = state.hot,
+                suggestions = state.suggestions,
+                query = query.trim(),
+                onSearch = { submit(it) },
+                onRemoveHistory = onRemoveHistory,
+                onClearHistory = onClearHistory,
+            )
         }
     }
 }
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
-private fun IdlePanel(
+private fun IdleContent(
     history: List<String>,
     hot: List<String>,
+    suggestions: List<String>,
+    query: String,
     onSearch: (String) -> Unit,
     onRemoveHistory: (String) -> Unit,
     onClearHistory: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val accent = LocalAccent.current
     Column(
-        Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState()),
+        modifier.verticalScroll(rememberScrollState()),
     ) {
         if (history.isNotEmpty()) {
             SectionCard {
@@ -269,105 +288,77 @@ private fun IdlePanel(
             }
         }
 
-        if (hot.isNotEmpty()) {
-            SectionCard(Modifier.padding(top = 12.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = "热门搜索",
-                        color = BlinkText,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold,
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text("豆瓣实时热门", color = BlinkMuted, fontSize = 11.sp)
+        SectionCard(Modifier.padding(top = if (history.isEmpty()) 0.dp else 12.dp)) {
+            when {
+                suggestions.isNotEmpty() -> FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    suggestions.forEach { word ->
+                        WordChip(text = word, onClick = { onSearch(word) })
+                    }
                 }
-                Column(Modifier.padding(top = 6.dp)) {
-                    hot.take(12).chunked(2).forEachIndexed { rowIndex, pair ->
-                        Row(Modifier.fillMaxWidth()) {
-                            pair.forEachIndexed { colIndex, title ->
-                                val rank = rowIndex * 2 + colIndex + 1
-                                Row(
-                                    Modifier
-                                        .weight(1f)
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .combinedClickable(
-                                            indication = null,
-                                            interactionSource = remember { MutableInteractionSource() },
-                                            onClick = { onSearch(title) },
+
+                hot.isNotEmpty() -> {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = "热门搜索",
+                            color = BlinkText,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text("豆瓣实时热门", color = BlinkMuted, fontSize = 11.sp)
+                    }
+                    Column(Modifier.padding(top = 6.dp)) {
+                        hot.take(12).chunked(2).forEachIndexed { rowIndex, pair ->
+                            Row(Modifier.fillMaxWidth()) {
+                                pair.forEachIndexed { colIndex, title ->
+                                    val rank = rowIndex * 2 + colIndex + 1
+                                    Row(
+                                        Modifier
+                                            .weight(1f)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .combinedClickable(
+                                                indication = null,
+                                                interactionSource = remember { MutableInteractionSource() },
+                                                onClick = { onSearch(title) },
+                                            )
+                                            .padding(vertical = 9.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text(
+                                            text = rank.toString(),
+                                            color = if (rank <= 3) accent.primary else BlinkMuted,
+                                            fontSize = 13.sp,
+                                            fontWeight = if (rank <= 3) FontWeight.Bold else FontWeight.Normal,
+                                            modifier = Modifier.width(22.dp),
                                         )
-                                        .padding(vertical = 9.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Text(
-                                        text = rank.toString(),
-                                        color = if (rank <= 3) accent.primary else BlinkMuted,
-                                        fontSize = 13.sp,
-                                        fontWeight = if (rank <= 3) FontWeight.Bold else FontWeight.Normal,
-                                        modifier = Modifier.width(22.dp),
-                                    )
-                                    Text(
-                                        text = title,
-                                        color = BlinkText,
-                                        fontSize = 13.sp,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f),
-                                    )
+                                        Text(
+                                            text = title,
+                                            color = BlinkText,
+                                            fontSize = 13.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                    }
                                 }
+                                if (pair.size == 1) Spacer(Modifier.weight(1f))
                             }
-                            if (pair.size == 1) Spacer(Modifier.weight(1f))
                         }
                     }
                 }
-            }
-        }
 
-        if (history.isEmpty() && hot.isEmpty()) {
-            Text(
-                text = "输入片名开始搜索",
-                color = BlinkMuted,
-                fontSize = 13.sp,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 60.dp),
-                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-            )
+                else -> Text(
+                    text = if (query.isNotBlank()) "按搜索键搜索“$query”" else "输入片名开始搜索",
+                    color = BlinkMuted,
+                    fontSize = 13.sp,
+                    modifier = Modifier.padding(vertical = 6.dp),
+                )
+            }
         }
         Spacer(Modifier.height(80.dp))
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun SuggestionPanel(
-    query: String,
-    suggestions: List<String>,
-    onSearch: (String) -> Unit,
-) {
-    Column(Modifier.fillMaxSize()) {
-        Text(
-            text = "搜索联想",
-            color = BlinkMuted,
-            fontSize = 12.sp,
-            modifier = Modifier.padding(bottom = 10.dp),
-        )
-        if (suggestions.isEmpty()) {
-            Text(
-                text = "按搜索键搜索“$query”",
-                color = BlinkMuted,
-                fontSize = 13.sp,
-                modifier = Modifier.padding(top = 20.dp),
-            )
-        } else {
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                suggestions.forEach { word ->
-                    WordChip(text = word, onClick = { onSearch(word) })
-                }
-            }
-        }
     }
 }
 
