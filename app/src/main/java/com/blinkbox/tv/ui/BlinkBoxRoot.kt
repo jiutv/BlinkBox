@@ -21,7 +21,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -109,7 +108,8 @@ fun BlinkBoxRoot(
     val stack = remember { mutableStateListOf<Screen>(Screen.Home) }
     val current = stack.lastOrNull() ?: Screen.Home
     val hazeState = remember { HazeState() }
-    val pendingPlayerPush = remember { mutableStateMapOf<String, PendingPlayer>() }
+    // 只保留一个待进入的播放请求：openDetail 会取消上一次请求，不会并发
+    var pendingPlayer by remember { mutableStateOf<PendingPlayer?>(null) }
     // 首页频道状态放在这里：进详情再返回时仍停留在原来的分类频道
     var homeChannel by remember { mutableStateOf<HomeChannel>(HomeChannel.Main) }
     // 从首页空状态点「去配置」时，进设置页自动展开接口配置卡片
@@ -139,8 +139,7 @@ fun BlinkBoxRoot(
 
     // 统一的"点影片 → 拉详情 → 进播放器"流程
     fun openPlayerFromItem(item: MediaItem, startIndex: Int = 0, startMs: Long = 0L) {
-        pendingPlayerPush.clear()
-        pendingPlayerPush[item.id] = PendingPlayer(startIndex, startMs)
+        pendingPlayer = PendingPlayer(startIndex, startMs)
         vm.openDetail(item)
     }
 
@@ -174,7 +173,9 @@ fun BlinkBoxRoot(
     // 异步把 openDetail 的结果 → push PlayerScreen
     LaunchedEffect(state.detailToken) {
         val detail = state.detail ?: return@LaunchedEffect
-        val pending = pendingPlayerPush.remove(detail.item.id) ?: return@LaunchedEffect
+        // msearch: 会把番剧映射到别的站点，detail.item.id 与点击时的 id 不同，因此不按 id 匹配
+        val pending = pendingPlayer ?: return@LaunchedEffect
+        pendingPlayer = null
         if (detail.episodes.isEmpty()) {
             vm.notify("《${detail.item.name}》暂无可用剧集")
             return@LaunchedEffect
@@ -192,8 +193,8 @@ fun BlinkBoxRoot(
 
     // 详情失败时清掉等待中的点击，避免残留
     LaunchedEffect(state.detailError) {
-        if (state.detailError != null && pendingPlayerPush.isNotEmpty()) {
-            pendingPlayerPush.clear()
+        if (state.detailError != null) {
+            pendingPlayer = null
         }
     }
 
@@ -405,8 +406,8 @@ fun BlinkBoxRoot(
 
         // 点击影片后立刻给反馈；超过 350ms 才出现，避免快源闪烁
         var showOpening by remember { mutableStateOf(false) }
-        LaunchedEffect(pendingPlayerPush.size, state.detailLoading) {
-            if (pendingPlayerPush.isNotEmpty() && state.detailLoading) {
+        LaunchedEffect(pendingPlayer, state.detailLoading) {
+            if (pendingPlayer != null && state.detailLoading) {
                 delay(350)
                 showOpening = true
             } else {

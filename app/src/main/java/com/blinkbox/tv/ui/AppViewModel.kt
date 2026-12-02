@@ -415,6 +415,11 @@ class AppViewModel(
                 )
             }
             val started = System.currentTimeMillis()
+            // msearch: 是 TVBox 的「跨站搜索」约定：该源没有详情页（如豆瓣），按片名找其他站点的片源
+            if (item.id.startsWith("msearch:", ignoreCase = true)) {
+                openByQuickSearch(item, site, started)
+                return@launch
+            }
             detailFor(site, item.id)
                 .onSuccess { detail ->
                     detailCache.put(cacheKey, detail)
@@ -476,6 +481,57 @@ class AppViewModel(
 
     private suspend fun detailFor(site: SiteConfig, id: String): Result<MediaDetail> =
         if (site.isSpider) spiderRepository.detail(site, id) else api.detail(site, id)
+
+    /**
+     * 处理 msearch: 约定：点击的条目只用于搜索，没有自己的详情页。
+     * 用片名跨站搜索，按健康分顺序尝试前几个片源，成功后直接进播放页。
+     */
+    private suspend fun openByQuickSearch(item: MediaItem, site: SiteConfig, started: Long) {
+        _ui.update { it.copy(sourceSearching = true) }
+        val candidates = searchRepository.candidates(
+            sites = _ui.value.sites,
+            title = item.name,
+            excludeKey = site.key,
+        )
+        _ui.update { it.copy(sourceSearching = false) }
+        var lastError: Throwable? = null
+        for (candidate in candidates.take(QUICK_SEARCH_ATTEMPTS)) {
+            val targetSite = currentSiteFor(candidate) ?: continue
+            val result = detailFor(targetSite, candidate.id)
+            val detail = result.getOrNull()
+            if (detail == null) {
+                lastError = result.exceptionOrNull()
+                continue
+            }
+            detailCache.put("${targetSite.key}:${candidate.id}", detail)
+            // 记住这次映射，重复点击同一豆瓣条目时直接打开，不再重新搜索
+            detailCache.put("${site.key}:${item.id}", detail)
+            _ui.update {
+                it.copy(
+                    detail = detail,
+                    detailLoading = false,
+                    detailError = null,
+                    sourceCandidates = candidates.filterNot {
+                        it.siteKey == targetSite.key && it.id == candidate.id
+                    },
+                    sourceSearching = false,
+                    detailToken = it.detailToken + 1,
+                    message = "已从「${targetSite.name}」打开",
+                )
+            }
+            runCatching { health.recordDetail(targetSite.key, true, System.currentTimeMillis() - started) }
+            return
+        }
+        val reason = lastError?.let { friendly(it) } ?: "没有找到可播放的片源"
+        _ui.update {
+            it.copy(
+                detailLoading = false,
+                detailError = reason,
+                sourceSearching = false,
+                message = "「${item.name}」$reason",
+            )
+        }
+    }
 
     fun findSources() {
         val detail = _ui.value.detail ?: return
@@ -810,5 +866,6 @@ class AppViewModel(
     companion object {
         const val LiveSourceKey = "live"
         const val WebSandboxSiteKey = "web_sandbox"
+        private const val QUICK_SEARCH_ATTEMPTS = 4
     }
 }
