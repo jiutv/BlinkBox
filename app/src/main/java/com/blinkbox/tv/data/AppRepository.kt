@@ -1,6 +1,7 @@
 package com.blinkbox.tv.data
 
 import android.content.Context
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
@@ -29,6 +30,9 @@ class AppRepository(context: Context) {
         val configLine = stringPreferencesKey("config_line")
         val wallpaper = stringPreferencesKey("wallpaper")
         val accentIndex = intPreferencesKey("accent_index")
+        val useCustomAccent = booleanPreferencesKey("use_custom_accent")
+        val customPrimaryHex = stringPreferencesKey("custom_primary_hex")
+        val customHarmony = stringPreferencesKey("custom_harmony")
         val glassStrength = floatPreferencesKey("glass_strength")
         val ambientMotion = intPreferencesKey("ambient_motion")
         val dohEnabled = intPreferencesKey("doh_enabled")
@@ -43,6 +47,9 @@ class AppRepository(context: Context) {
             configLine = prefs[Keys.configLine].orEmpty(),
             wallpaper = prefs[Keys.wallpaper].orEmpty(),
             accentIndex = prefs[Keys.accentIndex] ?: 0,
+            useCustomAccent = prefs[Keys.useCustomAccent] ?: false,
+            customPrimaryHex = prefs[Keys.customPrimaryHex],
+            customHarmony = prefs[Keys.customHarmony] ?: "MONO",
             glassStrength = prefs[Keys.glassStrength] ?: 0.65f,
             ambientMotion = (prefs[Keys.ambientMotion] ?: 1) == 1,
             dohEnabled = (prefs[Keys.dohEnabled] ?: 0) == 1,
@@ -71,6 +78,14 @@ class AppRepository(context: Context) {
             prefs[Keys.configLine] = next.configLine
             prefs[Keys.wallpaper] = next.wallpaper
             prefs[Keys.accentIndex] = next.accentIndex
+            prefs[Keys.useCustomAccent] = next.useCustomAccent
+            val customHex = next.customPrimaryHex
+            if (customHex != null) {
+                prefs[Keys.customPrimaryHex] = customHex
+            } else {
+                prefs.remove(Keys.customPrimaryHex)
+            }
+            prefs[Keys.customHarmony] = next.customHarmony
             prefs[Keys.glassStrength] = next.glassStrength
             prefs[Keys.ambientMotion] = if (next.ambientMotion) 1 else 0
             prefs[Keys.dohEnabled] = if (next.dohEnabled) 1 else 0
