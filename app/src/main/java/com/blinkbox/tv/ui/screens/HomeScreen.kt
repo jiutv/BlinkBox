@@ -1,5 +1,6 @@
 package com.blinkbox.tv.ui.screens
 
+import androidx.compose.animation.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -15,11 +16,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.animateWidth
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -28,7 +29,6 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
-import androidx.compose.foundation.pager.currentPageAsState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
@@ -277,7 +277,7 @@ private fun HeroBanner(
 ) {
     val accent = LocalAccent.current
     val pagerState = rememberPagerState(pageCount = { (if (items.isEmpty()) 1 else items.size).coerceAtLeast(1) })
-    val currentPage by pagerState.currentPageAsState()
+    val currentPage by pagerState.currentPage
 
     // 自动轮播：每 4 秒切下一张，用户滑动时暂停
     LaunchedEffect(pagerState, items.size) {
@@ -486,14 +486,15 @@ private fun HeroBanner(
             ) {
                 items.forEachIndexed { idx, _ ->
                     val isSel = idx == currentPage
+                    val indW by animateDpAsState(
+                        targetValue = if (isSel) 18.dp else 5.dp,
+                        animationSpec = tween(300),
+                        label = "ind",
+                    )
                     Box(
                         Modifier
                             .clip(RoundedCornerShape(2.dp))
-                            .animateWidth(
-                                targetWidth = if (isSel) 18.dp else 5.dp,
-                                animationSpec = tween(300),
-                                label = "ind",
-                            )
+                            .width(indW)
                             .height(5.dp)
                             .background(
                                 if (isSel) Color.White else Color.White.copy(alpha = 0.35f),
