@@ -426,7 +426,7 @@ fun BlinkBoxRoot(
                             hazeState,
                             state.settings.glassStrength,
                             shape = RoundedCornerShape(22.dp),
-                            accent = com.blinkbox.tv.ui.theme.LocalAccent.current,
+                            accent = com.blinkbox.tv.ui.theme.LocalAccent.current.primary,
                         )
                         .padding(horizontal = 22.dp, vertical = 16.dp),
                 ) {
