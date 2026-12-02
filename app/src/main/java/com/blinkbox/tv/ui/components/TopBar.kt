@@ -82,25 +82,27 @@ fun HomeTopBar(
         modifier = modifier
             .fillMaxWidth()
             .statusBarsPadding()
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .padding(horizontal = 16.dp, vertical = 10.dp)
+            .height(56.dp)
+            .glass(
+                hazeState = hazeState,
+                strength = (glassStrength + 0.15f).coerceAtMost(1f),
+                shape = RoundedCornerShape(32.dp),
+                borderAlpha = 0.16f,
+                accent = accent.primary,
+            )
+            .padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        // ── 站点胶囊：🏠 icon + name + 下拉箭头 ──
+        // ── 站点：与底部导航项相同的图标光晕 + 文本 ──
         Box {
             Row(
                 modifier = Modifier
                     .clip(RoundedCornerShape(24.dp))
-                    .glass(
-                        hazeState = hazeState,
-                        strength = (glassStrength + 0.15f).coerceAtMost(1f),
-                        shape = RoundedCornerShape(24.dp),
-                        borderAlpha = 0.16f,
-                        accent = accent.primary,
-                    )
                     .clickable { menuOpen = true }
-                    .padding(horizontal = 14.dp, vertical = 7.dp),
+                    .padding(horizontal = 8.dp, vertical = 5.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
             ) {
                 // icon + radial 光晕底（跟底部导航选中项一样的效果）
                 Box(
@@ -115,13 +117,13 @@ fun HomeTopBar(
                                 ),
                             ),
                         )
-                        .padding(5.dp),
+                        .padding(6.dp),
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Bolt,
                         contentDescription = null,
                         tint = accent.primary,
-                        modifier = Modifier.size(15.dp),
+                        modifier = Modifier.size(18.dp),
                     )
                 }
                 Text(
@@ -131,13 +133,13 @@ fun HomeTopBar(
                     fontWeight = FontWeight.Medium,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.widthIn(max = 120.dp),
+                    modifier = Modifier.widthIn(max = 140.dp),
                 )
                 Icon(
                     imageVector = Icons.Rounded.KeyboardArrowDown,
                     contentDescription = "选择片源",
                     tint = mutedColor,
-                    modifier = Modifier.size(14.dp),
+                    modifier = Modifier.size(15.dp),
                 )
             }
             DropdownMenu(
@@ -173,20 +175,14 @@ fun HomeTopBar(
 
         Spacer(Modifier.weight(1f))
 
-        // ── 搜索胶囊：🔍 icon ──
-        Box(
+        // ── 搜索：与站点同一条玻璃导航条内，风格统一 ──
+        Row(
             modifier = Modifier
-                .clip(RoundedCornerShape(22.dp))
-                .glass(
-                    hazeState = hazeState,
-                    strength = (glassStrength + 0.15f).coerceAtMost(1f),
-                    shape = RoundedCornerShape(22.dp),
-                    borderAlpha = 0.16f,
-                    accent = accent.primary,
-                )
+                .clip(RoundedCornerShape(24.dp))
                 .clickable(onClick = onSearch)
-                .padding(horizontal = 12.dp, vertical = 6.dp),
-            contentAlignment = Alignment.Center,
+                .padding(horizontal = 10.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Box(
                 Modifier
@@ -199,20 +195,26 @@ fun HomeTopBar(
                             ),
                         ),
                     )
-                    .padding(5.dp),
+                    .padding(6.dp),
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Search,
                     contentDescription = "搜索",
                     tint = contentColor,
-                    modifier = Modifier.size(17.dp),
+                    modifier = Modifier.size(18.dp),
                 )
             }
+            Text(
+                text = "搜索",
+                color = contentColor,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium,
+            )
         }
     }
 }
 
-/** 悬浮式底部 NavigationBar — 更小、圆角拉满、悬空。 */
+/** 悬浮式底部 NavigationBar — 加大加长、圆角拉满、悬空。 */
 @Composable
 fun BottomBar(
     current: NavTab?,
@@ -238,9 +240,9 @@ fun BottomBar(
                 borderAlpha = 0.16f,
                 accent = accent.primary,
             )
-            .padding(horizontal = 6.dp, vertical = 4.dp)
-            .height(48.dp),
-        horizontalArrangement = Arrangement.spacedBy(2.dp),
+            .padding(horizontal = 8.dp, vertical = 6.dp)
+            .height(56.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         items.forEach { (tab, icon) ->
@@ -273,7 +275,7 @@ private fun BottomNavItem(
         modifier = modifier
             .clip(RoundedCornerShape(20.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 4.dp),
+            .padding(horizontal = 14.dp, vertical = 5.dp),
         contentAlignment = Alignment.Center,
     ) {
         Row(
@@ -296,20 +298,20 @@ private fun BottomNavItem(
                             colors = listOf(Color.Transparent, Color.Transparent),
                         ),
                     )
-                    .padding(6.dp),
+                    .padding(7.dp),
             ) {
                 Icon(
                     imageVector = icon,
                     contentDescription = label,
                     tint = tint,
-                    modifier = Modifier.size(18.dp),
+                    modifier = Modifier.size(20.dp),
                 )
             }
             if (selected) {
                 Text(
                     text = label,
                     color = tint,
-                    fontSize = 11.sp,
+                    fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
                 )
             }

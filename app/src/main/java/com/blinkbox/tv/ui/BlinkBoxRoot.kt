@@ -386,7 +386,7 @@ fun BlinkBoxRoot(
                 strength = state.settings.glassStrength,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .padding(start = 20.dp, end = 20.dp)
+                    .padding(start = 16.dp, end = 16.dp)
                     .navigationBarsPadding()
                     .padding(bottom = 14.dp),
                 onSelect = { goTab(it) },

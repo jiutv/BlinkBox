@@ -745,20 +745,20 @@ private fun CategoryChip(
     }
     Box(
         Modifier
-            .clip(RoundedCornerShape(18.dp))
+            .clip(RoundedCornerShape(16.dp))
             .background(bg)
             .border(
                 1.dp,
                 if (highlighted) accent.primary.copy(alpha = 0.35f) else Color.White.copy(alpha = 0.06f),
-                RoundedCornerShape(18.dp),
+                RoundedCornerShape(16.dp),
             )
             .clickable(onClick = onClick)
-            .padding(horizontal = 15.dp, vertical = 8.dp),
+            .padding(horizontal = 12.dp, vertical = 6.dp),
     ) {
         Text(
             text = text,
             color = if (highlighted) accent.primary else BlinkText.copy(alpha = 0.82f),
-            fontSize = 13.sp,
+            fontSize = 12.sp,
             fontWeight = if (highlighted) FontWeight.SemiBold else FontWeight.Medium,
         )
     }
