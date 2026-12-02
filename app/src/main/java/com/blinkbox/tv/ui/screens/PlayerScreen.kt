@@ -477,22 +477,28 @@ fun PlayerScreen(
                         if (idx < episodes.size) {
                             val ep = episodes[idx]
                             val selected = idx == index
+                            val epBg = if (selected) accent.primary.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.05f)
                             Box(
                                 Modifier
                                     .weight(1f)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(
-                                        if (selected) accent.primary.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.05f),
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(epBg)
+                                    .then(
+                                        if (selected) Modifier.border(
+                                            1.2.dp,
+                                            accent.primary.copy(alpha = 0.7f),
+                                            RoundedCornerShape(12.dp),
+                                        ) else Modifier
                                     )
                                     .clickable { index = idx }
-                                    .padding(vertical = 10.dp),
+                                    .padding(vertical = 11.dp),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Text(
                                     text = ep.name,
                                     color = if (selected) accent.primary else BlinkText,
                                     fontSize = 12.sp,
-                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
                                     maxLines = 1,
                                 )
                             }

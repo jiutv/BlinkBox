@@ -1,5 +1,7 @@
 package com.blinkbox.tv.ui.components
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -36,6 +38,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
@@ -165,7 +169,7 @@ fun HomeTopBar(
     }
 }
 
-/** 手机底部 NavigationBar — Material 3 风格，4 tab。 */
+/** 手机底部 NavigationBar — Liquid Glass + 选中项发光 + 动效。 */
 @Composable
 fun BottomBar(
     current: NavTab?,
@@ -186,11 +190,11 @@ fun BottomBar(
             .glass(
                 hazeState = hazeState,
                 strength = strength,
-                shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp),
-                borderAlpha = 0.10f,
+                shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
+                borderAlpha = 0.14f,
             )
             .navigationBarsPadding()
-            .height(54.dp),
+            .height(60.dp),
         horizontalArrangement = Arrangement.SpaceEvenly,
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -216,6 +220,11 @@ private fun BottomNavItem(
 ) {
     val accent = LocalAccent.current
     val tint = if (selected) accent.primary else BlinkMuted
+    val scale by animateFloatAsState(
+        targetValue = if (selected) 1.08f else 1f,
+        animationSpec = tween(durationMillis = 220),
+        label = "navScale",
+    )
     Column(
         modifier = modifier
             .fillMaxHeight()
@@ -225,12 +234,37 @@ private fun BottomNavItem(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = label,
-            tint = tint,
-            modifier = Modifier.size(21.dp),
-        )
+        // 选中项加发光光晕底
+        if (selected) {
+            Box(
+                Modifier
+                    .scale(scale)
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(
+                        Brush.radialGradient(
+                            colors = listOf(
+                                accent.primary.copy(alpha = 0.28f),
+                                accent.primary.copy(alpha = 0.08f),
+                                Color.Transparent,
+                            ),
+                        ),
+                    ),
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = label,
+                    tint = tint,
+                    modifier = Modifier.size(22.dp).padding(horizontal = 10.dp, vertical = 6.dp),
+                )
+            }
+        } else {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = tint,
+                modifier = Modifier.size(21.dp),
+            )
+        }
         Spacer(Modifier.height(2.dp))
         Text(
             text = label,

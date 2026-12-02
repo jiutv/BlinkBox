@@ -81,9 +81,9 @@ fun SearchScreen(
     Column(
         modifier
             .fillMaxSize()
-            .padding(horizontal = 44.dp),
+            .padding(horizontal = 16.dp),
     ) {
-        Text("搜索", color = BlinkText, fontSize = 28.sp)
+        Text("搜索", color = BlinkText, fontSize = 28.sp, fontWeight = FontWeight.ExtraBold)
         Text(
             text = "跨站点聚合搜索，结果按片名归并，可在详情页换源",
             color = BlinkMuted,
@@ -95,13 +95,13 @@ fun SearchScreen(
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
                 Modifier
-                    .width(520.dp)
-                    .height(52.dp)
+                    .weight(1f)
+                    .height(50.dp)
                     .clip(RoundedCornerShape(26.dp))
                     .background(Color.White.copy(alpha = 0.07f))
                     .border(
                         1.dp,
-                        if (false) accent.primary else Color.White.copy(alpha = 0.16f),
+                        if (query.isNotBlank()) accent.primary.copy(alpha = 0.5f) else Color.White.copy(alpha = 0.16f),
                         RoundedCornerShape(26.dp),
                     )
                     .padding(horizontal = 20.dp),
@@ -123,16 +123,11 @@ fun SearchScreen(
                     Text("想看点什么？", color = BlinkMuted, fontSize = 16.sp)
                 }
             }
-            Spacer(Modifier.width(14.dp))
-            GhostButton(text = "搜索") { runSearch(query) }
             Spacer(Modifier.width(10.dp))
-            GhostButton(text = "清空") {
-                query = ""
-                onClear()
-            }
+            GhostButton(text = "搜索") { runSearch(query) }
         }
 
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(12.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             listOf("星际", "量子", "动漫", "综艺", "午夜").forEach { word ->
                 SuggestionChip(word) { runSearch(word) }

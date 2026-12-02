@@ -1,7 +1,14 @@
 package com.blinkbox.tv.ui.screens
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,12 +20,15 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -28,6 +38,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -47,7 +58,7 @@ import com.blinkbox.tv.ui.theme.BlinkText
 import com.blinkbox.tv.ui.theme.LocalAccent
 import dev.chrisbanes.haze.HazeState
 
-private val HERO_HEIGHT = 220.dp
+private val HERO_HEIGHT = 290.dp
 
 @Composable
 fun HomeScreen(
@@ -256,6 +267,7 @@ private fun HeroBanner(
 ) {
     var bannerFailed by remember(item?.poster) { mutableStateOf(false) }
     val heroColor = item?.artSeed?.heroColor() ?: LocalAccent.current.primary
+    val accent = LocalAccent.current
 
     Box(
         Modifier
@@ -279,29 +291,31 @@ private fun HeroBanner(
             }
         }
 
+        // 顶部深色遮罩
         Box(
             Modifier
                 .fillMaxWidth()
-                .height(100.dp)
+                .height(110.dp)
                 .align(Alignment.TopCenter)
                 .background(
                     Brush.verticalGradient(
-                        0f to Color.Black.copy(alpha = 0.65f),
+                        0f to Color.Black.copy(alpha = 0.72f),
                         1f to Color.Transparent,
                     ),
                 ),
         )
 
+        // 底部 heroColor 氛围 + 发光
         Box(
             Modifier
                 .fillMaxWidth()
-                .height(80.dp)
+                .height(160.dp)
                 .align(Alignment.BottomCenter)
                 .background(
                     Brush.verticalGradient(
                         0f to Color.Transparent,
-                        0.5f to heroColor.copy(alpha = 0.12f),
-                        1f to heroColor.copy(alpha = 0.30f),
+                        0.4f to heroColor.copy(alpha = 0.15f),
+                        1f to heroColor.copy(alpha = 0.42f),
                     ),
                 ),
         )
@@ -317,6 +331,112 @@ private fun HeroBanner(
             hazeState = hazeState,
             glassStrength = glassStrength,
             modifier = Modifier.align(Alignment.TopCenter),
+        )
+
+        // ── 底部：标题 + 元信息 + CTA ──
+        Column(
+            Modifier
+                .align(Alignment.BottomStart)
+                .padding(start = 18.dp, end = 18.dp, bottom = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            // 标题
+            Text(
+                text = item?.name?.takeIf { it.isNotBlank() } ?: "欢迎回家",
+                color = Color.White,
+                fontSize = 24.sp,
+                fontWeight = FontWeight.ExtraBold,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.headlineSmall,
+            )
+
+            // 元信息 chips
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                item?.typeName?.takeIf { it.isNotBlank() }?.let { type ->
+                    HeroMetaChip(text = type)
+                }
+                item?.year?.takeIf { it.isNotBlank() }?.let { y ->
+                    HeroMetaChip(text = y)
+                }
+                item?.remarks?.takeIf { it.isNotBlank() }?.let { r ->
+                    HeroMetaChip(text = r)
+                }
+                HeroMetaChip(text = siteName)
+            }
+
+            Spacer(Modifier.height(2.dp))
+
+            // 按钮行
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                // ▶ Play 按钮（accent 填充，发光）
+                androidx.compose.material3.Surface(
+                    color = accent.primary,
+                    shape = RoundedCornerShape(22.dp),
+                    shadowElevation = 0.dp,
+                    tonalElevation = 0.dp,
+                    modifier = Modifier
+                        .clickable(enabled = item != null) { item?.let(onOpenDetail) }
+                        // 发光描边（外层 overlay 效果用 border + 颜色）
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 22.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text("▶", color = Color(0xFF1A0F06), fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                        Text("立即播放", color = Color(0xFF1A0F06), fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+
+                // ⓘ 详情 / 直播 按钮（毛玻璃 ghost）
+                val onAlt = item?.let { { onOpenDetail(it) } } ?: onOpenLive
+                androidx.compose.material3.Surface(
+                    color = Color.White.copy(alpha = 0.14f),
+                    shape = RoundedCornerShape(22.dp),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .clickable(onClick = onAlt)
+                            .padding(horizontal = 18.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text("ⓘ", color = Color.White, fontSize = 14.sp)
+                        Text(
+                            if (item != null) "详情" else "看直播",
+                            color = Color.White,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HeroMetaChip(text: String) {
+    Box(
+        Modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(Color.White.copy(alpha = 0.16f))
+            .border(0.5.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(10.dp))
+            .padding(horizontal = 8.dp, vertical = 3.dp),
+    ) {
+        Text(
+            text = text,
+            color = Color.White.copy(alpha = 0.92f),
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
         )
     }
 }
@@ -400,18 +520,31 @@ fun GhostButton(text: String, modifier: Modifier = Modifier, onClick: () -> Unit
 @Composable
 private fun ContinueCard(entry: HistoryEntry, onClick: () -> Unit) {
     val accent = LocalAccent.current
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.95f else 1f,
+        animationSpec = tween(durationMillis = 140),
+        label = "contScale",
+    )
     Column(
         Modifier
-            .clip(RoundedCornerShape(12.dp))
-            .background(Color.White.copy(alpha = 0.05f))
-            .clickable(onClick = onClick)
-            .padding(6.dp),
+            .scale(scale)
+            .clip(RoundedCornerShape(14.dp))
+            .background(Color.White.copy(alpha = 0.06f))
+            .border(
+                1.dp,
+                if (pressed) accent.primary.copy(alpha = 0.5f) else Color.White.copy(alpha = 0.08f),
+                RoundedCornerShape(14.dp),
+            )
+            .combinedClickable(interactionSource = interaction, onClick = onClick)
+            .padding(8.dp),
     ) {
         Box(
             Modifier
                 .fillMaxWidth()
-                .height(80.dp)
-                .clip(RoundedCornerShape(8.dp)),
+                .height(86.dp)
+                .clip(RoundedCornerShape(10.dp)),
         ) {
             if (!entry.poster.isNullOrBlank()) {
                 var posterFailed by remember(entry.poster) { mutableStateOf(false) }
@@ -429,18 +562,23 @@ private fun ContinueCard(entry: HistoryEntry, onClick: () -> Unit) {
             } else {
                 PosterArt(seed = entry.artSeed, label = entry.name, modifier = Modifier.fillMaxSize())
             }
+            // 进度条（更粗 + 渐变色）
             Box(
                 Modifier
                     .align(Alignment.BottomStart)
                     .fillMaxWidth()
-                    .height(2.dp)
-                    .background(Color.White.copy(alpha = 0.2f)),
+                    .height(3.dp)
+                    .background(Color.White.copy(alpha = 0.22f)),
             ) {
                 Box(
                     Modifier
                         .fillMaxWidth(entry.progress.coerceIn(0f, 1f))
                         .fillMaxSize()
-                        .background(accent.primary),
+                        .background(
+                            Brush.horizontalGradient(
+                                colors = listOf(accent.secondary, accent.primary),
+                            ),
+                        ),
                 )
             }
         }
@@ -449,7 +587,7 @@ private fun ContinueCard(entry: HistoryEntry, onClick: () -> Unit) {
             text = entry.name,
             color = BlinkText,
             fontSize = 12.sp,
-            fontWeight = FontWeight.Medium,
+            fontWeight = FontWeight.SemiBold,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
