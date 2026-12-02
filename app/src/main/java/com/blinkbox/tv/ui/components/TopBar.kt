@@ -59,7 +59,7 @@ enum class NavTab(val label: String) {
     Settings("我的"),
 }
 
-/** 首页顶部栏：左侧片源选择（毛玻璃），右侧搜索（毛玻璃）。 */
+/** 首页顶部栏：站点胶囊 + 搜索胶囊 — 跟底部导航同风格。 */
 @Composable
 fun HomeTopBar(
     siteName: String,
@@ -81,23 +81,47 @@ fun HomeTopBar(
         modifier = modifier
             .fillMaxWidth()
             .statusBarsPadding()
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+            .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        // ── 站点胶囊：🏠 icon + name + 下拉箭头 ──
         Box {
             Row(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(20.dp))
+                    .clip(RoundedCornerShape(24.dp))
                     .glass(
                         hazeState = hazeState,
-                        strength = glassStrength,
-                        shape = RoundedCornerShape(20.dp),
-                        borderAlpha = 0.12f,
+                        strength = (glassStrength + 0.15f).coerceAtMost(1f),
+                        shape = RoundedCornerShape(24.dp),
+                        borderAlpha = 0.16f,
                     )
                     .clickable { menuOpen = true }
-                    .padding(horizontal = 12.dp, vertical = 7.dp),
+                    .padding(horizontal = 14.dp, vertical = 7.dp),
                 verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
+                // icon + radial 光晕底（跟底部导航选中项一样的效果）
+                Box(
+                    Modifier
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(
+                            Brush.radialGradient(
+                                colors = listOf(
+                                    accent.primary.copy(alpha = 0.30f),
+                                    accent.primary.copy(alpha = 0.10f),
+                                    Color.Transparent,
+                                ),
+                            ),
+                        )
+                        .padding(5.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Bolt,
+                        contentDescription = null,
+                        tint = accent.primary,
+                        modifier = Modifier.size(15.dp),
+                    )
+                }
                 Text(
                     text = siteName,
                     color = contentColor,
@@ -105,13 +129,13 @@ fun HomeTopBar(
                     fontWeight = FontWeight.Medium,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.widthIn(max = 150.dp),
+                    modifier = Modifier.widthIn(max = 120.dp),
                 )
                 Icon(
                     imageVector = Icons.Rounded.KeyboardArrowDown,
                     contentDescription = "选择片源",
                     tint = mutedColor,
-                    modifier = Modifier.size(16.dp),
+                    modifier = Modifier.size(14.dp),
                 )
             }
             DropdownMenu(
@@ -144,26 +168,43 @@ fun HomeTopBar(
                 )
             }
         }
+
         Spacer(Modifier.weight(1f))
+
+        // ── 搜索胶囊：🔍 icon ──
         Box(
             modifier = Modifier
-                .size(34.dp)
-                .clip(RoundedCornerShape(50))
+                .clip(RoundedCornerShape(22.dp))
                 .glass(
                     hazeState = hazeState,
-                    strength = glassStrength,
-                    shape = RoundedCornerShape(50),
-                    borderAlpha = 0.12f,
+                    strength = (glassStrength + 0.15f).coerceAtMost(1f),
+                    shape = RoundedCornerShape(22.dp),
+                    borderAlpha = 0.16f,
                 )
-                .clickable(onClick = onSearch),
+                .clickable(onClick = onSearch)
+                .padding(horizontal = 12.dp, vertical = 6.dp),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(
-                imageVector = Icons.Rounded.Search,
-                contentDescription = "搜索",
-                tint = contentColor,
-                modifier = Modifier.size(18.dp),
-            )
+            Box(
+                Modifier
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(
+                        Brush.radialGradient(
+                            colors = listOf(
+                                Color.White.copy(alpha = 0.12f),
+                                Color.Transparent,
+                            ),
+                        ),
+                    )
+                    .padding(5.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Search,
+                    contentDescription = "搜索",
+                    tint = contentColor,
+                    modifier = Modifier.size(17.dp),
+                )
+            }
         }
     }
 }
