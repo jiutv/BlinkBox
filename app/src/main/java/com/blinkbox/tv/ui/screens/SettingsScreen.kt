@@ -13,6 +13,8 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -66,6 +68,7 @@ import com.blinkbox.tv.ui.theme.BlinkMuted
 import com.blinkbox.tv.ui.theme.BlinkText
 import com.blinkbox.tv.ui.theme.LocalAccent
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
     state: UiState,
@@ -300,22 +303,37 @@ fun SettingsScreen(
             icon = Icons.Rounded.Palette,
             iconTint = Color(0xFFA78BFA),
             title = "主题色",
-            subtitle = "影响高亮、按钮与氛围光斑",
+            subtitle = "当前：${AccentPalettes.getOrNull(state.settings.accentIndex)?.name ?: "默认"}",
         ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            androidx.compose.foundation.layout.FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
                 AccentPalettes.forEachIndexed { index, palette ->
-                    Box(
-                        Modifier
-                            .size(34.dp)
-                            .clip(RoundedCornerShape(50))
-                            .background(palette.gradient())
-                            .border(
-                                width = if (index == state.settings.accentIndex) 2.dp else 1.dp,
-                                color = if (index == state.settings.accentIndex) Color.White else Color.White.copy(alpha = 0.2f),
-                                shape = RoundedCornerShape(50),
+                    val sel = index == state.settings.accentIndex
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Box(
+                            Modifier
+                                .size(38.dp)
+                                .clip(RoundedCornerShape(50))
+                                .background(palette.gradient())
+                                .border(
+                                    width = if (sel) 2.5.dp else 1.dp,
+                                    color = if (sel) Color.White else Color.White.copy(alpha = 0.2f),
+                                    shape = RoundedCornerShape(50),
+                                )
+                                .clickable { onAccent(index) },
+                        )
+                        if (sel) {
+                            Text(
+                                text = palette.name,
+                                color = palette.primary,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(top = 3.dp),
                             )
-                            .clickable { onAccent(index) },
-                    )
+                        }
+                    }
                 }
             }
         }
