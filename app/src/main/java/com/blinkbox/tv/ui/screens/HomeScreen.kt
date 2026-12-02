@@ -414,9 +414,8 @@ private fun HeroBanner(
         }
     }
 
-    // 当前页 item + 主色
+    // 当前页 item
     val currentItem = items.getOrNull(currentPage)
-    val heroColor = currentItem?.artSeed?.heroColor() ?: LocalAccent.current.primary
 
     val heroH = heroHeight(LocalConfiguration.current.screenHeightDp)
 
@@ -456,31 +455,18 @@ private fun HeroBanner(
             }
         }
 
-        // ── AVBox 式渐隐：海报下半段逐步融进页面底色，消除生硬切边 ──
+        // ── AVBox 式渐隐：海报下半段逐步融进页面底色，底边与页面完全同色 ──
         Box(
             Modifier
                 .fillMaxSize()
                 .background(
                     Brush.verticalGradient(
-                        0.42f to Color.Transparent,
-                        0.58f to Color.Black.copy(alpha = 0.16f),
-                        0.72f to Color.Black.copy(alpha = 0.46f),
-                        0.88f to BlinkInk.copy(alpha = 0.9f),
+                        0.34f to Color.Transparent,
+                        0.50f to Color.Black.copy(alpha = 0.18f),
+                        0.68f to Color.Black.copy(alpha = 0.50f),
+                        0.84f to BlinkInk.copy(alpha = 0.86f),
+                        0.95f to BlinkInk,
                         1f to BlinkInk,
-                    ),
-                ),
-        )
-        // 海报主色轻微晕染，过渡区不完全是死黑
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(heroH * 0.5f)
-                .align(Alignment.BottomCenter)
-                .background(
-                    Brush.verticalGradient(
-                        0f to Color.Transparent,
-                        0.6f to heroColor.copy(alpha = 0.10f),
-                        1f to heroColor.copy(alpha = 0.16f),
                     ),
                 ),
         )
