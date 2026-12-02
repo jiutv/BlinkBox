@@ -39,6 +39,7 @@ class AppRepository(context: Context) {
         val favorites = stringPreferencesKey("favorites")
         val history = stringPreferencesKey("history")
         val liveFavorites = stringPreferencesKey("live_favorites")
+        val searchHistory = stringPreferencesKey("search_history")
     }
 
     val settings: Flow<AppSettings> = store.data.map { prefs ->
@@ -67,6 +68,30 @@ class AppRepository(context: Context) {
 
     val liveFavorites: Flow<Set<String>> = store.data.map { prefs ->
         (decode(prefs[Keys.liveFavorites], ListSerializer(String.serializer())) ?: emptyList()).toSet()
+    }
+
+    val searchHistory: Flow<List<String>> = store.data.map { prefs ->
+        decode(prefs[Keys.searchHistory], ListSerializer(String.serializer())) ?: emptyList()
+    }
+
+    suspend fun addSearchHistory(keyword: String) {
+        val word = keyword.trim()
+        if (word.isBlank()) return
+        val next = (listOf(word) + searchHistory.first().filterNot { it == word }).take(20)
+        store.edit { prefs ->
+            prefs[Keys.searchHistory] = json.encodeToString(ListSerializer(String.serializer()), next)
+        }
+    }
+
+    suspend fun removeSearchHistory(keyword: String) {
+        val next = searchHistory.first().filterNot { it == keyword }
+        store.edit { prefs ->
+            prefs[Keys.searchHistory] = json.encodeToString(ListSerializer(String.serializer()), next)
+        }
+    }
+
+    suspend fun clearSearchHistory() {
+        store.edit { prefs -> prefs.remove(Keys.searchHistory) }
     }
 
     suspend fun currentSettings(): AppSettings = settings.first()

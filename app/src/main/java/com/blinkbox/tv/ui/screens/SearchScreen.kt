@@ -2,9 +2,10 @@ package com.blinkbox.tv.ui.screens
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -21,15 +22,23 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.items as gridItems
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -48,24 +57,29 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.blinkbox.tv.model.AggregatedHit
 import com.blinkbox.tv.model.MediaItem
 import com.blinkbox.tv.model.SourcePhase
-import com.blinkbox.tv.model.SourceState
 import com.blinkbox.tv.ui.SearchUiState
+import com.blinkbox.tv.ui.SearchViewMode
 import com.blinkbox.tv.ui.components.MediaCard
 import com.blinkbox.tv.ui.theme.BlinkMuted
 import com.blinkbox.tv.ui.theme.BlinkText
 import com.blinkbox.tv.ui.theme.LocalAccent
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 fun SearchScreen(
     state: SearchUiState,
     onSearch: (String) -> Unit,
-    onClear: () -> Unit,
+    onQueryChange: (String) -> Unit,
+    onSelectSource: (String?) -> Unit,
+    onViewMode: (SearchViewMode) -> Unit,
+    onRemoveHistory: (String) -> Unit,
+    onClearHistory: () -> Unit,
     onOpenDetail: (MediaItem) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -73,8 +87,8 @@ fun SearchScreen(
     var query by remember { mutableStateOf("") }
     val fieldFocus = remember { FocusRequester() }
 
-    fun runSearch(keyword: String) {
-        val target = keyword.trim()
+    fun submit(text: String) {
+        val target = text.trim()
         if (target.isBlank()) return
         query = target
         onSearch(target)
@@ -91,12 +105,12 @@ fun SearchScreen(
     ) {
         Text("搜索", color = BlinkText, fontSize = 28.sp, fontWeight = FontWeight.ExtraBold)
         Text(
-            text = "跨站点聚合搜索，结果按片名归并，可在详情页换源",
+            text = "跨站点聚合搜索，可在播放页换源",
             color = BlinkMuted,
             fontSize = 12.sp,
             modifier = Modifier.padding(top = 4.dp),
         )
-        Spacer(Modifier.height(18.dp))
+        Spacer(Modifier.height(14.dp))
 
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
@@ -107,53 +121,334 @@ fun SearchScreen(
                     .background(Color.White.copy(alpha = 0.07f))
                     .border(
                         1.dp,
-                        if (query.isNotBlank()) accent.primary.copy(alpha = 0.5f) else Color.White.copy(alpha = 0.16f),
+                        if (query.isNotBlank()) {
+                            accent.primary.copy(alpha = 0.5f)
+                        } else {
+                            Color.White.copy(alpha = 0.16f)
+                        },
                         RoundedCornerShape(26.dp),
                     )
-                    .padding(horizontal = 20.dp),
+                    .padding(horizontal = 16.dp),
                 contentAlignment = Alignment.CenterStart,
             ) {
-                BasicTextField(
-                    value = query,
-                    onValueChange = { query = it },
-                    singleLine = true,
-                    textStyle = TextStyle(color = BlinkText, fontSize = 16.sp),
-                    cursorBrush = SolidColor(accent.primary),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = { runSearch(query) }),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .focusRequester(fieldFocus),
-                )
-                if (query.isBlank()) {
-                    Text("想看点什么？", color = BlinkMuted, fontSize = 16.sp)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Rounded.Search,
+                        contentDescription = null,
+                        tint = BlinkMuted,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Box(Modifier.weight(1f)) {
+                        BasicTextField(
+                            value = query,
+                            onValueChange = {
+                                query = it
+                                onQueryChange(it)
+                            },
+                            singleLine = true,
+                            textStyle = TextStyle(color = BlinkText, fontSize = 16.sp),
+                            cursorBrush = SolidColor(accent.primary),
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                            keyboardActions = KeyboardActions(onSearch = { submit(query) }),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .focusRequester(fieldFocus),
+                        )
+                        if (query.isBlank()) {
+                            Text("想看点什么？", color = BlinkMuted, fontSize = 16.sp)
+                        }
+                    }
+                    if (query.isNotBlank()) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = "清空",
+                            tint = BlinkMuted,
+                            modifier = Modifier
+                                .size(18.dp)
+                                .clip(RoundedCornerShape(9.dp))
+                                .combinedClickable(
+                                    indication = null,
+                                    interactionSource = remember { MutableInteractionSource() },
+                                ) {
+                                    query = ""
+                                    onQueryChange("")
+                                },
+                        )
+                    }
                 }
             }
             Spacer(Modifier.width(10.dp))
-            GhostButton(text = "搜索") { runSearch(query) }
+            GhostButton(text = "搜索") { submit(query) }
         }
 
-        Spacer(Modifier.height(12.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            listOf("星际", "量子", "动漫", "综艺", "午夜").forEach { word ->
-                SuggestionChip(word) { runSearch(word) }
+        Spacer(Modifier.height(16.dp))
+        Box(Modifier.fillMaxWidth().weight(1f)) {
+            when {
+                query.trim().isEmpty() -> IdlePanel(
+                    history = state.history,
+                    hot = state.hot,
+                    onSearch = { submit(it) },
+                    onRemoveHistory = onRemoveHistory,
+                    onClearHistory = onClearHistory,
+                )
+
+                query.trim() != state.keyword -> SuggestionPanel(
+                    query = query.trim(),
+                    suggestions = state.suggestions,
+                    onSearch = { submit(it) },
+                )
+
+                else -> ResultsPanel(
+                    state = state,
+                    onSelectSource = onSelectSource,
+                    onViewMode = onViewMode,
+                    onRetry = { submit(state.keyword) },
+                    onOpenDetail = onOpenDetail,
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
+@Composable
+private fun IdlePanel(
+    history: List<String>,
+    hot: List<String>,
+    onSearch: (String) -> Unit,
+    onRemoveHistory: (String) -> Unit,
+    onClearHistory: () -> Unit,
+) {
+    val accent = LocalAccent.current
+    Column(
+        Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState()),
+    ) {
+        if (history.isNotEmpty()) {
+            SectionCard {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "搜索历史",
+                        color = BlinkText,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Spacer(Modifier.weight(1f))
+                    Text(
+                        text = "清空",
+                        color = BlinkMuted,
+                        fontSize = 12.sp,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .combinedClickable(
+                                indication = null,
+                                interactionSource = remember { MutableInteractionSource() },
+                                onClick = onClearHistory,
+                            )
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                    )
+                }
+                FlowRow(
+                    modifier = Modifier.padding(top = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    history.forEach { word ->
+                        WordChip(
+                            text = word,
+                            onClick = { onSearch(word) },
+                            onLongClick = { onRemoveHistory(word) },
+                        )
+                    }
+                }
             }
         }
 
-        if (state.sources.isNotEmpty()) {
-            Spacer(Modifier.height(14.dp))
+        if (hot.isNotEmpty()) {
+            SectionCard(Modifier.padding(top = 12.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = "热门搜索",
+                        color = BlinkText,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text("豆瓣实时热门", color = BlinkMuted, fontSize = 11.sp)
+                }
+                Column(Modifier.padding(top = 6.dp)) {
+                    hot.take(12).chunked(2).forEachIndexed { rowIndex, pair ->
+                        Row(Modifier.fillMaxWidth()) {
+                            pair.forEachIndexed { colIndex, title ->
+                                val rank = rowIndex * 2 + colIndex + 1
+                                Row(
+                                    Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .combinedClickable(
+                                            indication = null,
+                                            interactionSource = remember { MutableInteractionSource() },
+                                            onClick = { onSearch(title) },
+                                        )
+                                        .padding(vertical = 9.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = rank.toString(),
+                                        color = if (rank <= 3) accent.primary else BlinkMuted,
+                                        fontSize = 13.sp,
+                                        fontWeight = if (rank <= 3) FontWeight.Bold else FontWeight.Normal,
+                                        modifier = Modifier.width(22.dp),
+                                    )
+                                    Text(
+                                        text = title,
+                                        color = BlinkText,
+                                        fontSize = 13.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                }
+                            }
+                            if (pair.size == 1) Spacer(Modifier.weight(1f))
+                        }
+                    }
+                }
+            }
+        }
+
+        if (history.isEmpty() && hot.isEmpty()) {
+            Text(
+                text = "输入片名开始搜索",
+                color = BlinkMuted,
+                fontSize = 13.sp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 60.dp),
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            )
+        }
+        Spacer(Modifier.height(80.dp))
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SuggestionPanel(
+    query: String,
+    suggestions: List<String>,
+    onSearch: (String) -> Unit,
+) {
+    Column(Modifier.fillMaxSize()) {
+        Text(
+            text = "搜索联想",
+            color = BlinkMuted,
+            fontSize = 12.sp,
+            modifier = Modifier.padding(bottom = 10.dp),
+        )
+        if (suggestions.isEmpty()) {
+            Text(
+                text = "按搜索键搜索“$query”",
+                color = BlinkMuted,
+                fontSize = 13.sp,
+                modifier = Modifier.padding(top = 20.dp),
+            )
+        } else {
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                state.sources.forEach { source -> SourceChip(source) }
+                suggestions.forEach { word ->
+                    WordChip(text = word, onClick = { onSearch(word) })
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ResultsPanel(
+    state: SearchUiState,
+    onSelectSource: (String?) -> Unit,
+    onViewMode: (SearchViewMode) -> Unit,
+    onRetry: () -> Unit,
+    onOpenDetail: (MediaItem) -> Unit,
+) {
+    val accent = LocalAccent.current
+    val selected = state.selectedSource
+    val doneSources = state.sources.filter { it.phase == SourcePhase.Done && it.count > 0 }
+    val visibleHits = if (selected == null) {
+        state.hits
+    } else {
+        state.hits.filter { hit -> hit.hits.any { it.siteKey == selected } }
+    }
+
+    Column(Modifier.fillMaxSize()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = "“${state.keyword}”",
+                    color = BlinkText,
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = buildString {
+                        append("${state.hits.size} 部 · ${doneSources.size} 个源")
+                        when {
+                            state.running -> append(
+                                " · 扫描中 ${state.finishedSites}/${state.totalSites}",
+                            )
+                            state.sources.isNotEmpty() -> append(" · 已扫描 ${state.totalSites} 个源")
+                        }
+                    },
+                    color = if (state.running) accent.primary else BlinkMuted,
+                    fontSize = 11.sp,
+                    modifier = Modifier.padding(top = 2.dp),
+                )
+            }
+            ViewModeToggle(selected = state.viewMode, onSelect = onViewMode)
+        }
+
+        if (doneSources.size > 1 || selected != null) {
+            Spacer(Modifier.height(10.dp))
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                contentPadding = PaddingValues(vertical = 2.dp),
+            ) {
+                item(key = "all") {
+                    SourceFilterChip(
+                        text = "全部",
+                        count = state.hits.size,
+                        selected = selected == null,
+                        onClick = { onSelectSource(null) },
+                    )
+                }
+                items(doneSources, key = { it.siteKey }) { source ->
+                    SourceFilterChip(
+                        text = source.siteName,
+                        count = source.count,
+                        selected = selected == source.siteKey,
+                        onClick = {
+                            onSelectSource(if (selected == source.siteKey) null else source.siteKey)
+                        },
+                    )
+                }
             }
         }
 
-        Spacer(Modifier.height(18.dp))
+        Spacer(Modifier.height(12.dp))
+
         Box(Modifier.fillMaxSize()) {
             when {
-                state.running && state.hits.isEmpty() -> {
+                state.hits.isEmpty() && state.running -> {
                     CircularProgressIndicator(
                         color = accent.primary,
                         strokeWidth = 3.dp,
@@ -168,17 +463,8 @@ fun SearchScreen(
                     ) {
                         Text(state.error.orEmpty(), color = BlinkMuted, fontSize = 13.sp)
                         Spacer(Modifier.height(12.dp))
-                        GhostButton(text = "重试") { runSearch(state.keyword) }
+                        GhostButton(text = "重试", onClick = onRetry)
                     }
-                }
-
-                state.hits.isEmpty() && !state.finished && state.sources.isEmpty() -> {
-                    Text(
-                        text = "搜索结果会显示在这里",
-                        color = BlinkMuted,
-                        fontSize = 13.sp,
-                        modifier = Modifier.align(Alignment.Center),
-                    )
                 }
 
                 state.hits.isEmpty() && state.finished -> {
@@ -190,38 +476,31 @@ fun SearchScreen(
                     )
                 }
 
+                state.viewMode == SearchViewMode.BySource -> {
+                    SourceSections(
+                        state = state,
+                        selectedSource = selected,
+                        onOpenDetail = onOpenDetail,
+                    )
+                }
+
                 else -> {
                     LazyVerticalGrid(
                         columns = GridCells.Adaptive(150.dp),
                         modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(bottom = 60.dp, top = 4.dp),
+                        contentPadding = PaddingValues(bottom = 70.dp, top = 2.dp),
                         horizontalArrangement = Arrangement.spacedBy(18.dp),
                         verticalArrangement = Arrangement.spacedBy(20.dp),
                     ) {
-                        item(span = { GridItemSpan(maxLineSpan) }) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                            ) {
-                                Text(
-                                    text = "“${state.keyword}” 聚合 ${state.hits.size} 部",
-                                    color = BlinkMuted,
-                                    fontSize = 12.sp,
-                                )
-                                Text(
-                                    text = if (state.running) {
-                                        "扫描中 ${state.finishedSites}/${state.totalSites}"
-                                    } else {
-                                        "已扫描 ${state.totalSites} 个源"
-                                    },
-                                    color = if (state.running) accent.primary else BlinkMuted,
-                                    fontSize = 12.sp,
-                                )
-                            }
-                        }
-                        items(state.hits, key = { it.key }) { hit ->
-                            AggregateCard(hit = hit, onClick = { onOpenDetail(hit.best) })
+                        gridItems(visibleHits, key = { it.key }) { hit ->
+                            val item = selected
+                                ?.let { key -> hit.hits.firstOrNull { it.siteKey == key }?.item }
+                                ?: hit.best
+                            AggregateCard(
+                                hit = hit,
+                                preferredSource = selected,
+                                onClick = { onOpenDetail(item) },
+                            )
                         }
                     }
                 }
@@ -231,70 +510,224 @@ fun SearchScreen(
 }
 
 @Composable
-private fun AggregateCard(hit: AggregatedHit, onClick: () -> Unit) {
+private fun SourceSections(
+    state: SearchUiState,
+    selectedSource: String?,
+    onOpenDetail: (MediaItem) -> Unit,
+) {
+    val groups = state.sources
+        .filter { it.phase == SourcePhase.Done && it.count > 0 }
+        .filter { selectedSource == null || it.siteKey == selectedSource }
+        .map { source ->
+            SourceGroup(
+                key = source.siteKey,
+                name = source.siteName,
+                items = state.hits.mapNotNull { hit ->
+                    hit.hits.firstOrNull { it.siteKey == source.siteKey }?.item
+                },
+            )
+        }
+        .filter { it.items.isNotEmpty() }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(bottom = 70.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp),
+    ) {
+        items(groups, key = { it.key }) { group ->
+            Column {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 2.dp, bottom = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = group.name,
+                        color = BlinkText,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text("${group.items.size} 部", color = BlinkMuted, fontSize = 11.sp)
+                }
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    items(group.items, key = { it.siteKey + it.id }) { item ->
+                        MediaCard(
+                            item = item,
+                            modifier = Modifier.width(112.dp),
+                            onClick = { onOpenDetail(item) },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+private data class SourceGroup(
+    val key: String,
+    val name: String,
+    val items: List<MediaItem>,
+)
+
+@Composable
+private fun AggregateCard(
+    hit: AggregatedHit,
+    preferredSource: String?,
+    onClick: () -> Unit,
+) {
+    val item = preferredSource
+        ?.let { key -> hit.hits.firstOrNull { it.siteKey == key }?.item }
+        ?: hit.best
+    val label = preferredSource
+        ?.let { key -> hit.hits.firstOrNull { it.siteKey == key }?.siteName }
+        ?: "${hit.sourceCount} 个源 · ${hit.siteNames}"
     Column(Modifier.width(140.dp)) {
-        MediaCard(item = hit.best, onClick = onClick)
+        MediaCard(item = item, onClick = onClick)
         Text(
-            text = "${hit.sourceCount} 个源 · ${hit.siteNames}",
+            text = label,
             color = BlinkMuted,
             fontSize = 10.sp,
             maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(start = 4.dp, top = 2.dp),
         )
     }
 }
 
 @Composable
-private fun SourceChip(source: SourceState) {
-    val accent = LocalAccent.current
-    val color = when (source.phase) {
-        SourcePhase.Done -> accent.primary
-        SourcePhase.Running -> accent.secondary
-        SourcePhase.Failed -> Color(0xFFFF7A7A)
-        SourcePhase.Pending -> BlinkMuted
-    }
-    val label = when (source.phase) {
-        SourcePhase.Done -> "${source.siteName} ${source.count}"
-        SourcePhase.Running -> "${source.siteName} 搜索中"
-        SourcePhase.Failed -> "${source.siteName} 失败"
-        SourcePhase.Pending -> "${source.siteName} 等待"
-    }
+private fun ViewModeToggle(
+    selected: SearchViewMode,
+    onSelect: (SearchViewMode) -> Unit,
+) {
     Row(
-        modifier = Modifier
-            .clip(RoundedCornerShape(14.dp))
-            .background(Color.White.copy(alpha = 0.05f))
-            .border(1.dp, color.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
-            .padding(horizontal = 10.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
+        Modifier
+            .clip(RoundedCornerShape(18.dp))
+            .background(Color.White.copy(alpha = 0.06f))
+            .padding(3.dp),
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
     ) {
-        if (source.phase == SourcePhase.Running) {
-            CircularProgressIndicator(
-                color = color,
-                strokeWidth = 1.5.dp,
-                modifier = Modifier.size(10.dp),
-            )
-            Spacer(Modifier.width(6.dp))
+        ToggleItem("聚合", selected == SearchViewMode.Aggregated) {
+            onSelect(SearchViewMode.Aggregated)
         }
-        Text(text = label, color = color, fontSize = 11.sp)
+        ToggleItem("分源", selected == SearchViewMode.BySource) {
+            onSelect(SearchViewMode.BySource)
+        }
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun SuggestionChip(text: String, onClick: () -> Unit) {
+private fun ToggleItem(text: String, selected: Boolean, onClick: () -> Unit) {
+    val accent = LocalAccent.current
+    Box(
+        Modifier
+            .clip(RoundedCornerShape(15.dp))
+            .background(if (selected) accent.primary.copy(alpha = 0.18f) else Color.Transparent)
+            .combinedClickable(
+                indication = null,
+                interactionSource = remember { MutableInteractionSource() },
+                onClick = onClick,
+            )
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+    ) {
+        Text(
+            text = text,
+            color = if (selected) accent.primary else BlinkMuted,
+            fontSize = 12.sp,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+        )
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun SourceFilterChip(
+    text: String,
+    count: Int,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    val accent = LocalAccent.current
+    Row(
+        Modifier
+            .clip(RoundedCornerShape(15.dp))
+            .background(if (selected) accent.primary.copy(alpha = 0.12f) else Color.White.copy(alpha = 0.05f))
+            .border(
+                1.dp,
+                if (selected) accent.primary.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.10f),
+                RoundedCornerShape(15.dp),
+            )
+            .combinedClickable(
+                indication = null,
+                interactionSource = remember { MutableInteractionSource() },
+                onClick = onClick,
+            )
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = text,
+            color = if (selected) accent.primary else BlinkText.copy(alpha = 0.8f),
+            fontSize = 12.sp,
+        )
+        Spacer(Modifier.width(5.dp))
+        Text(
+            text = count.toString(),
+            color = if (selected) accent.primary.copy(alpha = 0.8f) else BlinkMuted,
+            fontSize = 10.sp,
+        )
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun WordChip(
+    text: String,
+    onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null,
+) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(
         targetValue = if (pressed) 0.94f else 1f,
-        animationSpec = tween(140), label = "sug",
+        animationSpec = tween(140),
+        label = "wordChip",
     )
     Box(
         Modifier
             .scale(scale)
             .clip(RoundedCornerShape(18.dp))
             .background(if (pressed) Color.White.copy(alpha = 0.15f) else Color.White.copy(alpha = 0.05f))
-            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
+            .combinedClickable(
+                interactionSource = interaction,
+                indication = null,
+                onClick = onClick,
+                onLongClick = onLongClick,
+            )
             .padding(horizontal = 14.dp, vertical = 7.dp),
     ) {
-        Text(text = text, color = BlinkText.copy(alpha = if (pressed) 1f else 0.72f), fontSize = 12.sp)
+        Text(
+            text = text,
+            color = BlinkText.copy(alpha = if (pressed) 1f else 0.78f),
+            fontSize = 12.sp,
+        )
     }
+}
+
+@Composable
+private fun SectionCard(
+    modifier: Modifier = Modifier,
+    content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
+) {
+    Column(
+        modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(22.dp))
+            .background(Color.White.copy(alpha = 0.04f))
+            .border(1.dp, Color.White.copy(alpha = 0.07f), RoundedCornerShape(22.dp))
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        content = content,
+    )
 }

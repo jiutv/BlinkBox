@@ -101,7 +101,9 @@ fun BlinkBoxRoot(
             spiderRepository,
         ),
     )
-    val searchVm: SearchViewModel = viewModel(factory = SearchViewModel.Factory(searchRepository))
+    val searchVm: SearchViewModel = viewModel(
+        factory = SearchViewModel.Factory(searchRepository, repository),
+    )
     val state by vm.ui.collectAsState()
     val searchState by searchVm.ui.collectAsState()
     val diagnostics by vm.diagnostics.collectAsState()
@@ -284,7 +286,11 @@ fun BlinkBoxRoot(
                     Screen.Search -> SearchScreen(
                         state = searchState,
                         onSearch = { keyword -> searchVm.search(keyword, state.sites) },
-                        onClear = { searchVm.clear() },
+                        onQueryChange = { searchVm.suggest(it) },
+                        onSelectSource = { searchVm.selectSource(it) },
+                        onViewMode = { searchVm.setViewMode(it) },
+                        onRemoveHistory = { searchVm.removeHistory(it) },
+                        onClearHistory = { searchVm.clearHistory() },
                         onOpenDetail = { item -> openPlayerFromItem(item) },
                         modifier = contentModifier,
                     )

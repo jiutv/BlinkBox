@@ -14,6 +14,16 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import java.net.URLEncoder
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
 
 /**
  * 多源聚合搜索。
@@ -29,6 +39,10 @@ class SearchRepository(
     private val health: SiteHealthStore,
     private val spider: SpiderRepository,
 ) {
+
+    private val json = Json { ignoreUnknownKeys = true; isLenient = true }
+    @Volatile private var hotCache: List<String> = emptyList()
+    @Volatile private var hotCacheDay: String = ""
 
     fun search(sites: List<SiteConfig>, keyword: String): Flow<SearchEvent> = channelFlow {
         val target = keyword.trim()
@@ -141,6 +155,54 @@ class SearchRepository(
             .distinctBy { it.siteKey + it.id }
     }
 
+    /** 豆瓣热门搜索，按天缓存；失败时返回上次结果。 */
+    suspend fun hotTitles(): List<String> {
+        val today = SimpleDateFormat("yyyy-MM-dd", Locale.CHINA).format(Date())
+        if (hotCacheDay == today && hotCache.isNotEmpty()) return hotCache
+        val year = Calendar.getInstance().get(Calendar.YEAR)
+        val text = withTimeoutOrNull(HOT_TIMEOUT_MS) {
+            api.fetchText(
+                "$DOUBAN_HOT_URL$year,$year",
+                mapOf("Referer" to DOUBAN_REFERER, "User-Agent" to BROWSER_UA),
+            ).getOrNull()
+        } ?: return hotCache
+        val titles = runCatching {
+            json.parseToJsonElement(text).jsonObject["data"]?.jsonArray.orEmpty()
+                .mapNotNull { element ->
+                    val value = (element as? JsonObject)?.get("title")?.jsonPrimitive?.content
+                    value?.takeIf { it.isNotBlank() && !it.equals("null", ignoreCase = true) }
+                }
+                .take(HOT_LIMIT)
+        }.getOrDefault(emptyList())
+        if (titles.isNotEmpty()) {
+            hotCache = titles
+            hotCacheDay = today
+        }
+        return titles
+    }
+
+    /** 输入联想：爱奇艺搜索建议，短超时，失败静默返回空。 */
+    suspend fun suggestions(keyword: String): List<String> {
+        val query = keyword.trim()
+        if (query.isEmpty()) return emptyList()
+        val text = withTimeoutOrNull(SUGGEST_TIMEOUT_MS) {
+            api.fetchText(SUGGEST_URL + URLEncoder.encode(query, "UTF-8").replace("+", "%20"))
+                .getOrNull()
+        } ?: return emptyList()
+        return runCatching {
+            json.parseToJsonElement(text).jsonObject["data"]?.jsonArray.orEmpty()
+                .mapNotNull { element ->
+                    val obj = element as? JsonObject ?: return@mapNotNull null
+                    val name = obj["name"]?.jsonPrimitive?.content?.trim().orEmpty()
+                    val title = obj["title"]?.jsonPrimitive?.content?.trim().orEmpty()
+                    name.ifEmpty { title }
+                        .takeIf { it.isNotBlank() && !it.equals("null", ignoreCase = true) }
+                }
+                .distinct()
+                .take(SUGGEST_LIMIT)
+        }.getOrDefault(emptyList())
+    }
+
     private class AggregateBuilder(
         private val key: String,
         private val name: String,
@@ -169,6 +231,17 @@ class SearchRepository(
         const val CONCURRENCY = 4
         const val SITE_TIMEOUT_MS = 8_000L
         const val CANDIDATE_TIMEOUT_MS = 9_000L
+        const val HOT_TIMEOUT_MS = 5_000L
+        const val SUGGEST_TIMEOUT_MS = 2_000L
+        const val HOT_LIMIT = 20
+        const val SUGGEST_LIMIT = 10
+        const val DOUBAN_HOT_URL =
+            "https://movie.douban.com/j/new_search_subjects?sort=U&range=0,10&tags=&playable=1&start=0&year_range="
+        const val DOUBAN_REFERER = "https://movie.douban.com/"
+        const val SUGGEST_URL = "https://suggest.video.iqiyi.com/?if=mobile&key="
+        const val BROWSER_UA =
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
+                "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
         val PUNCTUATION = Regex("[\\s\\p{Punct}·，。！？：；、“”‘’（）【】《》]+")
 
         fun aggregateKey(name: String, year: String?): String =
