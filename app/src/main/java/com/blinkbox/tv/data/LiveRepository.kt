@@ -2,18 +2,28 @@ package com.blinkbox.tv.data
 
 import com.blinkbox.tv.model.EpgProgram
 import com.blinkbox.tv.model.LiveBundle
+import com.blinkbox.tv.model.LiveChannel
 import com.blinkbox.tv.model.LiveGroup
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * 直播源加载：配置里的内联频道直接使用，外部 M3U / TXT 地址按需拉取，
- * 同时合并 XMLTV 节目单。
+ * 节目单单独在后台加载，支持 XMLTV 和 {name}/{date} 模板接口。
  */
 class LiveRepository(
     private val api: TvBoxApi,
     private val spider: SpiderRepository,
 ) {
+
+    private val epgCache = ConcurrentHashMap<String, List<EpgProgram>>()
 
     suspend fun load(groups: List<LiveGroup>): Result<LiveBundle> {
         if (groups.isEmpty()) return Result.success(LiveBundle())
@@ -70,29 +80,98 @@ class LiveRepository(
             return Result.failure(lastError ?: IllegalStateException("直播源为空"))
         }
 
-        val programs = loadEpg(loaded)
-        return Result.success(LiveBundle(groups = loaded, programs = programs))
+        // 节目单在网络请求之外单独加载，先让频道列表尽快显示
+        return Result.success(LiveBundle(groups = loaded))
     }
 
-    private suspend fun loadEpg(groups: List<LiveGroup>): Map<String, List<EpgProgram>> {
-        val urls = groups.mapNotNull { it.epg?.takeIf { url -> url.isNotBlank() } }
+    suspend fun loadEpg(groups: List<LiveGroup>): Map<String, List<EpgProgram>> {
+        val date = EpgParser.today()
+        val merged = mutableMapOf<String, List<EpgProgram>>()
+
+        // 1) {name} 模板（112114 等）：按频道并发拉取 JSON 节目单
+        val template = groups.firstNotNullOfOrNull { group ->
+            group.epg?.takeIf { it.contains("{name}") }
+        }
+        if (template != null) {
+            val channels = groups
+                .filter { it.epg?.contains("{name}") == true }
+                .flatMap { it.channels }
+                .distinctBy { it.name }
+                .take(MAX_TEMPLATE_CHANNELS)
+            val gate = Semaphore(4)
+            val results = coroutineScope {
+                channels.map { channel ->
+                    async(Dispatchers.IO) { gate.withPermit { fetchChannelEpg(template, channel, date) } }
+                }.awaitAll()
+            }
+            results.forEach { (channel, list) -> merge(merged, channel, list) }
+        }
+
+        // 2) 整包 XMLTV：{date} 仅替换日期后整包拉取
+        groups.asSequence()
+            .mapNotNull { it.epg }
+            .filterNot { it.contains("{name}") }
+            .map { it.replace("{date}", date) }
+            .filter { it.isNotBlank() }
             .distinct()
             .take(2)
-        if (urls.isEmpty()) return emptyMap()
-        val merged = mutableMapOf<String, List<EpgProgram>>()
-        for (url in urls) {
-            val text = api.fetchText(url).getOrNull() ?: continue
-            val parsed = withContext(Dispatchers.IO) {
-                runCatching { EpgParser.parse(text) }.getOrDefault(emptyMap())
+            .forEach { url ->
+                val text = withTimeoutOrNull(WHOLE_EPG_TIMEOUT_MS) {
+                    api.fetchText(url).getOrNull()
+                } ?: return@forEach
+                val parsed = withContext(Dispatchers.IO) {
+                    runCatching { EpgParser.parse(text) }.getOrDefault(emptyMap())
+                }
+                parsed.forEach { (channel, list) -> merge(merged, channel, list) }
             }
-            parsed.forEach { (channel, list) ->
-                val existing = merged[channel].orEmpty()
-                merged[channel] = (existing + list)
-                    .distinctBy { it.startMs to it.title }
-                    .sortedBy { it.startMs }
-                    .take(300)
-            }
-        }
+
         return merged
+    }
+
+    private suspend fun fetchChannelEpg(
+        template: String,
+        channel: LiveChannel,
+        date: String,
+    ): Pair<String, List<EpgProgram>> {
+        val key = channelKey(channel)
+        val cacheKey = "$key|$date"
+        epgCache[cacheKey]?.let { return key to it }
+        val url = template.replace("{name}", channel.name).replace("{date}", date)
+        val text = withTimeoutOrNull(EPG_TIMEOUT_MS) {
+            api.fetchText(url).getOrNull()
+        } ?: return key to emptyList()
+        val parsed = runCatching {
+            EpgParser.parseJson(text, key, date)[key].orEmpty()
+        }.getOrDefault(emptyList())
+        if (parsed.isNotEmpty()) {
+            if (epgCache.size > MAX_EPG_CACHE) epgCache.clear()
+            epgCache[cacheKey] = parsed
+        }
+        return key to parsed
+    }
+
+    private fun merge(
+        target: MutableMap<String, List<EpgProgram>>,
+        channel: String,
+        list: List<EpgProgram>,
+    ) {
+        if (list.isEmpty()) return
+        val existing = target[channel].orEmpty()
+        target[channel] = (existing + list)
+            .distinctBy { it.startMs to it.title }
+            .sortedBy { it.startMs }
+            .take(300)
+    }
+
+    private fun channelKey(channel: LiveChannel): String =
+        channel.tvgId?.takeIf { it.isNotBlank() }
+            ?: channel.tvgName?.takeIf { it.isNotBlank() }
+            ?: channel.name
+
+    private companion object {
+        const val EPG_TIMEOUT_MS = 6_000L
+        const val WHOLE_EPG_TIMEOUT_MS = 12_000L
+        const val MAX_TEMPLATE_CHANNELS = 30
+        const val MAX_EPG_CACHE = 600
     }
 }

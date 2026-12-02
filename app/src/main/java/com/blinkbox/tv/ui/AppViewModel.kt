@@ -350,11 +350,17 @@ class AppViewModel(
                     _ui.update {
                         it.copy(
                             liveGroups = bundle.groups,
-                            livePrograms = bundle.programs,
                             liveLoading = false,
                             liveLoaded = true,
                             liveError = if (bundle.groups.isEmpty()) "直播源没有解析到频道" else null,
                         )
+                    }
+                    // 节目单不阻塞频道列表：后台按频道拉取后再刷新
+                    launch {
+                        val programs = liveRepository.loadEpg(bundle.groups)
+                        if (programs.isNotEmpty()) {
+                            _ui.update { it.copy(livePrograms = programs) }
+                        }
                     }
                 }
                 .onFailure { error ->
