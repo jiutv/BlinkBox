@@ -6,7 +6,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.colorspace.toHsl
 import com.blinkbox.tv.model.AppSettings
 
 val BlinkInk = Color(0xFF0B0806)
@@ -53,14 +52,47 @@ enum class Harmony(val label: String, val hueOffset: Float) {
     TRIADIC("三角色", 120f),   // 三角
 }
 
+// ── 手动 HSL ↔ RGB（避开 Compose API 依赖） ──
+private data class ColorHsl(val h: Float, val s: Float, val l: Float)
+
+private fun Color.toHsl(): ColorHsl {
+    val r = red
+    val g = green
+    val b = blue
+    val max = maxOf(r, g, b)
+    val min = minOf(r, g, b)
+    val l = (max + min) / 2f
+    if (max == min) return ColorHsl(0f, 0f, l)
+    val d = max - min
+    val s = if (l > 0.5f) d / (2f - max - min) else d / (max + min)
+    val h = when (max) {
+        r -> (g - b) / d + if (g < b) 6f else 0f
+        g -> (b - r) / d + 2f
+        else -> (r - g) / d + 4f
+    }
+    return ColorHsl(h * 60f, s.coerceIn(0f, 1f), l.coerceIn(0f, 1f))
+}
+
+private fun hslToColor(h: Float, s: Float, l: Float): Color {
+    val hh = ((h % 360f) + 360f) % 360f / 60f
+    val c = (1f - kotlin.math.abs(2f * l - 1f)) * s
+    val x = c * (1f - kotlin.math.abs(hh % 2f - 1f))
+    val m = l - c / 2f
+    val (r1, g1, b1) = when (hh.toInt()) {
+        0 -> Triple(c, x, 0f); 1 -> Triple(x, c, 0f)
+        2 -> Triple(0f, c, x); 3 -> Triple(0f, x, c)
+        4 -> Triple(x, 0f, c); else -> Triple(c, 0f, x)
+    }
+    return Color((r1 + m).coerceIn(0f, 1f), (g1 + m).coerceIn(0f, 1f), (b1 + m).coerceIn(0f, 1f))
+}
+
 // ── Harmony 算法：从一个 base color 衍生完整色板 ──
 fun Color.buildPalette(harmony: Harmony = Harmony.MONO): AccentPalette {
     val baseHsl = toHsl()
     val secondaryHue = (baseHsl.h + harmony.hueOffset).let {
         if (it > 360f) it - 360f else if (it < 0f) it + 360f else it
     }
-    // secondary：同/偏移 hue，饱和度微降，亮度微调
-    val secondary = Color.hsl(
+    val secondary = hslToColor(
         h = secondaryHue,
         s = (baseHsl.s * 0.85f).coerceIn(0f, 1f),
         l = (baseHsl.l + 0.08f).coerceIn(0.15f, 0.72f),

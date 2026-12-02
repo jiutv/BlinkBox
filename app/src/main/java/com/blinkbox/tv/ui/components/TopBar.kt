@@ -227,6 +227,7 @@ fun BottomBar(
         NavTab.Library to Icons.Rounded.History,
         NavTab.Settings to Icons.Rounded.Person,
     )
+    val accent = LocalAccent.current
     Row(
         modifier = modifier
             .clip(RoundedCornerShape(32.dp))
