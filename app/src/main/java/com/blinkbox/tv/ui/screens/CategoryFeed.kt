@@ -64,12 +64,13 @@ import kotlinx.coroutines.launch
 internal class CategoryPager(
     private val typeId: String,
     private val loadPage: suspend (String, Int, Map<String, String>) -> Result<CategoryPage>,
+    initialFilters: List<FilterGroup> = emptyList(),
 ) {
     val items = mutableStateListOf<MediaItem>()
     val selected = mutableStateMapOf<String, String>()
     val gridState = LazyGridState()
 
-    var filters by mutableStateOf<List<FilterGroup>>(emptyList())
+    var filters by mutableStateOf(initialFilters)
         private set
     var loading by mutableStateOf(false)
         private set
@@ -185,18 +186,6 @@ internal fun CategoryFeed(
         pager.loadMore()
     }
 
-    val summary = when {
-        pager.page == 0 && pager.loading -> "正在加载…"
-        pager.total > 0 -> "共 ${pager.total} 部 · 已加载 ${pager.items.size} 部"
-        pager.page > 0 -> "已加载 ${pager.items.size} 部"
-        else -> ""
-    }
-    val pageLabel = when {
-        pager.page == 0 -> ""
-        pager.pageCount > 0 -> " · 第 ${pager.page}/${pager.pageCount} 页"
-        else -> " · 第 ${pager.page} 页"
-    }
-
     LazyVerticalGrid(
         columns = GridCells.Adaptive(minSize = 96.dp),
         state = pager.gridState,
@@ -205,49 +194,42 @@ internal fun CategoryFeed(
         horizontalArrangement = Arrangement.spacedBy(18.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {
-        item(span = { GridItemSpan(maxLineSpan) }) {
-            Column {
-                if (summary.isNotEmpty()) {
-                    Text(
-                        text = summary + pageLabel,
-                        color = BlinkMuted,
-                        fontSize = 12.sp,
-                        modifier = Modifier.padding(bottom = 6.dp),
-                    )
-                }
-                if (pager.filters.isNotEmpty()) {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        pager.filters.forEach { group ->
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    text = group.name,
-                                    color = BlinkMuted,
-                                    fontSize = 12.sp,
-                                    modifier = Modifier.width(64.dp),
-                                )
-                                LazyRow(
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    modifier = Modifier.weight(1f),
-                                ) {
-                                    items(group.values) { value ->
-                                        FilterChip(
-                                            text = value.name,
-                                            active = pager.selected[group.key].orEmpty() == value.value,
-                                        ) {
-                                            if (pager.selected[group.key] == value.value) return@FilterChip
-                                            pager.selected[group.key] = value.value
-                                            scope.launch {
-                                                pager.gridState.scrollToItem(0)
-                                                pager.reload()
-                                            }
+        if (pager.filters.isNotEmpty()) {
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                Column {
+                    pager.filters.forEach { group ->
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(bottom = 8.dp),
+                        ) {
+                            Text(
+                                text = group.name,
+                                color = BlinkMuted,
+                                fontSize = 12.sp,
+                                modifier = Modifier.width(64.dp),
+                            )
+                            LazyRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                items(group.values) { value ->
+                                    FilterChip(
+                                        text = value.name,
+                                        active = pager.selected[group.key].orEmpty() == value.value,
+                                    ) {
+                                        if (pager.selected[group.key] == value.value) return@FilterChip
+                                        pager.selected[group.key] = value.value
+                                        scope.launch {
+                                            pager.gridState.scrollToItem(0)
+                                            pager.reload()
                                         }
                                     }
                                 }
                             }
                         }
                     }
+                    Spacer(Modifier.height(6.dp))
                 }
-                Spacer(Modifier.height(10.dp))
             }
         }
 

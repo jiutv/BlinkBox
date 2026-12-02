@@ -1,6 +1,5 @@
 package com.blinkbox.tv.ui.screens
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -22,7 +21,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -111,11 +109,6 @@ fun HomeScreen(
     glassStrength: Float,
     modifier: Modifier = Modifier,
 ) {
-    // 分类频道属于首页的一部分：按返回键先回主页频道，再按才退出。
-    BackHandler(enabled = channel is HomeChannel.Category) {
-        onChannelChange(HomeChannel.Main)
-    }
-
     val accent = LocalAccent.current
     // typeId -> 分页状态，切回主页再进分类时保留数据和滚动位置
     val pagers = remember { HashMap<String, CategoryPager>() }
@@ -157,7 +150,14 @@ fun HomeScreen(
             channel = channel,
             categories = state.home.categories,
             onSelect = onChannelChange,
+            siteName = state.home.siteName.ifBlank { state.currentSite?.name.orEmpty() },
+            sites = state.sites,
             currentSiteKey = state.currentSiteKey,
+            onSelectSite = onSelectSite,
+            onRefresh = onRefresh,
+            onSearch = onOpenSearch,
+            hazeState = hazeState,
+            glassStrength = glassStrength,
             pagers = pagers,
             loadPage = loadCategoryPage,
             onOpenDetail = onOpenDetail,
@@ -345,16 +345,36 @@ private fun CategoryChannel(
     channel: HomeChannel.Category,
     categories: List<Category>,
     onSelect: (HomeChannel) -> Unit,
+    siteName: String,
+    sites: List<com.blinkbox.tv.model.SiteConfig>,
     currentSiteKey: String,
+    onSelectSite: (String) -> Unit,
+    onRefresh: () -> Unit,
+    onSearch: () -> Unit,
+    hazeState: HazeState,
+    glassStrength: Float,
     pagers: MutableMap<String, CategoryPager>,
     loadPage: suspend (String, Int, Map<String, String>) -> Result<CategoryPage>,
     onOpenDetail: (MediaItem) -> Unit,
 ) {
+    // 分类筛选来自首页接口，分类页接口通常不重复返回
+    val initialFilters = categories.firstOrNull { it.id == channel.typeId }?.filters.orEmpty()
     // 同一个片源下按 typeId 复用分页状态；换片源后 typeId 含义可能变化，分开缓存
     val pager = pagers.getOrPut("$currentSiteKey:${channel.typeId}") {
-        CategoryPager(channel.typeId, loadPage)
+        CategoryPager(channel.typeId, loadPage, initialFilters)
     }
     Column(Modifier.fillMaxSize()) {
+        HomeTopBar(
+            siteName = siteName,
+            sites = sites,
+            currentKey = currentSiteKey,
+            onSelectSite = onSelectSite,
+            onRefresh = onRefresh,
+            onSearch = onSearch,
+            overHero = false,
+            hazeState = hazeState,
+            glassStrength = glassStrength,
+        )
         CategoryTabBar(
             categories = categories,
             currentId = channel.typeId,
@@ -375,9 +395,7 @@ private fun CategoryTabBar(
     onSelect: (HomeChannel) -> Unit,
 ) {
     LazyRow(
-        modifier = Modifier
-            .fillMaxWidth()
-            .statusBarsPadding(),
+        modifier = Modifier.fillMaxWidth(),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(20.dp),
     ) {
