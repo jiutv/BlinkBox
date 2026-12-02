@@ -6,6 +6,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
 
 /**
  * 直播源解析：同时支持 M3U（#EXTINF）与常见 TXT（`分组,#genre#` + `名称,地址`）格式。
@@ -133,6 +134,7 @@ object LiveParser {
                     val text = value.content.trim()
                     if (text.isNotEmpty()) return listOf(text)
                 }
+                else -> Unit
             }
         }
         return emptyList()
