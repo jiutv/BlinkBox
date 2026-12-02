@@ -44,8 +44,16 @@ class SpiderRepository(
         val raw = call(site, SpiderProtocol.ACTION_HOME) {
             putBoolean(SpiderProtocol.KEY_FILTER, true)
         }.getOrElse { return Result.failure(it) }
-        // TVBox/AVBox 的首页推荐列表来自单独的 homeVod()，drpy2 的 home() 只返回分类
-        val vodRaw = call(site, SpiderProtocol.ACTION_HOME_VOD) {}.getOrNull()
+        // TVBox/AVBox 的首页推荐列表来自单独的 homeVod()，drpy2 的 home() 只返回分类。
+        // 若 homeContent 本身已经带了推荐列表，就不再额外请求一次，省一个来回。
+        val hasHomeItems = runCatching {
+            root(raw).array("list").orEmpty().isNotEmpty()
+        }.getOrDefault(false)
+        val vodRaw = if (hasHomeItems) {
+            null
+        } else {
+            call(site, SpiderProtocol.ACTION_HOME_VOD) {}.getOrNull()
+        }
         return runCatching { parseHome(site, raw, vodRaw) }
     }
 
@@ -288,7 +296,7 @@ class SpiderRepository(
                 "vod_image", "vodImg",
                 "vod_pic_thumb", "vodPicThumb",
                 "vod_pic_m", "vodPicM",
-            )?.normalizeImage(),
+            )?.normalizeImage(site.api),
             remarks = obj.str("vod_remarks", "remarks"),
             year = obj.str("vod_year", "year"),
             area = obj.str("vod_area", "area"),
@@ -298,8 +306,8 @@ class SpiderRepository(
         )
     }
 
-    /** 图片 URL 规范化：过滤 null、空串、占位、data: 非图片 MIME、不以 http/file 开头的相对路径。 */
-    private fun String.normalizeImage(): String? {
+    /** 图片 URL 规范化：补全协议相对/站内相对地址，过滤占位与非法 data: MIME。 */
+    private fun String.normalizeImage(api: String = ""): String? {
         val raw = trim()
         if (raw.isBlank()) return null
         val lowered = raw.lowercase()
@@ -308,12 +316,24 @@ class SpiderRepository(
             if (lowered.startsWith("data:image/")) return raw
             return null
         }
+        // 协议相对地址（//img.example.com/a.jpg）补成 https
+        if (raw.startsWith("//")) return "https:$raw"
         if (!lowered.startsWith("http://") && !lowered.startsWith("https://") && !lowered.startsWith("file://")) {
-            // 相对路径 — 暂时不拼 origin，留空让 UI 显示 PosterArt
+            // 站内相对路径：按接口域名补全；补不了才留空让 UI 显示 PosterArt
+            if (raw.startsWith("/")) {
+                apiOrigin(api)?.let { return it + raw }
+            }
             return null
         }
         return raw
     }
+
+    private fun apiOrigin(api: String): String? = runCatching {
+        val uri = java.net.URI(api)
+        val scheme = uri.scheme ?: return@runCatching null
+        val host = uri.host ?: return@runCatching null
+        "$scheme://$host"
+    }.getOrNull()
 
     private companion object {
         val INVALID_PIC_PLACEHOLDERS = setOf(

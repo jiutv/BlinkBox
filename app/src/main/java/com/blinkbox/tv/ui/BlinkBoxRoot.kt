@@ -4,11 +4,18 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -20,6 +27,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -131,6 +139,7 @@ fun BlinkBoxRoot(
 
     // 统一的"点影片 → 拉详情 → 进播放器"流程
     fun openPlayerFromItem(item: MediaItem, startIndex: Int = 0, startMs: Long = 0L) {
+        pendingPlayerPush.clear()
         pendingPlayerPush[item.id] = PendingPlayer(startIndex, startMs)
         vm.openDetail(item)
     }
@@ -163,10 +172,11 @@ fun BlinkBoxRoot(
     }
 
     // 异步把 openDetail 的结果 → push PlayerScreen
-    LaunchedEffect(state.detail?.item?.id) {
+    LaunchedEffect(state.detailToken) {
         val detail = state.detail ?: return@LaunchedEffect
         val pending = pendingPlayerPush.remove(detail.item.id) ?: return@LaunchedEffect
         if (detail.episodes.isEmpty()) {
+            vm.notify("《${detail.item.name}》暂无可用剧集")
             return@LaunchedEffect
         }
         push(
@@ -178,6 +188,13 @@ fun BlinkBoxRoot(
                 detailForUi = detail,
             ),
         )
+    }
+
+    // 详情失败时清掉等待中的点击，避免残留
+    LaunchedEffect(state.detailError) {
+        if (state.detailError != null && pendingPlayerPush.isNotEmpty()) {
+            pendingPlayerPush.clear()
+        }
     }
 
     LaunchedEffect(current) {
@@ -384,6 +401,52 @@ fun BlinkBoxRoot(
                     .padding(bottom = 14.dp),
                 onSelect = { goTab(it) },
             )
+        }
+
+        // 点击影片后立刻给反馈；超过 350ms 才出现，避免快源闪烁
+        var showOpening by remember { mutableStateOf(false) }
+        LaunchedEffect(pendingPlayerPush.size, state.detailLoading) {
+            if (pendingPlayerPush.isNotEmpty() && state.detailLoading) {
+                delay(350)
+                showOpening = true
+            } else {
+                showOpening = false
+            }
+        }
+        if (showOpening) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(Color(0x66000000)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    Modifier
+                        .glass(
+                            hazeState,
+                            state.settings.glassStrength,
+                            shape = RoundedCornerShape(22.dp),
+                            accent = com.blinkbox.tv.ui.theme.LocalAccent.current,
+                        )
+                        .padding(horizontal = 22.dp, vertical = 16.dp),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            color = com.blinkbox.tv.ui.theme.LocalAccent.current.primary,
+                            strokeWidth = 2.dp,
+                        )
+                        Text(
+                            text = "正在打开…",
+                            color = BlinkText,
+                            fontSize = 14.sp,
+                        )
+                    }
+                }
+            }
         }
 
         AnimatedVisibility(

@@ -1,6 +1,7 @@
 package com.blinkbox.tv.ui
 
 import android.net.Uri
+import android.util.LruCache
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -35,6 +36,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import java.net.ConnectException
@@ -71,6 +73,7 @@ data class UiState(
     val detail: MediaDetail? = null,
     val detailLoading: Boolean = false,
     val detailError: String? = null,
+    val detailToken: Long = 0L,
     val sourceCandidates: List<MediaItem> = emptyList(),
     val sourceSearching: Boolean = false,
     val liveGroups: List<LiveGroup> = emptyList(),
@@ -107,6 +110,12 @@ class AppViewModel(
     private val _ui = MutableStateFlow(UiState())
     val ui: StateFlow<UiState> = _ui.asStateFlow()
     val diagnostics: StateFlow<List<String>> = Diagnostics.lines
+    private var homeJob: Job? = null
+    private val homeCache = mutableMapOf<String, HomeFeed>()
+    private val detailCache = object : LruCache<String, MediaDetail>(12) {
+        override fun sizeOf(key: String, value: MediaDetail): Int = 1
+    }
+    private var detailJob: Job? = null
 
     private val recordedPlay = mutableSetOf<String>()
 
@@ -264,7 +273,12 @@ class AppViewModel(
             return
         }
         val preferred = state.currentSite
-        viewModelScope.launch {
+        homeJob?.cancel()
+        homeJob = viewModelScope.launch {
+            // 切回看过的站点先秒开旧内容，再后台刷新
+            preferred?.let { homeCache[it.key] }?.let { cached ->
+                _ui.update { it.copy(home = cached, homeError = null) }
+            }
             _ui.update { it.copy(homeLoading = true, homeError = null) }
             val healthMap = runCatching { health.snapshot() }.getOrDefault(emptyMap())
             val now = System.currentTimeMillis()
@@ -287,6 +301,10 @@ class AppViewModel(
                 }
                 if (result.isSuccess) {
                     val feed = result.getOrThrow()
+                    homeCache[site.key] = feed
+                    if (homeCache.size > 8) {
+                        homeCache.keys.firstOrNull()?.let(homeCache::remove)
+                    }
                     runCatching { health.recordHome(site.key, true, System.currentTimeMillis() - started) }
                     val switched = preferred != null && site.key != preferred.key
                     _ui.update {
@@ -364,7 +382,23 @@ class AppViewModel(
             }
             return
         }
-        viewModelScope.launch {
+        // 同一影片第二次点击直接命中缓存，不再等网络
+        val cacheKey = "${site.key}:${item.id}"
+        detailJob?.cancel()
+        detailCache.get(cacheKey)?.let { cached ->
+            _ui.update {
+                it.copy(
+                    detail = cached,
+                    detailLoading = false,
+                    detailError = null,
+                    sourceCandidates = emptyList(),
+                    sourceSearching = false,
+                    detailToken = it.detailToken + 1,
+                )
+            }
+            return
+        }
+        detailJob = viewModelScope.launch {
             _ui.update {
                 it.copy(
                     detailLoading = true,
@@ -377,7 +411,14 @@ class AppViewModel(
             val started = System.currentTimeMillis()
             detailFor(site, item.id)
                 .onSuccess { detail ->
-                    _ui.update { it.copy(detail = detail, detailLoading = false) }
+                    detailCache.put(cacheKey, detail)
+                    _ui.update {
+                        it.copy(
+                            detail = detail,
+                            detailLoading = false,
+                            detailToken = it.detailToken + 1,
+                        )
+                    }
                     runCatching { health.recordDetail(site.key, true, System.currentTimeMillis() - started) }
                 }
                 .onFailure { error ->
@@ -385,6 +426,7 @@ class AppViewModel(
                         it.copy(
                             detailLoading = false,
                             detailError = friendly(error),
+                            message = "打开失败：${friendly(error)}",
                         )
                     }
                     runCatching { health.recordDetail(site.key, false, System.currentTimeMillis() - started) }
@@ -682,6 +724,10 @@ class AppViewModel(
 
     fun consumeMessage() {
         _ui.update { it.copy(message = null) }
+    }
+
+    fun notify(text: String) {
+        _ui.update { it.copy(message = text) }
     }
 
     fun clearDiagnostics() {

@@ -1,6 +1,8 @@
 package com.blinkbox.tv
 
 import android.app.Application
+import coil.ImageLoader
+import coil.ImageLoaderFactory
 import com.blinkbox.tv.data.AppRepository
 import com.blinkbox.tv.data.BackupRepository
 import com.blinkbox.tv.data.ConfigRepository
@@ -12,8 +14,10 @@ import com.blinkbox.tv.data.SiteHealthStore
 import com.blinkbox.tv.data.SpiderRepository
 import com.blinkbox.tv.data.TvBoxApi
 import com.blinkbox.tv.spider.SpiderClient
+import okhttp3.OkHttpClient
+import java.util.concurrent.TimeUnit
 
-class BlinkBoxApp : Application() {
+class BlinkBoxApp : Application(), ImageLoaderFactory {
 
     val repository: AppRepository by lazy { AppRepository(this) }
     val api: TvBoxApi by lazy { TvBoxApi() }
@@ -26,6 +30,34 @@ class BlinkBoxApp : Application() {
     val liveRepository: LiveRepository by lazy { LiveRepository(api, spiderRepository) }
     val playbackResolver: PlaybackResolver by lazy { PlaybackResolver(api, spiderRepository) }
     val backupRepository: BackupRepository by lazy { BackupRepository(this, repository) }
+
+    /**
+     * 图片下载统一带浏览器 UA；豆瓣图片额外带 Referer，避免防盗链导致海报全部失败。
+     */
+    private val imageClient: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(10, TimeUnit.SECONDS)
+            .readTimeout(20, TimeUnit.SECONDS)
+            .addInterceptor { chain ->
+                val request = chain.request()
+                val builder = request.newBuilder()
+                    .header(
+                        "User-Agent",
+                        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
+                            "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+                    )
+                if (request.url.host.contains("douban", ignoreCase = true)) {
+                    builder.header("Referer", "https://movie.douban.com/")
+                }
+                chain.proceed(builder.build())
+            }
+            .build()
+    }
+
+    override fun newImageLoader(): ImageLoader = ImageLoader.Builder(this)
+        .okHttpClient(imageClient)
+        .crossfade(true)
+        .build()
 
     companion object {
         lateinit var instance: BlinkBoxApp
