@@ -67,6 +67,7 @@ import com.blinkbox.tv.ui.theme.AccentPalettes
 import com.blinkbox.tv.ui.theme.BlinkMuted
 import com.blinkbox.tv.ui.theme.BlinkText
 import com.blinkbox.tv.ui.theme.LocalAccent
+import com.blinkbox.tv.ui.theme.toColorSafe
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable

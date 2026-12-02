@@ -52,6 +52,7 @@ import com.blinkbox.tv.model.FilterGroup
 import com.blinkbox.tv.model.MediaItem
 import com.blinkbox.tv.ui.components.MediaCard
 import com.blinkbox.tv.ui.theme.BlinkMuted
+import com.blinkbox.tv.ui.theme.BlinkText
 import com.blinkbox.tv.ui.theme.LocalAccent
 import kotlinx.coroutines.launch
 
