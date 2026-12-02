@@ -10,6 +10,9 @@ object SpiderProtocol {
     const val MSG_CALL = 1
     const val MSG_REPLY = 2
 
+    /** 主进程超时/离开页面后取消尚未执行的调用。 */
+    const val MSG_CANCEL = 3
+
     const val KEY_ID = "id"
     const val KEY_PROTOCOL = "protocol"
     const val KEY_ACTION = "action"

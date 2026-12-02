@@ -24,6 +24,9 @@ import dalvik.system.DexClassLoader
 import dalvik.system.DexFile
 import java.io.File
 import java.lang.reflect.Modifier
+import java.util.Collections
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
 /**
@@ -34,7 +37,9 @@ import java.util.concurrent.Executors
  */
 class SpiderService : Service() {
 
-    private val executor = Executors.newSingleThreadExecutor()
+    // 按站点分流：不同站点可并行，同一站点仍串行，避免 JAR/JS 实例被并发调用
+    private val siteExecutors = ConcurrentHashMap<String, ExecutorService>()
+    private val cancelled = Collections.newSetFromMap(ConcurrentHashMap<String, Boolean>())
     private val gson = Gson()
     private val spiders = mutableMapOf<String, SpiderEntry>()
     private val loaders = object : LinkedHashMap<String, DexClassLoader>(4, 0.75f, true) {
@@ -48,11 +53,18 @@ class SpiderService : Service() {
     private val watchdog = Handler(Looper.getMainLooper())
 
     private val looperHandler = Handler(Looper.getMainLooper()) { message ->
-        if (message.what == SpiderProtocol.MSG_CALL) {
-            handle(message)
-            true
-        } else {
-            false
+        when (message.what) {
+            SpiderProtocol.MSG_CALL -> {
+                handle(message)
+                true
+            }
+
+            SpiderProtocol.MSG_CANCEL -> {
+                message.data?.getString(SpiderProtocol.KEY_ID)?.let { cancelled.add(it) }
+                true
+            }
+
+            else -> false
         }
     }
     private val messenger = Messenger(looperHandler)
@@ -81,7 +93,9 @@ class SpiderService : Service() {
         spiders.clear()
         loaders.clear()
         runCatching { JsLoader.destroy() }
-        executor.shutdownNow()
+        siteExecutors.values.forEach { runCatching { it.shutdownNow() } }
+        siteExecutors.clear()
+        cancelled.clear()
         super.onDestroy()
     }
 
@@ -93,33 +107,53 @@ class SpiderService : Service() {
             .takeIf { it > 0L } ?: DEFAULT_DEADLINE_MS
         val sha = data.getString(SpiderProtocol.KEY_SHA256).orEmpty()
         val action = data.getString(SpiderProtocol.KEY_ACTION).orEmpty()
+        val api = data.getString(SpiderProtocol.KEY_API).orEmpty()
+        val extend = data.getString(SpiderProtocol.KEY_EXTEND).orEmpty()
+        val jar = data.getString(SpiderProtocol.KEY_JAR).orEmpty()
         // 工具类调用（如存 m3u8 槽位）不加载 JAR/JS，也不该触发进程级看门狗
         val utility = action == SpiderProtocol.ACTION_PUT_M3U8
 
-        val watchdogTask = Runnable {
-            Log.e(TAG, "Spider 调用超过 ${deadline}ms，结束 :spider 进程")
-            if (sha.isNotBlank()) BootGuard.markDisabled(sha, "Watchdog ${deadline}ms 超时")
-            Process.killProcess(Process.myPid())
-        }
-        if (!utility) {
-            watchdog.postDelayed(
-                watchdogTask,
-                deadline.coerceIn(MIN_DEADLINE_MS, MAX_DEADLINE_MS),
-            )
+        // 站点级队列：同站点串行，不同站点并行，慢源不再堵住其他站点
+        val queueKey = data.getString(SpiderProtocol.KEY_SITE_KEY).orEmpty()
+            .ifBlank { "$sha|$api|$extend" }
+            .ifBlank { jar.ifBlank { "default" } }
+        val executor = siteExecutors.getOrPut(queueKey) {
+            Executors.newSingleThreadExecutor { runnable ->
+                Thread(runnable, "spider-${queueKey.take(24)}").apply { isDaemon = true }
+            }
         }
 
         executor.execute {
-            val result = runCatching { execute(data, sha) }
-            val reply = Bundle().apply {
-                putString(SpiderProtocol.KEY_ID, id)
-                putBoolean(SpiderProtocol.KEY_OK, result.isSuccess)
-                putString(SpiderProtocol.KEY_DATA, result.getOrNull().orEmpty())
-                putString(SpiderProtocol.KEY_ERROR, result.exceptionOrNull()?.readable().orEmpty())
+            // 客户端已超时/取消：排队中的调用直接丢弃，不再占用执行时间
+            if (cancelled.remove(id)) return@execute
+
+            // 看门狗从真正开始执行时计时，排队时间不算超时
+            val watchdogTask = Runnable {
+                Log.e(TAG, "Spider 调用超过 ${deadline}ms，结束 :spider 进程")
+                if (sha.isNotBlank()) BootGuard.markDisabled(sha, "Watchdog ${deadline}ms 超时")
+                Process.killProcess(Process.myPid())
             }
-            runCatching {
-                replyTo.send(Message.obtain(null, SpiderProtocol.MSG_REPLY).apply { this.data = reply })
-            }.onFailure { Log.w(TAG, "回复失败：${it.readable()}") }
-            watchdog.removeCallbacks(watchdogTask)
+            if (!utility) {
+                watchdog.postDelayed(
+                    watchdogTask,
+                    deadline.coerceIn(MIN_DEADLINE_MS, MAX_DEADLINE_MS),
+                )
+            }
+            try {
+                val result = runCatching { execute(data, sha) }
+                val reply = Bundle().apply {
+                    putString(SpiderProtocol.KEY_ID, id)
+                    putBoolean(SpiderProtocol.KEY_OK, result.isSuccess)
+                    putString(SpiderProtocol.KEY_DATA, result.getOrNull().orEmpty())
+                    putString(SpiderProtocol.KEY_ERROR, result.exceptionOrNull()?.readable().orEmpty())
+                }
+                runCatching {
+                    replyTo.send(Message.obtain(null, SpiderProtocol.MSG_REPLY).apply { this.data = reply })
+                }.onFailure { Log.w(TAG, "回复失败：${it.readable()}") }
+            } finally {
+                watchdog.removeCallbacks(watchdogTask)
+                cancelled.remove(id)
+            }
         }
     }
 

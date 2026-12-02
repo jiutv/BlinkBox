@@ -76,6 +76,7 @@ class SpiderClient(private val context: Context) {
         var bound = false
         var settled = false
         var connection: ServiceConnection? = null
+        var serviceMessenger: Messenger? = null
 
         fun unbind() {
             val current = connection ?: return
@@ -124,8 +125,10 @@ class SpiderClient(private val context: Context) {
                     putLong(SpiderProtocol.KEY_DEADLINE_MS, deadlineMs(timeoutMs))
                     configure()
                 }
+                val target = Messenger(service)
+                serviceMessenger = target
                 request.replyTo = Messenger(replyHandler)
-                runCatching { Messenger(service).send(request) }
+                runCatching { target.send(request) }
                     .onFailure { error ->
                         unbind()
                         finish(Result.failure(error))
@@ -144,7 +147,19 @@ class SpiderClient(private val context: Context) {
         }
         connection = serviceConnection
 
-        continuation.invokeOnCancellation { unbind() }
+        continuation.invokeOnCancellation {
+            // 超时/切页时通知 :spider 丢弃排队中的调用，别让慢源继续占着队列
+            serviceMessenger?.let { target ->
+                runCatching {
+                    target.send(
+                        Message.obtain(null, SpiderProtocol.MSG_CANCEL).apply {
+                            data = Bundle().apply { putString(SpiderProtocol.KEY_ID, id) }
+                        },
+                    )
+                }
+            }
+            unbind()
+        }
 
         val intent = Intent(appContext, SpiderService::class.java).apply {
             this.action = SpiderProtocol.ACTION_PING

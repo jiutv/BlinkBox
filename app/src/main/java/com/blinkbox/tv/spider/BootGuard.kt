@@ -39,8 +39,10 @@ object BootGuard {
 
     private val looperHandler by lazy { Handler(Looper.getMainLooper()) }
 
-    /** sha -> 调用进入时间戳。 */
-    private val currentSha = LinkedHashMap<String, Long>()
+    /** sha -> 正在进行的调用（数量 + 最早开始时间），支持同 JAR 多站点并行。 */
+    private val currentSha = LinkedHashMap<String, ActiveCall>()
+
+    private data class ActiveCall(val count: Int, val startedAt: Long)
 
     /** sha -> Init 进入时间戳。 */
     private val currentInit = LinkedHashMap<String, Long>()
@@ -59,12 +61,23 @@ object BootGuard {
 
     fun beforeCall(sha: String) {
         val key = sha.trim()
-        synchronized(currentSha) { currentSha[key] = SystemClock.elapsedRealtime() }
+        synchronized(currentSha) {
+            val active = currentSha[key]
+            currentSha[key] = if (active == null) {
+                ActiveCall(1, SystemClock.elapsedRealtime())
+            } else {
+                active.copy(count = active.count + 1)
+            }
+        }
     }
 
     fun afterCall(sha: String) {
         val key = sha.trim()
-        synchronized(currentSha) { currentSha.remove(key) }
+        synchronized(currentSha) {
+            val active = currentSha[key] ?: return
+            if (active.count <= 1) currentSha.remove(key)
+            else currentSha[key] = active.copy(count = active.count - 1)
+        }
     }
 
     fun beginInit(sha: String) {
@@ -102,13 +115,13 @@ object BootGuard {
     private val tick = object : Runnable {
         override fun run() {
             if (!watchdogActive) return
-            val stuck = synchronized(currentSha) { currentSha.entries.firstOrNull() }
+            val now = SystemClock.elapsedRealtime()
+            val stuck = synchronized(currentSha) {
+                currentSha.entries.firstOrNull { now - it.value.startedAt > WATCH_MS }
+            }
             if (stuck != null) {
-                val elapsed = SystemClock.elapsedRealtime() - stuck.value
-                if (elapsed > WATCH_MS) {
-                    markDisabledInternal(stuck.key, "Looper 卡顿 ${elapsed}ms > ${WATCH_MS}ms")
-                    synchronized(currentSha) { currentSha.remove(stuck.key) }
-                }
+                markDisabledInternal(stuck.key, "调用耗时超过 ${WATCH_MS}ms")
+                synchronized(currentSha) { currentSha.remove(stuck.key) }
             }
             looperHandler.postDelayed(this, TICK_PERIOD_MS)
         }
