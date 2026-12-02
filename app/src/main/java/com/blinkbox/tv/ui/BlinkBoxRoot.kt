@@ -121,6 +121,15 @@ fun BlinkBoxRoot(
         if (stack.size > 1) stack.removeAt(stack.lastIndex)
     }
 
+    // 返回上一层；没有上一层时才回首页
+    fun back() {
+        if (stack.size > 1) {
+            stack.removeAt(stack.lastIndex)
+        } else {
+            stack[0] = Screen.Home
+        }
+    }
+
     fun goTab(tab: NavTab) {
         autoExpandConfig = false
         stack.clear()
@@ -139,7 +148,7 @@ fun BlinkBoxRoot(
     fun openPlayerFromItem(item: MediaItem, startIndex: Int = 0, startMs: Long = 0L) {
         if (item.id.startsWith("msearch:", ignoreCase = true)) {
             searchVm.search(item.name, state.sites)
-            goTab(NavTab.Search)
+            if (current !is Screen.Search) push(Screen.Search)
             return
         }
         push(
@@ -154,10 +163,9 @@ fun BlinkBoxRoot(
         vm.openDetail(item)
     }
 
-    // 非首页时，系统返回键直接回到首页
+    // 系统返回键：先回上一层，没有上一层再回首页
     BackHandler(enabled = current !is Screen.Home) {
-        stack.clear()
-        stack.add(Screen.Home)
+        back()
     }
 
     LaunchedEffect(state.message) {
@@ -278,7 +286,7 @@ fun BlinkBoxRoot(
 
                     Screen.Search -> SearchScreen(
                         state = searchState,
-                        onBack = { goTab(NavTab.Home) },
+                        onBack = { back() },
                         onSearch = { keyword -> searchVm.search(keyword, state.sites) },
                         onQueryChange = { searchVm.suggest(it) },
                         onSelectSource = { searchVm.selectSource(it) },
