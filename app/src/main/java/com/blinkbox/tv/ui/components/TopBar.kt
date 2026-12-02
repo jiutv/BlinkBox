@@ -8,10 +8,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -169,7 +167,7 @@ fun HomeTopBar(
     }
 }
 
-/** 手机底部 NavigationBar — Liquid Glass + 选中项发光 + 动效。 */
+/** 悬浮式底部 NavigationBar — 更小、圆角拉满、悬空。 */
 @Composable
 fun BottomBar(
     current: NavTab?,
@@ -186,16 +184,16 @@ fun BottomBar(
     )
     Row(
         modifier = modifier
-            .fillMaxWidth()
+            .clip(RoundedCornerShape(32.dp))
             .glass(
                 hazeState = hazeState,
-                strength = strength,
-                shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
-                borderAlpha = 0.14f,
+                strength = (strength + 0.15f).coerceAtMost(1f),
+                shape = RoundedCornerShape(32.dp),
+                borderAlpha = 0.16f,
             )
-            .navigationBarsPadding()
-            .height(60.dp),
-        horizontalArrangement = Arrangement.SpaceEvenly,
+            .padding(horizontal = 6.dp, vertical = 4.dp)
+            .height(48.dp),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         items.forEach { (tab, icon) ->
@@ -204,7 +202,6 @@ fun BottomBar(
                 label = tab.label,
                 selected = tab == current,
                 onClick = { onSelect(tab) },
-                modifier = Modifier.weight(1f),
             )
         }
     }
@@ -221,56 +218,54 @@ private fun BottomNavItem(
     val accent = LocalAccent.current
     val tint = if (selected) accent.primary else BlinkMuted
     val scale by animateFloatAsState(
-        targetValue = if (selected) 1.08f else 1f,
+        targetValue = if (selected) 1.06f else 1f,
         animationSpec = tween(durationMillis = 220),
         label = "navScale",
     )
-    Column(
+    Box(
         modifier = modifier
-            .fillMaxHeight()
-            .clip(RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(20.dp))
             .clickable(onClick = onClick)
-            .padding(vertical = 6.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
+            .padding(horizontal = 10.dp, vertical = 4.dp),
+        contentAlignment = Alignment.Center,
     ) {
-        // 选中项加发光光晕底
-        if (selected) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            modifier = Modifier.scale(scale),
+        ) {
+            // 选中项带发光光晕底
             Box(
                 Modifier
-                    .scale(scale)
-                    .clip(RoundedCornerShape(18.dp))
+                    .clip(RoundedCornerShape(16.dp))
                     .background(
-                        Brush.radialGradient(
+                        if (selected) Brush.radialGradient(
                             colors = listOf(
-                                accent.primary.copy(alpha = 0.28f),
-                                accent.primary.copy(alpha = 0.08f),
+                                accent.primary.copy(alpha = 0.30f),
+                                accent.primary.copy(alpha = 0.10f),
                                 Color.Transparent,
                             ),
+                        ) else Brush.radialGradient(
+                            colors = listOf(Color.Transparent, Color.Transparent),
                         ),
-                    ),
+                    )
+                    .padding(6.dp),
             ) {
                 Icon(
                     imageVector = icon,
                     contentDescription = label,
                     tint = tint,
-                    modifier = Modifier.size(22.dp).padding(horizontal = 10.dp, vertical = 6.dp),
+                    modifier = Modifier.size(18.dp),
                 )
             }
-        } else {
-            Icon(
-                imageVector = icon,
-                contentDescription = label,
-                tint = tint,
-                modifier = Modifier.size(21.dp),
-            )
+            if (selected) {
+                Text(
+                    text = label,
+                    color = tint,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
         }
-        Spacer(Modifier.height(2.dp))
-        Text(
-            text = label,
-            color = tint,
-            fontSize = 10.sp,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-        )
     }
 }

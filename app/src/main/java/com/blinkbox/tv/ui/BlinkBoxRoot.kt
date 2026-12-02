@@ -228,7 +228,7 @@ fun BlinkBoxRoot(
                         bottom = when {
                             isHome -> 0.dp
                             isSubPage -> 24.dp
-                            else -> 92.dp
+                            else -> 68.dp
                         },
                     )
                 when (current) {
@@ -366,7 +366,11 @@ fun BlinkBoxRoot(
                 current = currentTab,
                 hazeState = hazeState,
                 strength = state.settings.glassStrength,
-                modifier = Modifier.align(Alignment.BottomCenter),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(start = 20.dp, end = 20.dp)
+                    .navigationBarsPadding()
+                    .padding(bottom = 14.dp),
                 onSelect = { goTab(it) },
             )
         }
