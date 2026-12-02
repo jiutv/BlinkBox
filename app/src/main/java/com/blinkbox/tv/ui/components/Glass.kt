@@ -2,6 +2,7 @@ package com.blinkbox.tv.ui.components
 
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateColorAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
@@ -27,7 +28,6 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
-import com.blinkbox.tv.ui.theme.BlinkDeep
 import com.blinkbox.tv.ui.theme.BlinkInk
 import com.blinkbox.tv.ui.theme.LocalAccent
 import dev.chrisbanes.haze.HazeState
@@ -35,26 +35,32 @@ import dev.chrisbanes.haze.HazeStyle
 import dev.chrisbanes.haze.HazeTint
 import dev.chrisbanes.haze.hazeEffect
 
-/** 毛玻璃面板：直接叠在背景内容之上，产生实时的模糊与色彩折射。 */
+/** 毛玻璃面板：accent-tinted。 */
 fun Modifier.glass(
     hazeState: HazeState,
     strength: Float = 0.65f,
     shape: Shape = RoundedCornerShape(24.dp),
     borderAlpha: Float = 0.14f,
+    accent: Color = Color.Unspecified,
 ): Modifier = this
     .clip(shape)
     .hazeEffect(
         state = hazeState,
         style = HazeStyle(
-            backgroundColor = Color(0xCC150F0A),
-            tints = listOf(HazeTint(Color.White.copy(alpha = 0.04f + 0.08f * strength))),
-            blurRadius = (16 + 20 * strength).dp,
-            noiseFactor = 0.03f,
+            backgroundColor = Color(0xCC120D08),
+            tints = buildList {
+                add(HazeTint(Color.White.copy(alpha = 0.03f + 0.07f * strength)))
+                if (accent != Color.Unspecified) {
+                    add(HazeTint(accent.copy(alpha = 0.08f + 0.06f * strength)))
+                }
+            },
+            blurRadius = (16 + 22 * strength).dp,
+            noiseFactor = 0.035f,
         ),
     )
     .border(1.dp, Color.White.copy(alpha = borderAlpha), shape)
 
-/** 动态氛围光斑背景，壁纸可选。 */
+/** 动态磨砂背景：跟随 accent 调色板，blob 颜色平滑过渡。 */
 @Composable
 fun AmbientBackground(
     wallpaper: String,
@@ -63,6 +69,17 @@ fun AmbientBackground(
     content: @Composable BoxScope.() -> Unit = {},
 ) {
     val accent = LocalAccent.current
+    // ✅ accent 切换时 blob 颜色平滑过渡（280ms ease）
+    val primary by animateColorAsState(
+        targetValue = accent.primary,
+        animationSpec = tween(280),
+        label = "bg-primary",
+    )
+    val secondary by animateColorAsState(
+        targetValue = accent.secondary,
+        animationSpec = tween(280),
+        label = "bg-secondary",
+    )
     val transition = rememberInfiniteTransition(label = "ambient")
     val drift by transition.animateFloat(
         initialValue = 0f,
@@ -76,7 +93,17 @@ fun AmbientBackground(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(Brush.verticalGradient(listOf(BlinkInk, BlinkDeep, Color(0xFF0E0A07)))),
+            .background(
+                Brush.verticalGradient(
+                    listOf(
+                        BlinkInk,
+                        primary.copy(alpha = 0.06f),
+                        BlinkInk,
+                        secondary.copy(alpha = 0.05f),
+                        BlinkInk,
+                    ),
+                ),
+            ),
     ) {
         if (wallpaper.isNotBlank()) {
             AsyncImage(
@@ -85,32 +112,40 @@ fun AmbientBackground(
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
             )
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            listOf(Color(0xCC05060A), Color(0xB305060A), Color(0xF205060A)),
-                        ),
-                    ),
-            )
         }
+
         val screenWidth = LocalConfiguration.current.screenWidthDp.dp
         GlowBlob(
-            color = accent.primary,
-            size = 560.dp,
-            position = Offset(screenWidth.value * 0.62f + drift * 60f, -120f + drift * 40f),
+            color = primary,
+            size = 720.dp,
+            position = Offset(screenWidth.value * 0.65f + drift * 60f, 200f + drift * 40f),
         )
         GlowBlob(
-            color = accent.secondary,
-            size = 480.dp,
-            position = Offset(-140f - drift * 50f, 360.dp.value + drift * 70f),
+            color = secondary,
+            size = 540.dp,
+            position = Offset(-120f - drift * 50f, 580f + drift * 70f),
         )
         GlowBlob(
-            color = Color(0xFF5C3418),
-            size = 620.dp,
-            position = Offset(screenWidth.value * 0.35f, 600.dp.value - drift * 90f),
+            color = primary.copy(alpha = 0.7f),
+            size = 640.dp,
+            position = Offset(screenWidth.value * 0.35f, 900f - drift * 90f),
         )
+
+        // 全局磨砂 tint 蒙层
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            BlinkInk.copy(alpha = 0.55f),
+                            BlinkInk.copy(alpha = 0.25f),
+                            BlinkInk.copy(alpha = 0.60f),
+                        ),
+                    ),
+                ),
+        )
+
         content()
     }
 }
@@ -123,7 +158,12 @@ private fun GlowBlob(color: Color, size: Dp, position: Offset) {
             .size(size)
             .background(
                 Brush.radialGradient(
-                    colors = listOf(color.copy(alpha = 0.30f), color.copy(alpha = 0.10f), Color.Transparent),
+                    colors = listOf(
+                        color.copy(alpha = 0.38f),
+                        color.copy(alpha = 0.14f),
+                        color.copy(alpha = 0.04f),
+                        Color.Transparent,
+                    ),
                     center = Offset(size.value / 2f, size.value / 2f),
                     radius = size.value / 2f,
                 ),

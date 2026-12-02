@@ -1,10 +1,15 @@
 package com.blinkbox.tv.ui.components
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,6 +33,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -86,7 +92,7 @@ fun PosterArt(seed: Int, modifier: Modifier = Modifier, label: String = "") {
     }
 }
 
-/** 手机版 MediaCard — 自适应宽度（调用者传 fillMaxWidth() 即可），2:3 海报。 */
+/** 手机版 MediaCard — 圆角 16dp，带按压反馈 + accent 发光边框。 */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun MediaCard(
@@ -95,18 +101,38 @@ fun MediaCard(
     onClick: () -> Unit,
     onLongClick: (() -> Unit)? = null,
 ) {
+    val accent = LocalAccent.current
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.95f else 1f,
+        animationSpec = tween(durationMillis = 140),
+        label = "cardScale",
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (pressed) accent.primary.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.08f),
+        animationSpec = tween(durationMillis = 140),
+        label = "cardBorder",
+    )
+
     var loading by remember(item.poster) { mutableStateOf(true) }
     var failed by remember(item.poster) { mutableStateOf(false) }
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(10.dp))
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick),
+            .scale(scale)
+            .clip(RoundedCornerShape(16.dp))
+            .border(1.dp, borderColor, RoundedCornerShape(16.dp))
+            .combinedClickable(
+                interactionSource = interaction,
+                onClick = onClick,
+                onLongClick = onLongClick,
+            ),
     ) {
         Box(
             Modifier
                 .fillMaxWidth()
                 .aspectRatio(2f / 3f)
-                .clip(RoundedCornerShape(10.dp))
+                .clip(RoundedCornerShape(16.dp))
                 .background(Color(0xFF1A130E)),
         ) {
             if (item.poster.isNullOrBlank() || failed) {
@@ -158,7 +184,7 @@ fun MediaCard(
                 )
             }
         }
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(7.dp))
         Text(
             text = item.name,
             color = BlinkText,
@@ -191,13 +217,19 @@ fun SectionHeader(
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
+            val accent = LocalAccent.current
+            // 发光药丸代替原来的小方条
             Box(
                 Modifier
-                    .size(width = 4.dp, height = 18.dp)
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(LocalAccent.current.gradient()),
+                    .size(width = 6.dp, height = 18.dp)
+                    .clip(RoundedCornerShape(3.dp))
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(accent.primary, accent.secondary),
+                        ),
+                    ),
             )
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(10.dp))
             Text(
                 text = title,
                 color = BlinkText,

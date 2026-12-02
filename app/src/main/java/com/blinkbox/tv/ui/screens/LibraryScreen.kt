@@ -36,6 +36,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -229,21 +230,41 @@ private fun SegmentPill(
 
 @Composable
 private fun EmptyState(text: String, hint: String) {
-    Column(
+    val accent = LocalAccent.current
+    Box(
         modifier = Modifier
             .fillMaxWidth()
             .padding(top = 90.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
+        contentAlignment = Alignment.Center,
     ) {
-        Icon(
-            imageVector = Icons.Rounded.VideoLibrary,
-            contentDescription = null,
-            tint = BlinkMuted.copy(alpha = 0.45f),
-            modifier = Modifier.size(52.dp),
+        // 氛围 radial 光晕底
+        Box(
+            Modifier
+                .size(120.dp)
+                .clip(RoundedCornerShape(60.dp))
+                .background(
+                    Brush.radialGradient(
+                        colors = listOf(
+                            accent.primary.copy(alpha = 0.18f),
+                            accent.primary.copy(alpha = 0.06f),
+                            Color.Transparent,
+                        ),
+                    ),
+                ),
         )
-        Spacer(Modifier.height(12.dp))
-        Text(text = text, color = BlinkMuted, fontSize = 13.sp)
-        Spacer(Modifier.height(4.dp))
-        Text(text = hint, color = BlinkMuted.copy(alpha = 0.6f), fontSize = 11.sp)
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.VideoLibrary,
+                contentDescription = null,
+                tint = accent.primary.copy(alpha = 0.7f),
+                modifier = Modifier.size(52.dp),
+            )
+            Spacer(Modifier.height(12.dp))
+            Text(text = text, color = BlinkText.copy(alpha = 0.85f), fontSize = 13.sp)
+            Spacer(Modifier.height(4.dp))
+            Text(text = hint, color = BlinkMuted.copy(alpha = 0.6f), fontSize = 11.sp)
+        }
     }
 }

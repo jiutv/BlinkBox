@@ -1,15 +1,15 @@
 package com.blinkbox.tv.ui.components
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -22,6 +22,7 @@ import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.LiveTv
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -36,6 +37,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
@@ -56,7 +59,7 @@ enum class NavTab(val label: String) {
     Settings("我的"),
 }
 
-/** 首页顶部栏：左侧片源选择（毛玻璃），右侧搜索（毛玻璃）。 */
+/** 首页顶部栏：站点胶囊 + 搜索胶囊 — 跟底部导航同风格。 */
 @Composable
 fun HomeTopBar(
     siteName: String,
@@ -78,23 +81,48 @@ fun HomeTopBar(
         modifier = modifier
             .fillMaxWidth()
             .statusBarsPadding()
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+            .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        // ── 站点胶囊：🏠 icon + name + 下拉箭头 ──
         Box {
             Row(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(20.dp))
+                    .clip(RoundedCornerShape(24.dp))
                     .glass(
                         hazeState = hazeState,
-                        strength = glassStrength,
-                        shape = RoundedCornerShape(20.dp),
-                        borderAlpha = 0.12f,
+                        strength = (glassStrength + 0.15f).coerceAtMost(1f),
+                        shape = RoundedCornerShape(24.dp),
+                        borderAlpha = 0.16f,
+                        accent = accent.primary,
                     )
                     .clickable { menuOpen = true }
-                    .padding(horizontal = 12.dp, vertical = 7.dp),
+                    .padding(horizontal = 14.dp, vertical = 7.dp),
                 verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
+                // icon + radial 光晕底（跟底部导航选中项一样的效果）
+                Box(
+                    Modifier
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(
+                            Brush.radialGradient(
+                                colors = listOf(
+                                    accent.primary.copy(alpha = 0.30f),
+                                    accent.primary.copy(alpha = 0.10f),
+                                    Color.Transparent,
+                                ),
+                            ),
+                        )
+                        .padding(5.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Bolt,
+                        contentDescription = null,
+                        tint = accent.primary,
+                        modifier = Modifier.size(15.dp),
+                    )
+                }
                 Text(
                     text = siteName,
                     color = contentColor,
@@ -102,13 +130,13 @@ fun HomeTopBar(
                     fontWeight = FontWeight.Medium,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.widthIn(max = 150.dp),
+                    modifier = Modifier.widthIn(max = 120.dp),
                 )
                 Icon(
                     imageVector = Icons.Rounded.KeyboardArrowDown,
                     contentDescription = "选择片源",
                     tint = mutedColor,
-                    modifier = Modifier.size(16.dp),
+                    modifier = Modifier.size(14.dp),
                 )
             }
             DropdownMenu(
@@ -141,31 +169,49 @@ fun HomeTopBar(
                 )
             }
         }
+
         Spacer(Modifier.weight(1f))
+
+        // ── 搜索胶囊：🔍 icon ──
         Box(
             modifier = Modifier
-                .size(34.dp)
-                .clip(RoundedCornerShape(50))
+                .clip(RoundedCornerShape(22.dp))
                 .glass(
                     hazeState = hazeState,
-                    strength = glassStrength,
-                    shape = RoundedCornerShape(50),
-                    borderAlpha = 0.12f,
+                    strength = (glassStrength + 0.15f).coerceAtMost(1f),
+                    shape = RoundedCornerShape(22.dp),
+                    borderAlpha = 0.16f,
+                    accent = accent.primary,
                 )
-                .clickable(onClick = onSearch),
+                .clickable(onClick = onSearch)
+                .padding(horizontal = 12.dp, vertical = 6.dp),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(
-                imageVector = Icons.Rounded.Search,
-                contentDescription = "搜索",
-                tint = contentColor,
-                modifier = Modifier.size(18.dp),
-            )
+            Box(
+                Modifier
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(
+                        Brush.radialGradient(
+                            colors = listOf(
+                                Color.White.copy(alpha = 0.12f),
+                                Color.Transparent,
+                            ),
+                        ),
+                    )
+                    .padding(5.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Search,
+                    contentDescription = "搜索",
+                    tint = contentColor,
+                    modifier = Modifier.size(17.dp),
+                )
+            }
         }
     }
 }
 
-/** 手机底部 NavigationBar — Material 3 风格，4 tab。 */
+/** 悬浮式底部 NavigationBar — 更小、圆角拉满、悬空。 */
 @Composable
 fun BottomBar(
     current: NavTab?,
@@ -178,20 +224,21 @@ fun BottomBar(
         NavTab.Home to Icons.Rounded.Home,
         NavTab.Live to Icons.Rounded.LiveTv,
         NavTab.Library to Icons.Rounded.History,
-        NavTab.Settings to Icons.Rounded.Bolt,
+        NavTab.Settings to Icons.Rounded.Person,
     )
     Row(
         modifier = modifier
-            .fillMaxWidth()
+            .clip(RoundedCornerShape(32.dp))
             .glass(
                 hazeState = hazeState,
-                strength = strength,
-                shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp),
-                borderAlpha = 0.10f,
+                strength = (strength + 0.15f).coerceAtMost(1f),
+                shape = RoundedCornerShape(32.dp),
+                borderAlpha = 0.16f,
+                accent = accent.primary,
             )
-            .navigationBarsPadding()
-            .height(54.dp),
-        horizontalArrangement = Arrangement.SpaceEvenly,
+            .padding(horizontal = 6.dp, vertical = 4.dp)
+            .height(48.dp),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         items.forEach { (tab, icon) ->
@@ -200,7 +247,6 @@ fun BottomBar(
                 label = tab.label,
                 selected = tab == current,
                 onClick = { onSelect(tab) },
-                modifier = Modifier.weight(1f),
             )
         }
     }
@@ -216,27 +262,55 @@ private fun BottomNavItem(
 ) {
     val accent = LocalAccent.current
     val tint = if (selected) accent.primary else BlinkMuted
-    Column(
+    val scale by animateFloatAsState(
+        targetValue = if (selected) 1.06f else 1f,
+        animationSpec = tween(durationMillis = 220),
+        label = "navScale",
+    )
+    Box(
         modifier = modifier
-            .fillMaxHeight()
-            .clip(RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(20.dp))
             .clickable(onClick = onClick)
-            .padding(vertical = 6.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
+            .padding(horizontal = 10.dp, vertical = 4.dp),
+        contentAlignment = Alignment.Center,
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = label,
-            tint = tint,
-            modifier = Modifier.size(21.dp),
-        )
-        Spacer(Modifier.height(2.dp))
-        Text(
-            text = label,
-            color = tint,
-            fontSize = 10.sp,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            modifier = Modifier.scale(scale),
+        ) {
+            // 选中项带发光光晕底
+            Box(
+                Modifier
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(
+                        if (selected) Brush.radialGradient(
+                            colors = listOf(
+                                accent.primary.copy(alpha = 0.30f),
+                                accent.primary.copy(alpha = 0.10f),
+                                Color.Transparent,
+                            ),
+                        ) else Brush.radialGradient(
+                            colors = listOf(Color.Transparent, Color.Transparent),
+                        ),
+                    )
+                    .padding(6.dp),
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = label,
+                    tint = tint,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+            if (selected) {
+                Text(
+                    text = label,
+                    color = tint,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+        }
     }
 }

@@ -6,8 +6,12 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.os.Build
 import android.util.Rational
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -44,6 +48,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -252,7 +258,16 @@ fun PlayerScreen(
         Box(
             Modifier
                 .fillMaxWidth()
-                .aspectRatio(16f / 9f),
+                .aspectRatio(16f / 9f)
+                // ✅ 视频区背景用 heroColor 渐变，无视频侧黑时也好看
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            item.artSeed.heroColor().copy(alpha = 0.18f),
+                            Color(0xFF06070D),
+                        ),
+                    ),
+                ),
         ) {
             AndroidView(
                 factory = { ctx ->
@@ -393,7 +408,7 @@ fun PlayerScreen(
                     itemsIndexed(sourceCandidates, key = { _, c -> "${c.siteKey}-${c.id}" }) { _, cand ->
                         Box(
                             Modifier
-                                .clip(RoundedCornerShape(10.dp))
+                                .clip(RoundedCornerShape(16.dp))
                                 .background(Color.White.copy(alpha = 0.06f))
                                 .clickable { onSwitchSource(cand) }
                                 .padding(horizontal = 12.dp, vertical = 8.dp),
@@ -477,22 +492,28 @@ fun PlayerScreen(
                         if (idx < episodes.size) {
                             val ep = episodes[idx]
                             val selected = idx == index
+                            val epBg = if (selected) accent.primary.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.05f)
                             Box(
                                 Modifier
                                     .weight(1f)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(
-                                        if (selected) accent.primary.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.05f),
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(epBg)
+                                    .then(
+                                        if (selected) Modifier.border(
+                                            1.2.dp,
+                                            accent.primary.copy(alpha = 0.7f),
+                                            RoundedCornerShape(12.dp),
+                                        ) else Modifier
                                     )
                                     .clickable { index = idx }
-                                    .padding(vertical = 10.dp),
+                                    .padding(vertical = 11.dp),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Text(
                                     text = ep.name,
                                     color = if (selected) accent.primary else BlinkText,
                                     fontSize = 12.sp,
-                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
                                     maxLines = 1,
                                 )
                             }
@@ -528,13 +549,19 @@ private fun BackIconButton(onBack: () -> Unit) {
 
 @Composable
 private fun QuickCtrlBtn(text: String, onClick: () -> Unit) {
-    val accent = LocalAccent.current
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.94f else 1f,
+        animationSpec = tween(140), label = "qctrl",
+    )
     Box(
         Modifier
-            .clip(RoundedCornerShape(10.dp))
-            .background(Color.White.copy(alpha = 0.08f))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 6.dp),
+            .scale(scale)
+            .clip(RoundedCornerShape(16.dp))
+            .background(if (pressed) Color.White.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.08f))
+            .clickable(interactionSource = interaction, onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 7.dp),
     ) {
         Text(text = text, color = BlinkText, fontSize = 12.sp)
     }
@@ -543,14 +570,28 @@ private fun QuickCtrlBtn(text: String, onClick: () -> Unit) {
 @Composable
 private fun ActionChip(text: String, onClick: () -> Unit) {
     val accent = LocalAccent.current
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.95f else 1f,
+        animationSpec = tween(140), label = "chip",
+    )
     Box(
         Modifier
-            .clip(RoundedCornerShape(10.dp))
-            .background(accent.primary.copy(alpha = 0.18f))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 6.dp),
+            .scale(scale)
+            .clip(RoundedCornerShape(16.dp))
+            .background(
+                if (pressed) accent.primary.copy(alpha = 0.32f) else accent.primary.copy(alpha = 0.18f),
+            )
+            .clickable(interactionSource = interaction, onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 7.dp),
     ) {
-        Text(text = text, color = accent.primary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+        Text(
+            text = text,
+            color = accent.primary,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium,
+        )
     }
 }
 

@@ -228,7 +228,7 @@ fun BlinkBoxRoot(
                         bottom = when {
                             isHome -> 0.dp
                             isSubPage -> 24.dp
-                            else -> 92.dp
+                            else -> 68.dp
                         },
                     )
                 when (current) {
@@ -306,6 +306,8 @@ fun BlinkBoxRoot(
                         onReloadConfig = { vm.loadConfig(state.settings.configUrl) },
                         onSaveWallpaper = { vm.saveWallpaper(it) },
                         onAccent = { vm.setAccent(it) },
+                        onCustomAccentPrimary = { vm.setCustomAccentPrimary(it) },
+                        onCustomHarmony = { vm.setCustomHarmony(it) },
                         onGlass = { vm.setGlassStrength(it) },
                         onMotion = { vm.setAmbientMotion(it) },
                         onDoh = { vm.setDohEnabled(it) },
@@ -366,7 +368,11 @@ fun BlinkBoxRoot(
                 current = currentTab,
                 hazeState = hazeState,
                 strength = state.settings.glassStrength,
-                modifier = Modifier.align(Alignment.BottomCenter),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(start = 20.dp, end = 20.dp)
+                    .navigationBarsPadding()
+                    .padding(bottom = 14.dp),
                 onSelect = { goTab(it) },
             )
         }
@@ -379,14 +385,20 @@ fun BlinkBoxRoot(
                 .align(Alignment.BottomCenter)
                 .padding(bottom = if (currentTab != null) 96.dp else 40.dp),
         ) {
+            val accent = com.blinkbox.tv.ui.theme.LocalAccent.current
             Box(
                 Modifier
-                    .glass(hazeState, state.settings.glassStrength, shape = androidx.compose.foundation.shape.RoundedCornerShape(22.dp))
+                    .glass(
+                        hazeState,
+                        state.settings.glassStrength,
+                        shape = androidx.compose.foundation.shape.RoundedCornerShape(22.dp),
+                        accent = accent.primary,
+                    )
                     .padding(horizontal = 26.dp, vertical = 14.dp),
             ) {
                 androidx.compose.material3.Text(
                     text = state.message.orEmpty(),
-                    color = BlinkText,
+                    color = com.blinkbox.tv.ui.theme.BlinkText,
                     fontSize = 14.sp,
                 )
             }

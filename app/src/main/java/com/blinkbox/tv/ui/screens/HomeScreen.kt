@@ -1,26 +1,42 @@
 package com.blinkbox.tv.ui.screens
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.animateWidth
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerState
+import androidx.compose.foundation.pager.currentPageAsState
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -28,6 +44,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -46,8 +63,9 @@ import com.blinkbox.tv.ui.theme.BlinkMuted
 import com.blinkbox.tv.ui.theme.BlinkText
 import com.blinkbox.tv.ui.theme.LocalAccent
 import dev.chrisbanes.haze.HazeState
+import kotlinx.coroutines.delay
 
-private val HERO_HEIGHT = 220.dp
+private val HERO_HEIGHT = 290.dp
 
 @Composable
 fun HomeScreen(
@@ -64,15 +82,18 @@ fun HomeScreen(
     modifier: Modifier = Modifier,
 ) {
     val accent = LocalAccent.current
-    val banner = state.home.banner ?: state.home.sections.firstOrNull()?.items?.firstOrNull()
+    val heroItems = state.home.sections
+        .flatMap { it.items }
+        .distinctBy { "${it.siteKey}:${it.id}" }
+        .take(10)
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(bottom = 88.dp),
+        contentPadding = PaddingValues(bottom = 64.dp),
     ) {
         item {
             HeroBanner(
-                item = banner,
+                items = heroItems,
                 siteName = state.home.siteName.ifBlank { state.currentSite?.name.orEmpty() },
                 sites = state.sites,
                 currentSiteKey = state.currentSiteKey,
@@ -241,7 +262,7 @@ fun HomeScreen(
 
 @Composable
 private fun HeroBanner(
-    item: MediaItem?,
+    items: List<MediaItem>,
     siteName: String,
     sites: List<com.blinkbox.tv.model.SiteConfig>,
     currentSiteKey: String,
@@ -254,58 +275,88 @@ private fun HeroBanner(
     hazeState: HazeState,
     glassStrength: Float,
 ) {
-    var bannerFailed by remember(item?.poster) { mutableStateOf(false) }
-    val heroColor = item?.artSeed?.heroColor() ?: LocalAccent.current.primary
+    val accent = LocalAccent.current
+    val pagerState = rememberPagerState(pageCount = { (if (items.isEmpty()) 1 else items.size).coerceAtLeast(1) })
+    val currentPage by pagerState.currentPageAsState()
+
+    // 自动轮播：每 4 秒切下一张，用户滑动时暂停
+    LaunchedEffect(pagerState, items.size) {
+        if (items.size <= 1) return@LaunchedEffect
+        var lastScroll = 0L
+        while (true) {
+            delay(4000)
+            if (pagerState.isScrollInProgress) { lastScroll = System.currentTimeMillis(); continue }
+            val next = (pagerState.currentPage + 1) % items.size
+            pagerState.animateScrollToPage(next, animationSpec = tween(600))
+        }
+    }
+
+    // 当前页 item + 主色
+    val currentItem = items.getOrNull(currentPage)
+    val heroColor = currentItem?.artSeed?.heroColor() ?: LocalAccent.current.primary
 
     Box(
         Modifier
             .fillMaxWidth()
             .height(HERO_HEIGHT)
-            .background(Color(0xFF1A130E))
-            .clickable(enabled = item != null) { item?.let(onOpenDetail) },
+            .background(Color(0xFF1A130E)),
     ) {
-        if (item != null) {
-            if (item.poster.isNullOrBlank() || bannerFailed) {
-                PosterArt(item.artSeed, Modifier.fillMaxSize(), item.name)
+        // ── Pager：每页一张海报，撑满整个 Hero ──
+        HorizontalPager(
+            state = pagerState,
+            modifier = Modifier.fillMaxSize(),
+            userScrollEnabled = items.isNotEmpty(),
+        ) { page ->
+            val item = items.getOrNull(page)
+            var posterFailed by remember(item?.poster) { mutableStateOf(false) }
+            if (item == null) {
+                PosterArt(seed = page, modifier = Modifier.fillMaxSize(), label = siteName)
+            } else if (item.poster.isNullOrBlank() || posterFailed) {
+                PosterArt(seed = item.artSeed, modifier = Modifier.fillMaxSize(), label = item.name)
             } else {
                 AsyncImage(
                     model = item.poster,
                     contentDescription = item.name,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),
-                    onSuccess = { bannerFailed = false },
-                    onError = { bannerFailed = true },
+                    onSuccess = { posterFailed = false },
+                    onError = { posterFailed = true },
                 )
             }
         }
 
+        // ── 底部同色渐变：从透明 → heroColor 深底，让海报向下延伸连为一体 ──
+        // 关键点：不再分两个颜色（海报色 vs 底色），而是**从海报本身 heroColor 渐变加深**
         Box(
             Modifier
                 .fillMaxWidth()
-                .height(100.dp)
+                .height((HERO_HEIGHT * 0.72f).dp)
+                .align(Alignment.BottomCenter)
+                .background(
+                    Brush.verticalGradient(
+                        0f to Color.Transparent,
+                        0.35f to heroColor.copy(alpha = 0.22f),
+                        0.7f to heroColor.copy(alpha = 0.55f),
+                        1f to heroColor.copy(alpha = 0.92f),
+                    ),
+                ),
+        )
+
+        // 顶部深色遮罩（确保顶部栏可辨识）
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(110.dp)
                 .align(Alignment.TopCenter)
                 .background(
                     Brush.verticalGradient(
-                        0f to Color.Black.copy(alpha = 0.65f),
+                        0f to Color.Black.copy(alpha = 0.72f),
                         1f to Color.Transparent,
                     ),
                 ),
         )
 
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(80.dp)
-                .align(Alignment.BottomCenter)
-                .background(
-                    Brush.verticalGradient(
-                        0f to Color.Transparent,
-                        0.5f to heroColor.copy(alpha = 0.12f),
-                        1f to heroColor.copy(alpha = 0.30f),
-                    ),
-                ),
-        )
-
+        // 顶部栏（悬浮在 Pager 之上）
         HomeTopBar(
             siteName = siteName,
             sites = sites,
@@ -317,6 +368,158 @@ private fun HeroBanner(
             hazeState = hazeState,
             glassStrength = glassStrength,
             modifier = Modifier.align(Alignment.TopCenter),
+        )
+
+        // ── 底部：标题 + 元信息 + CTA ──
+        Column(
+            Modifier
+                .align(Alignment.BottomStart)
+                .padding(start = 18.dp, end = 18.dp, bottom = 20.dp)
+                .clickable(enabled = currentItem != null) { currentItem?.let(onOpenDetail) },
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            val target = currentItem
+
+            Text(
+                text = target?.name?.takeIf { it.isNotBlank() } ?: "欢迎回家",
+                color = Color.White,
+                fontSize = 24.sp,
+                fontWeight = FontWeight.ExtraBold,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.headlineSmall,
+            )
+
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                target?.typeName?.takeIf { it.isNotBlank() }?.let { HeroMetaChip(text = it) }
+                target?.year?.takeIf { it.isNotBlank() }?.let { HeroMetaChip(text = it) }
+                target?.remarks?.takeIf { it.isNotBlank() }?.let { HeroMetaChip(text = it) }
+                HeroMetaChip(text = siteName)
+            }
+
+            Spacer(Modifier.height(2.dp))
+
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                // ▶ Play — 主 CTA：胶囊 + 按压 scale + glow 边框
+                val playInteraction = remember { MutableInteractionSource() }
+                val playPressed by playInteraction.collectIsPressedAsState()
+                val playScale by animateFloatAsState(
+                    targetValue = if (playPressed) 0.95f else 1f,
+                    animationSpec = tween(140), label = "play",
+                )
+                Box(
+                    Modifier
+                        .scale(playScale)
+                        .clip(RoundedCornerShape(24.dp))
+                        .background(accent.primary)
+                        .then(
+                            if (playPressed) {
+                                Modifier.border(
+                                    1.5.dp,
+                                    accent.primary.copy(alpha = 0.7f),
+                                    RoundedCornerShape(24.dp),
+                                )
+                            } else Modifier
+                        )
+                        .clickable(
+                            interactionSource = playInteraction,
+                            enabled = currentItem != null,
+                        ) { currentItem?.let(onOpenDetail) }
+                        .padding(horizontal = 24.dp, vertical = 12.dp),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text("▶", color = Color(0xFF1A0F06), fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                        Text("立即播放", color = Color(0xFF1A0F06), fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+
+                // ⓘ 详情 / 直播 — ghost 胶囊 + 按压 scale
+                val infoInteraction = remember { MutableInteractionSource() }
+                val infoPressed by infoInteraction.collectIsPressedAsState()
+                val infoScale by animateFloatAsState(
+                    targetValue = if (infoPressed) 0.94f else 1f,
+                    animationSpec = tween(140), label = "info",
+                )
+                val onAlt = target?.let { { onOpenDetail(it) } } ?: onOpenLive
+                Box(
+                    Modifier
+                        .scale(infoScale)
+                        .clip(RoundedCornerShape(24.dp))
+                        .background(
+                            if (infoPressed) Color.White.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.16f),
+                        )
+                        .clickable(interactionSource = infoInteraction, onClick = onAlt)
+                        .padding(horizontal = 18.dp, vertical = 12.dp),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text("ⓘ", color = Color.White, fontSize = 14.sp)
+                        Text(
+                            if (target != null) "详情" else "看直播",
+                            color = Color.White,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
+                    }
+                }
+            }
+        }
+
+        // ── 指示器小圆点 ──
+        if (items.size > 1) {
+            Row(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                items.forEachIndexed { idx, _ ->
+                    val isSel = idx == currentPage
+                    Box(
+                        Modifier
+                            .clip(RoundedCornerShape(2.dp))
+                            .animateWidth(
+                                targetWidth = if (isSel) 18.dp else 5.dp,
+                                animationSpec = tween(300),
+                                label = "ind",
+                            )
+                            .height(5.dp)
+                            .background(
+                                if (isSel) Color.White else Color.White.copy(alpha = 0.35f),
+                            ),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HeroMetaChip(text: String) {
+    Box(
+        Modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(Color.White.copy(alpha = 0.16f))
+            .border(0.5.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(10.dp))
+            .padding(horizontal = 8.dp, vertical = 3.dp),
+    ) {
+        Text(
+            text = text,
+            color = Color.White.copy(alpha = 0.92f),
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
         )
     }
 }
@@ -366,17 +569,30 @@ private fun CategoryChip(
 @Composable
 private fun HeroButton(text: String, filled: Boolean, onClick: () -> Unit) {
     val accent = LocalAccent.current
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.95f else 1f,
+        animationSpec = tween(140), label = "heroBtn",
+    )
     Box(
         Modifier
-            .clip(RoundedCornerShape(20.dp))
+            .scale(scale)
+            .clip(RoundedCornerShape(24.dp))
             .background(
                 when {
                     filled -> accent.primary
-                    else -> Color.White.copy(alpha = 0.10f)
+                    pressed -> Color.White.copy(alpha = 0.22f)
+                    else -> Color.White.copy(alpha = 0.12f)
                 },
             )
-            .clickable(onClick = onClick)
-            .padding(horizontal = 20.dp, vertical = 10.dp),
+            .then(
+                if (filled && pressed) {
+                    Modifier.border(1.5.dp, accent.primary.copy(alpha = 0.6f), RoundedCornerShape(24.dp))
+                } else Modifier
+            )
+            .clickable(interactionSource = interaction, onClick = onClick)
+            .padding(horizontal = 22.dp, vertical = 11.dp),
     ) {
         Text(
             text = text,
@@ -400,18 +616,31 @@ fun GhostButton(text: String, modifier: Modifier = Modifier, onClick: () -> Unit
 @Composable
 private fun ContinueCard(entry: HistoryEntry, onClick: () -> Unit) {
     val accent = LocalAccent.current
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.95f else 1f,
+        animationSpec = tween(durationMillis = 140),
+        label = "contScale",
+    )
     Column(
         Modifier
-            .clip(RoundedCornerShape(12.dp))
-            .background(Color.White.copy(alpha = 0.05f))
-            .clickable(onClick = onClick)
-            .padding(6.dp),
+            .scale(scale)
+            .clip(RoundedCornerShape(14.dp))
+            .background(Color.White.copy(alpha = 0.06f))
+            .border(
+                1.dp,
+                if (pressed) accent.primary.copy(alpha = 0.5f) else Color.White.copy(alpha = 0.08f),
+                RoundedCornerShape(14.dp),
+            )
+            .combinedClickable(interactionSource = interaction, onClick = onClick)
+            .padding(8.dp),
     ) {
         Box(
             Modifier
                 .fillMaxWidth()
-                .height(80.dp)
-                .clip(RoundedCornerShape(8.dp)),
+                .height(86.dp)
+                .clip(RoundedCornerShape(10.dp)),
         ) {
             if (!entry.poster.isNullOrBlank()) {
                 var posterFailed by remember(entry.poster) { mutableStateOf(false) }
@@ -429,18 +658,23 @@ private fun ContinueCard(entry: HistoryEntry, onClick: () -> Unit) {
             } else {
                 PosterArt(seed = entry.artSeed, label = entry.name, modifier = Modifier.fillMaxSize())
             }
+            // 进度条（更粗 + 渐变色）
             Box(
                 Modifier
                     .align(Alignment.BottomStart)
                     .fillMaxWidth()
-                    .height(2.dp)
-                    .background(Color.White.copy(alpha = 0.2f)),
+                    .height(3.dp)
+                    .background(Color.White.copy(alpha = 0.22f)),
             ) {
                 Box(
                     Modifier
                         .fillMaxWidth(entry.progress.coerceIn(0f, 1f))
                         .fillMaxSize()
-                        .background(accent.primary),
+                        .background(
+                            Brush.horizontalGradient(
+                                colors = listOf(accent.secondary, accent.primary),
+                            ),
+                        ),
                 )
             }
         }
@@ -449,7 +683,7 @@ private fun ContinueCard(entry: HistoryEntry, onClick: () -> Unit) {
             text = entry.name,
             color = BlinkText,
             fontSize = 12.sp,
-            fontWeight = FontWeight.Medium,
+            fontWeight = FontWeight.SemiBold,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )

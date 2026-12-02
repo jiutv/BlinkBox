@@ -1,8 +1,12 @@
 package com.blinkbox.tv.ui.screens
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -36,6 +40,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -81,9 +86,9 @@ fun SearchScreen(
     Column(
         modifier
             .fillMaxSize()
-            .padding(horizontal = 44.dp),
+            .padding(horizontal = 16.dp),
     ) {
-        Text("搜索", color = BlinkText, fontSize = 28.sp)
+        Text("搜索", color = BlinkText, fontSize = 28.sp, fontWeight = FontWeight.ExtraBold)
         Text(
             text = "跨站点聚合搜索，结果按片名归并，可在详情页换源",
             color = BlinkMuted,
@@ -95,13 +100,13 @@ fun SearchScreen(
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
                 Modifier
-                    .width(520.dp)
-                    .height(52.dp)
+                    .weight(1f)
+                    .height(50.dp)
                     .clip(RoundedCornerShape(26.dp))
                     .background(Color.White.copy(alpha = 0.07f))
                     .border(
                         1.dp,
-                        if (false) accent.primary else Color.White.copy(alpha = 0.16f),
+                        if (query.isNotBlank()) accent.primary.copy(alpha = 0.5f) else Color.White.copy(alpha = 0.16f),
                         RoundedCornerShape(26.dp),
                     )
                     .padding(horizontal = 20.dp),
@@ -123,16 +128,11 @@ fun SearchScreen(
                     Text("想看点什么？", color = BlinkMuted, fontSize = 16.sp)
                 }
             }
-            Spacer(Modifier.width(14.dp))
-            GhostButton(text = "搜索") { runSearch(query) }
             Spacer(Modifier.width(10.dp))
-            GhostButton(text = "清空") {
-                query = ""
-                onClear()
-            }
+            GhostButton(text = "搜索") { runSearch(query) }
         }
 
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(12.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             listOf("星际", "量子", "动漫", "综艺", "午夜").forEach { word ->
                 SuggestionChip(word) { runSearch(word) }
@@ -280,15 +280,20 @@ private fun SourceChip(source: SourceState) {
 
 @Composable
 private fun SuggestionChip(text: String, onClick: () -> Unit) {
-    val accent = LocalAccent.current
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.94f else 1f,
+        animationSpec = tween(140), label = "sug",
+    )
     Box(
         Modifier
-            .clip(RoundedCornerShape(16.dp))
-            .background(if (false) accent.primary.copy(alpha = 0.2f) else Color.White.copy(alpha = 0.05f))
-            .border(1.dp, if (false) accent.primary else Color.White.copy(alpha = 0.1f), RoundedCornerShape(16.dp))
-            .clickable(onClick = onClick)
+            .scale(scale)
+            .clip(RoundedCornerShape(18.dp))
+            .background(if (pressed) Color.White.copy(alpha = 0.15f) else Color.White.copy(alpha = 0.05f))
+            .clickable(interactionSource = interaction, onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 7.dp),
     ) {
-        Text(text = text, color = if (false) accent.primary else BlinkMuted, fontSize = 12.sp)
+        Text(text = text, color = BlinkText.copy(alpha = if (pressed) 1f else 0.72f), fontSize = 12.sp)
     }
 }
