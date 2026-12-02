@@ -82,25 +82,24 @@ fun HomeTopBar(
         modifier = modifier
             .fillMaxWidth()
             .statusBarsPadding()
-            .padding(horizontal = 16.dp, vertical = 10.dp)
-            .height(56.dp)
-            .glass(
-                hazeState = hazeState,
-                strength = (glassStrength + 0.15f).coerceAtMost(1f),
-                shape = RoundedCornerShape(32.dp),
-                borderAlpha = 0.16f,
-                accent = accent.primary,
-            )
-            .padding(horizontal = 8.dp),
+            .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         // ── 站点：与底部导航项相同的图标光晕 + 文本 ──
         Box {
             Row(
                 modifier = Modifier
+                    .height(48.dp)
                     .clip(RoundedCornerShape(24.dp))
+                    .glass(
+                        hazeState = hazeState,
+                        strength = (glassStrength + 0.15f).coerceAtMost(1f),
+                        shape = RoundedCornerShape(24.dp),
+                        borderAlpha = 0.16f,
+                        accent = accent.primary,
+                    )
                     .clickable { menuOpen = true }
-                    .padding(horizontal = 8.dp, vertical = 5.dp),
+                    .padding(horizontal = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(7.dp),
             ) {
@@ -175,14 +174,20 @@ fun HomeTopBar(
 
         Spacer(Modifier.weight(1f))
 
-        // ── 搜索：与站点同一条玻璃导航条内，风格统一 ──
-        Row(
+        // ── 搜索：独立圆形按钮，与站点胶囊分开 ──
+        Box(
             modifier = Modifier
+                .size(48.dp)
                 .clip(RoundedCornerShape(24.dp))
-                .clickable(onClick = onSearch)
-                .padding(horizontal = 10.dp, vertical = 5.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                .glass(
+                    hazeState = hazeState,
+                    strength = (glassStrength + 0.15f).coerceAtMost(1f),
+                    shape = RoundedCornerShape(24.dp),
+                    borderAlpha = 0.16f,
+                    accent = accent.primary,
+                )
+                .clickable(onClick = onSearch),
+            contentAlignment = Alignment.Center,
         ) {
             Box(
                 Modifier
@@ -204,12 +209,6 @@ fun HomeTopBar(
                     modifier = Modifier.size(18.dp),
                 )
             }
-            Text(
-                text = "搜索",
-                color = contentColor,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Medium,
-            )
         }
     }
 }
