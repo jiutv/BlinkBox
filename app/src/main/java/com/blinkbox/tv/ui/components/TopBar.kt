@@ -22,6 +22,7 @@ import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.LiveTv
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -180,7 +181,7 @@ fun BottomBar(
         NavTab.Home to Icons.Rounded.Home,
         NavTab.Live to Icons.Rounded.LiveTv,
         NavTab.Library to Icons.Rounded.History,
-        NavTab.Settings to Icons.Rounded.Bolt,
+        NavTab.Settings to Icons.Rounded.Person,
     )
     Row(
         modifier = modifier
