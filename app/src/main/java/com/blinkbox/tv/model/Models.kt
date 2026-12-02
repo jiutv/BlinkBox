@@ -258,6 +258,11 @@ data class AppSettings(
     val configLine: String = "",
     val wallpaper: String = "",
     val accentIndex: Int = 0,
+    // ── 自定义主题色（Level 2/3） ──
+    val useCustomAccent: Boolean = false,
+    val customPrimaryHex: String? = null,
+    val customSecondaryHex: String? = null,
+    val customHarmony: String = "MONO",  // MONO / ANALOGOUS / COMPLEMENT / TRIADIC
     val glassStrength: Float = 0.65f,
     val ambientMotion: Boolean = true,
     val dohEnabled: Boolean = false,

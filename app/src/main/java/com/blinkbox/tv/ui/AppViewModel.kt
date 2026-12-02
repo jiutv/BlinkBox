@@ -572,7 +572,37 @@ class AppViewModel(
     }
 
     fun setAccent(index: Int) {
-        viewModelScope.launch { repository.updateSettings { it.copy(accentIndex = index) } }
+        viewModelScope.launch {
+            repository.updateSettings {
+                it.copy(
+                    accentIndex = index,
+                    useCustomAccent = false,  // 选预设 → 关闭自定义模式
+                )
+            }
+        }
+    }
+
+    // ── 自定义主题色（Level 2/3） ──
+    fun setCustomAccentPrimary(hex: String) {
+        viewModelScope.launch {
+            repository.updateSettings {
+                it.copy(
+                    useCustomAccent = true,
+                    customPrimaryHex = hex,
+                )
+            }
+        }
+    }
+
+    fun setCustomHarmony(harmony: String) {
+        viewModelScope.launch {
+            repository.updateSettings {
+                it.copy(
+                    useCustomAccent = true,
+                    customHarmony = harmony,
+                )
+            }
+        }
     }
 
     fun setGlassStrength(value: Float) {

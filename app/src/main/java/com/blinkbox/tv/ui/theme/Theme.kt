@@ -6,6 +6,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import com.blinkbox.tv.model.AppSettings
 
 val BlinkInk = Color(0xFF0B0806)
 val BlinkDeep = Color(0xFF17110C)
@@ -28,28 +29,68 @@ data class AccentPalette(
 }
 
 val AccentPalettes = listOf(
-    // ── 原有 ──
+    // ── 12 个预设 ──
     AccentPalette("暖橙", BlinkOrange, Color(0xFFFF3B30), Color(0x55FF7B2E)),
     AccentPalette("星海青", BlinkCyan, BlinkAzure, Color(0x557FE7FF)),
     AccentPalette("暮光紫", BlinkViolet, BlinkPink, Color(0x559A7BFF)),
     AccentPalette("熔岩橙", Color(0xFFFFB35C), Color(0xFFFF6B6B), Color(0x55FFB35C)),
     AccentPalette("极光绿", Color(0xFF74F7C4), Color(0xFF35C2A0), Color(0x5574F7C4)),
-
-    // ── 新增 7 个潮流色板 ──
-    // ① 霓虹粉 — YouTube Shorts / TikTok 风
     AccentPalette("霓虹粉", Color(0xFFFF4D8D), Color(0xFFFF8A3D), Color(0x55FF4D8D)),
-    // ② 深海蓝 — Netflix 深蓝风
     AccentPalette("深海蓝", Color(0xFF4D8BFF), Color(0xFF7EC8FF), Color(0x554D8BFF)),
-    // ③ 樱花粉 — 日系/纯爱风
     AccentPalette("樱花粉", Color(0xFFFFB3C6), Color(0xFFFF8FA3), Color(0x55FFB3C6)),
-    // ④ 薄荷绿 — 清爽/夏日风
     AccentPalette("薄荷绿", Color(0xFF5EE6C4), Color(0xFFB8F5DC), Color(0x555EE6C4)),
-    // ⑤ 赛博紫 — 科技/暗黑风
     AccentPalette("赛博紫", Color(0xFFB388FF), Color(0xFFFF6EC7), Color(0x55B388FF)),
-    // ⑥ 日落金 — Apple TV 风
     AccentPalette("日落金", Color(0xFFFFB84D), Color(0xFFFF7B3D), Color(0x55FFB84D)),
-    // ⑦ 冰川白 — 极简/高级感
     AccentPalette("冰川白", Color(0xFFE8EEF4), Color(0xFF8AAFC4), Color(0x55E8EEF4)),
+)
+
+// ── Harmony 模式 ──────────────────────────────────────
+enum class Harmony(val label: String, val hueOffset: Float) {
+    MONO("同色调", 0f),        // AVBox 风格
+    ANALOGOUS("类似色", 30f),  // 相邻色相
+    COMPLEMENT("互补色", 180f),// 对面
+    TRIADIC("三角色", 120f),   // 三角
+}
+
+// ── Harmony 算法：从一个 base color 衍生完整色板 ──
+fun Color.buildPalette(harmony: Harmony = Harmony.MONO): AccentPalette {
+    val baseHsl = toHsl()
+    val secondaryHue = (baseHsl.h + harmony.hueOffset).let {
+        if (it > 360f) it - 360f else if (it < 0f) it + 360f else it
+    }
+    // secondary：同/偏移 hue，饱和度微降，亮度微调
+    val secondary = Color.hsl(
+        h = secondaryHue,
+        s = (baseHsl.s * 0.85f).coerceIn(0f, 1f),
+        l = (baseHsl.l + 0.08f).coerceIn(0.15f, 0.72f),
+    )
+    return AccentPalette(
+        name = "自定义(${harmony.label})",
+        primary = this,
+        secondary = secondary,
+        glow = copy(alpha = 0.32f),
+    )
+}
+
+// Hex → Color（#RRGGBB 或 #AARRGGBB 或不带 #）
+fun String.toColorSafe(): Color? {
+    val hex = trimStart('#')
+    val fullHex = when (hex.length) {
+        6 -> "FF$hex"
+        8 -> hex
+        else -> return null
+    }
+    return runCatching { Color(Integer.parseInt(fullHex, 16).toInt()) }.getOrNull()
+}
+
+// ── 预置的自定义色卡池（36 种常见 base hue） ──
+val CustomColorSwatches = listOf(
+    "#FF6B6B", "#FF4D8D", "#FF8FA3", "#FFB3C6", "#FF8A3D", "#FFB84D",
+    "#FFD166", "#F4D35E", "#C3F94C", "#74F7C4", "#5EE6C4", "#35C2A0",
+    "#2DD4BF", "#38BDF8", "#4D8BFF", "#7EC8FF", "#9AB8FF", "#B388FF",
+    "#9A7BFF", "#C4B5FD", "#FF6EC7", "#A29BFE", "#8338EC", "#FF9F43",
+    "#FF7B2E", "#FB923C", "#F97316", "#EA580C", "#DC2626", "#EF4444",
+    "#E8EEF4", "#8AAFC4", "#64748B", "#334155", "#1E293B", "#0F172A",
 )
 
 val LocalAccent = staticCompositionLocalOf { AccentPalettes.first() }
@@ -67,8 +108,16 @@ private val scheme = darkColorScheme(
 )
 
 @Composable
-fun BlinkBoxTheme(accentIndex: Int = 0, content: @Composable () -> Unit) {
-    val accent = AccentPalettes[accentIndex.coerceIn(0, AccentPalettes.lastIndex)]
+fun BlinkBoxTheme(settings: AppSettings, content: @Composable () -> Unit) {
+    // ── 动态 accent palette：预设 or 自定义 Harmony ──
+    val accent = when {
+        settings.useCustomAccent && settings.customPrimaryHex != null -> {
+            val base = settings.customPrimaryHex.toColorSafe() ?: AccentPalettes.first().primary
+            val harmony = try { Harmony.valueOf(settings.customHarmony) } catch (_: Exception) { Harmony.MONO }
+            base.buildPalette(harmony)
+        }
+        else -> AccentPalettes[settings.accentIndex.coerceIn(0, AccentPalettes.lastIndex)]
+    }
     MaterialTheme(colorScheme = scheme, typography = MaterialTheme.typography) {
         androidx.compose.runtime.CompositionLocalProvider(LocalAccent provides accent) {
             content()

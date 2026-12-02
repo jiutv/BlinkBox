@@ -306,6 +306,8 @@ fun BlinkBoxRoot(
                         onReloadConfig = { vm.loadConfig(state.settings.configUrl) },
                         onSaveWallpaper = { vm.saveWallpaper(it) },
                         onAccent = { vm.setAccent(it) },
+                        onCustomAccentPrimary = { vm.setCustomAccentPrimary(it) },
+                        onCustomHarmony = { vm.setCustomHarmony(it) },
                         onGlass = { vm.setGlassStrength(it) },
                         onMotion = { vm.setAmbientMotion(it) },
                         onDoh = { vm.setDohEnabled(it) },

@@ -78,6 +78,8 @@ fun SettingsScreen(
     onRollbackConfig: () -> Unit,
     onSaveWallpaper: (String) -> Unit,
     onAccent: (Int) -> Unit,
+    onCustomAccentPrimary: (String) -> Unit,
+    onCustomHarmony: (String) -> Unit,
     onGlass: (Float) -> Unit,
     onMotion: (Boolean) -> Unit,
     onDoh: (Boolean) -> Unit,
@@ -298,43 +300,110 @@ fun SettingsScreen(
         SectionTitle("外观")
         Spacer(Modifier.height(8.dp))
 
-        // ── 主题色 ──────────────────────────────────────
+        // ── 主题色（预设 + 自定义 Harmony） ──────────────────────────────────────
+        val isCustom = state.settings.useCustomAccent
+        val currentHarmonyName = try {
+            com.blinkbox.tv.ui.theme.Harmony.valueOf(state.settings.customHarmony).label
+        } catch (_: Exception) { "同色调" }
         SettingCardExpandable(
             icon = Icons.Rounded.Palette,
             iconTint = Color(0xFFA78BFA),
             title = "主题色",
-            subtitle = "当前：${AccentPalettes.getOrNull(state.settings.accentIndex)?.name ?: "默认"}",
+            subtitle = if (isCustom) {
+                "自定义 · $currentHarmonyName"
+            } else {
+                "预设 · ${AccentPalettes.getOrNull(state.settings.accentIndex)?.name ?: "默认"}"
+            },
         ) {
+            // ── 预设 12 个渐变色块 ──
+            Text("预设色板", color = BlinkMuted, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+            Spacer(Modifier.height(8.dp))
             androidx.compose.foundation.layout.FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 AccentPalettes.forEachIndexed { index, palette ->
-                    val sel = index == state.settings.accentIndex
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    val sel = !isCustom && index == state.settings.accentIndex
+                    Box(
+                        Modifier
+                            .size(38.dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(palette.gradient())
+                            .border(
+                                width = if (sel) 2.5.dp else 1.dp,
+                                color = if (sel) Color.White else Color.White.copy(alpha = 0.2f),
+                                shape = RoundedCornerShape(50),
+                            )
+                            .clickable { onAccent(index) },
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(18.dp))
+
+            // ── 自定义 36 个 base hue 色块 ──
+            Text("自定义色卡（选一个 → 自动衍生色板）", color = BlinkMuted, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+            Spacer(Modifier.height(8.dp))
+            androidx.compose.foundation.layout.FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                com.blinkbox.tv.ui.theme.CustomColorSwatches.forEach { hex ->
+                    val color = hex.toColorSafe() ?: Color.Gray
+                    val selCustom = isCustom && state.settings.customPrimaryHex == hex
+                    Box(
+                        Modifier
+                            .size(28.dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(color)
+                            .border(
+                                width = if (selCustom) 2.5.dp else 1.dp,
+                                color = if (selCustom) Color.White else Color.White.copy(alpha = 0.18f),
+                                shape = RoundedCornerShape(50),
+                            )
+                            .clickable { onCustomAccentPrimary(hex) },
+                    )
+                }
+            }
+
+            if (isCustom) {
+                Spacer(Modifier.height(16.dp))
+                // ── Harmony 4 选 1 ──
+                Text("Harmony 调和模式", color = BlinkMuted, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                Spacer(Modifier.height(8.dp))
+                val harmonies = com.blinkbox.tv.ui.theme.Harmony.values()
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    harmonies.forEach { h ->
+                        val sel = state.settings.customHarmony == h.name
                         Box(
                             Modifier
-                                .size(38.dp)
-                                .clip(RoundedCornerShape(50))
-                                .background(palette.gradient())
-                                .border(
-                                    width = if (sel) 2.5.dp else 1.dp,
-                                    color = if (sel) Color.White else Color.White.copy(alpha = 0.2f),
-                                    shape = RoundedCornerShape(50),
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(
+                                    if (sel) accent.primary.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.05f),
                                 )
-                                .clickable { onAccent(index) },
-                        )
-                        if (sel) {
+                                .border(
+                                    1.dp,
+                                    if (sel) accent.primary.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.1f),
+                                    RoundedCornerShape(16.dp),
+                                )
+                                .clickable { onCustomHarmony(h.name) }
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                        ) {
                             Text(
-                                text = palette.name,
-                                color = palette.primary,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.padding(top = 3.dp),
+                                text = h.label,
+                                color = if (sel) accent.primary else BlinkText.copy(alpha = 0.72f),
+                                fontSize = 11.sp,
+                                fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal,
                             )
                         }
                     }
                 }
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = harmonyHint(state.settings.customHarmony),
+                    color = BlinkMuted.copy(alpha = 0.7f),
+                    fontSize = 10.sp,
+                )
             }
         }
 
@@ -642,4 +711,13 @@ private fun formatTime(timestamp: Long): String {
         java.text.SimpleDateFormat("MM-dd HH:mm", java.util.Locale.getDefault())
             .format(java.util.Date(timestamp))
     }.getOrDefault("—")
+}
+
+// Harmony 模式说明
+private fun harmonyHint(name: String): String = when (name) {
+    "MONO"        -> "主色与次色同色相，仅调整明暗 — AVBox 默认风格"
+    "ANALOGOUS"   -> "次色沿主色偏移 30°，相邻色和谐过渡"
+    "COMPLEMENT"  -> "次色为 180° 对面互补色，撞色张力"
+    "TRIADIC"     -> "次色偏移 120° 三角色，三角和谐"
+    else -> ""
 }

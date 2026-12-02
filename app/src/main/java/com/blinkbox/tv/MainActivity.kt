@@ -30,7 +30,7 @@ class MainActivity : ComponentActivity() {
         WebParse.attach(this)
         setContent {
             val settings by app.repository.settings.collectAsState(initial = com.blinkbox.tv.model.AppSettings())
-            BlinkBoxTheme(accentIndex = settings.accentIndex) {
+            BlinkBoxTheme(settings = settings) {
                 BlinkBoxRoot(
                     repository = app.repository,
                     api = app.api,
