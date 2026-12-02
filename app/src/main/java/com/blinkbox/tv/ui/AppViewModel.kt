@@ -488,48 +488,58 @@ class AppViewModel(
      */
     private suspend fun openByQuickSearch(item: MediaItem, site: SiteConfig, started: Long) {
         _ui.update { it.copy(sourceSearching = true) }
-        val candidates = searchRepository.candidates(
-            sites = _ui.value.sites,
-            title = item.name,
-            excludeKey = site.key,
-        )
-        _ui.update { it.copy(sourceSearching = false) }
         var lastError: Throwable? = null
-        for (candidate in candidates.take(QUICK_SEARCH_ATTEMPTS)) {
-            val targetSite = currentSiteFor(candidate) ?: continue
-            val result = detailFor(targetSite, candidate.id)
-            val detail = result.getOrNull()
-            if (detail == null) {
-                lastError = result.exceptionOrNull()
-                continue
+        try {
+            val candidates = withTimeoutOrNull(QUICK_SEARCH_DISCOVERY_MS) {
+                searchRepository.candidates(
+                    sites = _ui.value.sites,
+                    title = item.name,
+                    excludeKey = site.key,
+                )
+            }.orEmpty()
+
+            val deadline = System.currentTimeMillis() + QUICK_SEARCH_TOTAL_MS
+            for (candidate in candidates.take(QUICK_SEARCH_ATTEMPTS)) {
+                val remain = deadline - System.currentTimeMillis()
+                if (remain <= 0L) break
+                val targetSite = currentSiteFor(candidate) ?: continue
+                // 单个候选源最多等 12 秒，避免某个源卡住把整次点击拖死
+                val detail = withTimeoutOrNull(remain.coerceAtMost(QUICK_DETAIL_TIMEOUT_MS)) {
+                    detailFor(targetSite, candidate.id)
+                        .onFailure { lastError = it }
+                        .getOrNull()
+                }
+                if (detail == null) continue
+                detailCache.put("${targetSite.key}:${candidate.id}", detail)
+                // 记住这次映射，重复点击同一豆瓣条目时直接打开，不再重新搜索
+                detailCache.put("${site.key}:${item.id}", detail)
+                _ui.update {
+                    it.copy(
+                        detail = detail,
+                        detailLoading = false,
+                        detailError = null,
+                        sourceCandidates = candidates.filterNot {
+                            it.siteKey == targetSite.key && it.id == candidate.id
+                        },
+                        sourceSearching = false,
+                        detailToken = it.detailToken + 1,
+                        message = "已从「${targetSite.name}」打开",
+                    )
+                }
+                runCatching { health.recordDetail(targetSite.key, true, System.currentTimeMillis() - started) }
+                return
             }
-            detailCache.put("${targetSite.key}:${candidate.id}", detail)
-            // 记住这次映射，重复点击同一豆瓣条目时直接打开，不再重新搜索
-            detailCache.put("${site.key}:${item.id}", detail)
+            val reason = lastError?.let { friendly(it) } ?: "没有找到可播放的片源"
             _ui.update {
                 it.copy(
-                    detail = detail,
-                    detailLoading = false,
-                    detailError = null,
-                    sourceCandidates = candidates.filterNot {
-                        it.siteKey == targetSite.key && it.id == candidate.id
-                    },
+                    detailError = reason,
                     sourceSearching = false,
-                    detailToken = it.detailToken + 1,
-                    message = "已从「${targetSite.name}」打开",
+                    message = "「${item.name}」$reason，可到搜索页手动换源",
                 )
             }
-            runCatching { health.recordDetail(targetSite.key, true, System.currentTimeMillis() - started) }
-            return
-        }
-        val reason = lastError?.let { friendly(it) } ?: "没有找到可播放的片源"
-        _ui.update {
-            it.copy(
-                detailLoading = false,
-                detailError = reason,
-                sourceSearching = false,
-                message = "「${item.name}」$reason",
-            )
+        } finally {
+            // 无论成功、失败还是超时，都要收掉等待态，避免一直显示“正在打开”
+            _ui.update { it.copy(detailLoading = false, sourceSearching = false) }
         }
     }
 
@@ -867,5 +877,8 @@ class AppViewModel(
         const val LiveSourceKey = "live"
         const val WebSandboxSiteKey = "web_sandbox"
         private const val QUICK_SEARCH_ATTEMPTS = 4
+        private const val QUICK_SEARCH_DISCOVERY_MS = 8_000L
+        private const val QUICK_DETAIL_TIMEOUT_MS = 10_000L
+        private const val QUICK_SEARCH_TOTAL_MS = 22_000L
     }
 }

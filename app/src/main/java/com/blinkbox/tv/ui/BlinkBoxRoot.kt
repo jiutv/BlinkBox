@@ -447,7 +447,7 @@ fun BlinkBoxRoot(
                             strokeWidth = 2.dp,
                         )
                         Text(
-                            text = "正在打开…",
+                            text = if (state.sourceSearching) "正在查找可用片源…" else "正在打开…",
                             color = BlinkText,
                             fontSize = 14.sp,
                         )
