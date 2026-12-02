@@ -263,6 +263,7 @@ fun BlinkBoxRoot(
                         onRetry = { vm.refreshLive(force = true) },
                         onToggleFavorite = { vm.toggleLiveFavorite(it) },
                         onPlay = { channel ->
+                            val urls = channel.urls.ifEmpty { listOf(channel.url) }
                             push(
                                 Screen.Player(
                                     item = MediaItem(
@@ -273,7 +274,13 @@ fun BlinkBoxRoot(
                                         remarks = channel.group,
                                         artSeed = channel.artSeed,
                                     ),
-                                    episodes = listOf(Episode(channel.name, channel.url, channel.group)),
+                                    episodes = urls.mapIndexed { index, url ->
+                                        Episode(
+                                            if (urls.size > 1) "线路${index + 1}" else channel.name,
+                                            url,
+                                            channel.group,
+                                        )
+                                    },
                                     index = 0,
                                 ),
                             )
@@ -336,7 +343,7 @@ fun BlinkBoxRoot(
                         typeId = current.typeId,
                         onOpenDetail = { item -> openPlayerFromItem(item) },
                         onBack = { pop() },
-                        loadPage = { typeId, page -> vm.loadCategory(typeId, page) },
+                        loadPage = { typeId, page, extend -> vm.loadCategoryPage(typeId, page, extend) },
                         modifier = contentModifier,
                     )
 

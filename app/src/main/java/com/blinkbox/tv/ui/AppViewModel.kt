@@ -8,6 +8,7 @@ import com.blinkbox.tv.data.AppRepository
 import com.blinkbox.tv.data.BackupRepository
 import com.blinkbox.tv.data.ConfigRepository
 import com.blinkbox.tv.data.Diagnostics
+import com.blinkbox.tv.data.UserAgents
 import com.blinkbox.tv.data.DohResolver
 import com.blinkbox.tv.data.LiveRepository
 import com.blinkbox.tv.data.PlaybackResolver
@@ -16,6 +17,7 @@ import com.blinkbox.tv.data.SpiderRepository
 import com.blinkbox.tv.data.SiteHealthStore
 import com.blinkbox.tv.data.TvBoxApi
 import com.blinkbox.tv.model.AppSettings
+import com.blinkbox.tv.model.CategoryPage
 import com.blinkbox.tv.model.Episode
 import com.blinkbox.tv.model.EpgProgram
 import com.blinkbox.tv.model.Favorite
@@ -486,13 +488,17 @@ class AppViewModel(
         _ui.update { it.copy(resume = null) }
     }
 
-    suspend fun loadCategory(typeId: String, page: Int): Result<List<MediaItem>> {
+    suspend fun loadCategoryPage(
+        typeId: String,
+        page: Int,
+        extend: Map<String, String> = emptyMap(),
+    ): Result<CategoryPage> {
         val site = _ui.value.currentSite
             ?: return Result.failure(IllegalStateException("还没有可用站点"))
         val result = if (site.isSpider) {
-            spiderRepository.category(site, typeId, page)
+            spiderRepository.category(site, typeId, page).map { CategoryPage(it) }
         } else {
-            api.category(site, typeId, page)
+            api.category(site, typeId, page, extend)
         }
         return result.fold(
             onSuccess = { Result.success(it) },
@@ -501,7 +507,23 @@ class AppViewModel(
     }
 
     suspend fun resolvePlayback(siteKey: String, episode: Episode): Result<PlaybackSource> {
-        if (siteKey == LiveSourceKey || siteKey == WebSandboxSiteKey) {
+        if (siteKey == LiveSourceKey) {
+            val group = _ui.value.liveGroups.firstOrNull { item ->
+                item.channels.any { it.url == episode.url || episode.url in it.urls }
+            }
+            val channel = group?.channels?.firstOrNull {
+                it.url == episode.url || episode.url in it.urls
+            }
+            val headers = LinkedHashMap<String, String>()
+            group?.ua?.takeIf { it.isNotBlank() }?.let { headers["User-Agent"] = it }
+            headers.putAll(group?.headers.orEmpty())
+            channel?.ua?.takeIf { it.isNotBlank() }?.let { headers["User-Agent"] = it }
+            headers.putAll(channel?.headers.orEmpty())
+            return Result.success(
+                PlaybackSource(episode.url, UserAgents.resolveHeaders(headers)),
+            )
+        }
+        if (siteKey == WebSandboxSiteKey) {
             return Result.success(PlaybackSource(episode.url))
         }
         val site = _ui.value.sites.firstOrNull { it.key == siteKey }

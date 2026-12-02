@@ -92,6 +92,23 @@ data class TvBoxConfig(
 data class Category(
     val id: String,
     val name: String,
+    val filters: List<FilterGroup> = emptyList(),
+)
+
+data class FilterGroup(
+    val key: String,
+    val name: String,
+    val values: List<FilterValue>,
+)
+
+data class FilterValue(
+    val name: String,
+    val value: String,
+)
+
+data class CategoryPage(
+    val items: List<MediaItem>,
+    val filters: List<FilterGroup> = emptyList(),
 )
 
 data class MediaItem(
@@ -147,6 +164,11 @@ data class LiveChannel(
     val tvgId: String? = null,
     val tvgName: String? = null,
     val catchup: String? = null,
+    /** 多线路地址（url 为第一条）。 */
+    val urls: List<String> = emptyList(),
+    val ua: String? = null,
+    val headers: Map<String, String> = emptyMap(),
+    val playerType: Int? = null,
 )
 
 data class LiveGroup(

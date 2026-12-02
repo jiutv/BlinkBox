@@ -89,16 +89,21 @@ object LiveParser {
             channels.forEach { channelElement ->
                 val channel = channelElement as? JsonObject ?: return@forEach
                 val name = channel.text("name") ?: return@forEach
-                val url = channel.text("urls", "url") ?: return@forEach
+                val urls = channel.texts("urls", "url")
+                if (urls.isEmpty()) return@forEach
                 out += LiveChannel(
                     name = name,
-                    url = url,
+                    url = urls.first(),
                     logo = channel.text("logo"),
                     group = channel.text("group") ?: groupName,
                     artSeed = name.hashCode().and(0x7fffffff) % 97,
                     tvgId = channel.text("tvg-id", "tvgId"),
                     tvgName = channel.text("tvg-name", "tvgName"),
                     catchup = channel.text("catchup"),
+                    urls = urls,
+                    ua = channel.text("ua"),
+                    headers = channel.headers(),
+                    playerType = channel.text("playerType")?.toIntOrNull(),
                 )
             }
         }
@@ -115,8 +120,50 @@ object LiveParser {
             }
         }
 
+    /** 频道的 `urls` 既可能是数组，也可能是单个字符串。 */
+    private fun JsonObject.texts(vararg keys: String): List<String> {
+        for (key in keys) {
+            when (val value = this[key]) {
+                is JsonArray -> {
+                    val list = value.mapNotNull { (it as? JsonPrimitive)?.content?.trim() }
+                        .filter { it.isNotEmpty() }
+                    if (list.isNotEmpty()) return list
+                }
+                is JsonPrimitive -> {
+                    val text = value.content.trim()
+                    if (text.isNotEmpty()) return listOf(text)
+                }
+            }
+        }
+        return emptyList()
+    }
+
+    /** 频道级 header，支持对象或 JSON 字符串。 */
+    private fun JsonObject.headers(): Map<String, String> {
+        val value = this["header"] ?: this["headers"] ?: return emptyMap()
+        return runCatching {
+            when (value) {
+                is JsonObject -> value.mapNotNull { (key, element) ->
+                    (element as? JsonPrimitive)?.content?.takeIf { it.isNotBlank() }
+                        ?.let { key to it }
+                }.toMap()
+
+                is JsonPrimitive -> {
+                    val json = json.parseToJsonElement(value.content).jsonObject
+                    json.mapNotNull { (key, element) ->
+                        (element as? JsonPrimitive)?.content?.takeIf { it.isNotBlank() }
+                            ?.let { key to it }
+                    }.toMap()
+                }
+
+                else -> emptyMap()
+            }
+        }.getOrDefault(emptyMap())
+    }
+
     private fun parseExtInf(line: String): Pending {
         val name = line.substringAfterLast(',').trim()
+        val referer = attribute(line, "http-referrer") ?: attribute(line, "http-referer")
         return Pending(
             name = name.ifBlank { "直播频道" },
             logo = attribute(line, "tvg-logo"),
@@ -124,6 +171,8 @@ object LiveParser {
             tvgId = attribute(line, "tvg-id"),
             tvgName = attribute(line, "tvg-name"),
             catchup = attribute(line, "catchup") ?: attribute(line, "catchup-source"),
+            ua = attribute(line, "http-user-agent"),
+            headers = if (referer != null) mapOf("Referer" to referer) else emptyMap(),
         )
     }
 
@@ -138,6 +187,9 @@ object LiveParser {
             tvgId = tvgId,
             tvgName = tvgName,
             catchup = catchup,
+            urls = listOf(url),
+            ua = ua,
+            headers = headers,
         )
     }
 
@@ -167,6 +219,8 @@ object LiveParser {
         val tvgId: String?,
         val tvgName: String?,
         val catchup: String?,
+        val ua: String?,
+        val headers: Map<String, String>,
     )
 
     private val json = Json { isLenient = true; ignoreUnknownKeys = true }

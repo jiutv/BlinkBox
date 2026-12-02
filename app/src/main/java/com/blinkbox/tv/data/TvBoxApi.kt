@@ -1,8 +1,11 @@
 package com.blinkbox.tv.data
 
 import com.blinkbox.tv.model.Category
+import com.blinkbox.tv.model.CategoryPage
 import com.blinkbox.tv.model.Episode
 import com.blinkbox.tv.model.FeedSection
+import com.blinkbox.tv.model.FilterGroup
+import com.blinkbox.tv.model.FilterValue
 import com.blinkbox.tv.model.HomeFeed
 import com.blinkbox.tv.model.MediaDetail
 import com.blinkbox.tv.model.MediaItem
@@ -111,7 +114,7 @@ class TvBoxApi(
             val obj = element as? JsonObject ?: return@mapNotNull null
             val id = obj.str("type_id", "typeId") ?: return@mapNotNull null
             val name = obj.str("type_name", "typeName") ?: id
-            Category(id, name)
+            Category(id, name, parseFilters(root, id))
         }
         val items = root.array("list").orEmpty().mapNotNull { it.toItem(site) }
         val sections = items.groupBy { it.typeName ?: "推荐" }
@@ -125,37 +128,87 @@ class TvBoxApi(
         )
     }
 
-    suspend fun category(site: SiteConfig, typeId: String, page: Int = 1): Result<List<MediaItem>> {
+    suspend fun category(
+        site: SiteConfig,
+        typeId: String,
+        page: Int = 1,
+        extend: Map<String, String> = emptyMap(),
+    ): Result<CategoryPage> {
+        val extJson = extend.filterValues { it.isNotBlank() }
+            .takeIf { it.isNotEmpty() }
+            ?.let { values ->
+                JsonObject(values.mapValues { (_, value) -> JsonPrimitive(value) }).toString()
+            }
+            .orEmpty()
         if (site.type == 4) {
             return runResult {
                 val query = buildString {
                     append("ac=detail&filter=true&t=").append(URLEncoder.encode(typeId, "UTF-8"))
                     append("&pg=").append(page)
-                    append("&ext=").append(URLEncoder.encode(base64("{}"), "UTF-8"))
+                    append("&ext=")
+                        .append(URLEncoder.encode(base64(extJson.ifEmpty { "{}" }), "UTF-8"))
                     siteExtend(site)?.takeIf { it.isNotBlank() }?.let {
                         append("&extend=").append(URLEncoder.encode(it, "UTF-8"))
                     }
                 }
-                fetchCategory(site, query)
+                fetchCategoryPage(site, typeId, query)
             }
         }
-        val first = runResult { fetchCategory(site, "ac=category&t=$typeId&pg=$page") }
-        val firstList = first.getOrNull()
-        if (!firstList.isNullOrEmpty()) return Result.success(firstList)
-        val second = runResult { fetchCategory(site, "ac=detail&t=$typeId&pg=$page") }
-        val secondList = second.getOrNull()
-        if (!secondList.isNullOrEmpty()) return Result.success(secondList)
+        val filterQuery = if (extJson.isEmpty()) {
+            ""
+        } else {
+            "&filter=true&f=" + URLEncoder.encode(extJson, "UTF-8")
+        }
+        val first = runResult {
+            fetchCategoryPage(site, typeId, "ac=category&t=$typeId&pg=$page$filterQuery")
+        }
+        val firstItems = first.getOrNull()?.items
+        if (!firstItems.isNullOrEmpty()) return first
+        val second = runResult {
+            fetchCategoryPage(site, typeId, "ac=detail&t=$typeId&pg=$page$filterQuery")
+        }
+        val secondItems = second.getOrNull()?.items
+        if (!secondItems.isNullOrEmpty()) return second
         return when {
-            firstList != null -> Result.success(firstList)
-            secondList != null -> Result.success(secondList)
+            firstItems != null -> first
+            secondItems != null -> second
             else -> first
         }
     }
 
-    private suspend fun fetchCategory(site: SiteConfig, query: String): List<MediaItem> {
+    private suspend fun fetchCategoryPage(
+        site: SiteConfig,
+        typeId: String,
+        query: String,
+    ): CategoryPage {
         val raw = get(apiUrl(site, query), site.headers)
         val root = json.parseToJsonElement(raw).jsonObject
-        return root.array("list").orEmpty().mapNotNull { it.toItem(site) }
+        val items = root.array("list").orEmpty().mapNotNull { it.toItem(site) }
+        return CategoryPage(items, parseFilters(root, typeId))
+    }
+
+    private fun parseFilters(root: JsonObject, typeId: String): List<FilterGroup> {
+        val element = root["filters"] ?: return emptyList()
+        val groups = when (element) {
+            is JsonArray -> element
+            is JsonObject -> when (val entry = element[typeId]) {
+                is JsonArray -> entry
+                is JsonObject -> (entry["value"] as? JsonArray) ?: return emptyList()
+                else -> return emptyList()
+            }
+            else -> return emptyList()
+        }
+        return groups.mapNotNull { element ->
+            val obj = element as? JsonObject ?: return@mapNotNull null
+            val key = obj.str("key") ?: return@mapNotNull null
+            val name = obj.str("name") ?: key
+            val values = obj.array("value").orEmpty().mapNotNull { item ->
+                val valueObj = item as? JsonObject ?: return@mapNotNull null
+                val valueName = valueObj.str("n", "name") ?: return@mapNotNull null
+                FilterValue(valueName, valueObj.str("v", "value") ?: "")
+            }
+            if (values.isEmpty()) null else FilterGroup(key, name, values)
+        }
     }
 
     suspend fun detail(site: SiteConfig, id: String): Result<MediaDetail> = runResult {

@@ -14,10 +14,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowBackIosNew
@@ -30,6 +32,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -39,6 +42,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.blinkbox.tv.model.CategoryPage
+import com.blinkbox.tv.model.FilterGroup
 import com.blinkbox.tv.model.MediaItem
 import com.blinkbox.tv.ui.components.MediaCard
 import com.blinkbox.tv.ui.theme.BlinkMuted
@@ -51,47 +56,55 @@ fun CategoryScreen(
     typeId: String,
     onOpenDetail: (MediaItem) -> Unit,
     onBack: () -> Unit = {},
-    loadPage: suspend (String, Int) -> Result<List<MediaItem>>,
+    loadPage: suspend (String, Int, Map<String, String>) -> Result<CategoryPage>,
     modifier: Modifier = Modifier,
 ) {
     val accent = LocalAccent.current
     val scope = rememberCoroutineScope()
     val items = remember(typeId) { mutableStateListOf<MediaItem>() }
+    val selected = remember(typeId) { mutableStateMapOf<String, String>() }
+    var filters by remember(typeId) { mutableStateOf<List<FilterGroup>>(emptyList()) }
     var page by remember(typeId) { mutableStateOf(0) }
-    var loading by remember(typeId) { mutableStateOf(true) }
+    var loading by remember(typeId) { mutableStateOf(false) }
     var end by remember(typeId) { mutableStateOf(false) }
     var error by remember(typeId) { mutableStateOf<String?>(null) }
 
+    suspend fun reload() {
+        items.clear()
+        page = 0
+        end = false
+        error = null
+        loading = true
+        loadPage(typeId, 1, selected.toMap())
+            .onSuccess { result ->
+                filters = result.filters
+                items.addAll(result.items)
+                page = 1
+                end = result.items.isEmpty()
+            }
+            .onFailure { error = it.message ?: "分类加载失败" }
+        loading = false
+    }
+
     suspend fun load(next: Int) {
-        if (loading && next > 1) return
+        if (loading) return
         loading = true
         error = null
-        loadPage(typeId, next)
+        loadPage(typeId, next, selected.toMap())
             .onSuccess { result ->
-                items.addAll(result.filter { new ->
+                if (result.filters.isNotEmpty()) filters = result.filters
+                items.addAll(result.items.filter { new ->
                     items.none { it.siteKey == new.siteKey && it.id == new.id }
                 })
                 page = next
-                end = result.isEmpty()
+                end = result.items.isEmpty()
             }
             .onFailure { error = it.message ?: "分类加载失败" }
         loading = false
     }
 
     LaunchedEffect(typeId) {
-        items.clear()
-        page = 0
-        end = false
-        error = null
-        loading = true
-        loadPage(typeId, 1)
-            .onSuccess { result ->
-                items.addAll(result)
-                page = 1
-                end = result.isEmpty()
-            }
-            .onFailure { error = it.message ?: "分类加载失败" }
-        loading = false
+        reload()
     }
 
     LazyVerticalGrid(
@@ -118,11 +131,40 @@ fun CategoryScreen(
                         )
                     }
                 }
+                if (filters.isNotEmpty()) {
+                    Spacer(Modifier.height(12.dp))
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        filters.forEach { group ->
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    text = group.name,
+                                    color = BlinkMuted,
+                                    fontSize = 12.sp,
+                                    modifier = Modifier.width(64.dp),
+                                )
+                                LazyRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    items(group.values) { value ->
+                                        FilterChip(
+                                            text = value.name,
+                                            active = selected[group.key].orEmpty() == value.value,
+                                        ) {
+                                            selected[group.key] = value.value
+                                            scope.launch { reload() }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
                 Spacer(Modifier.height(10.dp))
             }
         }
 
-        items(items, key = { it.siteKey + it.id }) { item ->
+        gridItems(items, key = { it.siteKey + it.id }) { item ->
             MediaCard(
                 item = item,
                 modifier = Modifier.fillMaxWidth(),
@@ -153,6 +195,28 @@ fun CategoryScreen(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun FilterChip(text: String, active: Boolean, onClick: () -> Unit) {
+    val accent = LocalAccent.current
+    Box(
+        Modifier
+            .clip(RoundedCornerShape(16.dp))
+            .background(
+                if (active) accent.primary.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.06f),
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 7.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = text,
+            color = if (active) accent.primary else Color.White.copy(alpha = 0.75f),
+            fontSize = 12.sp,
+            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+        )
     }
 }
 
