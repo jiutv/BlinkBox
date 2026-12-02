@@ -52,6 +52,15 @@ private val posterColors = listOf(
     Color(0xFF3A1B2A), Color(0xFF1F2E1B), Color(0xFF202A3D),
 )
 
+/** 评分文本归一化：只接受 0~10 的数值（如 "8.1"、"8.1分"、"8.1/10"）。 */
+fun formatRating(raw: String?): String? {
+    val text = raw?.trim().orEmpty()
+    if (text.isEmpty()) return null
+    val value = Regex("""\d+(?:\.\d+)?""").find(text)?.value?.toFloatOrNull() ?: return null
+    if (value <= 0f || value > 10f) return null
+    return String.format(java.util.Locale.US, "%.1f", value)
+}
+
 /** 没有海报时按种子生成一张渐变艺术图。 */
 @Composable
 fun PosterArt(seed: Int, modifier: Modifier = Modifier, label: String = "") {
@@ -182,6 +191,21 @@ fun MediaCard(
                         .clip(RoundedCornerShape(4.dp))
                         .background(Color.Black.copy(alpha = 0.55f))
                         .padding(horizontal = 5.dp, vertical = 2.dp),
+                )
+            }
+            // 评分角标（参考 AVBox VodCard）：有 0~10 分才显示在右上角
+            formatRating(item.score)?.let { rating ->
+                Text(
+                    text = rating,
+                    color = Color(0xFFFFD166),
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(6.dp)
+                        .clip(RoundedCornerShape(5.dp))
+                        .background(Color.Black.copy(alpha = 0.62f))
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
                 )
             }
         }

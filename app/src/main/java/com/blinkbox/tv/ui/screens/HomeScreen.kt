@@ -51,9 +51,11 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
@@ -63,13 +65,17 @@ import com.blinkbox.tv.ui.UiState
 import com.blinkbox.tv.ui.components.HomeTopBar
 import com.blinkbox.tv.ui.components.MediaCard
 import com.blinkbox.tv.ui.components.PosterArt
+import com.blinkbox.tv.ui.components.formatRating
+import com.blinkbox.tv.ui.theme.BlinkInk
 import com.blinkbox.tv.ui.theme.BlinkMuted
 import com.blinkbox.tv.ui.theme.BlinkText
 import com.blinkbox.tv.ui.theme.LocalAccent
 import dev.chrisbanes.haze.HazeState
 import kotlinx.coroutines.delay
 
-private val HERO_HEIGHT = 290.dp
+// 参考 AVBox HeroSpotlight：按屏幕高度取比例，夹在合理区间
+private fun heroHeight(screenHeightDp: Int): Dp =
+    (screenHeightDp * 0.54f).dp.coerceIn(320.dp, 520.dp)
 
 @Composable
 fun HomeScreen(
@@ -110,7 +116,7 @@ fun HomeScreen(
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(bottom = 64.dp),
+        contentPadding = PaddingValues(bottom = 96.dp),
     ) {
         item {
             HeroBanner(
@@ -145,7 +151,7 @@ fun HomeScreen(
                     Text(
                         text = "继续观看",
                         color = BlinkText,
-                        fontSize = 16.sp,
+                        fontSize = 18.sp,
                         fontWeight = FontWeight.Bold,
                     )
                 }
@@ -168,7 +174,7 @@ fun HomeScreen(
                     Text(
                         text = "全部分类",
                         color = BlinkText,
-                        fontSize = 16.sp,
+                        fontSize = 18.sp,
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
                     )
@@ -225,7 +231,7 @@ fun HomeScreen(
                         Text(
                             text = section.title,
                             color = BlinkText,
-                            fontSize = 16.sp,
+                            fontSize = 18.sp,
                             fontWeight = FontWeight.Bold,
                         )
                         Text(
@@ -412,13 +418,15 @@ private fun HeroBanner(
     val currentItem = items.getOrNull(currentPage)
     val heroColor = currentItem?.artSeed?.heroColor() ?: LocalAccent.current.primary
 
+    val heroH = heroHeight(LocalConfiguration.current.screenHeightDp)
+
     Box(
         Modifier
             .fillMaxWidth()
-            .height(HERO_HEIGHT)
-            .background(Color(0xFF1A130E)),
+            .height(heroH)
+            .background(BlinkInk),
     ) {
-        // ── Pager：每页一张海报，撑满整个 Hero ──
+        // ── Pager：每页一张海报，撑满整个 Hero，点击进入详情 ──
         HorizontalPager(
             state = pagerState,
             modifier = Modifier.fillMaxSize(),
@@ -426,35 +434,53 @@ private fun HeroBanner(
         ) { page ->
             val item = items.getOrNull(page)
             var posterFailed by remember(item?.poster) { mutableStateOf(false) }
-            if (item == null) {
-                PosterArt(seed = page, modifier = Modifier.fillMaxSize(), label = siteName)
-            } else if (item.poster.isNullOrBlank() || posterFailed) {
-                PosterArt(seed = item.artSeed, modifier = Modifier.fillMaxSize(), label = item.name)
-            } else {
-                AsyncImage(
-                    model = item.poster,
-                    contentDescription = item.name,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                    onSuccess = { posterFailed = false },
-                    onError = { posterFailed = true },
-                )
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .clickable(enabled = item != null) { item?.let(onOpenDetail) },
+            ) {
+                if (item == null) {
+                    PosterArt(seed = page, modifier = Modifier.fillMaxSize(), label = siteName)
+                } else if (item.poster.isNullOrBlank() || posterFailed) {
+                    PosterArt(seed = item.artSeed, modifier = Modifier.fillMaxSize(), label = item.name)
+                } else {
+                    AsyncImage(
+                        model = item.poster,
+                        contentDescription = item.name,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                        onSuccess = { posterFailed = false },
+                        onError = { posterFailed = true },
+                    )
+                }
             }
         }
 
-        // ── 底部同色渐变：从透明 → heroColor 深底，让海报向下延伸连为一体 ──
-        // 关键点：不再分两个颜色（海报色 vs 底色），而是**从海报本身 heroColor 渐变加深**
+        // ── AVBox 式渐隐：海报下半段逐步融进页面底色，消除生硬切边 ──
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        0.42f to Color.Transparent,
+                        0.58f to Color.Black.copy(alpha = 0.16f),
+                        0.72f to Color.Black.copy(alpha = 0.46f),
+                        0.88f to BlinkInk.copy(alpha = 0.9f),
+                        1f to BlinkInk,
+                    ),
+                ),
+        )
+        // 海报主色轻微晕染，过渡区不完全是死黑
         Box(
             Modifier
                 .fillMaxWidth()
-                .height(HERO_HEIGHT * 0.72f)
+                .height(heroH * 0.5f)
                 .align(Alignment.BottomCenter)
                 .background(
                     Brush.verticalGradient(
                         0f to Color.Transparent,
-                        0.35f to heroColor.copy(alpha = 0.22f),
-                        0.7f to heroColor.copy(alpha = 0.55f),
-                        1f to heroColor.copy(alpha = 0.92f),
+                        0.6f to heroColor.copy(alpha = 0.10f),
+                        1f to heroColor.copy(alpha = 0.16f),
                     ),
                 ),
         )
@@ -487,35 +513,65 @@ private fun HeroBanner(
             modifier = Modifier.align(Alignment.TopCenter),
         )
 
-        // ── 指示器小圆点 ──
-        if (items.size > 1) {
-            Row(
+        // ── 标题 + 评分 + 指示器（参考 AVBox HeroSpotlight 底部居中排布） ──
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .padding(bottom = 10.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(
+                text = currentItem?.name ?: siteName,
+                color = Color.White,
+                fontSize = 20.sp,
+                fontWeight = FontWeight.ExtraBold,
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
-            ) {
-                items.forEachIndexed { idx, _ ->
-                    val isSel = idx == currentPage
-                    val indW by animateFloatAsState(
-                        targetValue = if (isSel) 18f else 5f,
-                        animationSpec = tween(300),
-                        label = "ind",
-                    )
-                    Box(
-                        Modifier
-                            .clip(RoundedCornerShape(2.dp))
-                            .width(indW.dp)
-                            .height(5.dp)
-                            .background(
-                                if (isSel) Color.White else Color.White.copy(alpha = 0.35f),
-                            ),
-                    )
+                    .fillMaxWidth()
+                    .padding(horizontal = 32.dp),
+            )
+            val rating = currentItem?.score?.let { formatRating(it) }
+            if (rating != null) {
+                Text(
+                    text = rating,
+                    color = Color.White.copy(alpha = 0.82f),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(top = 3.dp),
+                )
+            }
+            if (items.size > 1) {
+                Row(
+                    modifier = Modifier.padding(top = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    items.forEachIndexed { idx, _ ->
+                        val isSel = idx == currentPage
+                        val indW by animateFloatAsState(
+                            targetValue = if (isSel) 18f else 6f,
+                            animationSpec = tween(300),
+                            label = "ind",
+                        )
+                        Box(
+                            Modifier
+                                .clip(RoundedCornerShape(3.dp))
+                                .width(indW.dp)
+                                .height(6.dp)
+                                .background(
+                                    if (isSel) Color.White else Color.White.copy(alpha = 0.38f),
+                                ),
+                        )
+                    }
                 }
             }
         }
     }
 }
+
 
 @Composable
 private fun HeroMetaChip(text: String) {
@@ -553,27 +609,30 @@ private fun CategoryChip(
     onClick: () -> Unit,
 ) {
     val accent = LocalAccent.current
-    val bg = when {
-        filled -> accent.primary
-        selected -> accent.primary.copy(alpha = 0.18f)
-        else -> Color.White.copy(alpha = 0.06f)
+    // AVBox 风格：全圆角胶囊，浅色半透明底，不再整颗实心高亮
+    val highlighted = filled || selected
+    val bg = if (highlighted) {
+        accent.primary.copy(alpha = 0.16f)
+    } else {
+        Color.White.copy(alpha = 0.07f)
     }
     Box(
         Modifier
-            .clip(RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(18.dp))
             .background(bg)
+            .border(
+                1.dp,
+                if (highlighted) accent.primary.copy(alpha = 0.35f) else Color.White.copy(alpha = 0.06f),
+                RoundedCornerShape(18.dp),
+            )
             .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 7.dp),
+            .padding(horizontal = 15.dp, vertical = 8.dp),
     ) {
         Text(
             text = text,
-            color = when {
-                filled -> Color(0xFF1B0E05)
-                selected -> accent.primary
-                else -> BlinkText.copy(alpha = 0.78f)
-            },
+            color = if (highlighted) accent.primary else BlinkText.copy(alpha = 0.82f),
             fontSize = 13.sp,
-            fontWeight = if (filled) FontWeight.SemiBold else FontWeight.Normal,
+            fontWeight = if (highlighted) FontWeight.SemiBold else FontWeight.Medium,
         )
     }
 }
