@@ -102,6 +102,7 @@ fun SettingsScreen(
     onOpenWeb: (String) -> Unit,
     onExportBackup: (Uri) -> Unit,
     onImportBackup: (Uri) -> Unit,
+    expandConfig: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val accent = LocalAccent.current
@@ -175,6 +176,7 @@ fun SettingsScreen(
                 append(if (configUrl.isBlank()) "尚未配置" else configUrl.substringAfterLast('/').ifBlank { configUrl })
                 if (state.hasRollback) append("  ·  可回滚")
             },
+            initiallyExpanded = expandConfig,
         ) {
             InputRow(
                 value = configUrl,
@@ -601,6 +603,7 @@ private fun SettingCardExpandable(
     iconTint: Color,
     title: String,
     subtitle: String,
+    initiallyExpanded: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val accent = LocalAccent.current
@@ -610,7 +613,7 @@ private fun SettingCardExpandable(
         targetValue = if (pressed) 0.985f else 1f,
         animationSpec = tween(140), label = "sett",
     )
-    var expanded by remember { mutableStateOf(false) }
+    var expanded by remember { mutableStateOf(initiallyExpanded) }
 
     Column(
         Modifier

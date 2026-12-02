@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -30,7 +31,10 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -48,6 +52,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -76,11 +81,28 @@ fun HomeScreen(
     onResume: (HistoryEntry) -> Unit,
     onSelectSite: (String) -> Unit,
     onRefresh: () -> Unit,
+    onOpenConfig: () -> Unit,
     hazeState: HazeState,
     glassStrength: Float,
     modifier: Modifier = Modifier,
 ) {
     val accent = LocalAccent.current
+
+    // ── 完全未配置接口：用专门的空状态替代 Hero 占位 + 报错文字 ──
+    val configMissing = state.sites.isEmpty() && state.settings.configUrl.isBlank()
+    if (configMissing && state.homeError != null && !state.homeLoading) {
+        EmptySourceState(
+            onOpenConfig = onOpenConfig,
+            onSelectSite = onSelectSite,
+            onRefresh = onRefresh,
+            onSearch = onOpenSearch,
+            hazeState = hazeState,
+            glassStrength = glassStrength,
+            modifier = modifier,
+        )
+        return
+    }
+
     val heroItems = state.home.sections
         .flatMap { it.items }
         .distinctBy { "${it.siteKey}:${it.id}" }
@@ -255,6 +277,102 @@ fun HomeScreen(
                     )
                 }
             }
+        }
+    }
+}
+
+// ── 未配置接口空状态：参考 AVBox，居中图标 + 标题 + 主操作按钮 ──
+@Composable
+private fun EmptySourceState(
+    onOpenConfig: () -> Unit,
+    onSelectSite: (String) -> Unit,
+    onRefresh: () -> Unit,
+    onSearch: () -> Unit,
+    hazeState: HazeState,
+    glassStrength: Float,
+    modifier: Modifier = Modifier,
+) {
+    val accent = LocalAccent.current
+    Box(modifier.fillMaxSize()) {
+        HomeTopBar(
+            siteName = "尚未配置",
+            sites = emptyList(),
+            currentKey = "",
+            onSelectSite = onSelectSite,
+            onRefresh = onRefresh,
+            onSearch = onSearch,
+            overHero = false,
+            hazeState = hazeState,
+            glassStrength = glassStrength,
+            modifier = Modifier.align(Alignment.TopCenter),
+        )
+
+        Column(
+            modifier = Modifier
+                .align(Alignment.Center)
+                .padding(horizontal = 32.dp)
+                .padding(bottom = 56.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Box(
+                    Modifier
+                        .size(200.dp)
+                        .background(
+                            Brush.radialGradient(
+                                colors = listOf(
+                                    accent.primary.copy(alpha = 0.16f),
+                                    Color.Transparent,
+                                ),
+                            ),
+                        ),
+                )
+                Box(
+                    Modifier
+                        .size(118.dp)
+                        .clip(RoundedCornerShape(40.dp))
+                        .background(
+                            Brush.linearGradient(
+                                colors = listOf(
+                                    accent.primary.copy(alpha = 0.20f),
+                                    accent.secondary.copy(alpha = 0.07f),
+                                ),
+                            ),
+                        )
+                        .border(1.dp, accent.primary.copy(alpha = 0.24f), RoundedCornerShape(40.dp)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.CloudOff,
+                        contentDescription = null,
+                        tint = accent.primary.copy(alpha = 0.92f),
+                        modifier = Modifier.size(46.dp),
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(24.dp))
+            Text(
+                text = "尚未配置接口",
+                color = BlinkText,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Bold,
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = "添加订阅接口后，即可开始搜索与播放",
+                color = BlinkMuted,
+                fontSize = 12.sp,
+                textAlign = TextAlign.Center,
+            )
+            Spacer(Modifier.height(22.dp))
+            PrimaryButton(text = "去配置", onClick = onOpenConfig)
+            Spacer(Modifier.height(12.dp))
+            Text(
+                text = "支持 TVBox 格式的 JSON 接口",
+                color = BlinkMuted.copy(alpha = 0.55f),
+                fontSize = 10.sp,
+            )
         }
     }
 }

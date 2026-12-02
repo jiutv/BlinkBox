@@ -17,6 +17,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -102,6 +103,8 @@ fun BlinkBoxRoot(
     val current = stack.lastOrNull() ?: Screen.Home
     val hazeState = remember { HazeState() }
     val pendingPlayerPush = remember { mutableStateMapOf<String, PendingPlayer>() }
+    // 从首页空状态点「去配置」时，进设置页自动展开接口配置卡片
+    var autoExpandConfig by remember { mutableStateOf(false) }
 
     fun push(screen: Screen) {
         stack.add(screen)
@@ -112,6 +115,7 @@ fun BlinkBoxRoot(
     }
 
     fun goTab(tab: NavTab) {
+        autoExpandConfig = false
         stack.clear()
         stack.add(
             when (tab) {
@@ -242,6 +246,10 @@ fun BlinkBoxRoot(
                         onResume = { vm.resumeHistory(it) },
                         onSelectSite = { vm.selectSite(it) },
                         onRefresh = { vm.refreshHome() },
+                        onOpenConfig = {
+                            goTab(NavTab.Settings)
+                            autoExpandConfig = true
+                        },
                         hazeState = hazeState,
                         glassStrength = state.settings.glassStrength,
                         modifier = contentModifier,
@@ -318,6 +326,7 @@ fun BlinkBoxRoot(
                         onOpenWeb = { push(Screen.WebSandbox(it)) },
                         onExportBackup = { vm.exportBackup(it) },
                         onImportBackup = { vm.importBackup(it) },
+                        expandConfig = autoExpandConfig,
                         modifier = contentModifier,
                     )
 
