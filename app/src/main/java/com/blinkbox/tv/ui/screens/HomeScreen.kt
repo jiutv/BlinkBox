@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.animateWidth
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -25,12 +26,17 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerState
+import androidx.compose.foundation.pager.currentPageAsState
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -57,6 +63,7 @@ import com.blinkbox.tv.ui.theme.BlinkMuted
 import com.blinkbox.tv.ui.theme.BlinkText
 import com.blinkbox.tv.ui.theme.LocalAccent
 import dev.chrisbanes.haze.HazeState
+import kotlinx.coroutines.delay
 
 private val HERO_HEIGHT = 290.dp
 
@@ -75,7 +82,10 @@ fun HomeScreen(
     modifier: Modifier = Modifier,
 ) {
     val accent = LocalAccent.current
-    val banner = state.home.banner ?: state.home.sections.firstOrNull()?.items?.firstOrNull()
+    val heroItems = state.home.sections
+        .flatMap { it.items }
+        .distinctBy { "${it.siteKey}:${it.id}" }
+        .take(10)
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -83,7 +93,7 @@ fun HomeScreen(
     ) {
         item {
             HeroBanner(
-                item = banner,
+                items = heroItems,
                 siteName = state.home.siteName.ifBlank { state.currentSite?.name.orEmpty() },
                 sites = state.sites,
                 currentSiteKey = state.currentSiteKey,
@@ -252,7 +262,7 @@ fun HomeScreen(
 
 @Composable
 private fun HeroBanner(
-    item: MediaItem?,
+    items: List<MediaItem>,
     siteName: String,
     sites: List<com.blinkbox.tv.model.SiteConfig>,
     currentSiteKey: String,
@@ -265,33 +275,74 @@ private fun HeroBanner(
     hazeState: HazeState,
     glassStrength: Float,
 ) {
-    var bannerFailed by remember(item?.poster) { mutableStateOf(false) }
-    val heroColor = item?.artSeed?.heroColor() ?: LocalAccent.current.primary
     val accent = LocalAccent.current
+    val pagerState = rememberPagerState(pageCount = { (if (items.isEmpty()) 1 else items.size).coerceAtLeast(1) })
+    val currentPage by pagerState.currentPageAsState()
+
+    // 自动轮播：每 4 秒切下一张，用户滑动时暂停
+    LaunchedEffect(pagerState, items.size) {
+        if (items.size <= 1) return@LaunchedEffect
+        var lastScroll = 0L
+        while (true) {
+            delay(4000)
+            if (pagerState.isScrollInProgress) { lastScroll = System.currentTimeMillis(); continue }
+            val next = (pagerState.currentPage + 1) % items.size
+            pagerState.animateScrollToPage(next, animationSpec = tween(600))
+        }
+    }
+
+    // 当前页 item + 主色
+    val currentItem = items.getOrNull(currentPage)
+    val heroColor = currentItem?.artSeed?.heroColor() ?: LocalAccent.current.primary
 
     Box(
         Modifier
             .fillMaxWidth()
             .height(HERO_HEIGHT)
-            .background(Color(0xFF1A130E))
-            .clickable(enabled = item != null) { item?.let(onOpenDetail) },
+            .background(Color(0xFF1A130E)),
     ) {
-        if (item != null) {
-            if (item.poster.isNullOrBlank() || bannerFailed) {
-                PosterArt(item.artSeed, Modifier.fillMaxSize(), item.name)
+        // ── Pager：每页一张海报，撑满整个 Hero ──
+        HorizontalPager(
+            state = pagerState,
+            modifier = Modifier.fillMaxSize(),
+            userScrollEnabled = items.isNotEmpty(),
+        ) { page ->
+            val item = items.getOrNull(page)
+            var posterFailed by remember(item?.poster) { mutableStateOf(false) }
+            if (item == null) {
+                PosterArt(seed = page, modifier = Modifier.fillMaxSize(), label = siteName)
+            } else if (item.poster.isNullOrBlank() || posterFailed) {
+                PosterArt(seed = item.artSeed, modifier = Modifier.fillMaxSize(), label = item.name)
             } else {
                 AsyncImage(
                     model = item.poster,
                     contentDescription = item.name,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),
-                    onSuccess = { bannerFailed = false },
-                    onError = { bannerFailed = true },
+                    onSuccess = { posterFailed = false },
+                    onError = { posterFailed = true },
                 )
             }
         }
 
-        // 顶部深色遮罩
+        // ── 底部同色渐变：从透明 → heroColor 深底，让海报向下延伸连为一体 ──
+        // 关键点：不再分两个颜色（海报色 vs 底色），而是**从海报本身 heroColor 渐变加深**
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height((HERO_HEIGHT * 0.72f).dp)
+                .align(Alignment.BottomCenter)
+                .background(
+                    Brush.verticalGradient(
+                        0f to Color.Transparent,
+                        0.35f to heroColor.copy(alpha = 0.22f),
+                        0.7f to heroColor.copy(alpha = 0.55f),
+                        1f to heroColor.copy(alpha = 0.92f),
+                    ),
+                ),
+        )
+
+        // 顶部深色遮罩（确保顶部栏可辨识）
         Box(
             Modifier
                 .fillMaxWidth()
@@ -305,21 +356,7 @@ private fun HeroBanner(
                 ),
         )
 
-        // 底部 heroColor 氛围 + 发光
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(160.dp)
-                .align(Alignment.BottomCenter)
-                .background(
-                    Brush.verticalGradient(
-                        0f to Color.Transparent,
-                        0.4f to heroColor.copy(alpha = 0.15f),
-                        1f to heroColor.copy(alpha = 0.42f),
-                    ),
-                ),
-        )
-
+        // 顶部栏（悬浮在 Pager 之上）
         HomeTopBar(
             siteName = siteName,
             sites = sites,
@@ -337,12 +374,14 @@ private fun HeroBanner(
         Column(
             Modifier
                 .align(Alignment.BottomStart)
-                .padding(start = 18.dp, end = 18.dp, bottom = 20.dp),
+                .padding(start = 18.dp, end = 18.dp, bottom = 20.dp)
+                .clickable(enabled = currentItem != null) { currentItem?.let(onOpenDetail) },
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            // 标题
+            val target = currentItem
+
             Text(
-                text = item?.name?.takeIf { it.isNotBlank() } ?: "欢迎回家",
+                text = target?.name?.takeIf { it.isNotBlank() } ?: "欢迎回家",
                 color = Color.White,
                 fontSize = 24.sp,
                 fontWeight = FontWeight.ExtraBold,
@@ -351,39 +390,25 @@ private fun HeroBanner(
                 style = MaterialTheme.typography.headlineSmall,
             )
 
-            // 元信息 chips
             Row(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                item?.typeName?.takeIf { it.isNotBlank() }?.let { type ->
-                    HeroMetaChip(text = type)
-                }
-                item?.year?.takeIf { it.isNotBlank() }?.let { y ->
-                    HeroMetaChip(text = y)
-                }
-                item?.remarks?.takeIf { it.isNotBlank() }?.let { r ->
-                    HeroMetaChip(text = r)
-                }
+                target?.typeName?.takeIf { it.isNotBlank() }?.let { HeroMetaChip(text = it) }
+                target?.year?.takeIf { it.isNotBlank() }?.let { HeroMetaChip(text = it) }
+                target?.remarks?.takeIf { it.isNotBlank() }?.let { HeroMetaChip(text = it) }
                 HeroMetaChip(text = siteName)
             }
 
             Spacer(Modifier.height(2.dp))
 
-            // 按钮行
             Row(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                // ▶ Play 按钮（accent 填充，发光）
                 androidx.compose.material3.Surface(
                     color = accent.primary,
                     shape = RoundedCornerShape(22.dp),
-                    shadowElevation = 0.dp,
-                    tonalElevation = 0.dp,
-                    modifier = Modifier
-                        .clickable(enabled = item != null) { item?.let(onOpenDetail) }
-                        // 发光描边（外层 overlay 效果用 border + 颜色）
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 22.dp, vertical = 12.dp),
@@ -395,10 +420,9 @@ private fun HeroBanner(
                     }
                 }
 
-                // ⓘ 详情 / 直播 按钮（毛玻璃 ghost）
-                val onAlt = item?.let { { onOpenDetail(it) } } ?: onOpenLive
+                val onAlt = target?.let { { onOpenDetail(it) } } ?: onOpenLive
                 androidx.compose.material3.Surface(
-                    color = Color.White.copy(alpha = 0.14f),
+                    color = Color.White.copy(alpha = 0.18f),
                     shape = RoundedCornerShape(22.dp),
                 ) {
                     Row(
@@ -410,12 +434,39 @@ private fun HeroBanner(
                     ) {
                         Text("ⓘ", color = Color.White, fontSize = 14.sp)
                         Text(
-                            if (item != null) "详情" else "看直播",
+                            if (target != null) "详情" else "看直播",
                             color = Color.White,
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Medium,
                         )
                     }
+                }
+            }
+        }
+
+        // ── 指示器小圆点 ──
+        if (items.size > 1) {
+            Row(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                items.forEachIndexed { idx, _ ->
+                    val isSel = idx == currentPage
+                    Box(
+                        Modifier
+                            .clip(RoundedCornerShape(2.dp))
+                            .animateWidth(
+                                targetWidth = if (isSel) 18.dp else 5.dp,
+                                animationSpec = tween(300),
+                                label = "ind",
+                            )
+                            .height(5.dp)
+                            .background(
+                                if (isSel) Color.White else Color.White.copy(alpha = 0.35f),
+                            ),
+                    )
                 }
             }
         }
