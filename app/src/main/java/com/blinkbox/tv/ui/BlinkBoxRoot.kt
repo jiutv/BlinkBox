@@ -136,8 +136,14 @@ fun BlinkBoxRoot(
         vm.openDetail(item)
     }
 
-    // 非首页时，系统返回键直接回到首页
+    // 非首页时，系统返回键直接回到首页；
+    // 从底部 Tab 回来时重置为主页频道，从播放器/网页沙箱返回则保留原分类频道
     BackHandler(enabled = current !is Screen.Home) {
+        if (current is Screen.Search || current is Screen.Live ||
+            current is Screen.Library || current is Screen.Settings
+        ) {
+            homeChannel = HomeChannel.Main
+        }
         stack.clear()
         stack.add(Screen.Home)
     }
