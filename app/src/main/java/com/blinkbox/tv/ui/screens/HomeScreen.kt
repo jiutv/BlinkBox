@@ -1,6 +1,5 @@
 package com.blinkbox.tv.ui.screens
 
-import androidx.compose.animation.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -486,15 +485,15 @@ private fun HeroBanner(
             ) {
                 items.forEachIndexed { idx, _ ->
                     val isSel = idx == currentPage
-                    val indW by animateDpAsState(
-                        targetValue = if (isSel) 18.dp else 5.dp,
+                    val indW by animateFloatAsState(
+                        targetValue = if (isSel) 18f else 5f,
                         animationSpec = tween(300),
                         label = "ind",
                     )
                     Box(
                         Modifier
                             .clip(RoundedCornerShape(2.dp))
-                            .width(indW)
+                            .width(indW.dp)
                             .height(5.dp)
                             .background(
                                 if (isSel) Color.White else Color.White.copy(alpha = 0.35f),
