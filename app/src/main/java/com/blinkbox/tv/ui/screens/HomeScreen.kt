@@ -276,7 +276,7 @@ private fun HeroBanner(
 ) {
     val accent = LocalAccent.current
     val pagerState = rememberPagerState(pageCount = { (if (items.isEmpty()) 1 else items.size).coerceAtLeast(1) })
-    val currentPage by pagerState.currentPage
+    val currentPage = pagerState.currentPage
 
     // 自动轮播：每 4 秒切下一张，用户滑动时暂停
     LaunchedEffect(pagerState, items.size) {
@@ -329,7 +329,7 @@ private fun HeroBanner(
         Box(
             Modifier
                 .fillMaxWidth()
-                .height((HERO_HEIGHT * 0.72f).dp)
+                .height(HERO_HEIGHT * 0.72f)
                 .align(Alignment.BottomCenter)
                 .background(
                     Brush.verticalGradient(
@@ -428,6 +428,7 @@ private fun HeroBanner(
                         )
                         .clickable(
                             interactionSource = playInteraction,
+                            indication = null,
                             enabled = currentItem != null,
                         ) { currentItem?.let(onOpenDetail) }
                         .padding(horizontal = 24.dp, vertical = 12.dp),
@@ -456,7 +457,7 @@ private fun HeroBanner(
                         .background(
                             if (infoPressed) Color.White.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.16f),
                         )
-                        .clickable(interactionSource = infoInteraction, onClick = onAlt)
+                        .clickable(interactionSource = infoInteraction, indication = null, onClick = onAlt)
                         .padding(horizontal = 18.dp, vertical = 12.dp),
                 ) {
                     Row(
@@ -524,7 +525,7 @@ private fun HeroMetaChip(text: String) {
     }
 }
 
-private fun Int.heroColor(): Color {
+internal fun Int.heroColor(): Color {
     val palette = listOf(
         Color(0xFFD4A574), Color(0xFFA78BFA), Color(0xFF38BDF8),
         Color(0xFFF472B6), Color(0xFF4ADE80), Color(0xFFFB923C),
@@ -591,7 +592,7 @@ private fun HeroButton(text: String, filled: Boolean, onClick: () -> Unit) {
                     Modifier.border(1.5.dp, accent.primary.copy(alpha = 0.6f), RoundedCornerShape(24.dp))
                 } else Modifier
             )
-            .clickable(interactionSource = interaction, onClick = onClick)
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
             .padding(horizontal = 22.dp, vertical = 11.dp),
     ) {
         Text(
@@ -633,7 +634,7 @@ private fun ContinueCard(entry: HistoryEntry, onClick: () -> Unit) {
                 if (pressed) accent.primary.copy(alpha = 0.5f) else Color.White.copy(alpha = 0.08f),
                 RoundedCornerShape(14.dp),
             )
-            .combinedClickable(interactionSource = interaction, onClick = onClick)
+            .combinedClickable(interactionSource = interaction, indication = null, onClick = onClick)
             .padding(8.dp),
     ) {
         Box(

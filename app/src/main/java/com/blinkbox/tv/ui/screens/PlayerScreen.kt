@@ -561,7 +561,7 @@ private fun QuickCtrlBtn(text: String, onClick: () -> Unit) {
             .scale(scale)
             .clip(RoundedCornerShape(16.dp))
             .background(if (pressed) Color.White.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.08f))
-            .clickable(interactionSource = interaction, onClick = onClick)
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 7.dp),
     ) {
         Text(text = text, color = BlinkText, fontSize = 12.sp)
@@ -584,7 +584,7 @@ private fun ActionChip(text: String, onClick: () -> Unit) {
             .background(
                 if (pressed) accent.primary.copy(alpha = 0.32f) else accent.primary.copy(alpha = 0.18f),
             )
-            .clickable(interactionSource = interaction, onClick = onClick)
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 7.dp),
     ) {
         Text(

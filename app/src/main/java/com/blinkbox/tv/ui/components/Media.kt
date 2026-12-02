@@ -124,6 +124,7 @@ fun MediaCard(
             .border(1.dp, borderColor, RoundedCornerShape(16.dp))
             .combinedClickable(
                 interactionSource = interaction,
+                indication = null,
                 onClick = onClick,
                 onLongClick = onLongClick,
             ),

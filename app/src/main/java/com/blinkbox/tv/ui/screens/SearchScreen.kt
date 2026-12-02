@@ -292,7 +292,7 @@ private fun SuggestionChip(text: String, onClick: () -> Unit) {
             .scale(scale)
             .clip(RoundedCornerShape(18.dp))
             .background(if (pressed) Color.White.copy(alpha = 0.15f) else Color.White.copy(alpha = 0.05f))
-            .clickable(interactionSource = interaction, onClick = onClick)
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 7.dp),
     ) {
         Text(text = text, color = BlinkText.copy(alpha = if (pressed) 1f else 0.72f), fontSize = 12.sp)

@@ -580,7 +580,7 @@ private fun SettingCardExpandable(
                 if (pressed) accent.primary.copy(alpha = 0.45f) else Color.White.copy(alpha = 0.08f),
                 RoundedCornerShape(16.dp),
             )
-            .clickable(interactionSource = interaction) { expanded = !expanded }
+            .clickable(interactionSource = interaction, indication = null) { expanded = !expanded }
             .padding(horizontal = 14.dp, vertical = 12.dp),
     ) {
         Row(

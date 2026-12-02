@@ -176,7 +176,7 @@ private fun LiveFilterChip(text: String, selected: Boolean, onClick: () -> Unit)
                 if (selected) accent.primary.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.1f),
                 RoundedCornerShape(18.dp),
             )
-            .clickable(interactionSource = interaction, onClick = onClick)
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center,
     ) {
@@ -217,7 +217,7 @@ private fun ChannelCard(
                 if (pressed) accent.primary.copy(alpha = 0.45f) else Color.White.copy(alpha = 0.08f),
                 RoundedCornerShape(16.dp),
             )
-            .clickable(interactionSource = interaction, onClick = onClick)
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
             .padding(12.dp),
     ) {
         Box(

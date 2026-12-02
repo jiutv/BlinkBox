@@ -260,7 +260,7 @@ private fun GhostButton(text: String, onClick: () -> Unit) {
             .scale(scale)
             .clip(RoundedCornerShape(24.dp))
             .background(if (pressed) Color.White.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.06f))
-            .clickable(interactionSource = interaction, onClick = onClick)
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
             .padding(horizontal = 22.dp, vertical = 11.dp),
         contentAlignment = Alignment.Center,
     ) {
