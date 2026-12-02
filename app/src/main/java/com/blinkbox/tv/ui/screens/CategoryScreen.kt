@@ -1,7 +1,11 @@
 package com.blinkbox.tv.ui.screens
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,6 +31,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -110,7 +115,7 @@ fun CategoryScreen(
     LazyVerticalGrid(
         columns = GridCells.Fixed(3),
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 44.dp, end = 44.dp, top = 10.dp, bottom = 60.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 60.dp),
         horizontalArrangement = Arrangement.spacedBy(18.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {
@@ -225,17 +230,17 @@ private fun BackButton(onBack: () -> Unit) {
     val accent = LocalAccent.current
     Box(
         Modifier
-            .size(44.dp)
-            .clip(RoundedCornerShape(22.dp))
-            .background(if (false) accent.primary.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.06f))
+            .size(36.dp)
+            .clip(RoundedCornerShape(18.dp))
+            .background(Color.White.copy(alpha = 0.06f))
             .clickable(onClick = onBack),
         contentAlignment = Alignment.Center,
     ) {
         Icon(
             imageVector = Icons.Rounded.ArrowBackIosNew,
             contentDescription = "返回",
-            tint = if (false) accent.primary else Color.White.copy(alpha = 0.88f),
-            modifier = Modifier.size(20.dp),
+            tint = Color.White.copy(alpha = 0.88f),
+            modifier = Modifier.size(18.dp),
         )
     }
 }
@@ -243,17 +248,24 @@ private fun BackButton(onBack: () -> Unit) {
 @Composable
 private fun GhostButton(text: String, onClick: () -> Unit) {
     val accent = LocalAccent.current
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.95f else 1f,
+        animationSpec = tween(140), label = "catG",
+    )
     Box(
         Modifier
-            .clip(RoundedCornerShape(20.dp))
-            .background(if (false) accent.primary.copy(alpha = 0.25f) else Color.White.copy(alpha = 0.06f))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 22.dp, vertical = 10.dp),
+            .scale(scale)
+            .clip(RoundedCornerShape(24.dp))
+            .background(if (pressed) Color.White.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.06f))
+            .clickable(interactionSource = interaction, onClick = onClick)
+            .padding(horizontal = 22.dp, vertical = 11.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             text = text,
-            color = if (false) accent.primary else BlinkMuted,
+            color = BlinkText,
             fontSize = 13.sp,
             fontWeight = FontWeight.Medium,
         )

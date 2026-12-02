@@ -1,12 +1,16 @@
 package com.blinkbox.tv.ui.screens
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalLayoutApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -29,6 +33,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -79,12 +84,13 @@ fun LiveScreen(
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 44.dp, end = 44.dp, top = 8.dp, bottom = 60.dp),
+        // ✅ TV 大边距 44dp → 手机标准 16dp
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 60.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         item {
             Column {
-                Text("电视直播", color = BlinkText, fontSize = 28.sp)
+                Text("电视直播", color = BlinkText, fontSize = 28.sp, fontWeight = FontWeight.ExtraBold)
                 Text(
                     text = "来自当前配置的直播列表，支持 M3U / TXT 与 XMLTV 节目单",
                     color = BlinkMuted,
@@ -128,8 +134,8 @@ fun LiveScreen(
             item { SectionHeader(title = group.name, subtitle = "${group.channels.size} 个频道") }
             item {
                 FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     group.channels.forEach { channel ->
                         val key = channelKey(channel)
@@ -153,21 +159,34 @@ fun LiveScreen(
 @Composable
 private fun LiveFilterChip(text: String, selected: Boolean, onClick: () -> Unit) {
     val accent = LocalAccent.current
-    Text(
-        text = text,
-        color = if (selected || false) accent.primary else BlinkMuted,
-        fontSize = 12.sp,
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.94f else 1f,
+        animationSpec = tween(140), label = "liveF",
+    )
+    Box(
         modifier = Modifier
-            .clip(RoundedCornerShape(50))
-            .background(Color.White.copy(alpha = if (selected) 0.12f else 0.05f))
+            .scale(scale)
+            .clip(RoundedCornerShape(18.dp))
+            // ✅ 修了 bug：selected || false → selected
+            .background(if (selected) accent.primary.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.05f))
             .border(
                 1.dp,
-                if (selected || false) accent.primary.copy(alpha = 0.6f) else Color.White.copy(alpha = 0.08f),
-                RoundedCornerShape(50),
+                if (selected) accent.primary.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.1f),
+                RoundedCornerShape(18.dp),
             )
-            .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 7.dp),
-    )
+            .clickable(interactionSource = interaction, onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = text,
+            color = if (selected) accent.primary else BlinkMuted,
+            fontSize = 12.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+        )
+    }
 }
 
 @Composable
@@ -180,29 +199,37 @@ private fun ChannelCard(
     onClick: () -> Unit,
 ) {
     val accent = LocalAccent.current
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.96f else 1f,
+        animationSpec = tween(140), label = "chCard",
+    )
+    // ✅ 去掉 width(210.dp) 固定 TV 宽 → Fluid 自适应 FlowRow
     Column(
         Modifier
-            .width(210.dp)
+            .scale(scale)
+            .width(155.dp)  // 手机合适尺寸，FlowRow 自动排
             .clip(RoundedCornerShape(16.dp))
-            .background(Color.White.copy(alpha = if (false) 0.12f else 0.05f))
+            .background(Color.White.copy(alpha = 0.05f))
             .border(
                 1.dp,
-                if (false) accent.primary else Color.White.copy(alpha = 0.1f),
+                if (pressed) accent.primary.copy(alpha = 0.45f) else Color.White.copy(alpha = 0.08f),
                 RoundedCornerShape(16.dp),
             )
-            .clickable(onClick = onClick)
-            .padding(14.dp),
+            .clickable(interactionSource = interaction, onClick = onClick)
+            .padding(12.dp),
     ) {
         Box(
             Modifier
                 .fillMaxWidth()
-                .height(86.dp)
+                .height(76.dp)
                 .clip(RoundedCornerShape(12.dp))
                 .background(
                     Brush.linearGradient(
                         listOf(
                             Color(0xFF16213A).copy(alpha = 0.9f),
-                            accent.primary.copy(alpha = 0.16f),
+                            accent.primary.copy(alpha = 0.22f),
                         ),
                     ),
                 ),
@@ -220,12 +247,25 @@ private fun ChannelCard(
                 fontSize = 18.sp,
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .padding(8.dp)
+                    .padding(6.dp)
                     .clickable(onClick = onToggleFavorite)
                     .padding(4.dp),
             )
+            // LIVE 小红点（有节目时）
+            if (program != null) {
+                Box(
+                    Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(6.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(Color(0xFFFF5C7A))
+                        .padding(horizontal = 5.dp, vertical = 2.dp),
+                ) {
+                    Text("LIVE", color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                }
+            }
         }
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(8.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
                 Modifier
@@ -236,7 +276,7 @@ private fun ChannelCard(
             Spacer(Modifier.width(6.dp))
             Text(
                 text = channel.name,
-                color = if (false) accent.primary else BlinkText,
+                color = BlinkText,
                 fontSize = 13.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,

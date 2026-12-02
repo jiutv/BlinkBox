@@ -1,8 +1,12 @@
 package com.blinkbox.tv.ui.screens
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -36,6 +40,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -275,15 +280,20 @@ private fun SourceChip(source: SourceState) {
 
 @Composable
 private fun SuggestionChip(text: String, onClick: () -> Unit) {
-    val accent = LocalAccent.current
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.94f else 1f,
+        animationSpec = tween(140), label = "sug",
+    )
     Box(
         Modifier
-            .clip(RoundedCornerShape(16.dp))
-            .background(if (false) accent.primary.copy(alpha = 0.2f) else Color.White.copy(alpha = 0.05f))
-            .border(1.dp, if (false) accent.primary else Color.White.copy(alpha = 0.1f), RoundedCornerShape(16.dp))
-            .clickable(onClick = onClick)
+            .scale(scale)
+            .clip(RoundedCornerShape(18.dp))
+            .background(if (pressed) Color.White.copy(alpha = 0.15f) else Color.White.copy(alpha = 0.05f))
+            .clickable(interactionSource = interaction, onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 7.dp),
     ) {
-        Text(text = text, color = if (false) accent.primary else BlinkMuted, fontSize = 12.sp)
+        Text(text = text, color = BlinkText.copy(alpha = if (pressed) 1f else 0.72f), fontSize = 12.sp)
     }
 }

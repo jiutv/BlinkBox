@@ -406,12 +406,34 @@ private fun HeroBanner(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                androidx.compose.material3.Surface(
-                    color = accent.primary,
-                    shape = RoundedCornerShape(22.dp),
+                // ▶ Play — 主 CTA：胶囊 + 按压 scale + glow 边框
+                val playInteraction = remember { MutableInteractionSource() }
+                val playPressed by playInteraction.collectIsPressedAsState()
+                val playScale by animateFloatAsState(
+                    targetValue = if (playPressed) 0.95f else 1f,
+                    animationSpec = tween(140), label = "play",
+                )
+                Box(
+                    Modifier
+                        .scale(playScale)
+                        .clip(RoundedCornerShape(24.dp))
+                        .background(accent.primary)
+                        .then(
+                            if (playPressed) {
+                                Modifier.border(
+                                    1.5.dp,
+                                    accent.primary.copy(alpha = 0.7f),
+                                    RoundedCornerShape(24.dp),
+                                )
+                            } else Modifier
+                        )
+                        .clickable(
+                            interactionSource = playInteraction,
+                            enabled = currentItem != null,
+                        ) { currentItem?.let(onOpenDetail) }
+                        .padding(horizontal = 24.dp, vertical = 12.dp),
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 22.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
@@ -420,15 +442,25 @@ private fun HeroBanner(
                     }
                 }
 
+                // ⓘ 详情 / 直播 — ghost 胶囊 + 按压 scale
+                val infoInteraction = remember { MutableInteractionSource() }
+                val infoPressed by infoInteraction.collectIsPressedAsState()
+                val infoScale by animateFloatAsState(
+                    targetValue = if (infoPressed) 0.94f else 1f,
+                    animationSpec = tween(140), label = "info",
+                )
                 val onAlt = target?.let { { onOpenDetail(it) } } ?: onOpenLive
-                androidx.compose.material3.Surface(
-                    color = Color.White.copy(alpha = 0.18f),
-                    shape = RoundedCornerShape(22.dp),
+                Box(
+                    Modifier
+                        .scale(infoScale)
+                        .clip(RoundedCornerShape(24.dp))
+                        .background(
+                            if (infoPressed) Color.White.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.16f),
+                        )
+                        .clickable(interactionSource = infoInteraction, onClick = onAlt)
+                        .padding(horizontal = 18.dp, vertical = 12.dp),
                 ) {
                     Row(
-                        modifier = Modifier
-                            .clickable(onClick = onAlt)
-                            .padding(horizontal = 18.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
@@ -537,17 +569,30 @@ private fun CategoryChip(
 @Composable
 private fun HeroButton(text: String, filled: Boolean, onClick: () -> Unit) {
     val accent = LocalAccent.current
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.95f else 1f,
+        animationSpec = tween(140), label = "heroBtn",
+    )
     Box(
         Modifier
-            .clip(RoundedCornerShape(20.dp))
+            .scale(scale)
+            .clip(RoundedCornerShape(24.dp))
             .background(
                 when {
                     filled -> accent.primary
-                    else -> Color.White.copy(alpha = 0.10f)
+                    pressed -> Color.White.copy(alpha = 0.22f)
+                    else -> Color.White.copy(alpha = 0.12f)
                 },
             )
-            .clickable(onClick = onClick)
-            .padding(horizontal = 20.dp, vertical = 10.dp),
+            .then(
+                if (filled && pressed) {
+                    Modifier.border(1.5.dp, accent.primary.copy(alpha = 0.6f), RoundedCornerShape(24.dp))
+                } else Modifier
+            )
+            .clickable(interactionSource = interaction, onClick = onClick)
+            .padding(horizontal = 22.dp, vertical = 11.dp),
     ) {
         Text(
             text = text,
