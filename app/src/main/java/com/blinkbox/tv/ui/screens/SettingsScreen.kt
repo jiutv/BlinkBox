@@ -8,10 +8,14 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -20,10 +24,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -51,9 +55,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
@@ -66,8 +73,13 @@ import com.blinkbox.tv.ui.UiState
 import com.blinkbox.tv.ui.theme.AccentPalettes
 import com.blinkbox.tv.ui.theme.BlinkMuted
 import com.blinkbox.tv.ui.theme.BlinkText
+import com.blinkbox.tv.ui.theme.Harmony
 import com.blinkbox.tv.ui.theme.LocalAccent
+import com.blinkbox.tv.ui.theme.buildPalette
+import com.blinkbox.tv.ui.theme.hueDegrees
+import com.blinkbox.tv.ui.theme.hueToColor
 import com.blinkbox.tv.ui.theme.toColorSafe
+import com.blinkbox.tv.ui.theme.toHexString
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -342,29 +354,60 @@ fun SettingsScreen(
 
             Spacer(Modifier.height(18.dp))
 
-            // ── 自定义 36 个 base hue 色块 ──
-            Text("自定义色卡（选一个 → 自动衍生色板）", color = BlinkMuted, fontSize = 11.sp, fontWeight = FontWeight.Medium)
-            Spacer(Modifier.height(8.dp))
-            androidx.compose.foundation.layout.FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+            // ── 自定义色卡：横向色相滑杆（拨动 → 自动衍生色板） ──
+            Text("自定义色卡（拨动横线 → 自动衍生色板）", color = BlinkMuted, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+            Spacer(Modifier.height(10.dp))
+            val customBase = state.settings.customPrimaryHex?.toColorSafe() ?: accent.primary
+            var draggingHue by remember { mutableStateOf<Float?>(null) }
+            val sliderHue = draggingHue ?: customBase.hueDegrees()
+            val previewBase = if (draggingHue != null) hueToColor(sliderHue) else customBase
+            val previewHarmony = try {
+                Harmony.valueOf(state.settings.customHarmony)
+            } catch (_: Exception) {
+                Harmony.MONO
+            }
+            val previewPalette = previewBase.buildPalette(previewHarmony)
+            HueSlider(
+                hue = sliderHue,
+                onHue = { draggingHue = it },
+                onCommit = { h ->
+                    draggingHue = null
+                    onCustomAccentPrimary(hueToColor(h).toHexString())
+                },
+            )
+            Spacer(Modifier.height(10.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                com.blinkbox.tv.ui.theme.CustomColorSwatches.forEach { hex ->
-                    val color = hex.toColorSafe() ?: Color.Gray
-                    val selCustom = isCustom && state.settings.customPrimaryHex == hex
-                    Box(
-                        Modifier
-                            .size(28.dp)
-                            .clip(RoundedCornerShape(50))
-                            .background(color)
-                            .border(
-                                width = if (selCustom) 2.5.dp else 1.dp,
-                                color = if (selCustom) Color.White else Color.White.copy(alpha = 0.18f),
-                                shape = RoundedCornerShape(50),
-                            )
-                            .clickable { onCustomAccentPrimary(hex) },
+                Box(
+                    Modifier
+                        .width(72.dp)
+                        .height(28.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(previewPalette.gradient())
+                        .border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(14.dp)),
+                )
+                Column {
+                    Text(
+                        text = previewBase.toHexString(),
+                        color = BlinkText,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        text = "${previewHarmony.label} 衍生",
+                        color = BlinkMuted,
+                        fontSize = 10.sp,
                     )
                 }
+                Spacer(Modifier.weight(1f))
+                Text(
+                    text = if (isCustom) "已启用" else "拨动启用",
+                    color = if (isCustom) accent.primary else BlinkMuted,
+                    fontSize = 10.sp,
+                )
             }
 
             if (isCustom) {
@@ -625,10 +668,12 @@ private fun SettingCardExpandable(
     }
 }
 
-// ── 输入框 ──────────────────────────────────────
+// ── 输入框（带一键粘贴） ──────────────────────────────────────
 @Composable
 private fun InputRow(value: String, placeholder: String, onChange: (String) -> Unit) {
     val accent = LocalAccent.current
+    val clipboard = LocalClipboardManager.current
+    val clipText = clipboard.getText()?.text?.trim().orEmpty()
     Box(
         Modifier
             .fillMaxWidth()
@@ -639,17 +684,100 @@ private fun InputRow(value: String, placeholder: String, onChange: (String) -> U
             .padding(horizontal = 14.dp),
         contentAlignment = Alignment.CenterStart,
     ) {
-        BasicTextField(
-            value = value,
-            onValueChange = onChange,
-            singleLine = true,
-            textStyle = TextStyle(color = BlinkText, fontSize = 12.sp),
-            cursorBrush = SolidColor(accent.primary),
+        Row(
             modifier = Modifier.fillMaxWidth(),
-        )
-        if (value.isBlank()) {
-            Text(placeholder, color = BlinkMuted.copy(alpha = 0.7f), fontSize = 12.sp)
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(Modifier.weight(1f)) {
+                BasicTextField(
+                    value = value,
+                    onValueChange = onChange,
+                    singleLine = true,
+                    textStyle = TextStyle(color = BlinkText, fontSize = 12.sp),
+                    cursorBrush = SolidColor(accent.primary),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (value.isBlank()) {
+                    Text(
+                        text = placeholder,
+                        color = BlinkMuted.copy(alpha = 0.7f),
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            if (clipText.isNotBlank() && clipText != value) {
+                Text(
+                    text = "粘贴",
+                    color = accent.primary,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier
+                        .padding(start = 8.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(accent.primary.copy(alpha = 0.16f))
+                        .clickable { onChange(clipText) }
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                )
+            }
         }
+    }
+}
+
+// ── 横向色相滑杆（自定义色卡） ──────────────────────────────────────
+@Composable
+private fun HueSlider(
+    hue: Float,
+    onHue: (Float) -> Unit,
+    onCommit: (Float) -> Unit,
+) {
+    val hueColors = remember { (0..360 step 30).map { hueToColor(it.toFloat(), 0.82f, 0.55f) } }
+    var width by remember { mutableStateOf(1f) }
+    var pendingHue by remember { mutableStateOf(hue) }
+    val fraction = ((hue % 360f) + 360f) % 360f / 360f
+
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(34.dp)
+            .onSizeChanged { width = it.width.coerceAtLeast(1).toFloat() }
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown()
+                    down.consume()
+                    pendingHue = (down.position.x / width).coerceIn(0f, 1f) * 360f
+                    onHue(pendingHue)
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!change.pressed) break
+                        pendingHue = (change.position.x / width).coerceIn(0f, 1f) * 360f
+                        onHue(pendingHue)
+                        change.consume()
+                    }
+                    onCommit(pendingHue)
+                }
+            },
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(12.dp)
+                .clip(RoundedCornerShape(6.dp))
+                .background(Brush.horizontalGradient(hueColors))
+                .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(6.dp)),
+        )
+        Box(
+            Modifier
+                .offset(x = (maxWidth - 6.dp) * fraction)
+                .width(6.dp)
+                .height(22.dp)
+                .clip(RoundedCornerShape(3.dp))
+                .background(Color.White)
+                .border(1.dp, Color.Black.copy(alpha = 0.35f), RoundedCornerShape(3.dp)),
+        )
     }
 }
 

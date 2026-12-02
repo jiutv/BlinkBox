@@ -105,6 +105,20 @@ fun Color.buildPalette(harmony: Harmony = Harmony.MONO): AccentPalette {
     )
 }
 
+// ── 自定义色卡滑杆用的色相工具 ──
+fun Color.hueDegrees(): Float = toHsl().h
+
+fun hueToColor(hue: Float, saturation: Float = 0.72f, lightness: Float = 0.62f): Color =
+    hslToColor(hue, saturation, lightness)
+
+fun Color.toHexString(): String = String.format(
+    java.util.Locale.US,
+    "#%02X%02X%02X",
+    (red * 255f).toInt().coerceIn(0, 255),
+    (green * 255f).toInt().coerceIn(0, 255),
+    (blue * 255f).toInt().coerceIn(0, 255),
+)
+
 // Hex → Color（#RRGGBB 或 #AARRGGBB 或不带 #）
 fun String.toColorSafe(): Color? {
     val hex = trimStart('#')
@@ -113,18 +127,9 @@ fun String.toColorSafe(): Color? {
         8 -> hex
         else -> return null
     }
-    return runCatching { Color(Integer.parseInt(fullHex, 16).toInt()) }.getOrNull()
+    // 8 位 ARGB 转 Int 会越界（如 FFFF6B6B），必须按 Long 解析后截断
+    return runCatching { Color(fullHex.toLong(16).toInt()) }.getOrNull()
 }
-
-// ── 预置的自定义色卡池（36 种常见 base hue） ──
-val CustomColorSwatches = listOf(
-    "#FF6B6B", "#FF4D8D", "#FF8FA3", "#FFB3C6", "#FF8A3D", "#FFB84D",
-    "#FFD166", "#F4D35E", "#C3F94C", "#74F7C4", "#5EE6C4", "#35C2A0",
-    "#2DD4BF", "#38BDF8", "#4D8BFF", "#7EC8FF", "#9AB8FF", "#B388FF",
-    "#9A7BFF", "#C4B5FD", "#FF6EC7", "#A29BFE", "#8338EC", "#FF9F43",
-    "#FF7B2E", "#FB923C", "#F97316", "#EA580C", "#DC2626", "#EF4444",
-    "#E8EEF4", "#8AAFC4", "#64748B", "#334155", "#1E293B", "#0F172A",
-)
 
 val LocalAccent = staticCompositionLocalOf { AccentPalettes.first() }
 
