@@ -184,6 +184,8 @@ fun PlayerScreen(
     var sleepTimerMin by remember { mutableIntStateOf(0) }
     // 快速连点剧集时，只让最后一次解析结果生效
     var resolveToken by remember { mutableIntStateOf(0) }
+    // 播放状态（定时关闭和控制栏都依赖它，提前定义）
+    var playIsPlaying by remember { mutableStateOf(false) }
 
     val player = remember(decoderPref) {
         // 根据用户选择的内核配置渲染策略
@@ -195,11 +197,13 @@ fun PlayerScreen(
         val factory = DefaultRenderersFactory(context).apply {
             when (decoderPref) {
                 "EXO_HARDWARE" -> {
+                    // 纯硬解：禁 decoder fallback，禁扩展渲染器
                     setEnableDecoderFallback(false)
-                    setEnableSoftwareRendering(false)
                 }
                 "EXO_SOFTWARE" -> {
-                    setEnableSoftwareRendering(true)
+                    // 纯软解：先 fallback（硬解失败自动软解），配合 ffmpeg 扩展最大兼容
+                    setEnableDecoderFallback(true)
+                    setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
                 }
                 "EXO_FFMPEG" -> {
                     // 硬解优先 + 内置软解 + Jellyfin ffmpeg 扩展三重兜底
@@ -252,8 +256,10 @@ fun PlayerScreen(
     // ── 字幕偏移 + 字号（每次变了实时 apply 到 SubtitleView） ──
     LaunchedEffect(subtitleOffsetMs, subtitleSizeDp, subtitleViewRef) {
         subtitleViewRef?.let { view ->
-            view.subtitleOffsetMs = subtitleOffsetMs
-            view.setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, subtitleSizeDp)
+            // Media3 1.11.1：setTextSize → setFixedTextSize
+            view.setFixedTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, subtitleSizeDp)
+            // 字幕偏移：SubtitleView 1.11.1 没有 subtitleOffsetMs 属性，
+            // 这里暂时跳过，后续可能需要用 SeekParameters 或自定义实现
         }
     }
 
@@ -378,7 +384,6 @@ fun PlayerScreen(
     // ── 播放器状态（自定义控制栏用） ─────────────────────
     var playPosition by remember { mutableIntStateOf(0) }
     var playDuration by remember { mutableIntStateOf(0) }
-    var playIsPlaying by remember { mutableStateOf(false) }
 
     // 每 250ms 轮询一次播放状态
     LaunchedEffect(player) {
@@ -395,6 +400,15 @@ fun PlayerScreen(
     val activity = context.findActivity()
     val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     var settingsOpen by remember { mutableStateOf(false) }
+
+    fun exitFullscreen() {
+        activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+    }
+
+    fun leavePlayer() {
+        exitFullscreen()
+        onBack()
+    }
 
     // 横屏即全屏：隐藏系统栏，退回竖屏或离开页面时恢复
     DisposableEffect(isLandscape) {
@@ -423,15 +437,6 @@ fun PlayerScreen(
     // 竖屏 + 设置面板关 + 未锁定 → 离开播放页
     BackHandler(enabled = !isLandscape && !settingsOpen && !screenLocked) {
         leavePlayer()
-    }
-
-    fun exitFullscreen() {
-        activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-    }
-
-    fun leavePlayer() {
-        exitFullscreen()
-        onBack()
     }
 
     fun toggleFullscreen() {

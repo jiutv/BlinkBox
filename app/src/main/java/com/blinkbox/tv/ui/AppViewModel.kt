@@ -680,6 +680,10 @@ class AppViewModel(
         viewModelScope.launch { repository.updateSettings { it.copy(filterAds = enabled) } }
     }
 
+    fun setPlayerKernel(kernel: String) {
+        viewModelScope.launch { repository.updateSettings { it.copy(playerKernel = kernel) } }
+    }
+
     fun testCurrentSpiderSite() {
         val site = _ui.value.currentSite
         if (site == null || !site.isSpider) {
