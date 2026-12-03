@@ -297,6 +297,10 @@ fun BlinkBoxRoot(
 
                     Screen.Search -> SearchScreen(
                         state = searchState,
+                        sites = state.sites,
+                        enabledSources = searchState.enabledSources,
+                        onToggleSource = { key -> searchVm.toggleSearchSource(key, state.sites) },
+                        onResetSources = { searchVm.selectAllSearchSources() },
                         onBack = { back() },
                         onSearch = { keyword -> searchVm.search(keyword, state.sites) },
                         onQueryChange = { searchVm.suggest(it) },

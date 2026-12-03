@@ -38,6 +38,8 @@ data class SearchUiState(
     val suggestions: List<String> = emptyList(),
     val selectedSource: String? = null,
     val viewMode: SearchViewMode = SearchViewMode.Aggregated,
+    /** null = 全部可搜索站点；非 null = 用户勾选参与搜索的站点 key。 */
+    val enabledSources: Set<String>? = null,
 ) {
     val totalSites: Int get() = sources.size
     val finishedSites: Int get() = sources.count { it.phase == SourcePhase.Done || it.phase == SourcePhase.Failed }
@@ -55,10 +57,18 @@ class SearchViewModel(
     private var job: Job? = null
     private var suggestJob: Job? = null
 
+    /** 联想词序号：网络返回慢于下一次输入时丢弃旧结果（对齐 AVBox/jiutv 的 seq 防串）。 */
+    private var suggestSeq = 0
+
     init {
         viewModelScope.launch {
             appRepository.searchHistory.collect { history ->
                 _ui.update { it.copy(history = history) }
+            }
+        }
+        viewModelScope.launch {
+            appRepository.searchSources.collect { keys ->
+                _ui.update { it.copy(enabledSources = keys) }
             }
         }
         viewModelScope.launch {
@@ -72,9 +82,13 @@ class SearchViewModel(
         if (target.isBlank()) return
         job?.cancel()
         suggestJob?.cancel()
+        suggestSeq++
 
-        val available = sites.filter {
+        val configured = sites.filter {
             it.searchable && it.api.isNotBlank() && (it.isWebApi || it.isSpider)
+        }
+        val available = configured.filter {
+            _ui.value.enabledSources?.let { keys -> it.key in keys } ?: true
         }
         if (available.isEmpty()) {
             _ui.update {
@@ -85,8 +99,12 @@ class SearchViewModel(
                     hits = emptyList(),
                     suggestions = emptyList(),
                     selectedSource = null,
-                    error = "没有可搜索的站点，请先在设置中配置接口",
-                    sources = sites.map { site ->
+                    error = if (_ui.value.enabledSources?.isEmpty() == true) {
+                        "没有勾选搜索源，请在搜索页下方选择要搜索的站点"
+                    } else {
+                        "没有可搜索的站点，请先在设置中配置接口"
+                    },
+                    sources = configured.map { site ->
                         SourceState(site.key, site.name, SourcePhase.Failed, message = "未启用")
                     },
                 )
@@ -144,6 +162,7 @@ class SearchViewModel(
     /** 输入联想，180ms 防抖；空输入立刻清空。 */
     fun suggest(text: String) {
         suggestJob?.cancel()
+        val seq = ++suggestSeq
         if (text.isBlank()) {
             _ui.update { it.copy(suggestions = emptyList()) }
             return
@@ -151,6 +170,7 @@ class SearchViewModel(
         suggestJob = viewModelScope.launch {
             delay(SUGGEST_DEBOUNCE_MS)
             val list = repository.suggestions(text)
+            if (seq != suggestSeq) return@launch
             _ui.update { it.copy(suggestions = list) }
         }
     }
@@ -171,11 +191,36 @@ class SearchViewModel(
         viewModelScope.launch { appRepository.clearSearchHistory() }
     }
 
+    /** 勾选/取消某个站点是否参与搜索；首次操作时基于全部可搜索站点计算。 */
+    fun toggleSearchSource(key: String, sites: List<SiteConfig>) {
+        val all = searchableKeys(sites)
+        if (all.isEmpty()) return
+        val current = _ui.value.enabledSources?.let { it intersect all } ?: all
+        val next = if (key in current) current - key else current + key
+        viewModelScope.launch { appRepository.setSearchSources(next) }
+    }
+
+    /** 恢复为「全部站点」。 */
+    fun selectAllSearchSources() {
+        viewModelScope.launch { appRepository.setSearchSources(null) }
+    }
+
+    private fun searchableKeys(sites: List<SiteConfig>): Set<String> = sites
+        .filter { it.searchable && it.api.isNotBlank() && (it.isWebApi || it.isSpider) }
+        .map { it.key }
+        .toSet()
+
     fun clear() {
         job?.cancel()
         suggestJob?.cancel()
+        suggestSeq++
         _ui.update {
-            SearchUiState(history = it.history, hot = it.hot, viewMode = it.viewMode)
+            SearchUiState(
+                history = it.history,
+                hot = it.hot,
+                viewMode = it.viewMode,
+                enabledSources = it.enabledSources,
+            )
         }
     }
 

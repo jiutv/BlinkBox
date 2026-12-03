@@ -228,7 +228,8 @@ class SearchRepository(
     }
 
     private companion object {
-        const val CONCURRENCY = 4
+        // 对齐 FongMi/AVBox 的全量并发：一次尽量把所有站点都发出去，窄带宽设备受影响也有限
+        const val CONCURRENCY = 12
         const val SITE_TIMEOUT_MS = 8_000L
         const val CANDIDATE_TIMEOUT_MS = 9_000L
         const val HOT_TIMEOUT_MS = 5_000L

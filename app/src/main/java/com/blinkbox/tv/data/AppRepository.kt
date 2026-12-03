@@ -40,6 +40,7 @@ class AppRepository(context: Context) {
         val history = stringPreferencesKey("history")
         val liveFavorites = stringPreferencesKey("live_favorites")
         val searchHistory = stringPreferencesKey("search_history")
+        val searchSources = stringPreferencesKey("search_sources")
     }
 
     val settings: Flow<AppSettings> = store.data.map { prefs ->
@@ -72,6 +73,24 @@ class AppRepository(context: Context) {
 
     val searchHistory: Flow<List<String>> = store.data.map { prefs ->
         decode(prefs[Keys.searchHistory], ListSerializer(String.serializer())) ?: emptyList()
+    }
+
+    /** null = 未设置过，视为全部可搜索站点；非 null = 用户显式勾选的站点 key。 */
+    val searchSources: Flow<Set<String>?> = store.data.map { prefs ->
+        decode(prefs[Keys.searchSources], ListSerializer(String.serializer()))?.toSet()
+    }
+
+    suspend fun setSearchSources(keys: Set<String>?) {
+        store.edit { prefs ->
+            if (keys == null) {
+                prefs.remove(Keys.searchSources)
+            } else {
+                prefs[Keys.searchSources] = json.encodeToString(
+                    ListSerializer(String.serializer()),
+                    keys.toList(),
+                )
+            }
+        }
     }
 
     suspend fun addSearchHistory(keyword: String) {
