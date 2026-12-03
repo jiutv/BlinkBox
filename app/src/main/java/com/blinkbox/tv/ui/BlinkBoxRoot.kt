@@ -151,6 +151,8 @@ fun BlinkBoxRoot(
             if (current !is Screen.Search) push(Screen.Search)
             return
         }
+        // 进播放页前暂停后台搜索，把 :spider 车道让给详情/播放请求；返回搜索页时自动续搜
+        searchVm.pauseSearch()
         push(
             Screen.Player(
                 item = item,
@@ -211,7 +213,11 @@ fun BlinkBoxRoot(
     }
 
     LaunchedEffect(current) {
-        if (current is Screen.Live) vm.refreshLive()
+        when (current) {
+            is Screen.Live -> vm.refreshLive()
+            is Screen.Search -> searchVm.resumeSearch(state.sites)
+            else -> Unit
+        }
     }
 
     if (current is Screen.Player) {

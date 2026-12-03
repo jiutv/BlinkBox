@@ -88,10 +88,14 @@ class SpiderRepository(
         return runCatching { parseDetail(site, raw, id) }
     }
 
-    suspend fun search(site: SiteConfig, keyword: String): Result<List<MediaItem>> {
+    suspend fun search(
+        site: SiteConfig,
+        keyword: String,
+        quick: Boolean = false,
+    ): Result<List<MediaItem>> {
         val raw = call(site, SpiderProtocol.ACTION_SEARCH) {
             putString(SpiderProtocol.KEY_KEYWORD, keyword)
-            putBoolean(SpiderProtocol.KEY_QUICK, false)
+            putBoolean(SpiderProtocol.KEY_QUICK, quick)
         }.getOrElse { return Result.failure(it) }
         return runCatching {
             root(raw).array("list").orEmpty().mapNotNull { it.toItem(site) }
