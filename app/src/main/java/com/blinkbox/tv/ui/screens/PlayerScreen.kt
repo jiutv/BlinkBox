@@ -43,6 +43,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowBackIosNew
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -94,6 +95,11 @@ import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.PlayerView
+import androidx.media3.ui.PlayerView.RESIZE_MODE_CENTER_CROP
+import androidx.media3.ui.PlayerView.RESIZE_MODE_FILL
+import androidx.media3.ui.PlayerView.RESIZE_MODE_FIT
+import androidx.media3.ui.PlayerView.RESIZE_MODE_FIXED_HEIGHT
+import androidx.media3.ui.PlayerView.RESIZE_MODE_FIXED_WIDTH
 import com.blinkbox.tv.data.PlaybackHttp
 import com.blinkbox.tv.model.Episode
 import com.blinkbox.tv.model.MediaDetail
@@ -158,6 +164,8 @@ fun PlayerScreen(
     var audioIndex by remember { mutableIntStateOf(0) }
     var currentTracks by remember { mutableStateOf<Tracks?>(null) }
     var preloaded by remember { mutableStateOf<Pair<String, PlaybackSource>?>(null) }
+    var resizeMode by remember { mutableIntStateOf(RESIZE_MODE_FIT) }
+    var playerViewRef by remember { mutableStateOf<PlayerView?>(null) }
     // 快速连点剧集时，只让最后一次解析结果生效
     var resolveToken by remember { mutableIntStateOf(0) }
 
@@ -402,7 +410,7 @@ fun PlayerScreen(
         if (isLandscape) {
             // ── 横屏 / 全屏：视频铺满，只留返回与标题 ──────────────────
             Box(Modifier.fillMaxSize()) {
-                VideoSurface(player)
+                VideoSurface(player, resizeMode = resizeMode, onPlayerView = { playerViewRef = it })
 
                 Row(
                     Modifier
@@ -476,7 +484,7 @@ fun PlayerScreen(
                             ),
                         ),
                 ) {
-                    VideoSurface(player)
+                    VideoSurface(player, resizeMode = resizeMode, onPlayerView = { playerViewRef = it })
 
                     if (waitingDetail) {
                         CircularProgressIndicator(
@@ -820,6 +828,7 @@ fun PlayerScreen(
                 autoNext = autoNext,
                 subtitles = subtitles,
                 audioCount = audioGroups.size,
+                resizeMode = resizeMode,
                 isLive = isLive,
                 onSpeed = {
                     speed = it
@@ -828,6 +837,7 @@ fun PlayerScreen(
                 onAutoNext = { autoNext = !autoNext },
                 onSubtitles = { toggleSubtitles() },
                 onAudio = { cycleAudio() },
+                onResize = { resizeMode = it },
                 onPip = { context.findActivity()?.enterPipSafely() },
                 onRetry = { currentEpisode?.let { playEpisode(it, 0L) } },
                 onFullscreen = { toggleFullscreen() },
@@ -838,7 +848,11 @@ fun PlayerScreen(
 }
 
 @Composable
-private fun VideoSurface(player: ExoPlayer) {
+private fun VideoSurface(
+    player: ExoPlayer,
+    resizeMode: Int = RESIZE_MODE_FIT,
+    onPlayerView: (PlayerView) -> Unit = {},
+) {
     AndroidView(
         factory = { ctx ->
             PlayerView(ctx).apply {
@@ -848,8 +862,14 @@ private fun VideoSurface(player: ExoPlayer) {
                 // 进入页面先把焦点交给播放器，方向键可直接控制播放/进度
                 isFocusable = true
                 isFocusableInTouchMode = true
+                setResizeMode(resizeMode)
+                onPlayerView(this)
                 post { requestFocus() }
             }
+        },
+        update = { view ->
+            view.player = player
+            view.setResizeMode(resizeMode)
         },
         modifier = Modifier.fillMaxSize(),
     )
@@ -1130,7 +1150,12 @@ private fun FocusAction(
     }
 }
 
-/** 播放设置面板：倍速、连播、字幕、音轨、画中画等统一收纳，避免首页堆一排小按钮。 */
+/**
+ * 播放设置面板（参考 AVBox PictureParams 布局）。
+ * 分 3 组：🎬 画面 / ⚡ 播放 / 🔧 其他。
+ * 互斥选项用 SheetChipRow（选中态 = 主题色胶囊），
+ * 操作项用 SettingRow（label + value + 箭头）。
+ */
 @Composable
 private fun PlaybackSettingsSheet(
     accent: Color,
@@ -1138,11 +1163,13 @@ private fun PlaybackSettingsSheet(
     autoNext: Boolean,
     subtitles: Boolean,
     audioCount: Int,
+    resizeMode: Int,
     isLive: Boolean,
     onSpeed: (Float) -> Unit,
     onAutoNext: () -> Unit,
     onSubtitles: () -> Unit,
     onAudio: () -> Unit,
+    onResize: (Int) -> Unit,
     onPip: () -> Unit,
     onRetry: () -> Unit,
     onFullscreen: () -> Unit,
@@ -1150,11 +1177,28 @@ private fun PlaybackSettingsSheet(
 ) {
     val scrimInteraction = remember { MutableInteractionSource() }
     val contentInteraction = remember { MutableInteractionSource() }
-    val maxHeight = (LocalConfiguration.current.screenHeightDp * 0.86f).dp
+    val maxHeight = (LocalConfiguration.current.screenHeightDp * 0.88f).dp
+
+    // 画面比例：PlayerView.RESIZE_MODE_* 常量 → 显示标签
+    val resizeEntries = listOf(
+        RESIZE_MODE_FIT to "默认",
+        RESIZE_MODE_FIXED_WIDTH to "16:9",
+        RESIZE_MODE_FIXED_HEIGHT to "4:3",
+        RESIZE_MODE_FILL to "填充",
+        5 /* RESIZE_MODE_CENTER_INSIDE */ to "原始",
+        RESIZE_MODE_CENTER_CROP to "裁剪",
+    )
+    val resizeLabels = resizeEntries.map { it.second }
+    val resizeSelected = resizeEntries.indexOfFirst { it.first == resizeMode }.coerceAtLeast(0)
+
+    val speedOptions = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f, 3f, 4f)
+    val speedLabels = speedOptions.map { formatSpeed(it) }
+    val speedSelected = speedOptions.indexOfFirst { kotlin.math.abs(it - speed) < 0.01f }.coerceAtLeast(2)
+
     Box(
         Modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.55f))
+            .background(Color.Black.copy(alpha = 0.6f))
             .clickable(interactionSource = scrimInteraction, indication = null, onClick = onDismiss),
         contentAlignment = Alignment.BottomCenter,
     ) {
@@ -1162,56 +1206,56 @@ private fun PlaybackSettingsSheet(
             Modifier
                 .fillMaxWidth()
                 .heightIn(max = maxHeight)
-                .clip(RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp))
+                .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
                 .background(Color(0xFF12151D))
                 .clickable(interactionSource = contentInteraction, indication = null) {}
                 .verticalScroll(rememberScrollState())
                 .navigationBarsPadding()
-                .padding(horizontal = 18.dp, vertical = 12.dp),
+                .padding(horizontal = 20.dp, vertical = 14.dp),
         ) {
+            // ── 拖拽手柄 ────────────────────────────────────
             Box(
                 Modifier
                     .align(Alignment.CenterHorizontally)
-                    .width(34.dp)
+                    .width(36.dp)
                     .height(4.dp)
                     .clip(RoundedCornerShape(2.dp))
-                    .background(Color.White.copy(alpha = 0.18f)),
+                    .background(Color.White.copy(alpha = 0.2f)),
             )
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(14.dp))
             Text(
                 text = "播放设置",
                 color = BlinkText,
-                fontSize = 16.sp,
+                fontSize = 17.sp,
                 fontWeight = FontWeight.Bold,
             )
-            Spacer(Modifier.height(16.dp))
-            Text(text = "播放速度", color = BlinkMuted, fontSize = 12.sp)
+            Spacer(Modifier.height(18.dp))
+
+            // ── 🎬 画面 ──────────────────────────────────
+            GroupHeader("🎬 画面")
             Spacer(Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                listOf(0.75f, 1f, 1.25f, 1.5f, 2f).forEach { value ->
-                    val selected = kotlin.math.abs(speed - value) < 0.01f
-                    val shape = RoundedCornerShape(12.dp)
-                    Box(
-                        Modifier
-                            .clip(shape)
-                            .background(
-                                if (selected) accent.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.06f),
-                            )
-                            .then(
-                                if (selected) Modifier.border(1.dp, accent.copy(alpha = 0.7f), shape) else Modifier,
-                            )
-                            .clickable { onSpeed(value) }
-                            .padding(horizontal = 13.dp, vertical = 8.dp),
-                    ) {
-                        Text(
-                            text = formatSpeed(value),
-                            color = if (selected) accent else BlinkText,
-                            fontSize = 12.sp,
-                        )
-                    }
-                }
-            }
-            Spacer(Modifier.height(16.dp))
+            FieldLabel("画面比例")
+            Spacer(Modifier.height(6.dp))
+            SheetChipRow(
+                labels = resizeLabels,
+                selected = resizeSelected,
+                accent = accent,
+                onSelect = { idx -> onResize(resizeEntries[idx].first) },
+            )
+
+            Spacer(Modifier.height(22.dp))
+            GroupHeader("⚡ 播放")
+            Spacer(Modifier.height(8.dp))
+            FieldLabel("倍速")
+            Spacer(Modifier.height(6.dp))
+            SheetChipRow(
+                labels = speedLabels,
+                selected = speedSelected,
+                accent = accent,
+                onSelect = { idx -> onSpeed(speedOptions[idx]) },
+            )
+
+            Spacer(Modifier.height(14.dp))
             if (!isLive) {
                 SettingRow("自动连播", if (autoNext) "开" else "关", accent, onAutoNext)
                 SettingRow("字幕", if (subtitles) "开" else "关", accent, onSubtitles)
@@ -1219,13 +1263,91 @@ private fun PlaybackSettingsSheet(
             if (audioCount > 1) {
                 SettingRow("音轨", "$audioCount 条 · 点击切换", accent, onAudio)
             }
+
+            Spacer(Modifier.height(22.dp))
+            GroupHeader("🔧 其他")
+            Spacer(Modifier.height(8.dp))
             SettingRow("画中画", "进入", accent, onPip)
             SettingRow("重新播放", "从本集开头", accent, onRetry)
-            SettingRow("全屏播放", "横屏观看", accent) {
+            SettingRow("全屏", "横屏观看", accent) {
                 onFullscreen()
                 onDismiss()
             }
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(8.dp))
+        }
+    }
+}
+
+@Composable
+private fun GroupHeader(text: String) {
+    Row(
+        Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = text,
+            color = BlinkMuted,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+        )
+        Spacer(Modifier.width(8.dp))
+        Box(
+            Modifier
+                .weight(1f)
+                .height(0.5.dp)
+                .background(Color.White.copy(alpha = 0.08f)),
+        )
+    }
+}
+
+@Composable
+private fun FieldLabel(text: String) {
+    Text(text = text, color = BlinkMuted, fontSize = 11.sp)
+}
+
+/** AVBox 风格互斥选项行：每个是圆角胶囊，选中态 = 主题色底 + 主题色描边。 */
+@Composable
+private fun SheetChipRow(
+    labels: List<String>,
+    selected: Int,
+    accent: Color,
+    onSelect: (Int) -> Unit,
+) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        labels.forEachIndexed { idx, label ->
+            val isSelected = idx == selected
+            val shape = RoundedCornerShape(14.dp)
+            var focused by remember { mutableStateOf(false) }
+            Box(
+                Modifier
+                    .clip(shape)
+                    .background(
+                        when {
+                            isSelected -> accent.copy(alpha = 0.22f)
+                            focused -> Color.White.copy(alpha = 0.12f)
+                            else -> Color.White.copy(alpha = 0.05f)
+                        },
+                    )
+                    .then(
+                        if (isSelected) Modifier.border(1.2.dp, accent.copy(alpha = 0.8f), shape)
+                        else if (focused) Modifier.border(1.dp, Color.White.copy(alpha = 0.4f), shape)
+                        else Modifier,
+                    )
+                    .onFocusChanged { focused = it.isFocused }
+                    .clickable { onSelect(idx) }
+                    .padding(horizontal = 14.dp, vertical = 9.dp),
+            ) {
+                Text(
+                    text = label,
+                    color = if (isSelected) accent else BlinkText,
+                    fontSize = 13.sp,
+                    fontWeight = if (isSelected) FontWeight.Medium else FontWeight.Normal,
+                    modifier = Modifier.align(Alignment.Center),
+                )
+            }
         }
     }
 }
@@ -1238,21 +1360,30 @@ private fun SettingRow(
     onClick: () -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(12.dp)
+    val shape = RoundedCornerShape(10.dp)
     Row(
         Modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(if (focused) Color.White.copy(alpha = 0.10f) else Color.Transparent)
-            .then(if (focused) Modifier.border(1.2.dp, accent.copy(alpha = 0.8f), shape) else Modifier)
+            .background(if (focused) Color.White.copy(alpha = 0.08f) else Color.Transparent)
+            .then(if (focused) Modifier.border(1.dp, accent.copy(alpha = 0.6f), shape) else Modifier)
             .onFocusChanged { focused = it.isFocused }
             .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 13.dp),
+            .padding(horizontal = 14.dp, vertical = 12.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(text = label, color = BlinkText, fontSize = 14.sp)
-        Text(text = value, color = accent, fontSize = 12.sp)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(text = value, color = accent, fontSize = 12.sp)
+            Spacer(Modifier.width(6.dp))
+            Icon(
+                imageVector = Icons.Rounded.ChevronRight,
+                contentDescription = null,
+                tint = accent.copy(alpha = 0.6f),
+                modifier = Modifier.size(16.dp),
+            )
+        }
     }
 }
 
