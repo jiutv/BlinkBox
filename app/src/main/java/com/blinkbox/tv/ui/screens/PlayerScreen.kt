@@ -79,6 +79,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -178,6 +181,10 @@ fun PlayerScreen(
     var subtitleSizeDp by remember { mutableFloatStateOf(22f) }
     // 画面锁定（横屏防误触）
     var screenLocked by remember { mutableStateOf(false) }
+    // 控制栏可见性（横屏自动隐藏，竖屏始终显示）
+    var controlsVisible by remember { mutableStateOf(true) }
+    // 任何用户交互都重置计时器
+    fun markInteractive() { controlsVisible = true }
     // 播放内核（local，和设置页 sync，播放面板里可切）
     var decoderPref by remember { mutableStateOf(playerKernel) }
     // 定时关闭：0=关，其他=分钟数
@@ -273,6 +280,23 @@ fun PlayerScreen(
             }
         }
     }
+
+    // ── 横屏自动隐藏控制栏（3s 无操作，播放中才隐藏） ──
+    LaunchedEffect(controlsVisible, settingsOpen, screenLocked, isLandscape, playIsPlaying) {
+        if (!isLandscape) return@LaunchedEffect
+        if (settingsOpen || screenLocked) { controlsVisible = true; return@LaunchedEffect }
+        if (!playIsPlaying) { controlsVisible = true; return@LaunchedEffect }
+        if (!controlsVisible) return@LaunchedEffect
+        delay(3000)
+        if (playIsPlaying && !settingsOpen && !screenLocked) controlsVisible = false
+    }
+
+    // 控制栏淡入淡出动画
+    val controlsAlpha by animateFloatAsState(
+        targetValue = if (controlsVisible || !isLandscape || settingsOpen || screenLocked) 1f else 0f,
+        animationSpec = tween(180),
+        label = "controlsAlpha",
+    )
 
     fun startSource(source: PlaybackSource, positionMs: Long) {
         val dataSource = OkHttpDataSource.Factory(PlaybackHttp.client)
@@ -426,13 +450,18 @@ fun PlayerScreen(
     // 画面锁定时，返回键先解锁
     BackHandler(enabled = screenLocked) { screenLocked = false }
 
-    // 横屏时返回键先退回竖屏（但锁定态由上面的 BackHandler 先处理）
-    BackHandler(enabled = isLandscape && !screenLocked) {
-        activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-    }
-
     // 设置面板打开时，返回键先关面板
     BackHandler(enabled = settingsOpen) { settingsOpen = false }
+
+    // 横屏 + 控制栏隐藏 + 未锁定 + 面板关 → 先显示控制栏（再按一次才退出全屏）
+    BackHandler(enabled = isLandscape && !screenLocked && !settingsOpen && !controlsVisible) {
+        controlsVisible = true
+    }
+
+    // 横屏 + 控制栏显示 → 返回键退回竖屏（锁定/面板/隐藏态已先处理）
+    BackHandler(enabled = isLandscape && !screenLocked && !settingsOpen) {
+        activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+    }
 
     // 竖屏 + 设置面板关 + 未锁定 → 离开播放页
     BackHandler(enabled = !isLandscape && !settingsOpen && !screenLocked) {
@@ -452,7 +481,25 @@ fun PlayerScreen(
     Box(Modifier.fillMaxSize().background(Color(0xFF06070D))) {
         if (isLandscape) {
             // ── 横屏 / 全屏：视频铺满，只留返回与标题 ──────────────────
-            Box(Modifier.fillMaxSize()) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .onKeyEvent { event ->
+                        // 控制栏隐藏时，任何按键先把它亮起来，再让按键继续传递
+                        if (event.type == KeyEventType.KeyDown && !controlsVisible && !screenLocked && !settingsOpen) {
+                            controlsVisible = true
+                        }
+                        false // 不拦截按键，继续传递
+                    }
+                    .pointerInput(Unit) {
+                        detectTapGestures {
+                            // 点视频空白区域 → 切换控制栏显示/隐藏
+                            if (!screenLocked && !settingsOpen) {
+                                controlsVisible = !controlsVisible
+                            }
+                        }
+                    }
+            ) {
                 VideoSurface(
                     player,
                     resizeMode = resizeMode,
@@ -463,10 +510,11 @@ fun PlayerScreen(
                 Row(
                     Modifier
                         .align(Alignment.TopStart)
-                        .padding(start = 12.dp, top = 10.dp),
+                        .padding(start = 12.dp, top = 10.dp)
+                        .alpha(controlsAlpha),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    BackIconButton { exitFullscreen() }
+                    BackIconButton { markInteractive(); exitFullscreen() }
                     Spacer(Modifier.width(8.dp))
                     Text(
                         text = item.name,
@@ -487,22 +535,25 @@ fun PlayerScreen(
                     )
                 }
 
-                // 自定义底部控制栏
+                // 自定义底部控制栏（淡入淡出）
                 PlayerControlBar(
                     positionMs = playPosition,
                     durationMs = playDuration,
                     isPlaying = playIsPlaying,
                     accent = accent.primary,
                     isLive = isLive,
-                    onSeek = { player.seekTo(it.toLong()) },
+                    onSeek = { markInteractive(); player.seekTo(it.toLong()) },
                     onPlayPause = {
+                        markInteractive()
                         if (player.isPlaying) player.pause() else player.play()
                     },
                     onSeekBack10 = {
+                        markInteractive()
                         val target = (player.currentPosition - 10000L).coerceAtLeast(0L)
                         player.seekTo(target)
                     },
                     onSeekForward10 = {
+                        markInteractive()
                         val target = player.currentPosition + 10000L
                         if (playDuration > 0) {
                             target.coerceAtMost(playDuration.toLong())
@@ -510,11 +561,12 @@ fun PlayerScreen(
                             target
                         }.let { player.seekTo(it) }
                     },
-                    onOpenSettings = { settingsOpen = true },
+                    onOpenSettings = { markInteractive(); settingsOpen = true },
                     showWhenLocked = !screenLocked,
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
-                        .navigationBarsPadding(),
+                        .navigationBarsPadding()
+                        .alpha(controlsAlpha),
                 )
 
                 // 画面锁定：横屏时防误触
