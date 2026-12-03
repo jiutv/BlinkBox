@@ -701,6 +701,10 @@ class AppViewModel(
         viewModelScope.launch { repository.updateSettings { it.copy(playerKernel = kernel) } }
     }
 
+    fun setPlayerTheme(mode: String) {
+        viewModelScope.launch { repository.updateSettings { it.copy(playerTheme = mode) } }
+    }
+
     fun testCurrentSpiderSite() {
         val site = _ui.value.currentSite
         if (site == null || !site.isSpider) {

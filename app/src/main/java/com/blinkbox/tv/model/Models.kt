@@ -292,4 +292,6 @@ data class AppSettings(
     val filterAds: Boolean = true,
     /** 播放内核：EXO_FFMPEG / EXO_DEFAULT / EXO_HARDWARE / EXO_SOFTWARE */
     val playerKernel: String = "EXO_FFMPEG",
+    /** 播放页主题：AUTO / LIGHT / DARK */
+    val playerTheme: String = "LIGHT",
 )

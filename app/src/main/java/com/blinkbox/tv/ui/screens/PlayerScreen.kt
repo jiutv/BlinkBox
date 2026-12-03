@@ -181,11 +181,6 @@ import kotlin.math.roundToInt
 /** 播放页两套主题：云金浅色 / 云金深色，自动跟随系统。 */
 private enum class PlayerThemeMode { AUTO, LIGHT, DARK }
 
-/** 本次进程内记住选择，切集/换片不重置。 */
-private object PlayerThemeStore {
-    var mode = PlayerThemeMode.LIGHT
-}
-
 private data class PlayerSkin(
     val dark: Boolean,
     val bg: Color,
@@ -244,6 +239,8 @@ fun PlayerScreen(
     /** 当前影片的历史记录，用于竖屏“继续观看”和剧集进度线。 */
     resumeEntry: HistoryEntry? = null,
     playerKernel: String = "EXO_FFMPEG",
+    /** 播放页主题：AUTO / LIGHT / DARK（来自全局设置） */
+    themeMode: String = "LIGHT",
     onBack: () -> Unit,
     onToggleFavorite: () -> Unit,
     onFindSources: () -> Unit,
@@ -303,8 +300,6 @@ fun PlayerScreen(
     var screenLocked by remember { mutableStateOf(false) }
     // 控制栏可见性（横屏自动隐藏，竖屏始终显示）
     var controlsVisible by remember { mutableStateOf(true) }
-    // 播放页配色：自动 / 浅色 / 深色
-    var playerThemeMode by remember { mutableStateOf(PlayerThemeStore.mode) }
     // 最近一次交互时间：手势/拖动进度条只刷新这个值，不强弹控制栏
     var lastInteractionAt by remember { mutableLongStateOf(System.currentTimeMillis()) }
     // 任何用户交互都重置计时器
@@ -327,6 +322,11 @@ fun PlayerScreen(
     val configuration = LocalConfiguration.current
     val systemDark = (configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
         Configuration.UI_MODE_NIGHT_YES
+    val playerThemeMode = when (themeMode.uppercase(Locale.ROOT)) {
+        "AUTO" -> PlayerThemeMode.AUTO
+        "DARK" -> PlayerThemeMode.DARK
+        else -> PlayerThemeMode.LIGHT
+    }
     val playerSkin = when (playerThemeMode) {
         PlayerThemeMode.AUTO -> if (systemDark) DarkPlayerSkin else LightPlayerSkin
         PlayerThemeMode.LIGHT -> LightPlayerSkin
@@ -1688,11 +1688,6 @@ fun PlayerScreen(
                     sleepTimerMin = sleepTimerMin,
                     isLive = isLive,
                     showOsd = showOsd,
-                    themeMode = playerThemeMode,
-                    onThemeMode = {
-                        playerThemeMode = it
-                        PlayerThemeStore.mode = it
-                    },
                     onSpeed = {
                         speed = it
                         applySpeed()
@@ -3133,8 +3128,6 @@ private fun PlaybackSettingsSheet(
     sleepTimerMin: Int,
     isLive: Boolean,
     showOsd: Boolean,
-    themeMode: PlayerThemeMode,
-    onThemeMode: (PlayerThemeMode) -> Unit,
     onSpeed: (Float) -> Unit,
     onAutoNext: () -> Unit,
     onAutoPreload: () -> Unit,
@@ -3207,16 +3200,6 @@ private fun PlaybackSettingsSheet(
             Spacer(Modifier.height(14.dp))
             Text(text = "播放设置", color = skin.text, fontSize = 17.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(14.dp))
-
-            FieldLabel("主题模式")
-            Spacer(Modifier.height(6.dp))
-            SheetChipRow(
-                labels = listOf("自动", "浅色", "深色"),
-                selected = themeMode.ordinal,
-                accent = accent,
-                onSelect = { onThemeMode(PlayerThemeMode.entries[it]) },
-            )
-            Spacer(Modifier.height(16.dp))
 
             // 双 Tab：播放参数 / 画面
             Row(

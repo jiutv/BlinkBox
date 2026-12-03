@@ -39,6 +39,7 @@ class AppRepository(context: Context) {
         val dohEnabled = intPreferencesKey("doh_enabled")
         val filterAds = booleanPreferencesKey("filter_ads")
         val playerKernel = stringPreferencesKey("player_kernel")
+        val playerTheme = stringPreferencesKey("player_theme")
         val favorites = stringPreferencesKey("favorites")
         val history = stringPreferencesKey("history")
         val liveFavorites = stringPreferencesKey("live_favorites")
@@ -60,6 +61,7 @@ class AppRepository(context: Context) {
             dohEnabled = (prefs[Keys.dohEnabled] ?: 0) == 1,
             filterAds = prefs[Keys.filterAds] ?: true,
             playerKernel = prefs[Keys.playerKernel] ?: "EXO_FFMPEG",
+            playerTheme = prefs[Keys.playerTheme] ?: "LIGHT",
         )
     }
 
@@ -140,6 +142,7 @@ class AppRepository(context: Context) {
             prefs[Keys.dohEnabled] = if (next.dohEnabled) 1 else 0
             prefs[Keys.filterAds] = next.filterAds
             prefs[Keys.playerKernel] = next.playerKernel
+            prefs[Keys.playerTheme] = next.playerTheme
         }
     }
 

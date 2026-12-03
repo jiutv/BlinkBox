@@ -281,6 +281,7 @@ fun BlinkBoxRoot(
                     it.siteKey == detailItem.siteKey && it.id == detailItem.id
                 },
                 playerKernel = state.settings.playerKernel,
+                themeMode = state.settings.playerTheme,
                 onBack = { pop() },
                 onToggleFavorite = { vm.toggleFavorite(detailItem) },
                 onFindSources = { vm.findSources() },
@@ -424,6 +425,7 @@ fun BlinkBoxRoot(
                         onDoh = { vm.setDohEnabled(it) },
                         onFilterAds = { vm.setFilterAds(it) },
                         onPlayerKernel = { vm.setPlayerKernel(it) },
+                        onPlayerTheme = { vm.setPlayerTheme(it) },
                         diagnostics = diagnostics,
                         onClearDiagnostics = { vm.clearDiagnostics() },
                         onOpenWeb = { push(Screen.WebSandbox(it)) },

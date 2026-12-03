@@ -108,6 +108,7 @@ fun SettingsScreen(
     onDoh: (Boolean) -> Unit,
     onFilterAds: (Boolean) -> Unit,
     onPlayerKernel: (String) -> Unit,
+    onPlayerTheme: (String) -> Unit,
     diagnostics: List<String>,
     onClearDiagnostics: () -> Unit,
     onOpenWeb: (String) -> Unit,
@@ -438,6 +439,28 @@ fun SettingsScreen(
         // 视觉设置分组标题
         SectionTitle("外观")
         Spacer(Modifier.height(8.dp))
+
+        // ── 播放页主题（浅色 / 深色 / 跟随系统） ──────────────────────────────
+        SettingCardExpandable(
+            icon = Icons.Rounded.AutoAwesome,
+            iconTint = Color(0xFFF59E0B),
+            title = "播放页主题",
+            subtitle = when (state.settings.playerTheme) {
+                "DARK" -> "深色 · 云金"
+                "AUTO" -> "跟随系统"
+                else -> "浅色 · 云金"
+            },
+            initiallyExpanded = true,
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("AUTO" to "自动", "LIGHT" to "浅色", "DARK" to "深色").forEach { (key, label) ->
+                    ChoiceChip(label, state.settings.playerTheme == key) {
+                        onPlayerTheme(key)
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(10.dp))
 
         // ── 主题色（预设 + 自定义 Harmony） ──────────────────────────────────────
         val isCustom = state.settings.useCustomAccent
