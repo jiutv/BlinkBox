@@ -129,7 +129,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.exoplayer.DefaultRenderersFactory
-import androidx.media3.datasource.DefaultBandwidthMeter
+import androidx.media3.exoplayer.upstream.DefaultBandwidthMeter
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
@@ -796,7 +796,7 @@ fun PlayerScreen(
                             .padding(start = 12.dp, top = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        BackIconButton { leavePlayer() }
+                        BackIconButton(onBack = { leavePlayer() })
                         Spacer(Modifier.width(8.dp))
                         Text(
                             text = item.name,
