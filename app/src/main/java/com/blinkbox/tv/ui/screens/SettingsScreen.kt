@@ -81,8 +81,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.blinkbox.tv.ui.UiState
 import com.blinkbox.tv.ui.theme.AccentPalettes
-import com.blinkbox.tv.ui.theme.BlinkMuted
-import com.blinkbox.tv.ui.theme.BlinkText
+import com.blinkbox.tv.ui.theme.BlinkTheme
 import com.blinkbox.tv.ui.theme.Harmony
 import com.blinkbox.tv.ui.theme.LocalAccent
 import com.blinkbox.tv.ui.theme.buildPalette
@@ -142,8 +141,8 @@ fun SettingsScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(14.dp))
-                .background(Color.White.copy(alpha = 0.045f))
-                .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(14.dp))
+                .background(BlinkTheme.colors.overlay.copy(alpha = 0.045f))
+                .border(1.dp, BlinkTheme.colors.overlay.copy(alpha = 0.08f), RoundedCornerShape(14.dp))
                 .padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(14.dp),
@@ -164,10 +163,10 @@ fun SettingsScreen(
                 )
             }
             Column(modifier = Modifier.weight(1f)) {
-                Text("我的", color = BlinkText, fontSize = 16.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                Text("我的", color = BlinkTheme.colors.text, fontSize = 16.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
                 Text(
                     text = "BlinkBox · 影视聚合客户端",
-                    color = BlinkMuted,
+                    color = BlinkTheme.colors.muted,
                     fontSize = 10.sp,
                     modifier = Modifier.padding(top = 2.dp),
                 )
@@ -213,12 +212,12 @@ fun SettingsScreen(
                 }
             }
             if (state.configLoading) {
-                Text("正在加载配置…", color = BlinkMuted, fontSize = 11.sp, modifier = Modifier.padding(top = 10.dp))
+                Text("正在加载配置…", color = BlinkTheme.colors.muted, fontSize = 11.sp, modifier = Modifier.padding(top = 10.dp))
             }
             if (!state.configMessage.isNullOrBlank()) {
                 Text(
                     text = state.configMessage.orEmpty(),
-                    color = BlinkMuted,
+                    color = BlinkTheme.colors.muted,
                     fontSize = 11.sp,
                     modifier = Modifier.padding(top = 10.dp),
                 )
@@ -226,7 +225,7 @@ fun SettingsScreen(
             if (state.lastGoodAt > 0L) {
                 Text(
                     text = "上次成功：${formatTime(state.lastGoodAt)}",
-                    color = BlinkMuted,
+                    color = BlinkTheme.colors.muted,
                     fontSize = 11.sp,
                     modifier = Modifier.padding(top = 4.dp),
                 )
@@ -234,7 +233,7 @@ fun SettingsScreen(
             if (state.config.depotLines.size > 1) {
                 Text(
                     text = "配置线路",
-                    color = BlinkMuted,
+                    color = BlinkTheme.colors.muted,
                     fontSize = 11.sp,
                     modifier = Modifier.padding(top = 12.dp),
                 )
@@ -260,10 +259,10 @@ fun SettingsScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("DoH 加密解析", color = BlinkText, fontSize = 12.sp)
+                    Text("DoH 加密解析", color = BlinkTheme.colors.text, fontSize = 12.sp)
                     Text(
                         text = "使用配置中的 doh 服务器解析域名",
-                        color = BlinkMuted,
+                        color = BlinkTheme.colors.muted,
                         fontSize = 10.sp,
                         modifier = Modifier.padding(top = 2.dp),
                     )
@@ -347,8 +346,8 @@ fun SettingsScreen(
                 Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(14.dp))
-                    .background(Color.White.copy(alpha = 0.045f))
-                    .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(14.dp))
+                    .background(BlinkTheme.colors.overlay.copy(alpha = 0.045f))
+                    .border(1.dp, BlinkTheme.colors.overlay.copy(alpha = 0.08f), RoundedCornerShape(14.dp))
                     .clickable { kernelExpanded = !kernelExpanded }
                     .padding(horizontal = 16.dp, vertical = 14.dp),
             ) {
@@ -362,21 +361,21 @@ fun SettingsScreen(
                     Spacer(Modifier.width(12.dp))
                     Text(
                         text = "播放内核",
-                        color = BlinkText,
+                        color = BlinkTheme.colors.text,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.SemiBold,
                     )
                     Spacer(Modifier.weight(1f))
                     Text(
                         text = currentKernelLabel,
-                        color = BlinkMuted,
+                        color = BlinkTheme.colors.muted,
                         fontSize = 12.sp,
                     )
                     Spacer(Modifier.width(4.dp))
                     Icon(
                         imageVector = if (kernelExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
                         contentDescription = null,
-                        tint = BlinkMuted,
+                        tint = BlinkTheme.colors.muted,
                         modifier = Modifier.size(18.dp),
                     )
                 }
@@ -389,8 +388,8 @@ fun SettingsScreen(
                         .padding(top = 54.dp)
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(12.dp))
-                        .background(Color(0xFF181C28))
-                        .border(1.dp, Color.White.copy(alpha = 0.1f), RoundedCornerShape(12.dp))
+                        .background(BlinkTheme.colors.surface)
+                        .border(1.dp, BlinkTheme.colors.overlay.copy(alpha = 0.1f), RoundedCornerShape(12.dp))
                         .padding(vertical = 4.dp),
                 ) {
                     kernelOptions.forEach { (key, label) ->
@@ -407,7 +406,7 @@ fun SettingsScreen(
                         ) {
                             Text(
                                 text = label,
-                                color = if (selected) accent.primary else BlinkText,
+                                color = if (selected) accent.primary else BlinkTheme.colors.text,
                                 fontSize = 13.sp,
                                 modifier = Modifier.weight(1f),
                             )
@@ -426,7 +425,7 @@ fun SettingsScreen(
                                     .fillMaxWidth()
                                     .padding(horizontal = 16.dp)
                                     .height(0.5.dp)
-                                    .background(Color.White.copy(alpha = 0.08f)),
+                                    .background(BlinkTheme.colors.overlay.copy(alpha = 0.08f)),
                             )
                         }
                     }
@@ -440,11 +439,11 @@ fun SettingsScreen(
         SectionTitle("外观")
         Spacer(Modifier.height(8.dp))
 
-        // ── 播放页主题（浅色 / 深色 / 跟随系统） ──────────────────────────────
+        // ── 全局主题（浅色 / 深色 / 跟随系统），所有页面统一跟随 ────────────────
         SettingCardExpandable(
             icon = Icons.Rounded.AutoAwesome,
             iconTint = Color(0xFFF59E0B),
-            title = "播放页主题",
+            title = "主题模式",
             subtitle = when (state.settings.playerTheme) {
                 "DARK" -> "深色 · 云金"
                 "AUTO" -> "跟随系统"
@@ -478,7 +477,7 @@ fun SettingsScreen(
             },
         ) {
             // ── 预设 12 个渐变色块 ──
-            Text("预设色板", color = BlinkMuted, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+            Text("预设色板", color = BlinkTheme.colors.muted, fontSize = 11.sp, fontWeight = FontWeight.Medium)
             Spacer(Modifier.height(8.dp))
             androidx.compose.foundation.layout.FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -493,7 +492,7 @@ fun SettingsScreen(
                             .background(palette.gradient())
                             .border(
                                 width = if (sel) 2.5.dp else 1.dp,
-                                color = if (sel) Color.White else Color.White.copy(alpha = 0.2f),
+                                color = if (sel) BlinkTheme.colors.text else BlinkTheme.colors.overlay.copy(alpha = 0.2f),
                                 shape = RoundedCornerShape(50),
                             )
                             .clickable { onAccent(index) },
@@ -504,7 +503,7 @@ fun SettingsScreen(
             Spacer(Modifier.height(18.dp))
 
             // ── 自定义色卡：横向色相滑杆（拨动 → 自动衍生色板） ──
-            Text("自定义色卡（拨动横线 → 自动衍生色板）", color = BlinkMuted, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+            Text("自定义色卡（拨动横线 → 自动衍生色板）", color = BlinkTheme.colors.muted, fontSize = 11.sp, fontWeight = FontWeight.Medium)
             Spacer(Modifier.height(10.dp))
             val customBase = state.settings.customPrimaryHex?.toColorSafe() ?: accent.primary
             var draggingHue by remember { mutableStateOf<Float?>(null) }
@@ -536,25 +535,25 @@ fun SettingsScreen(
                         .height(28.dp)
                         .clip(RoundedCornerShape(14.dp))
                         .background(previewPalette.gradient())
-                        .border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(14.dp)),
+                        .border(1.dp, BlinkTheme.colors.overlay.copy(alpha = 0.22f), RoundedCornerShape(14.dp)),
                 )
                 Column {
                     Text(
                         text = previewBase.toHexString(),
-                        color = BlinkText,
+                        color = BlinkTheme.colors.text,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
                     )
                     Text(
                         text = "${previewHarmony.label} 衍生",
-                        color = BlinkMuted,
+                        color = BlinkTheme.colors.muted,
                         fontSize = 10.sp,
                     )
                 }
                 Spacer(Modifier.weight(1f))
                 Text(
                     text = if (isCustom) "已启用" else "拨动启用",
-                    color = if (isCustom) accent.primary else BlinkMuted,
+                    color = if (isCustom) accent.primary else BlinkTheme.colors.muted,
                     fontSize = 10.sp,
                 )
             }
@@ -562,7 +561,7 @@ fun SettingsScreen(
             if (isCustom) {
                 Spacer(Modifier.height(16.dp))
                 // ── Harmony 4 选 1 ──
-                Text("Harmony 调和模式", color = BlinkMuted, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                Text("Harmony 调和模式", color = BlinkTheme.colors.muted, fontSize = 11.sp, fontWeight = FontWeight.Medium)
                 Spacer(Modifier.height(8.dp))
                 val harmonies = com.blinkbox.tv.ui.theme.Harmony.values()
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -572,11 +571,11 @@ fun SettingsScreen(
                             Modifier
                                 .clip(RoundedCornerShape(16.dp))
                                 .background(
-                                    if (sel) accent.primary.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.05f),
+                                    if (sel) accent.primary.copy(alpha = 0.22f) else BlinkTheme.colors.overlay.copy(alpha = 0.05f),
                                 )
                                 .border(
                                     1.dp,
-                                    if (sel) accent.primary.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.1f),
+                                    if (sel) accent.primary.copy(alpha = 0.65f) else BlinkTheme.colors.overlay.copy(alpha = 0.1f),
                                     RoundedCornerShape(16.dp),
                                 )
                                 .clickable { onCustomHarmony(h.name) }
@@ -584,7 +583,7 @@ fun SettingsScreen(
                         ) {
                             Text(
                                 text = h.label,
-                                color = if (sel) accent.primary else BlinkText.copy(alpha = 0.72f),
+                                color = if (sel) accent.primary else BlinkTheme.colors.text.copy(alpha = 0.72f),
                                 fontSize = 11.sp,
                                 fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal,
                             )
@@ -594,7 +593,7 @@ fun SettingsScreen(
                 Spacer(Modifier.height(6.dp))
                 Text(
                     text = harmonyHint(state.settings.customHarmony),
-                    color = BlinkMuted.copy(alpha = 0.7f),
+                    color = BlinkTheme.colors.muted.copy(alpha = 0.7f),
                     fontSize = 10.sp,
                 )
             }
@@ -695,12 +694,12 @@ fun SettingsScreen(
             subtitle = "最近 8 条网络与加载记录",
         ) {
             if (diagnostics.isEmpty()) {
-                Text("暂无日志", color = BlinkMuted, fontSize = 11.sp)
+                Text("暂无日志", color = BlinkTheme.colors.muted, fontSize = 11.sp)
             } else {
                 diagnostics.takeLast(8).forEach { line ->
                     Text(
                         text = line,
-                        color = BlinkMuted,
+                        color = BlinkTheme.colors.muted,
                         fontSize = 10.sp,
                         fontFamily = FontFamily.Monospace,
                         maxLines = 1,
@@ -733,7 +732,7 @@ fun SettingsScreen(
         Spacer(Modifier.height(18.dp))
         Text(
             text = "BlinkBox  ·  收藏 ${state.favorites.size} 部  ·  历史 ${state.history.size} 条  ·  可用站点 ${state.sites.size}",
-            color = BlinkMuted,
+            color = BlinkTheme.colors.muted,
             fontSize = 10.sp,
             modifier = Modifier.padding(bottom = 16.dp),
         )
@@ -744,15 +743,15 @@ fun SettingsScreen(
 @Composable
 private fun MiniStat(label: String, value: String) {
     Column(horizontalAlignment = Alignment.Start) {
-        Text(value, color = BlinkText, fontSize = 14.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
-        Text(label, color = BlinkMuted, fontSize = 9.sp)
+        Text(value, color = BlinkTheme.colors.text, fontSize = 14.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+        Text(label, color = BlinkTheme.colors.muted, fontSize = 9.sp)
     }
 }
 
 // ── 分组标题 ──────────────────────────────────────
 @Composable
 private fun SectionTitle(text: String) {
-    Text(text, color = BlinkMuted, fontSize = 11.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium)
+    Text(text, color = BlinkTheme.colors.muted, fontSize = 11.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium)
 }
 
 // ── 带图标的可展开卡片 ──────────────────────────────────────
@@ -779,10 +778,10 @@ private fun SettingCardExpandable(
             .fillMaxWidth()
             .scale(scale)
             .clip(RoundedCornerShape(16.dp))
-            .background(Color.White.copy(alpha = if (pressed) 0.07f else 0.04f))
+            .background(BlinkTheme.colors.overlay.copy(alpha = if (pressed) 0.07f else 0.04f))
             .border(
                 1.dp,
-                if (pressed) accent.primary.copy(alpha = 0.45f) else Color.White.copy(alpha = 0.08f),
+                if (pressed) accent.primary.copy(alpha = 0.45f) else BlinkTheme.colors.overlay.copy(alpha = 0.08f),
                 RoundedCornerShape(16.dp),
             )
             .clickable(interactionSource = interaction, indication = null) { expanded = !expanded }
@@ -810,14 +809,14 @@ private fun SettingCardExpandable(
 
             // 标题 + 副标题
             Column(modifier = Modifier.weight(1f)) {
-                Text(title, color = BlinkText, fontSize = 14.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
-                Text(subtitle, color = BlinkMuted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(title, color = BlinkTheme.colors.text, fontSize = 14.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
+                Text(subtitle, color = BlinkTheme.colors.muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
 
             Icon(
                 imageVector = Icons.Rounded.ArrowForwardIos,
                 contentDescription = if (expanded) "收起" else "展开",
-                tint = if (pressed) accent.primary else BlinkMuted,
+                tint = if (pressed) accent.primary else BlinkTheme.colors.muted,
                 modifier = Modifier.size(11.dp),
             )
         }
@@ -842,7 +841,7 @@ private fun InputRow(value: String, placeholder: String, onChange: (String) -> U
             .height(40.dp)
             .clip(RoundedCornerShape(20.dp))
             .background(Color.Black.copy(alpha = 0.35f))
-            .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(20.dp))
+            .border(1.dp, BlinkTheme.colors.overlay.copy(alpha = 0.12f), RoundedCornerShape(20.dp))
             .padding(horizontal = 14.dp),
         contentAlignment = Alignment.CenterStart,
     ) {
@@ -855,14 +854,14 @@ private fun InputRow(value: String, placeholder: String, onChange: (String) -> U
                     value = value,
                     onValueChange = onChange,
                     singleLine = true,
-                    textStyle = TextStyle(color = BlinkText, fontSize = 12.sp),
+                    textStyle = TextStyle(color = BlinkTheme.colors.text, fontSize = 12.sp),
                     cursorBrush = SolidColor(accent.primary),
                     modifier = Modifier.fillMaxWidth(),
                 )
                 if (value.isBlank()) {
                     Text(
                         text = placeholder,
-                        color = BlinkMuted.copy(alpha = 0.7f),
+                        color = BlinkTheme.colors.muted.copy(alpha = 0.7f),
                         fontSize = 12.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -929,7 +928,7 @@ private fun HueSlider(
                 .height(12.dp)
                 .clip(RoundedCornerShape(6.dp))
                 .background(Brush.horizontalGradient(hueColors))
-                .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(6.dp)),
+                .border(1.dp, BlinkTheme.colors.overlay.copy(alpha = 0.16f), RoundedCornerShape(6.dp)),
         )
         Box(
             Modifier
@@ -951,17 +950,17 @@ private fun ChoiceChip(text: String, selected: Boolean, onClick: () -> Unit) {
         Modifier
             .clip(RoundedCornerShape(14.dp))
             .background(
-                if (selected) accent.primary.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.05f),
+                if (selected) accent.primary.copy(alpha = 0.22f) else BlinkTheme.colors.overlay.copy(alpha = 0.05f),
             )
             .border(
                 1.dp,
-                if (selected) accent.primary else Color.White.copy(alpha = 0.1f),
+                if (selected) accent.primary else BlinkTheme.colors.overlay.copy(alpha = 0.1f),
                 RoundedCornerShape(14.dp),
             )
             .clickable(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 7.dp),
     ) {
-        Text(text, color = if (selected) accent.primary else BlinkMuted, fontSize = 12.sp)
+        Text(text, color = if (selected) accent.primary else BlinkTheme.colors.muted, fontSize = 12.sp)
     }
 }
 
@@ -978,10 +977,10 @@ private fun StrengthPill(
         modifier = modifier
             .height(34.dp)
             .clip(RoundedCornerShape(17.dp))
-            .background(if (selected) accent.primary.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.05f))
+            .background(if (selected) accent.primary.copy(alpha = 0.18f) else BlinkTheme.colors.overlay.copy(alpha = 0.05f))
             .border(
                 1.dp,
-                if (selected) accent.primary.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.08f),
+                if (selected) accent.primary.copy(alpha = 0.65f) else BlinkTheme.colors.overlay.copy(alpha = 0.08f),
                 RoundedCornerShape(17.dp),
             )
             .clickable(onClick = onClick),
@@ -989,7 +988,7 @@ private fun StrengthPill(
     ) {
         Text(
             text = text,
-            color = if (selected) accent.primary else BlinkMuted,
+            color = if (selected) accent.primary else BlinkTheme.colors.muted,
             fontSize = 12.sp,
             fontWeight = if (selected) androidx.compose.ui.text.font.FontWeight.SemiBold else androidx.compose.ui.text.font.FontWeight.Normal,
         )

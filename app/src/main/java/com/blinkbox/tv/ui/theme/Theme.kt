@@ -1,8 +1,12 @@
 package com.blinkbox.tv.ui.theme
 
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -18,6 +22,55 @@ val BlinkPink = Color(0xFFFF7AC8)
 val BlinkOrange = Color(0xFFFF7B2E)
 val BlinkText = Color(0xFFF7F1E8)
 val BlinkMuted = Color(0xFFA3968A)
+
+/**
+ * 全局色板：浅色 / 深色两套「云金」配色。
+ * 组件统一通过 [BlinkTheme.colors] 读取，跟随全局主题设置即时切换。
+ */
+data class BlinkColors(
+    /** 页面底色 */
+    val ink: Color,
+    /** 更深的底色 / 输入框底 */
+    val deep: Color,
+    /** 卡片 / 浮层表面 */
+    val surface: Color,
+    /** 主文字 */
+    val text: Color,
+    /** 次要文字 */
+    val muted: Color,
+    /** 叠在页面底色上的描边 / 微高光：深色主题为白，浅色主题为深棕 */
+    val overlay: Color,
+    val isDark: Boolean,
+)
+
+val LightBlinkColors = BlinkColors(
+    ink = Color(0xFFF7F0E6),
+    deep = Color(0xFFEFE3D4),
+    surface = Color(0xFFFFFBF4),
+    text = Color(0xFF2B211A),
+    muted = Color(0xFF7A6A5C),
+    overlay = Color(0xFF2B211A),
+    isDark = false,
+)
+
+val DarkBlinkColors = BlinkColors(
+    ink = BlinkInk,
+    deep = BlinkDeep,
+    surface = BlinkSurface,
+    text = BlinkText,
+    muted = BlinkMuted,
+    overlay = Color.White,
+    isDark = true,
+)
+
+val LocalBlinkColors = staticCompositionLocalOf { DarkBlinkColors }
+
+object BlinkTheme {
+    val colors: BlinkColors
+        @Composable
+        @ReadOnlyComposable
+        get() = LocalBlinkColors.current
+}
 
 data class AccentPalette(
     val name: String,
@@ -133,7 +186,7 @@ fun String.toColorSafe(): Color? {
 
 val LocalAccent = staticCompositionLocalOf { AccentPalettes.first() }
 
-private val scheme = darkColorScheme(
+private val darkScheme = darkColorScheme(
     primary = BlinkOrange,
     onPrimary = BlinkInk,
     secondary = Color(0xFFFF3B30),
@@ -145,8 +198,27 @@ private val scheme = darkColorScheme(
     onSurfaceVariant = BlinkMuted,
 )
 
+private val lightScheme = lightColorScheme(
+    primary = Color(0xFF8A5A3B),
+    onPrimary = Color(0xFFFFF8F0),
+    secondary = Color(0xFFB4552E),
+    background = LightBlinkColors.ink,
+    onBackground = LightBlinkColors.text,
+    surface = LightBlinkColors.surface,
+    onSurface = LightBlinkColors.text,
+    surfaceVariant = LightBlinkColors.deep,
+    onSurfaceVariant = LightBlinkColors.muted,
+)
+
 @Composable
 fun BlinkBoxTheme(settings: AppSettings, content: @Composable () -> Unit) {
+    // 全局主题：AUTO 跟随系统，LIGHT / DARK 强制
+    val dark = when (settings.playerTheme.uppercase()) {
+        "DARK" -> true
+        "LIGHT" -> false
+        else -> isSystemInDarkTheme()
+    }
+    val colors = if (dark) DarkBlinkColors else LightBlinkColors
     // ── 动态 accent palette：预设 or 自定义 Harmony ──
     val accent = when {
         settings.useCustomAccent && settings.customPrimaryHex != null -> {
@@ -156,8 +228,14 @@ fun BlinkBoxTheme(settings: AppSettings, content: @Composable () -> Unit) {
         }
         else -> AccentPalettes[settings.accentIndex.coerceIn(0, AccentPalettes.lastIndex)]
     }
-    MaterialTheme(colorScheme = scheme, typography = MaterialTheme.typography) {
-        androidx.compose.runtime.CompositionLocalProvider(LocalAccent provides accent) {
+    MaterialTheme(
+        colorScheme = if (dark) darkScheme else lightScheme,
+        typography = MaterialTheme.typography,
+    ) {
+        CompositionLocalProvider(
+            LocalAccent provides accent,
+            LocalBlinkColors provides colors,
+        ) {
             content()
         }
     }

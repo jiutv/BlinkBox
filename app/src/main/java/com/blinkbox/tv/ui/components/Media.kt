@@ -46,8 +46,7 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.blinkbox.tv.model.MediaItem
-import com.blinkbox.tv.ui.theme.BlinkMuted
-import com.blinkbox.tv.ui.theme.BlinkText
+import com.blinkbox.tv.ui.theme.BlinkTheme
 import com.blinkbox.tv.ui.theme.LocalAccent
 
 /**
@@ -143,7 +142,7 @@ fun PosterArt(seed: Int, modifier: Modifier = Modifier, label: String = "") {
         ) {
             Text(
                 text = label.take(1).ifBlank { "B" },
-                color = BlinkText,
+                color = BlinkTheme.colors.text,
                 fontSize = 22.sp,
                 fontWeight = FontWeight.SemiBold,
             )
@@ -173,7 +172,7 @@ fun MediaCard(
         label = "cardScale",
     )
     val borderColor by animateColorAsState(
-        targetValue = if (pressed) accent.primary.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.08f),
+        targetValue = if (pressed) accent.primary.copy(alpha = 0.55f) else BlinkTheme.colors.overlay.copy(alpha = 0.08f),
         animationSpec = tween(durationMillis = 140),
         label = "cardBorder",
     )
@@ -296,7 +295,7 @@ fun MediaCard(
         Spacer(Modifier.height(7.dp))
         Text(
             text = item.name,
-            color = BlinkText,
+            color = BlinkTheme.colors.text,
             fontSize = 13.sp,
             fontWeight = FontWeight.Medium,
             maxLines = 1,
@@ -305,7 +304,7 @@ fun MediaCard(
         if (!item.typeName.isNullOrBlank()) {
             Text(
                 text = listOfNotNull(item.typeName, item.year).joinToString(" · "),
-                color = BlinkMuted,
+                color = BlinkTheme.colors.muted,
                 fontSize = 11.sp,
                 maxLines = 1,
             )
@@ -341,14 +340,14 @@ fun SectionHeader(
             Spacer(Modifier.width(10.dp))
             Text(
                 text = title,
-                color = BlinkText,
+                color = BlinkTheme.colors.text,
                 fontSize = 17.sp,
                 fontWeight = FontWeight.SemiBold,
                 style = MaterialTheme.typography.titleLarge,
             )
             if (!subtitle.isNullOrBlank()) {
                 Spacer(Modifier.width(8.dp))
-                Text(text = subtitle, color = BlinkMuted, fontSize = 12.sp)
+                Text(text = subtitle, color = BlinkTheme.colors.muted, fontSize = 12.sp)
             }
         }
         trailing?.invoke()

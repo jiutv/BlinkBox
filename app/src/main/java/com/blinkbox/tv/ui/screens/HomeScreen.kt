@@ -75,9 +75,7 @@ import com.blinkbox.tv.ui.components.formatRating
 import com.blinkbox.tv.ui.components.pageTintOf
 import com.blinkbox.tv.ui.components.rememberImageModel
 import com.blinkbox.tv.ui.components.rememberPosterSeed
-import com.blinkbox.tv.ui.theme.BlinkInk
-import com.blinkbox.tv.ui.theme.BlinkMuted
-import com.blinkbox.tv.ui.theme.BlinkText
+import com.blinkbox.tv.ui.theme.BlinkTheme
 import com.blinkbox.tv.ui.theme.LocalAccent
 import dev.chrisbanes.haze.HazeState
 import kotlinx.coroutines.delay
@@ -135,7 +133,7 @@ fun HomeScreen(
     // ── 页面底色跟随海报主色（参考 TVBox 首页 heroSeed 做法）──
     // Hero 用透明度渐隐融进这层底色，整页同一色系，不会再出现"上图下黑"的硬分界。
     var heroSeed by remember { mutableStateOf<Color?>(null) }
-    val tintTarget = heroSeed?.let { pageTintOf(it) } ?: BlinkInk
+    val tintTarget = heroSeed?.let { pageTintOf(it, BlinkTheme.colors.ink) } ?: BlinkTheme.colors.ink
     val pageBg by animateColorAsState(tintTarget, animationSpec = tween(420), label = "home-tint")
     val hasWallpaper = state.settings.wallpaper.isNotBlank()
 
@@ -189,7 +187,7 @@ fun HomeScreen(
                 Column(Modifier.padding(top = 14.dp)) {
                     Text(
                         text = "全部分类",
-                        color = BlinkText,
+                        color = BlinkTheme.colors.text,
                         fontSize = 18.sp,
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
@@ -225,7 +223,7 @@ fun HomeScreen(
                 ) {
                     Text(
                         text = "首页加载失败：${state.homeError}",
-                        color = BlinkMuted,
+                        color = BlinkTheme.colors.muted,
                         fontSize = 13.sp,
                     )
                     Spacer(Modifier.height(12.dp))
@@ -246,13 +244,13 @@ fun HomeScreen(
                     ) {
                         Text(
                             text = section.title,
-                            color = BlinkText,
+                            color = BlinkTheme.colors.text,
                             fontSize = 18.sp,
                             fontWeight = FontWeight.Bold,
                         )
                         Text(
                             text = "共 ${section.items.size} 部",
-                            color = BlinkMuted,
+                            color = BlinkTheme.colors.muted,
                             fontSize = 12.sp,
                         )
                     }
@@ -294,7 +292,7 @@ fun HomeScreen(
                 Box(Modifier.fillMaxWidth().height(140.dp), contentAlignment = Alignment.Center) {
                     Text(
                         text = "当前片源没有内容，试试切换片源或刷新",
-                        color = BlinkMuted,
+                        color = BlinkTheme.colors.muted,
                         fontSize = 13.sp,
                     )
                 }
@@ -391,7 +389,7 @@ private fun CategoryTab(text: String, selected: Boolean, onClick: () -> Unit) {
     ) {
         Text(
             text = text,
-            color = if (selected) accent.primary else BlinkText.copy(alpha = 0.72f),
+            color = if (selected) accent.primary else BlinkTheme.colors.text.copy(alpha = 0.72f),
             fontSize = 16.sp,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
         )
@@ -479,14 +477,14 @@ private fun EmptySourceState(
             Spacer(Modifier.height(24.dp))
             Text(
                 text = "尚未配置接口",
-                color = BlinkText,
+                color = BlinkTheme.colors.text,
                 fontSize = 18.sp,
                 fontWeight = FontWeight.Bold,
             )
             Spacer(Modifier.height(8.dp))
             Text(
                 text = "添加订阅接口后，即可开始搜索与播放",
-                color = BlinkMuted,
+                color = BlinkTheme.colors.muted,
                 fontSize = 12.sp,
                 textAlign = TextAlign.Center,
             )
@@ -495,7 +493,7 @@ private fun EmptySourceState(
             Spacer(Modifier.height(12.dp))
             Text(
                 text = "支持 TVBox 格式的 JSON 接口",
-                color = BlinkMuted.copy(alpha = 0.55f),
+                color = BlinkTheme.colors.muted.copy(alpha = 0.55f),
                 fontSize = 10.sp,
             )
         }
@@ -741,7 +739,7 @@ private fun CategoryChip(
     ) {
         Text(
             text = text,
-            color = if (highlighted) accent.primary else BlinkText.copy(alpha = 0.82f),
+            color = if (highlighted) accent.primary else BlinkTheme.colors.text.copy(alpha = 0.82f),
             fontSize = 12.sp,
             fontWeight = if (highlighted) FontWeight.SemiBold else FontWeight.Medium,
         )
@@ -778,7 +776,7 @@ private fun HeroButton(text: String, filled: Boolean, onClick: () -> Unit) {
     ) {
         Text(
             text = text,
-            color = if (filled) Color(0xFF1B0E05) else BlinkText,
+            color = if (filled) Color(0xFF1B0E05) else BlinkTheme.colors.text,
             fontSize = 14.sp,
             fontWeight = FontWeight.SemiBold,
         )

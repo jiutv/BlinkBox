@@ -28,37 +28,42 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
-import com.blinkbox.tv.ui.theme.BlinkInk
+import com.blinkbox.tv.ui.theme.BlinkTheme
 import com.blinkbox.tv.ui.theme.LocalAccent
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeStyle
 import dev.chrisbanes.haze.HazeTint
 import dev.chrisbanes.haze.hazeEffect
 
-/** 毛玻璃面板：accent-tinted。 */
+/** 毛玻璃面板：accent-tinted，跟随全局浅色 / 深色主题。 */
 fun Modifier.glass(
     hazeState: HazeState,
     strength: Float = 0.65f,
     shape: Shape = RoundedCornerShape(24.dp),
     borderAlpha: Float = 0.14f,
     accent: Color = Color.Unspecified,
-): Modifier = this
-    .clip(shape)
-    .hazeEffect(
-        state = hazeState,
-        style = HazeStyle(
-            backgroundColor = Color(0xCC120D08),
-            tints = buildList {
-                add(HazeTint(Color.White.copy(alpha = 0.03f + 0.07f * strength)))
-                if (accent != Color.Unspecified) {
-                    add(HazeTint(accent.copy(alpha = 0.08f + 0.06f * strength)))
-                }
-            },
-            blurRadius = (16 + 22 * strength).dp,
-            noiseFactor = 0.035f,
-        ),
-    )
-    .border(1.dp, Color.White.copy(alpha = borderAlpha), shape)
+    dark: Boolean = true,
+): Modifier {
+    val panelColor = if (dark) Color(0xCC120D08) else Color(0xE6FFF9F3)
+    val tintColor = if (dark) Color.White else Color(0xFF2B211A)
+    return this
+        .clip(shape)
+        .hazeEffect(
+            state = hazeState,
+            style = HazeStyle(
+                backgroundColor = panelColor,
+                tints = buildList {
+                    add(HazeTint(tintColor.copy(alpha = 0.03f + 0.07f * strength)))
+                    if (accent != Color.Unspecified) {
+                        add(HazeTint(accent.copy(alpha = 0.08f + 0.06f * strength)))
+                    }
+                },
+                blurRadius = (16 + 22 * strength).dp,
+                noiseFactor = 0.035f,
+            ),
+        )
+        .border(1.dp, tintColor.copy(alpha = borderAlpha), shape)
+}
 
 /** 动态磨砂背景：跟随 accent 调色板，blob 颜色平滑过渡。 */
 @Composable
@@ -69,6 +74,7 @@ fun AmbientBackground(
     content: @Composable BoxScope.() -> Unit = {},
 ) {
     val accent = LocalAccent.current
+    val colors = BlinkTheme.colors
     // ✅ accent 切换时 blob 颜色平滑过渡（280ms ease）
     val primary by animateColorAsState(
         targetValue = accent.primary,
@@ -96,11 +102,11 @@ fun AmbientBackground(
             .background(
                 Brush.verticalGradient(
                     listOf(
-                        BlinkInk,
+                        colors.ink,
                         primary.copy(alpha = 0.06f),
-                        BlinkInk,
+                        colors.ink,
                         secondary.copy(alpha = 0.05f),
-                        BlinkInk,
+                        colors.ink,
                     ),
                 ),
             ),
@@ -138,9 +144,9 @@ fun AmbientBackground(
                 .background(
                     Brush.verticalGradient(
                         listOf(
-                            BlinkInk.copy(alpha = 0.55f),
-                            BlinkInk.copy(alpha = 0.25f),
-                            BlinkInk.copy(alpha = 0.60f),
+                            colors.ink.copy(alpha = 0.55f),
+                            colors.ink.copy(alpha = 0.25f),
+                            colors.ink.copy(alpha = 0.60f),
                         ),
                     ),
                 ),

@@ -15,7 +15,6 @@ import androidx.core.graphics.drawable.toBitmap
 import coil.imageLoader
 import coil.request.ImageRequest
 import coil.request.SuccessResult
-import com.blinkbox.tv.ui.theme.BlinkInk
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -40,12 +39,12 @@ fun rememberPosterSeed(url: String?): Color? {
 }
 
 /** 页面底色 = 页面基色与海报主色混合，保证海报和下方内容处在同一色系。 */
-fun pageTintOf(seed: Color, ratio: Float = 0.24f): Color {
+fun pageTintOf(seed: Color, base: Color, ratio: Float = 0.24f): Color {
     val rest = 1f - ratio
     return Color(
-        red = BlinkInk.red * rest + seed.red * ratio,
-        green = BlinkInk.green * rest + seed.green * ratio,
-        blue = BlinkInk.blue * rest + seed.blue * ratio,
+        red = base.red * rest + seed.red * ratio,
+        green = base.green * rest + seed.green * ratio,
+        blue = base.blue * rest + seed.blue * ratio,
         alpha = 1f,
     )
 }

@@ -167,7 +167,7 @@ import com.blinkbox.tv.model.MediaDetail
 import com.blinkbox.tv.model.MediaItem
 import com.blinkbox.tv.model.PlaybackSource
 import com.blinkbox.tv.ui.theme.AccentPalette
-import com.blinkbox.tv.ui.theme.BlinkText
+import com.blinkbox.tv.ui.theme.BlinkTheme
 import com.blinkbox.tv.ui.components.PosterArt
 import com.blinkbox.tv.ui.components.rememberImageModel
 import coil.compose.AsyncImage
@@ -2041,7 +2041,7 @@ private fun SideRatioButton(
                     text = {
                         Text(
                             text = label,
-                            color = if (mode == resizeMode) accent else BlinkText,
+                            color = if (mode == resizeMode) accent else BlinkTheme.colors.text,
                             fontSize = 12.sp,
                         )
                     },

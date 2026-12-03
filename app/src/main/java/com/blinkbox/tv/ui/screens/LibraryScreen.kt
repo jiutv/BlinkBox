@@ -47,8 +47,7 @@ import com.blinkbox.tv.model.HistoryEntry
 import com.blinkbox.tv.model.MediaItem
 import com.blinkbox.tv.ui.UiState
 import com.blinkbox.tv.ui.components.MediaCard
-import com.blinkbox.tv.ui.theme.BlinkMuted
-import com.blinkbox.tv.ui.theme.BlinkText
+import com.blinkbox.tv.ui.theme.BlinkTheme
 import com.blinkbox.tv.ui.theme.LocalAccent
 
 @Composable
@@ -105,7 +104,7 @@ fun LibraryScreen(
                 ) {
                     Text(
                         text = "已选 ${selected.size} 项",
-                        color = BlinkText,
+                        color = BlinkTheme.colors.text,
                         fontSize = 16.sp,
                         fontWeight = FontWeight.SemiBold,
                     )
@@ -125,12 +124,12 @@ fun LibraryScreen(
                     ) {
                         Text(
                             text = "删除",
-                            color = if (selected.isEmpty()) BlinkMuted.copy(alpha = 0.4f) else Color(0xFFFF8A8A),
+                            color = if (selected.isEmpty()) BlinkTheme.colors.muted.copy(alpha = 0.4f) else Color(0xFFFF8A8A),
                             fontSize = 13.sp,
                         )
                     }
                     TextButton(onClick = { exitEdit() }) {
-                        Text("完成", color = BlinkMuted, fontSize = 13.sp)
+                        Text("完成", color = BlinkTheme.colors.muted, fontSize = 13.sp)
                     }
                 }
             } else {
@@ -140,7 +139,7 @@ fun LibraryScreen(
                 ) {
                     Text(
                         text = "记录",
-                        color = BlinkText,
+                        color = BlinkTheme.colors.text,
                         fontSize = 20.sp,
                         fontWeight = FontWeight.Bold,
                     )
@@ -149,14 +148,14 @@ fun LibraryScreen(
                         Modifier
                             .size(34.dp)
                             .clip(RoundedCornerShape(50))
-                            .background(Color.White.copy(alpha = if (isEmpty) 0.03f else 0.07f))
+                            .background(BlinkTheme.colors.overlay.copy(alpha = if (isEmpty) 0.03f else 0.07f))
                             .clickable(enabled = !isEmpty) { confirmClear = true },
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.DeleteOutline,
                             contentDescription = "清空",
-                            tint = if (isEmpty) BlinkMuted.copy(alpha = 0.35f) else BlinkText.copy(alpha = 0.9f),
+                            tint = if (isEmpty) BlinkTheme.colors.muted.copy(alpha = 0.35f) else BlinkTheme.colors.text.copy(alpha = 0.9f),
                             modifier = Modifier.size(19.dp),
                         )
                     }
@@ -278,12 +277,12 @@ fun LibraryScreen(
     if (confirmClear) {
         AlertDialog(
             onDismissRequest = { confirmClear = false },
-            containerColor = Color(0xFF1E1712),
-            title = { Text(if (isHistory) "清空全部观看记录？" else "清空全部收藏？", color = BlinkText, fontSize = 16.sp) },
+            containerColor = BlinkTheme.colors.surface,
+            title = { Text(if (isHistory) "清空全部观看记录？" else "清空全部收藏？", color = BlinkTheme.colors.text, fontSize = 16.sp) },
             text = {
                 Text(
                     text = "此操作不可恢复",
-                    color = BlinkMuted,
+                    color = BlinkTheme.colors.muted,
                     fontSize = 12.sp,
                 )
             },
@@ -297,7 +296,7 @@ fun LibraryScreen(
             },
             dismissButton = {
                 TextButton(onClick = { confirmClear = false }) {
-                    Text("取消", color = BlinkMuted, fontSize = 13.sp)
+                    Text("取消", color = BlinkTheme.colors.muted, fontSize = 13.sp)
                 }
             },
         )
@@ -306,15 +305,15 @@ fun LibraryScreen(
     if (confirmBatch) {
         AlertDialog(
             onDismissRequest = { confirmBatch = false },
-            containerColor = Color(0xFF1E1712),
+            containerColor = BlinkTheme.colors.surface,
             title = {
                 Text(
                     text = if (isHistory) "删除选中的 ${selected.size} 条记录？" else "取消选中的 ${selected.size} 个收藏？",
-                    color = BlinkText,
+                    color = BlinkTheme.colors.text,
                     fontSize = 16.sp,
                 )
             },
-            text = { Text("此操作不可恢复", color = BlinkMuted, fontSize = 12.sp) },
+            text = { Text("此操作不可恢复", color = BlinkTheme.colors.muted, fontSize = 12.sp) },
             confirmButton = {
                 TextButton(onClick = {
                     confirmBatch = false
@@ -330,7 +329,7 @@ fun LibraryScreen(
             },
             dismissButton = {
                 TextButton(onClick = { confirmBatch = false }) {
-                    Text("取消", color = BlinkMuted, fontSize = 13.sp)
+                    Text("取消", color = BlinkTheme.colors.muted, fontSize = 13.sp)
                 }
             },
         )
@@ -392,10 +391,10 @@ private fun SegmentPill(
         modifier = modifier
             .height(36.dp)
             .clip(RoundedCornerShape(18.dp))
-            .background(if (selected) accent.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.05f))
+            .background(if (selected) accent.copy(alpha = 0.18f) else BlinkTheme.colors.overlay.copy(alpha = 0.05f))
             .border(
                 1.dp,
-                if (selected) accent.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.08f),
+                if (selected) accent.copy(alpha = 0.65f) else BlinkTheme.colors.overlay.copy(alpha = 0.08f),
                 RoundedCornerShape(18.dp),
             )
             .clickable(onClick = onClick),
@@ -404,14 +403,14 @@ private fun SegmentPill(
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 text = text,
-                color = if (selected) accent else BlinkMuted,
+                color = if (selected) accent else BlinkTheme.colors.muted,
                 fontSize = 13.sp,
                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
             )
             Spacer(Modifier.size(5.dp))
             Text(
                 text = "$count",
-                color = if (selected) accent.copy(alpha = 0.8f) else BlinkMuted.copy(alpha = 0.6f),
+                color = if (selected) accent.copy(alpha = 0.8f) else BlinkTheme.colors.muted.copy(alpha = 0.6f),
                 fontSize = 11.sp,
             )
         }
@@ -452,9 +451,9 @@ private fun EmptyState(text: String, hint: String) {
                 modifier = Modifier.size(52.dp),
             )
             Spacer(Modifier.height(12.dp))
-            Text(text = text, color = BlinkText.copy(alpha = 0.85f), fontSize = 13.sp)
+            Text(text = text, color = BlinkTheme.colors.text.copy(alpha = 0.85f), fontSize = 13.sp)
             Spacer(Modifier.height(4.dp))
-            Text(text = hint, color = BlinkMuted.copy(alpha = 0.6f), fontSize = 11.sp)
+            Text(text = hint, color = BlinkTheme.colors.muted.copy(alpha = 0.6f), fontSize = 11.sp)
         }
     }
 }

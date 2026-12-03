@@ -55,8 +55,7 @@ import com.blinkbox.tv.model.CategoryPage
 import com.blinkbox.tv.model.FilterGroup
 import com.blinkbox.tv.model.MediaItem
 import com.blinkbox.tv.ui.components.MediaCard
-import com.blinkbox.tv.ui.theme.BlinkMuted
-import com.blinkbox.tv.ui.theme.BlinkText
+import com.blinkbox.tv.ui.theme.BlinkTheme
 import com.blinkbox.tv.ui.theme.LocalAccent
 import kotlinx.coroutines.launch
 
@@ -222,7 +221,7 @@ internal fun CategoryFeed(
                         )
 
                         pager.error != null -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(pager.error.orEmpty(), color = BlinkMuted, fontSize = 12.sp)
+                            Text(pager.error.orEmpty(), color = BlinkTheme.colors.muted, fontSize = 12.sp)
                             Spacer(Modifier.height(8.dp))
                             GhostButton(text = "重试") {
                                 scope.launch { pager.retry() }
@@ -230,11 +229,11 @@ internal fun CategoryFeed(
                         }
 
                         pager.end && pager.items.isNotEmpty() ->
-                            Text("已经到底啦", color = BlinkMuted, fontSize = 12.sp)
+                            Text("已经到底啦", color = BlinkTheme.colors.muted, fontSize = 12.sp)
 
                         pager.items.isEmpty() && pager.page > 0 -> Text(
                             text = "当前分类暂无内容，试试其他分类或切换片源",
-                            color = BlinkMuted,
+                            color = BlinkTheme.colors.muted,
                             fontSize = 12.sp,
                         )
 
@@ -278,7 +277,7 @@ private fun CategoryFilterFab(
             modifier = Modifier
                 .size(48.dp)
                 .clip(RoundedCornerShape(24.dp))
-                .background(Color(0xF21E1712))
+                .background(BlinkTheme.colors.surface.copy(alpha = 0.95f))
                 .border(1.dp, accent.primary.copy(alpha = 0.45f), RoundedCornerShape(24.dp))
                 .clickable { open = true },
             contentAlignment = Alignment.Center,
@@ -335,7 +334,7 @@ private fun CategoryFilterSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = Color(0xF21E1712),
+        containerColor = BlinkTheme.colors.surface,
     ) {
         Column(
             modifier = Modifier
@@ -345,13 +344,13 @@ private fun CategoryFilterSheet(
         ) {
             Text(
                 text = "筛选",
-                color = BlinkText,
+                color = BlinkTheme.colors.text,
                 fontSize = 18.sp,
                 fontWeight = FontWeight.Bold,
             )
             Spacer(Modifier.height(14.dp))
             pager.filters.forEach { group ->
-                Text(text = group.name, color = BlinkMuted, fontSize = 12.sp)
+                Text(text = group.name, color = BlinkTheme.colors.muted, fontSize = 12.sp)
                 Spacer(Modifier.height(8.dp))
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(group.values) { value ->
@@ -391,11 +390,11 @@ private fun FilterChip(text: String, active: Boolean, onClick: () -> Unit) {
         Modifier
             .clip(RoundedCornerShape(16.dp))
             .background(
-                if (active) accent.primary.copy(alpha = 0.12f) else Color.White.copy(alpha = 0.05f),
+                if (active) accent.primary.copy(alpha = 0.12f) else BlinkTheme.colors.overlay.copy(alpha = 0.05f),
             )
             .border(
                 1.dp,
-                if (active) accent.primary.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.10f),
+                if (active) accent.primary.copy(alpha = 0.55f) else BlinkTheme.colors.overlay.copy(alpha = 0.10f),
                 RoundedCornerShape(16.dp),
             )
             .clickable(onClick = onClick)
@@ -404,7 +403,7 @@ private fun FilterChip(text: String, active: Boolean, onClick: () -> Unit) {
     ) {
         Text(
             text = text,
-            color = if (active) accent.primary else BlinkText.copy(alpha = 0.78f),
+            color = if (active) accent.primary else BlinkTheme.colors.text.copy(alpha = 0.78f),
             fontSize = 12.sp,
             fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
         )

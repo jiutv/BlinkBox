@@ -44,8 +44,7 @@ import com.blinkbox.tv.model.EpgProgram
 import com.blinkbox.tv.model.LiveChannel
 import com.blinkbox.tv.model.LiveGroup
 import com.blinkbox.tv.ui.components.SectionHeader
-import com.blinkbox.tv.ui.theme.BlinkMuted
-import com.blinkbox.tv.ui.theme.BlinkText
+import com.blinkbox.tv.ui.theme.BlinkTheme
 import com.blinkbox.tv.ui.theme.LocalAccent
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
@@ -90,10 +89,10 @@ fun LiveScreen(
     ) {
         item {
             Column {
-                Text("电视直播", color = BlinkText, fontSize = 28.sp, fontWeight = FontWeight.ExtraBold)
+                Text("电视直播", color = BlinkTheme.colors.text, fontSize = 28.sp, fontWeight = FontWeight.ExtraBold)
                 Text(
                     text = "来自当前配置的直播列表，支持 M3U / TXT 与 XMLTV 节目单",
-                    color = BlinkMuted,
+                    color = BlinkTheme.colors.muted,
                     fontSize = 12.sp,
                 )
                 Spacer(Modifier.height(12.dp))
@@ -106,7 +105,7 @@ fun LiveScreen(
         if (loading) {
             item {
                 Box(Modifier.fillMaxWidth().height(90.dp), contentAlignment = Alignment.Center) {
-                    Text("正在加载直播源…", color = BlinkMuted, fontSize = 13.sp)
+                    Text("正在加载直播源…", color = BlinkTheme.colors.muted, fontSize = 13.sp)
                 }
             }
         }
@@ -124,7 +123,7 @@ fun LiveScreen(
                 Box(Modifier.fillMaxWidth().height(120.dp), contentAlignment = Alignment.Center) {
                     Text(
                         text = if (showFavorites) "还没有收藏频道" else "配置接口后，这里会显示直播频道",
-                        color = BlinkMuted,
+                        color = BlinkTheme.colors.muted,
                         fontSize = 13.sp,
                     )
                 }
@@ -170,10 +169,10 @@ private fun LiveFilterChip(text: String, selected: Boolean, onClick: () -> Unit)
             .scale(scale)
             .clip(RoundedCornerShape(18.dp))
             // ✅ 修了 bug：selected || false → selected
-            .background(if (selected) accent.primary.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.05f))
+            .background(if (selected) accent.primary.copy(alpha = 0.22f) else BlinkTheme.colors.overlay.copy(alpha = 0.05f))
             .border(
                 1.dp,
-                if (selected) accent.primary.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.1f),
+                if (selected) accent.primary.copy(alpha = 0.65f) else BlinkTheme.colors.overlay.copy(alpha = 0.1f),
                 RoundedCornerShape(18.dp),
             )
             .clickable(interactionSource = interaction, indication = null, onClick = onClick)
@@ -182,7 +181,7 @@ private fun LiveFilterChip(text: String, selected: Boolean, onClick: () -> Unit)
     ) {
         Text(
             text = text,
-            color = if (selected) accent.primary else BlinkMuted,
+            color = if (selected) accent.primary else BlinkTheme.colors.muted,
             fontSize = 12.sp,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
         )
@@ -211,10 +210,10 @@ private fun ChannelCard(
             .scale(scale)
             .width(155.dp)  // 手机合适尺寸，FlowRow 自动排
             .clip(RoundedCornerShape(16.dp))
-            .background(Color.White.copy(alpha = 0.05f))
+            .background(BlinkTheme.colors.overlay.copy(alpha = 0.05f))
             .border(
                 1.dp,
-                if (pressed) accent.primary.copy(alpha = 0.45f) else Color.White.copy(alpha = 0.08f),
+                if (pressed) accent.primary.copy(alpha = 0.45f) else BlinkTheme.colors.overlay.copy(alpha = 0.08f),
                 RoundedCornerShape(16.dp),
             )
             .clickable(interactionSource = interaction, indication = null, onClick = onClick)
@@ -243,7 +242,7 @@ private fun ChannelCard(
             )
             Text(
                 text = if (favorite) "★" else "☆",
-                color = if (favorite) Color(0xFFFFC857) else Color.White.copy(alpha = 0.6f),
+                color = if (favorite) Color(0xFFFFC857) else BlinkTheme.colors.overlay.copy(alpha = 0.6f),
                 fontSize = 18.sp,
                 modifier = Modifier
                     .align(Alignment.TopEnd)
@@ -271,12 +270,12 @@ private fun ChannelCard(
                 Modifier
                     .size(7.dp)
                     .clip(RoundedCornerShape(50))
-                    .background(if (program != null) Color(0xFFFF5C7A) else BlinkMuted),
+                    .background(if (program != null) Color(0xFFFF5C7A) else BlinkTheme.colors.muted),
             )
             Spacer(Modifier.width(6.dp))
             Text(
                 text = channel.name,
-                color = BlinkText,
+                color = BlinkTheme.colors.text,
                 fontSize = 13.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -285,7 +284,7 @@ private fun ChannelCard(
         if (program != null) {
             Text(
                 text = "${formatClock(program.startMs)}  ${program.title}",
-                color = BlinkText.copy(alpha = 0.82f),
+                color = BlinkTheme.colors.text.copy(alpha = 0.82f),
                 fontSize = 10.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -297,7 +296,7 @@ private fun ChannelCard(
                     .padding(top = 5.dp)
                     .height(2.dp)
                     .clip(RoundedCornerShape(50))
-                    .background(Color.White.copy(alpha = 0.12f)),
+                    .background(BlinkTheme.colors.overlay.copy(alpha = 0.12f)),
             ) {
                 Box(
                     Modifier
@@ -309,7 +308,7 @@ private fun ChannelCard(
         } else {
             Text(
                 text = channel.group,
-                color = BlinkMuted,
+                color = BlinkTheme.colors.muted,
                 fontSize = 10.sp,
                 modifier = Modifier.padding(top = 2.dp),
             )

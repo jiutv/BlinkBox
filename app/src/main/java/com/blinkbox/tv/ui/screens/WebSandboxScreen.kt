@@ -32,8 +32,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
-import com.blinkbox.tv.ui.theme.BlinkMuted
-import com.blinkbox.tv.ui.theme.BlinkText
+import com.blinkbox.tv.ui.theme.BlinkTheme
 import java.io.ByteArrayInputStream
 
 /**
@@ -61,7 +60,7 @@ fun WebSandboxScreen(
         }
     }
 
-    Column(modifier.fillMaxSize().background(Color(0xFF0B0806))) {
+    Column(modifier.fillMaxSize().background(BlinkTheme.colors.ink)) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -72,7 +71,7 @@ fun WebSandboxScreen(
             GhostButton(text = "刷新") { webView?.reload() }
             Text(
                 text = pageTitle,
-                color = BlinkText,
+                color = BlinkTheme.colors.text,
                 fontSize = 13.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -81,7 +80,7 @@ fun WebSandboxScreen(
         }
         Text(
             text = currentUrl,
-            color = BlinkMuted,
+            color = BlinkTheme.colors.muted,
             fontSize = 10.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,

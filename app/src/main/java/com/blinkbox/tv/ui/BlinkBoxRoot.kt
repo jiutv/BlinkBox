@@ -54,7 +54,7 @@ import com.blinkbox.tv.ui.screens.PlayerScreen
 import com.blinkbox.tv.ui.screens.SearchScreen
 import com.blinkbox.tv.ui.screens.SettingsScreen
 import com.blinkbox.tv.ui.screens.WebSandboxScreen
-import com.blinkbox.tv.ui.theme.BlinkText
+import com.blinkbox.tv.ui.theme.BlinkTheme
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
 import kotlinx.coroutines.delay
@@ -499,12 +499,13 @@ fun BlinkBoxRoot(
                         state.settings.glassStrength,
                         shape = androidx.compose.foundation.shape.RoundedCornerShape(22.dp),
                         accent = accent.primary,
+                        dark = BlinkTheme.colors.isDark,
                     )
                     .padding(horizontal = 26.dp, vertical = 14.dp),
             ) {
                 androidx.compose.material3.Text(
                     text = state.message.orEmpty(),
-                    color = com.blinkbox.tv.ui.theme.BlinkText,
+                    color = BlinkTheme.colors.text,
                     fontSize = 14.sp,
                 )
             }

@@ -47,8 +47,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.blinkbox.tv.model.SiteConfig
-import com.blinkbox.tv.ui.theme.BlinkMuted
-import com.blinkbox.tv.ui.theme.BlinkText
+import com.blinkbox.tv.ui.theme.BlinkTheme
 import com.blinkbox.tv.ui.theme.LocalAccent
 import dev.chrisbanes.haze.HazeState
 
@@ -75,8 +74,8 @@ fun HomeTopBar(
     overHero: Boolean = false,
 ) {
     val accent = LocalAccent.current
-    val contentColor = if (overHero) Color.White else BlinkText
-    val mutedColor = if (overHero) Color.White.copy(alpha = 0.72f) else BlinkMuted
+    val contentColor = if (overHero) Color.White else BlinkTheme.colors.text
+    val mutedColor = if (overHero) Color.White.copy(alpha = 0.72f) else BlinkTheme.colors.muted
     var menuOpen by remember { mutableStateOf(false) }
     Row(
         modifier = modifier
@@ -97,6 +96,7 @@ fun HomeTopBar(
                         shape = RoundedCornerShape(24.dp),
                         borderAlpha = 0.16f,
                         accent = accent.primary,
+                        dark = BlinkTheme.colors.isDark || overHero,
                     )
                     .clickable { menuOpen = true }
                     .padding(horizontal = 12.dp),
@@ -144,14 +144,14 @@ fun HomeTopBar(
             DropdownMenu(
                 expanded = menuOpen,
                 onDismissRequest = { menuOpen = false },
-                containerColor = Color(0xF21E1712),
+                containerColor = BlinkTheme.colors.surface.copy(alpha = 0.95f),
             ) {
                 sites.forEach { site ->
                     DropdownMenuItem(
                         text = {
                             Text(
                                 text = site.name,
-                                color = if (site.key == currentKey) accent.primary else BlinkText,
+                                color = if (site.key == currentKey) accent.primary else BlinkTheme.colors.text,
                                 fontSize = 13.sp,
                             )
                         },
@@ -161,9 +161,9 @@ fun HomeTopBar(
                         },
                     )
                 }
-                HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+                HorizontalDivider(color = BlinkTheme.colors.overlay.copy(alpha = 0.08f))
                 DropdownMenuItem(
-                    text = { Text("刷新首页", color = BlinkText, fontSize = 13.sp) },
+                    text = { Text("刷新首页", color = BlinkTheme.colors.text, fontSize = 13.sp) },
                     onClick = {
                         menuOpen = false
                         onRefresh()
@@ -195,7 +195,7 @@ fun HomeTopBar(
                     .background(
                         Brush.radialGradient(
                             colors = listOf(
-                                Color.White.copy(alpha = 0.12f),
+                                BlinkTheme.colors.overlay.copy(alpha = 0.12f),
                                 Color.Transparent,
                             ),
                         ),
@@ -238,6 +238,7 @@ fun BottomBar(
                 shape = RoundedCornerShape(32.dp),
                 borderAlpha = 0.16f,
                 accent = accent.primary,
+                dark = BlinkTheme.colors.isDark,
             )
             .padding(horizontal = 8.dp, vertical = 6.dp)
             .height(56.dp),
@@ -264,7 +265,7 @@ private fun BottomNavItem(
     modifier: Modifier = Modifier,
 ) {
     val accent = LocalAccent.current
-    val tint = if (selected) accent.primary else BlinkMuted
+    val tint = if (selected) accent.primary else BlinkTheme.colors.muted
     val scale by animateFloatAsState(
         targetValue = if (selected) 1.06f else 1f,
         animationSpec = tween(durationMillis = 220),

@@ -78,8 +78,7 @@ import com.blinkbox.tv.model.SourcePhase
 import com.blinkbox.tv.ui.SearchUiState
 import com.blinkbox.tv.ui.SearchViewMode
 import com.blinkbox.tv.ui.components.MediaCard
-import com.blinkbox.tv.ui.theme.BlinkMuted
-import com.blinkbox.tv.ui.theme.BlinkText
+import com.blinkbox.tv.ui.theme.BlinkTheme
 import com.blinkbox.tv.ui.theme.LocalAccent
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
@@ -139,8 +138,8 @@ fun SearchScreen(
                 Modifier
                     .size(44.dp)
                     .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.06f))
-                    .border(1.dp, Color.White.copy(alpha = 0.12f), CircleShape)
+                    .background(BlinkTheme.colors.overlay.copy(alpha = 0.06f))
+                    .border(1.dp, BlinkTheme.colors.overlay.copy(alpha = 0.12f), CircleShape)
                     .combinedClickable(
                         indication = null,
                         interactionSource = remember { MutableInteractionSource() },
@@ -151,7 +150,7 @@ fun SearchScreen(
                 Icon(
                     imageVector = Icons.Rounded.ArrowBackIosNew,
                     contentDescription = "返回",
-                    tint = BlinkText,
+                    tint = BlinkTheme.colors.text,
                     modifier = Modifier.size(16.dp),
                 )
             }
@@ -161,13 +160,13 @@ fun SearchScreen(
                     .weight(1f)
                     .height(50.dp)
                     .clip(RoundedCornerShape(26.dp))
-                    .background(Color.White.copy(alpha = 0.07f))
+                    .background(BlinkTheme.colors.overlay.copy(alpha = 0.07f))
                     .border(
                         1.dp,
                         if (query.isNotBlank()) {
                             accent.primary.copy(alpha = 0.5f)
                         } else {
-                            Color.White.copy(alpha = 0.16f)
+                            BlinkTheme.colors.overlay.copy(alpha = 0.16f)
                         },
                         RoundedCornerShape(26.dp),
                     )
@@ -178,7 +177,7 @@ fun SearchScreen(
                     Icon(
                         imageVector = Icons.Rounded.Search,
                         contentDescription = null,
-                        tint = BlinkMuted,
+                        tint = BlinkTheme.colors.muted,
                         modifier = Modifier.size(18.dp),
                     )
                     Spacer(Modifier.width(10.dp))
@@ -190,7 +189,7 @@ fun SearchScreen(
                                 onQueryChange(it)
                             },
                             singleLine = true,
-                            textStyle = TextStyle(color = BlinkText, fontSize = 16.sp),
+                            textStyle = TextStyle(color = BlinkTheme.colors.text, fontSize = 16.sp),
                             cursorBrush = SolidColor(accent.primary),
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                             keyboardActions = KeyboardActions(onSearch = { submit(query) }),
@@ -199,14 +198,14 @@ fun SearchScreen(
                                 .focusRequester(fieldFocus),
                         )
                         if (query.isBlank()) {
-                            Text("想看点什么？", color = BlinkMuted, fontSize = 16.sp)
+                            Text("想看点什么？", color = BlinkTheme.colors.muted, fontSize = 16.sp)
                         }
                     }
                     if (query.isNotBlank()) {
                         Icon(
                             imageVector = Icons.Rounded.Close,
                             contentDescription = "清空",
-                            tint = BlinkMuted,
+                            tint = BlinkTheme.colors.muted,
                             modifier = Modifier
                                 .size(18.dp)
                                 .clip(RoundedCornerShape(9.dp))
@@ -229,7 +228,7 @@ fun SearchScreen(
                     .clip(RoundedCornerShape(20.dp))
                     .background(
                         if (selectedCount == searchableSites.size) {
-                            Color.White.copy(alpha = 0.06f)
+                            BlinkTheme.colors.overlay.copy(alpha = 0.06f)
                         } else {
                             accent.primary.copy(alpha = 0.15f)
                         },
@@ -237,7 +236,7 @@ fun SearchScreen(
                     .border(
                         1.dp,
                         if (selectedCount == searchableSites.size) {
-                            Color.White.copy(alpha = 0.12f)
+                            BlinkTheme.colors.overlay.copy(alpha = 0.12f)
                         } else {
                             accent.primary.copy(alpha = 0.5f)
                         },
@@ -254,20 +253,20 @@ fun SearchScreen(
                 Icon(
                     imageVector = Icons.Rounded.FilterList,
                     contentDescription = null,
-                    tint = if (selectedCount == searchableSites.size) BlinkText.copy(alpha = 0.7f) else accent.primary,
+                    tint = if (selectedCount == searchableSites.size) BlinkTheme.colors.text.copy(alpha = 0.7f) else accent.primary,
                     modifier = Modifier.size(18.dp),
                 )
                 Spacer(Modifier.width(5.dp))
                 Text(
                     text = "$selectedCount/${searchableSites.size}",
-                    color = if (selectedCount == searchableSites.size) BlinkText.copy(alpha = 0.8f) else accent.primary,
+                    color = if (selectedCount == searchableSites.size) BlinkTheme.colors.text.copy(alpha = 0.8f) else accent.primary,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Medium,
                 )
                 Icon(
                     imageVector = if (sourcesExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
                     contentDescription = if (sourcesExpanded) "收起" else "展开",
-                    tint = BlinkMuted,
+                    tint = BlinkTheme.colors.muted,
                     modifier = Modifier.size(16.dp),
                 )
             }
@@ -284,8 +283,8 @@ fun SearchScreen(
                     Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(22.dp))
-                        .background(Color.White.copy(alpha = 0.04f))
-                        .border(1.dp, Color.White.copy(alpha = 0.07f), RoundedCornerShape(22.dp))
+                        .background(BlinkTheme.colors.overlay.copy(alpha = 0.04f))
+                        .border(1.dp, BlinkTheme.colors.overlay.copy(alpha = 0.07f), RoundedCornerShape(22.dp))
                         .padding(horizontal = 14.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -298,14 +297,14 @@ fun SearchScreen(
                     Spacer(Modifier.width(6.dp))
                     Text(
                         text = "搜索源",
-                        color = BlinkText,
+                        color = BlinkTheme.colors.text,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Bold,
                     )
                     Spacer(Modifier.width(6.dp))
                     Text(
                         text = "$selectedCount/${searchableSites.size}",
-                        color = BlinkMuted,
+                        color = BlinkTheme.colors.muted,
                         fontSize = 11.sp,
                     )
                     Spacer(Modifier.weight(1f))
@@ -399,14 +398,14 @@ private fun IdleContent(
                 ) {
                     Text(
                         text = "搜索历史",
-                        color = BlinkText,
+                        color = BlinkTheme.colors.text,
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Bold,
                     )
                     Spacer(Modifier.weight(1f))
                     Text(
                         text = "清空",
-                        color = BlinkMuted,
+                        color = BlinkTheme.colors.muted,
                         fontSize = 12.sp,
                         modifier = Modifier
                             .clip(RoundedCornerShape(10.dp))
@@ -449,12 +448,12 @@ private fun IdleContent(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             text = "热门搜索",
-                            color = BlinkText,
+                            color = BlinkTheme.colors.text,
                             fontSize = 15.sp,
                             fontWeight = FontWeight.Bold,
                         )
                         Spacer(Modifier.width(8.dp))
-                        Text("豆瓣实时热门", color = BlinkMuted, fontSize = 11.sp)
+                        Text("豆瓣实时热门", color = BlinkTheme.colors.muted, fontSize = 11.sp)
                     }
                     Column(Modifier.padding(top = 6.dp)) {
                         hot.take(12).chunked(2).forEachIndexed { rowIndex, pair ->
@@ -475,14 +474,14 @@ private fun IdleContent(
                                     ) {
                                         Text(
                                             text = rank.toString(),
-                                            color = if (rank <= 3) accent.primary else BlinkMuted,
+                                            color = if (rank <= 3) accent.primary else BlinkTheme.colors.muted,
                                             fontSize = 13.sp,
                                             fontWeight = if (rank <= 3) FontWeight.Bold else FontWeight.Normal,
                                             modifier = Modifier.width(22.dp),
                                         )
                                         Text(
                                             text = title,
-                                            color = BlinkText,
+                                            color = BlinkTheme.colors.text,
                                             fontSize = 13.sp,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
@@ -498,7 +497,7 @@ private fun IdleContent(
 
                 else -> Text(
                     text = if (query.isNotBlank()) "按搜索键搜索“$query”" else "输入片名开始搜索",
-                    color = BlinkMuted,
+                    color = BlinkTheme.colors.muted,
                     fontSize = 13.sp,
                     modifier = Modifier.padding(vertical = 6.dp),
                 )
@@ -538,7 +537,7 @@ private fun ResultsPanel(
             Column(Modifier.weight(1f)) {
                 Text(
                     text = "“${state.keyword}”",
-                    color = BlinkText,
+                    color = BlinkTheme.colors.text,
                     fontSize = 17.sp,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
@@ -558,7 +557,7 @@ private fun ResultsPanel(
                             }
                         }
                     },
-                    color = if (state.running) accent.primary else BlinkMuted,
+                    color = if (state.running) accent.primary else BlinkTheme.colors.muted,
                     fontSize = 11.sp,
                     modifier = Modifier.padding(top = 2.dp),
                 )
@@ -567,7 +566,7 @@ private fun ResultsPanel(
             Row(
                 Modifier
                     .clip(RoundedCornerShape(18.dp))
-                    .background(Color.White.copy(alpha = 0.06f))
+                    .background(BlinkTheme.colors.overlay.copy(alpha = 0.06f))
                     .padding(3.dp),
             ) {
                 ToggleItem("精确", state.exactOnly) { onExactOnly(!state.exactOnly) }
@@ -620,7 +619,7 @@ private fun ResultsPanel(
                         modifier = Modifier.align(Alignment.Center),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        Text(state.error.orEmpty(), color = BlinkMuted, fontSize = 13.sp)
+                        Text(state.error.orEmpty(), color = BlinkTheme.colors.muted, fontSize = 13.sp)
                         Spacer(Modifier.height(12.dp))
                         GhostButton(text = "重试", onClick = onRetry)
                     }
@@ -629,7 +628,7 @@ private fun ResultsPanel(
                 state.hits.isEmpty() && state.finished -> {
                     Text(
                         text = "“${state.keyword}” 没有找到结果",
-                        color = BlinkMuted,
+                        color = BlinkTheme.colors.muted,
                         fontSize = 13.sp,
                         modifier = Modifier.align(Alignment.Center),
                     )
@@ -638,7 +637,7 @@ private fun ResultsPanel(
                 visibleHits.isEmpty() && state.exactOnly -> {
                     Text(
                         text = "没有与“${state.keyword}”完全一致的结果，关闭「精确」查看全部",
-                        color = BlinkMuted,
+                        color = BlinkTheme.colors.muted,
                         fontSize = 13.sp,
                         modifier = Modifier
                             .align(Alignment.Center)
@@ -716,12 +715,12 @@ private fun SourceSections(
                 ) {
                     Text(
                         text = group.name,
-                        color = BlinkText,
+                        color = BlinkTheme.colors.text,
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Bold,
                     )
                     Spacer(Modifier.width(8.dp))
-                    Text("${group.items.size} 部", color = BlinkMuted, fontSize = 11.sp)
+                    Text("${group.items.size} 部", color = BlinkTheme.colors.muted, fontSize = 11.sp)
                 }
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     items(group.items, key = { it.siteKey + it.id }) { item ->
@@ -759,7 +758,7 @@ private fun AggregateCard(
         MediaCard(item = item, onClick = onClick)
         Text(
             text = label,
-            color = BlinkMuted,
+            color = BlinkTheme.colors.muted,
             fontSize = 10.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -776,7 +775,7 @@ private fun ViewModeToggle(
     Row(
         Modifier
             .clip(RoundedCornerShape(18.dp))
-            .background(Color.White.copy(alpha = 0.06f))
+            .background(BlinkTheme.colors.overlay.copy(alpha = 0.06f))
             .padding(3.dp),
         horizontalArrangement = Arrangement.spacedBy(3.dp),
     ) {
@@ -806,7 +805,7 @@ private fun ToggleItem(text: String, selected: Boolean, onClick: () -> Unit) {
     ) {
         Text(
             text = text,
-            color = if (selected) accent.primary else BlinkMuted,
+            color = if (selected) accent.primary else BlinkTheme.colors.muted,
             fontSize = 12.sp,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
         )
@@ -825,10 +824,10 @@ private fun SourceFilterChip(
     Row(
         Modifier
             .clip(RoundedCornerShape(15.dp))
-            .background(if (selected) accent.primary.copy(alpha = 0.12f) else Color.White.copy(alpha = 0.05f))
+            .background(if (selected) accent.primary.copy(alpha = 0.12f) else BlinkTheme.colors.overlay.copy(alpha = 0.05f))
             .border(
                 1.dp,
-                if (selected) accent.primary.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.10f),
+                if (selected) accent.primary.copy(alpha = 0.65f) else BlinkTheme.colors.overlay.copy(alpha = 0.10f),
                 RoundedCornerShape(15.dp),
             )
             .combinedClickable(
@@ -841,13 +840,13 @@ private fun SourceFilterChip(
     ) {
         Text(
             text = text,
-            color = if (selected) accent.primary else BlinkText.copy(alpha = 0.8f),
+            color = if (selected) accent.primary else BlinkTheme.colors.text.copy(alpha = 0.8f),
             fontSize = 12.sp,
         )
         Spacer(Modifier.width(5.dp))
         Text(
             text = count.toString(),
-            color = if (selected) accent.primary.copy(alpha = 0.8f) else BlinkMuted,
+            color = if (selected) accent.primary.copy(alpha = 0.8f) else BlinkTheme.colors.muted,
             fontSize = 10.sp,
         )
     }
@@ -871,7 +870,7 @@ private fun WordChip(
         Modifier
             .scale(scale)
             .clip(RoundedCornerShape(18.dp))
-            .background(if (pressed) Color.White.copy(alpha = 0.15f) else Color.White.copy(alpha = 0.05f))
+            .background(if (pressed) BlinkTheme.colors.overlay.copy(alpha = 0.15f) else BlinkTheme.colors.overlay.copy(alpha = 0.05f))
             .combinedClickable(
                 interactionSource = interaction,
                 indication = null,
@@ -882,7 +881,7 @@ private fun WordChip(
     ) {
         Text(
             text = text,
-            color = BlinkText.copy(alpha = if (pressed) 1f else 0.78f),
+            color = BlinkTheme.colors.text.copy(alpha = if (pressed) 1f else 0.78f),
             fontSize = 12.sp,
         )
     }
@@ -900,11 +899,11 @@ private fun SourceToggleChip(
         Modifier
             .clip(RoundedCornerShape(15.dp))
             .background(
-                if (selected) accent.primary.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.04f),
+                if (selected) accent.primary.copy(alpha = 0.14f) else BlinkTheme.colors.overlay.copy(alpha = 0.04f),
             )
             .border(
                 1.dp,
-                if (selected) accent.primary.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.10f),
+                if (selected) accent.primary.copy(alpha = 0.55f) else BlinkTheme.colors.overlay.copy(alpha = 0.10f),
                 RoundedCornerShape(15.dp),
             )
             .combinedClickable(
@@ -916,7 +915,7 @@ private fun SourceToggleChip(
     ) {
         Text(
             text = text,
-            color = if (selected) accent.primary else BlinkMuted,
+            color = if (selected) accent.primary else BlinkTheme.colors.muted,
             fontSize = 12.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -939,8 +938,8 @@ private fun SectionCard(
         modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(22.dp))
-            .background(Color.White.copy(alpha = 0.04f))
-            .border(1.dp, Color.White.copy(alpha = 0.07f), RoundedCornerShape(22.dp))
+            .background(BlinkTheme.colors.overlay.copy(alpha = 0.04f))
+            .border(1.dp, BlinkTheme.colors.overlay.copy(alpha = 0.07f), RoundedCornerShape(22.dp))
             .padding(horizontal = 14.dp, vertical = 12.dp),
         content = content,
     )
