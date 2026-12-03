@@ -180,7 +180,7 @@ fun PlayerScreen(
     onToggleFavorite: () -> Unit,
     onFindSources: () -> Unit,
     onRetryDetail: () -> Unit,
-    onSwitchSource: (MediaItem, String?, Long) -> Unit,
+    onSwitchSource: (MediaItem, String?, Int, Long) -> Unit,
     onError: () -> Unit,
     onResolve: suspend (Episode) -> Result<PlaybackSource>,
     onProgress: (Episode, Long, Long) -> Unit,
@@ -195,14 +195,7 @@ fun PlayerScreen(
     // 直播没有详情页，不能沿用上一个影片留下的错误状态
     val pageError = if (isLive) null else detailError
     val resolvedStartIndex = remember(episodes) {
-        if (episodes.isEmpty()) {
-            initialIndex
-        } else {
-            preferredEpisodeName
-                ?.let { name -> episodes.indexOfFirst { it.name == name } }
-                ?.takeIf { it >= 0 }
-                ?: initialIndex.coerceIn(0, episodes.lastIndex)
-        }
+        findEpisodeIndex(episodes, preferredEpisodeName, initialIndex)
     }
     var index by remember(episodes) { mutableIntStateOf(resolvedStartIndex) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -210,6 +203,8 @@ fun PlayerScreen(
     var retryCount by remember { mutableIntStateOf(0) }
     var errorReported by remember { mutableStateOf(false) }
     var pendingStartMs by remember { mutableStateOf(startPositionMs) }
+    // 切换解码方式前的播放进度，播放器重建后从这里接着播
+    var pendingDecoderResumeMs by remember { mutableLongStateOf(0L) }
     var speed by remember { mutableFloatStateOf(1f) }
     var subtitles by remember { mutableStateOf(true) }
     var autoNext by remember { mutableStateOf(true) }
@@ -543,6 +538,15 @@ fun PlayerScreen(
             player.removeListener(listener)
             player.release()
         }
+    }
+
+    // 切换解码方式会重建播放器实例，这里按切换前的进度重新拉起当前集，避免停在黑屏
+    var decoderApplied by remember { mutableStateOf(decoderPref) }
+    LaunchedEffect(decoderPref) {
+        if (decoderPref == decoderApplied) return@LaunchedEffect
+        decoderApplied = decoderPref
+        val episode = episodes.getOrNull(index) ?: return@LaunchedEffect
+        playEpisode(episode, pendingDecoderResumeMs)
     }
 
     // ── 播放器状态（自定义控制栏用） ─────────────────────
@@ -1134,6 +1138,7 @@ fun PlayerScreen(
                                             onSwitchSource(
                                                 cand,
                                                 currentEpisode?.name,
+                                                index,
                                                 player.currentPosition.coerceAtLeast(0L),
                                             )
                                         }
@@ -1328,7 +1333,11 @@ fun PlayerScreen(
                     onSubtitles = { toggleSubtitles() },
                     onAudio = { cycleAudio() },
                     onResize = { resizeMode = it },
-                    onDecoder = { decoderPref = it },
+                    onDecoder = {
+                        // 记住换解码前的进度，播放器重建后接着播
+                        pendingDecoderResumeMs = player.currentPosition.coerceAtLeast(0L)
+                        decoderPref = it
+                    },
                     onSubtitleOffset = { subtitleOffsetMs = it },
                     onSubtitleSize = { subtitleSizeDp = it },
                     onScreenLock = { screenLocked = it },
@@ -2565,6 +2574,27 @@ private fun SettingRow(
         }
     }
 }
+
+/** 换源后在新源里定位同一集：名称一致 → 集数一致 → 名称包含 → 原集数下标。 */
+private fun findEpisodeIndex(episodes: List<Episode>, wanted: String?, fallback: Int): Int {
+    if (episodes.isEmpty()) return fallback.coerceAtLeast(0)
+    val target = wanted?.trim().orEmpty()
+    if (target.isNotEmpty()) {
+        episodes.indexOfFirst { it.name.trim() == target }.takeIf { it >= 0 }?.let { return it }
+        val targetNumber = episodeNumber(target)
+        if (targetNumber != null) {
+            episodes.indexOfFirst { episodeNumber(it.name) == targetNumber }.takeIf { it >= 0 }?.let { return it }
+        }
+        episodes.indexOfFirst {
+            val name = it.name.trim()
+            name.isNotEmpty() && (name.contains(target) || target.contains(name))
+        }.takeIf { it >= 0 }?.let { return it }
+    }
+    return fallback.coerceIn(0, episodes.lastIndex)
+}
+
+private fun episodeNumber(name: String): Int? =
+    Regex("\\d+").find(name.removePrefix("第"))?.value?.toIntOrNull()
 
 private fun formatSpeed(speed: Float): String =
     if (speed % 1f == 0f) "${speed.toInt()}x" else "${speed}x"

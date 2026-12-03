@@ -172,13 +172,13 @@ fun BlinkBoxRoot(
      * 播放页内换源：替换当前播放页而不是再压一层，并保留当前集与播放进度。
      * 避免返回时又回到旧源重新起播。
      */
-    fun switchPlayerSource(item: MediaItem, episodeName: String?, positionMs: Long) {
+    fun switchPlayerSource(item: MediaItem, episodeName: String?, episodeIndex: Int, positionMs: Long) {
         val top = stack.lastOrNull()
         if (top is Screen.Player) {
             stack[stack.lastIndex] = Screen.Player(
                 item = item,
                 episodes = emptyList(),
-                index = 0,
+                index = episodeIndex.coerceAtLeast(0),
                 startPositionMs = positionMs.coerceAtLeast(0L),
                 detailForUi = null,
                 preferredEpisodeName = episodeName,
@@ -188,7 +188,7 @@ fun BlinkBoxRoot(
                 Screen.Player(
                     item = item,
                     episodes = emptyList(),
-                    index = 0,
+                    index = episodeIndex.coerceAtLeast(0),
                     startPositionMs = positionMs.coerceAtLeast(0L),
                     preferredEpisodeName = episodeName,
                 ),
@@ -281,8 +281,8 @@ fun BlinkBoxRoot(
                 onToggleFavorite = { vm.toggleFavorite(detailItem) },
                 onFindSources = { vm.findSources() },
                 onRetryDetail = { vm.openDetail(current.item) },
-                onSwitchSource = { candidate, episodeName, positionMs ->
-                    switchPlayerSource(candidate, episodeName, positionMs)
+                onSwitchSource = { candidate, episodeName, episodeIndex, positionMs ->
+                    switchPlayerSource(candidate, episodeName, episodeIndex, positionMs)
                 },
                 onError = { vm.recordPlayError(current.item.siteKey) },
                 onResolve = { episode -> vm.resolvePlayback(current.item.siteKey, episode) },
