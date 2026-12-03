@@ -272,6 +272,9 @@ fun BlinkBoxRoot(
                 initialIndex = current.index,
                 startPositionMs = current.startPositionMs,
                 preferredEpisodeName = current.preferredEpisodeName,
+                resumeEntry = state.history.firstOrNull {
+                    it.siteKey == detailItem.siteKey && it.id == detailItem.id
+                },
                 playerKernel = state.settings.playerKernel,
                 onBack = { pop() },
                 onToggleFavorite = { vm.toggleFavorite(detailItem) },

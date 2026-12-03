@@ -9,7 +9,14 @@ import android.content.res.Configuration
 import android.os.Build
 import android.util.Rational
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -18,6 +25,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -29,22 +37,30 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.itemsIndexed as gridItemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowBackIosNew
+import androidx.compose.material.icons.rounded.AspectRatio
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Fullscreen
+import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Replay10
@@ -55,10 +71,18 @@ import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Forward10
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.LockOpen
+import androidx.compose.material.icons.rounded.PictureInPictureAlt
+import androidx.compose.material.icons.rounded.PlaylistPlay
+import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Remove
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -66,6 +90,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -76,9 +101,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onKeyEvent
@@ -86,6 +114,8 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -99,6 +129,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.datasource.DefaultBandwidthMeter
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
@@ -111,6 +142,7 @@ import androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM
 import androidx.media3.ui.PlayerView
 import com.blinkbox.tv.data.PlaybackHttp
 import com.blinkbox.tv.model.Episode
+import com.blinkbox.tv.model.HistoryEntry
 import com.blinkbox.tv.model.MediaDetail
 import com.blinkbox.tv.model.MediaItem
 import com.blinkbox.tv.model.PlaybackSource
@@ -122,6 +154,7 @@ import com.blinkbox.tv.ui.components.rememberImageModel
 import coil.compose.AsyncImage
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 @Composable
 fun PlayerScreen(
@@ -135,6 +168,8 @@ fun PlayerScreen(
     startPositionMs: Long,
     /** 换源后在新源里按集名定位到同一集；为 null 时按 [initialIndex] 定位。 */
     preferredEpisodeName: String? = null,
+    /** 当前影片的历史记录，用于竖屏“继续观看”和剧集进度线。 */
+    resumeEntry: HistoryEntry? = null,
     playerKernel: String = "EXO_FFMPEG",
     onBack: () -> Unit,
     onToggleFavorite: () -> Unit,
@@ -149,6 +184,8 @@ fun PlayerScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val isLive = item.siteKey == "live"
+    // 历史记录在播放过程中会持续更新，这里按影片快照一次，避免播放中反复弹出续播提示
+    val resumeSnapshot = remember(item.siteKey, item.id) { resumeEntry }
     // 直播没有详情页，不能沿用上一个影片留下的错误状态
     val pageError = if (isLive) null else detailError
     val resolvedStartIndex = remember(episodes) {
@@ -184,8 +221,16 @@ fun PlayerScreen(
     var screenLocked by remember { mutableStateOf(false) }
     // 控制栏可见性（横屏自动隐藏，竖屏始终显示）
     var controlsVisible by remember { mutableStateOf(true) }
+    // 最近一次交互时间：手势/拖动进度条只刷新这个值，不强弹控制栏
+    var lastInteractionAt by remember { mutableLongStateOf(System.currentTimeMillis()) }
     // 任何用户交互都重置计时器
-    fun markInteractive() { controlsVisible = true }
+    fun markInteractive() {
+        controlsVisible = true
+        lastInteractionAt = System.currentTimeMillis()
+    }
+    fun touchControls() {
+        lastInteractionAt = System.currentTimeMillis()
+    }
     // 播放内核（local，和设置页 sync，播放面板里可切）
     var decoderPref by remember { mutableStateOf(playerKernel) }
     // 定时关闭：0=关，其他=分钟数
@@ -197,6 +242,33 @@ fun PlayerScreen(
     // 方向 + 设置面板状态（自动隐藏协程和 BackHandler 都依赖，提前定义）
     val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     var settingsOpen by remember { mutableStateOf(false) }
+    // 设置面板退场动画期间保持挂载
+    var settingsMounted by remember { mutableStateOf(false) }
+    LaunchedEffect(settingsOpen) {
+        if (settingsOpen) {
+            settingsMounted = true
+        } else {
+            // 关闭面板后重新开始自动隐藏倒计时，避免控制栏瞬间消失
+            touchControls()
+            delay(240)
+            settingsMounted = false
+        }
+    }
+    // 横屏选集抽屉
+    var episodesOpen by remember { mutableStateOf(false) }
+    // 竖屏续播提示：点过就不再显示
+    var resumeDismissed by remember(item.siteKey, item.id) { mutableStateOf(false) }
+    // 缓冲进度 / 实时网速 / 视频分辨率
+    var playBuffered by remember { mutableIntStateOf(0) }
+    var bitrateEstimate by remember { mutableLongStateOf(0L) }
+    var videoWidth by remember { mutableIntStateOf(0) }
+    var videoHeight by remember { mutableIntStateOf(0) }
+    // 遥控器焦点：控制栏出现时落到返回键，避免方向键没有落点
+    val backFocusRequester = remember { FocusRequester() }
+
+    val bandwidthMeter = remember(context) {
+        DefaultBandwidthMeter.getSingletonInstance(context)
+    }
 
     val player = remember(decoderPref) {
         // 根据用户选择的内核配置渲染策略
@@ -227,7 +299,9 @@ fun PlayerScreen(
                 }
             }
         }
-        ExoPlayer.Builder(context, factory).build()
+        ExoPlayer.Builder(context, factory)
+            .setBandwidthMeter(bandwidthMeter)
+            .build()
     }
     val groups = remember(episodes) { episodes.map { it.group }.distinct() }
     var groupIndex by remember(episodes) { mutableIntStateOf(0) }
@@ -286,21 +360,26 @@ fun PlayerScreen(
     }
 
     // ── 横屏自动隐藏控制栏（3s 无操作，播放中才隐藏） ──
-    LaunchedEffect(controlsVisible, settingsOpen, screenLocked, isLandscape, playIsPlaying) {
+    LaunchedEffect(controlsVisible, settingsOpen, episodesOpen, screenLocked, isLandscape, playIsPlaying) {
         if (!isLandscape) return@LaunchedEffect
-        if (settingsOpen || screenLocked) { controlsVisible = true; return@LaunchedEffect }
+        if (settingsOpen || episodesOpen || screenLocked) { controlsVisible = true; return@LaunchedEffect }
         if (!playIsPlaying) { controlsVisible = true; return@LaunchedEffect }
         if (!controlsVisible) return@LaunchedEffect
-        delay(3000)
-        if (playIsPlaying && !settingsOpen && !screenLocked) controlsVisible = false
+        while (controlsVisible) {
+            delay(250)
+            if (!playIsPlaying || settingsOpen || episodesOpen || screenLocked) return@LaunchedEffect
+            if (System.currentTimeMillis() - lastInteractionAt >= 3000) {
+                controlsVisible = false
+            }
+        }
     }
 
-    // 控制栏淡入淡出动画
-    val controlsAlpha by animateFloatAsState(
-        targetValue = if (controlsVisible || !isLandscape || settingsOpen || screenLocked) 1f else 0f,
-        animationSpec = tween(180),
-        label = "controlsAlpha",
-    )
+    // 横屏控制栏出现时把遥控器焦点交给返回键（PlayerView 不再抢焦点）
+    LaunchedEffect(isLandscape, controlsVisible, settingsOpen, episodesOpen, screenLocked) {
+        if (isLandscape && controlsVisible && !settingsOpen && !episodesOpen && !screenLocked) {
+            runCatching { backFocusRequester.requestFocus() }
+        }
+    }
 
     fun startSource(source: PlaybackSource, positionMs: Long) {
         val dataSource = OkHttpDataSource.Factory(PlaybackHttp.client)
@@ -418,7 +497,17 @@ fun PlayerScreen(
         while (true) {
             playPosition = player.currentPosition.coerceAtLeast(0L).toInt()
             playDuration = if (player.duration > 0L) player.duration.toInt() else 0
+            playBuffered = player.bufferedPosition.coerceAtLeast(0L).toInt()
             playIsPlaying = player.isPlaying
+            bitrateEstimate = bandwidthMeter.bitrateEstimate
+            val videoGroup = currentTracks?.groups?.firstOrNull {
+                it.type == C.TRACK_TYPE_VIDEO && it.isSupported
+            }
+            val videoFormat = videoGroup?.mediaTrackGroup
+                ?.takeIf { it.length > 0 }
+                ?.getFormat(0)
+            videoWidth = videoFormat?.width ?: 0
+            videoHeight = videoFormat?.height ?: 0
             delay(250)
         }
     }
@@ -463,24 +552,22 @@ fun PlayerScreen(
         onDispose { controller?.show(WindowInsetsCompat.Type.systemBars()) }
     }
 
+    // 横屏选集抽屉打开时，返回键先关抽屉
+    BackHandler(enabled = episodesOpen) { episodesOpen = false }
+
     // 画面锁定时，返回键先解锁
     BackHandler(enabled = screenLocked) { screenLocked = false }
 
     // 设置面板打开时，返回键先关面板
     BackHandler(enabled = settingsOpen) { settingsOpen = false }
 
-    // 横屏 + 控制栏隐藏 + 未锁定 + 面板关 → 先显示控制栏（再按一次才退出全屏）
-    BackHandler(enabled = isLandscape && !screenLocked && !settingsOpen && !controlsVisible) {
-        controlsVisible = true
-    }
-
-    // 横屏 + 控制栏显示 → 返回键退回竖屏（锁定/面板/隐藏态已先处理）
-    BackHandler(enabled = isLandscape && !screenLocked && !settingsOpen) {
+    // 横屏 → 返回键退回竖屏（让用户回到剧集列表，再按一次离开）
+    BackHandler(enabled = isLandscape && !screenLocked && !settingsOpen && !episodesOpen) {
         activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
     }
 
-    // 竖屏 + 设置面板关 + 未锁定 → 离开播放页
-    BackHandler(enabled = !isLandscape && !settingsOpen && !screenLocked) {
+    // 竖屏 + 面板关 + 未锁定 → 离开播放页
+    BackHandler(enabled = !isLandscape && !settingsOpen && !episodesOpen && !screenLocked) {
         leavePlayer()
     }
 
@@ -502,18 +589,10 @@ fun PlayerScreen(
                     .fillMaxSize()
                     .onKeyEvent { event ->
                         // 控制栏隐藏时，任何按键先把它亮起来，再让按键继续传递
-                        if (event.type == KeyEventType.KeyDown && !controlsVisible && !screenLocked && !settingsOpen) {
+                        if (event.type == KeyEventType.KeyDown && !controlsVisible && !screenLocked && !settingsOpen && !episodesOpen) {
                             controlsVisible = true
                         }
                         false // 不拦截按键，继续传递
-                    }
-                    .pointerInput(Unit) {
-                        detectTapGestures {
-                            // 点视频空白区域 → 切换控制栏显示/隐藏
-                            if (!screenLocked && !settingsOpen) {
-                                controlsVisible = !controlsVisible
-                            }
-                        }
                     }
             ) {
                 VideoSurface(
@@ -523,21 +602,86 @@ fun PlayerScreen(
                     onSubtitleView = { subtitleViewRef = it },
                 )
 
-                Row(
-                    Modifier
-                        .align(Alignment.TopStart)
-                        .padding(start = 12.dp, top = 10.dp)
-                        .alpha(controlsAlpha),
-                    verticalAlignment = Alignment.CenterVertically,
+                // 手势层：左亮度 / 右音量 / 横滑快进 / 双击快进快退
+                PlayerGestureLayer(
+                    enabled = !screenLocked && !settingsOpen && !episodesOpen,
+                    isLive = isLive,
+                    durationMs = playDuration,
+                    positionMs = playPosition,
+                    accent = accent.primary,
+                    onInteraction = { touchControls() },
+                    onSingleTap = {
+                        if (!screenLocked && !settingsOpen && !episodesOpen) {
+                            touchControls()
+                            controlsVisible = !controlsVisible
+                        }
+                    },
+                    onSeek = { player.seekTo(it.toLong()) },
+                    modifier = Modifier.fillMaxSize(),
+                )
+
+                AnimatedVisibility(
+                    visible = controlsVisible || screenLocked,
+                    enter = fadeIn(tween(180)),
+                    exit = fadeOut(tween(180)),
+                    modifier = Modifier.align(Alignment.TopStart),
                 ) {
-                    BackIconButton { markInteractive(); exitFullscreen() }
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = item.name,
-                        color = Color.White,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
+                    LandscapeTopBar(
+                        title = item.name,
+                        resolution = if (videoWidth > 0 && videoHeight > 0) {
+                            "${videoWidth}×${videoHeight}"
+                        } else {
+                            null
+                        },
+                        episodeLabel = if (!isLive && episodes.isNotEmpty()) {
+                            "第 ${index + 1}/${episodes.size} 集"
+                        } else {
+                            null
+                        },
+                        speed = speed,
+                        isFavorite = isFavorite,
+                        isLive = isLive,
+                        accent = accent.primary,
+                        backFocusRequester = backFocusRequester,
+                        onBack = { markInteractive(); leavePlayer() },
+                        onPip = { context.findActivity()?.enterPipSafely() },
+                        onToggleFavorite = onToggleFavorite,
+                    )
+                }
+
+                AnimatedVisibility(
+                    visible = controlsVisible,
+                    enter = fadeIn(tween(180)),
+                    exit = fadeOut(tween(180)),
+                    modifier = Modifier
+                        .align(Alignment.CenterStart)
+                        .padding(start = 12.dp),
+                ) {
+                    SideRatioButton(
+                        accent = accent.primary,
+                        resizeMode = resizeMode,
+                        onPick = {
+                            resizeMode = it
+                            markInteractive()
+                        },
+                    )
+                }
+
+                AnimatedVisibility(
+                    visible = controlsVisible,
+                    enter = fadeIn(tween(180)),
+                    exit = fadeOut(tween(180)),
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .padding(end = 12.dp),
+                ) {
+                    SideLockButton(
+                        locked = screenLocked,
+                        accent = accent.primary,
+                        onToggle = {
+                            screenLocked = it
+                            markInteractive()
+                        },
                     )
                 }
 
@@ -552,38 +696,60 @@ fun PlayerScreen(
                 }
 
                 // 自定义底部控制栏（淡入淡出）
-                PlayerControlBar(
-                    positionMs = playPosition,
-                    durationMs = playDuration,
-                    isPlaying = playIsPlaying,
-                    accent = accent.primary,
-                    isLive = isLive,
-                    onSeek = { markInteractive(); player.seekTo(it.toLong()) },
-                    onPlayPause = {
-                        markInteractive()
-                        if (player.isPlaying) player.pause() else player.play()
-                    },
-                    onSeekBack10 = {
-                        markInteractive()
-                        val target = (player.currentPosition - 10000L).coerceAtLeast(0L)
-                        player.seekTo(target)
-                    },
-                    onSeekForward10 = {
-                        markInteractive()
-                        val target = player.currentPosition + 10000L
-                        if (playDuration > 0) {
-                            target.coerceAtMost(playDuration.toLong())
+                AnimatedVisibility(
+                    visible = controlsVisible,
+                    enter = fadeIn(tween(180)),
+                    exit = fadeOut(tween(180)),
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                ) {
+                    PlayerControlBar(
+                        positionMs = playPosition,
+                        durationMs = playDuration,
+                        bufferedMs = playBuffered,
+                        netSpeedBps = bitrateEstimate,
+                        isFullscreen = true,
+                        showEpisodeSkip = true,
+                        onUserInteraction = { touchControls() },
+                        isPlaying = playIsPlaying,
+                        accent = accent.primary,
+                        isLive = isLive,
+                        speed = speed,
+                        subtitlesOn = subtitles,
+                        hasPrev = index > 0,
+                        hasNext = index < episodes.lastIndex,
+                        onSeek = { markInteractive(); player.seekTo(it.toLong()) },
+                        onPlayPause = {
+                            markInteractive()
+                            if (player.isPlaying) player.pause() else player.play()
+                        },
+                        onSeekBack10 = {
+                            markInteractive()
+                            val target = (player.currentPosition - 10000L).coerceAtLeast(0L)
+                            player.seekTo(target)
+                        },
+                        onSeekForward10 = {
+                            markInteractive()
+                            val target = player.currentPosition + 10000L
+                            if (playDuration > 0) {
+                                target.coerceAtMost(playDuration.toLong())
+                            } else {
+                                target
+                            }.let { player.seekTo(it) }
+                        },
+                        onPrev = { markInteractive(); if (index > 0) index -= 1 },
+                        onNext = { markInteractive(); if (index < episodes.lastIndex) index += 1 },
+                        onToggleSubtitles = if (isLive) null else ({ markInteractive(); toggleSubtitles() }),
+                        onOpenEpisodes = if (!isLive && episodes.isNotEmpty()) {
+                            ({ markInteractive(); episodesOpen = true })
                         } else {
-                            target
-                        }.let { player.seekTo(it) }
-                    },
-                    onOpenSettings = { markInteractive(); settingsOpen = true },
-                    showWhenLocked = !screenLocked,
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .navigationBarsPadding()
-                        .alpha(controlsAlpha),
-                )
+                            null
+                        },
+                        onToggleFullscreen = { markInteractive(); exitFullscreen() },
+                        onOpenSettings = { markInteractive(); settingsOpen = true },
+                        showWhenLocked = !screenLocked,
+                        modifier = Modifier.navigationBarsPadding(),
+                    )
+                }
 
                 // 画面锁定：横屏时防误触
                 if (screenLocked) {
@@ -645,9 +811,15 @@ fun PlayerScreen(
                     PlayerControlBar(
                         positionMs = playPosition,
                         durationMs = playDuration,
+                        bufferedMs = playBuffered,
+                        netSpeedBps = 0L,
                         isPlaying = playIsPlaying,
                         accent = accent.primary,
                         isLive = isLive,
+                        speed = speed,
+                        subtitlesOn = subtitles,
+                        hasPrev = index > 0,
+                        hasNext = index < episodes.lastIndex,
                         onSeek = { player.seekTo(it.toLong()) },
                         onPlayPause = {
                             if (player.isPlaying) player.pause() else player.play()
@@ -664,6 +836,10 @@ fun PlayerScreen(
                                 target
                             }.let { player.seekTo(it) }
                         },
+                        onPrev = { if (index > 0) index -= 1 },
+                        onNext = { if (index < episodes.lastIndex) index += 1 },
+                        onToggleSubtitles = if (isLive) null else ({ toggleSubtitles() }),
+                        onToggleFullscreen = { toggleFullscreen() },
                         onOpenSettings = { settingsOpen = true },
                         modifier = Modifier.align(Alignment.BottomCenter),
                     )
@@ -683,7 +859,8 @@ fun PlayerScreen(
                         Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(18.dp))
-                            .background(Color(0xFF10131B))
+                            .background(Color(0xE610131B))
+                            .border(1.dp, accent.primary.copy(alpha = 0.18f), RoundedCornerShape(18.dp))
                             .padding(12.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalAlignment = Alignment.Top,
@@ -743,6 +920,69 @@ fun PlayerScreen(
                                     maxLines = 3,
                                 )
                             }
+                        }
+                    }
+
+                    // 续播提示（来自历史记录，仅从详情页进入且从头播放时显示）
+                    val resumeEpisodeIndex = resumeSnapshot
+                        ?.takeIf {
+                            startPositionMs == 0L &&
+                                it.episodeName.isNotBlank() &&
+                                it.positionMs > 5000L &&
+                                !resumeDismissed
+                        }
+                        ?.let { entry -> episodes.indexOfFirst { it.name == entry.episodeName } }
+                        ?: -1
+                    val resumeInfo = resumeSnapshot
+                    if (resumeInfo != null && resumeEpisodeIndex >= 0) {
+                        Spacer(Modifier.height(12.dp))
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(accent.primary.copy(alpha = 0.12f))
+                                .border(1.dp, accent.primary.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
+                                .clickable {
+                                    resumeDismissed = true
+                                    if (index == resumeEpisodeIndex) {
+                                        episodes.getOrNull(resumeEpisodeIndex)?.let {
+                                            playEpisode(it, resumeInfo.positionMs)
+                                        }
+                                    } else {
+                                        pendingStartMs = resumeInfo.positionMs
+                                        index = resumeEpisodeIndex
+                                    }
+                                }
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.PlayArrow,
+                                contentDescription = null,
+                                tint = accent.primary,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    text = "上次看到 ${resumeInfo.episodeName}",
+                                    color = BlinkText,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                )
+                                Text(
+                                    text = "${formatTime(resumeInfo.positionMs.toInt())} · 点击继续",
+                                    color = BlinkMuted,
+                                    fontSize = 11.sp,
+                                )
+                            }
+                            Icon(
+                                imageVector = Icons.Rounded.ChevronRight,
+                                contentDescription = null,
+                                tint = accent.primary.copy(alpha = 0.7f),
+                                modifier = Modifier.size(16.dp),
+                            )
                         }
                     }
 
@@ -821,9 +1061,26 @@ fun PlayerScreen(
                                         }
                                         .padding(horizontal = 12.dp, vertical = 8.dp),
                                 ) {
-                                    Column {
-                                        Text(text = cand.name, color = BlinkText, fontSize = 12.sp, maxLines = 1)
-                                        Text(text = cand.siteName, color = BlinkMuted, fontSize = 10.sp)
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Box(
+                                            Modifier
+                                                .size(26.dp)
+                                                .clip(CircleShape)
+                                                .background(accent.primary.copy(alpha = 0.18f)),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Text(
+                                                text = cand.siteName.take(1).ifBlank { "源" },
+                                                color = accent.primary,
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Bold,
+                                            )
+                                        }
+                                        Spacer(Modifier.width(8.dp))
+                                        Column {
+                                            Text(text = cand.name, color = BlinkText, fontSize = 12.sp, maxLines = 1)
+                                            Text(text = cand.siteName, color = BlinkMuted, fontSize = 10.sp)
+                                        }
                                     }
                                 }
                             }
@@ -884,19 +1141,23 @@ fun PlayerScreen(
                         Spacer(Modifier.height(12.dp))
                     }
 
-                    // 剧集（3 列网格）
-                    val rows = (episodes.size + 2) / 3
+                    // 剧集（4 列网格）
+                    val rows = (episodes.size + 3) / 4
                     repeat(rows) { rowIdx ->
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            repeat(3) { colIdx ->
-                                val idx = rowIdx * 3 + colIdx
+                            repeat(4) { colIdx ->
+                                val idx = rowIdx * 4 + colIdx
                                 if (idx < episodes.size) {
                                     val ep = episodes[idx]
                                     val selected = idx == index
                                     val shape = RoundedCornerShape(12.dp)
+                                    val resumeFraction = resumeSnapshot
+                                        ?.takeIf { it.episodeName == ep.name && it.durationMs > 0L }
+                                        ?.progress
+                                        ?: 0f
                                     var focused by remember { mutableStateOf(false) }
                                     val epBg = when {
                                         selected -> accent.primary.copy(alpha = 0.22f)
@@ -925,7 +1186,10 @@ fun PlayerScreen(
                                                 },
                                             )
                                             .onFocusChanged { focused = it.isFocused }
-                                            .clickable { index = idx }
+                                            .clickable {
+                                                resumeDismissed = true
+                                                index = idx
+                                            }
                                             .padding(vertical = 11.dp),
                                         contentAlignment = Alignment.Center,
                                     ) {
@@ -936,6 +1200,15 @@ fun PlayerScreen(
                                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
                                             maxLines = 1,
                                         )
+                                        if (resumeFraction > 0.01f) {
+                                            Box(
+                                                Modifier
+                                                    .align(Alignment.BottomStart)
+                                                    .fillMaxWidth(resumeFraction)
+                                                    .height(2.dp)
+                                                    .background(accent.primary.copy(alpha = 0.85f)),
+                                            )
+                                        }
                                     }
                                 } else {
                                     Spacer(Modifier.weight(1f))
@@ -948,40 +1221,86 @@ fun PlayerScreen(
             }
         }
 
-        if (settingsOpen) {
-            PlaybackSettingsSheet(
+        if (settingsMounted) {
+            AnimatedVisibility(
+                visible = settingsOpen,
+                enter = fadeIn(tween(180)) + slideInVertically(tween(220)) { it / 3 },
+                exit = fadeOut(tween(160)) + slideOutVertically(tween(200)) { it / 3 },
+            ) {
+                PlaybackSettingsSheet(
+                    accent = accent.primary,
+                    speed = speed,
+                    autoNext = autoNext,
+                    autoPreload = autoPreload,
+                    subtitles = subtitles,
+                    audioCount = audioGroups.size,
+                    resizeMode = resizeMode,
+                    decoderPref = decoderPref,
+                    subtitleOffsetMs = subtitleOffsetMs,
+                    subtitleSizeDp = subtitleSizeDp,
+                    screenLocked = screenLocked,
+                    sleepTimerMin = sleepTimerMin,
+                    isLive = isLive,
+                    onSpeed = {
+                        speed = it
+                        applySpeed()
+                    },
+                    onAutoNext = { autoNext = !autoNext },
+                    onAutoPreload = { autoPreload = !autoPreload },
+                    onSubtitles = { toggleSubtitles() },
+                    onAudio = { cycleAudio() },
+                    onResize = { resizeMode = it },
+                    onDecoder = { decoderPref = it },
+                    onSubtitleOffset = { subtitleOffsetMs = it },
+                    onSubtitleSize = { subtitleSizeDp = it },
+                    onScreenLock = { screenLocked = it },
+                    onSleepTimer = { sleepTimerMin = it },
+                    onPip = { context.findActivity()?.enterPipSafely() },
+                    onRetry = { currentEpisode?.let { playEpisode(it, 0L) } },
+                    onFullscreen = { toggleFullscreen() },
+                    onDismiss = { settingsOpen = false },
+                )
+            }
+        }
+
+        // 横屏选集抽屉
+        if (episodesOpen) {
+            EpisodeDrawer(
+                episodes = episodes,
+                currentIndex = index,
                 accent = accent.primary,
-                speed = speed,
-                autoNext = autoNext,
-                autoPreload = autoPreload,
-                subtitles = subtitles,
-                audioCount = audioGroups.size,
-                resizeMode = resizeMode,
-                decoderPref = decoderPref,
-                subtitleOffsetMs = subtitleOffsetMs,
-                subtitleSizeDp = subtitleSizeDp,
-                screenLocked = screenLocked,
-                sleepTimerMin = sleepTimerMin,
-                isLive = isLive,
-                onSpeed = {
-                    speed = it
-                    applySpeed()
+                onSelect = {
+                    index = it
+                    episodesOpen = false
                 },
-                onAutoNext = { autoNext = !autoNext },
-                onAutoPreload = { autoPreload = !autoPreload },
-                onSubtitles = { toggleSubtitles() },
-                onAudio = { cycleAudio() },
-                onResize = { resizeMode = it },
-                onDecoder = { decoderPref = it },
-                onSubtitleOffset = { subtitleOffsetMs = it },
-                onSubtitleSize = { subtitleSizeDp = it },
-                onScreenLock = { screenLocked = it },
-                onSleepTimer = { sleepTimerMin = it },
-                onPip = { context.findActivity()?.enterPipSafely() },
-                onRetry = { currentEpisode?.let { playEpisode(it, 0L) } },
-                onFullscreen = { toggleFullscreen() },
-                onDismiss = { settingsOpen = false },
+                onDismiss = { episodesOpen = false },
             )
+        }
+
+        // 播放错误覆盖层（此前只写进 state，界面上看不到）
+        error?.let { message ->
+            PlaybackErrorOverlay(
+                message = message,
+                accent = accent.primary,
+                onRetry = { currentEpisode?.let { playEpisode(it, 0L) } },
+                onSwitchSource = if (!isLive) onFindSources else null,
+                onDismiss = { error = null },
+            )
+        }
+
+        // 详情加载失败
+        if (error == null) {
+            pageError?.let { message ->
+                if (episodes.isEmpty()) {
+                    PlaybackErrorOverlay(
+                        message = message,
+                        accent = accent.primary,
+                        onRetry = onRetryDetail,
+                        onSwitchSource = null,
+                        onDismiss = {},
+                    )
+                }
+            }
         }
     }
 }
@@ -999,13 +1318,12 @@ private fun VideoSurface(
                 this.player = player
                 useController = false  // 我们自己写控制栏
                 setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
-                // 进入页面先把焦点交给播放器，方向键可直接控制播放/进度
-                isFocusable = true
-                isFocusableInTouchMode = true
+                // 不再抢焦点：否则遥控器方向键全被 PlayerView 吃掉，Compose 控制栏收不到按键
+                isFocusable = false
+                isFocusableInTouchMode = false
                 setResizeMode(resizeMode)
                 onPlayerView(this)
                 subtitleView?.let { onSubtitleView(it) }
-                post { requestFocus() }
             }
         },
         update = { view ->
@@ -1017,12 +1335,13 @@ private fun VideoSurface(
 }
 
 @Composable
-private fun BackIconButton(onBack: () -> Unit) {
+private fun BackIconButton(onBack: () -> Unit, focusRequester: FocusRequester? = null) {
     var focused by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(18.dp)
     Box(
         Modifier
             .size(36.dp)
+            .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
             .scale(if (focused) 1.08f else 1f)
             .clip(shape)
             .background(if (focused) Color.White.copy(alpha = 0.28f) else Color.White.copy(alpha = 0.12f))
@@ -1051,23 +1370,394 @@ private fun formatTime(ms: Int): String {
     return if (h > 0) String.format("%d:%02d:%02d", h, m, s) else String.format("%d:%02d", m, s)
 }
 
+// 画面比例选项（侧边按钮与设置面板共用）
+private val ResizeOptions = listOf(
+    RESIZE_MODE_FIT to "默认",
+    RESIZE_MODE_FIXED_WIDTH to "16:9",
+    RESIZE_MODE_FIXED_HEIGHT to "4:3",
+    RESIZE_MODE_FILL to "填充",
+    RESIZE_MODE_ZOOM to "裁剪",
+)
+
+private fun formatBitrate(bps: Long): String {
+    if (bps <= 0L) return ""
+    return if (bps >= 1_000_000L) {
+        String.format(java.util.Locale.US, "%.1f Mb/s", bps / 1_000_000.0)
+    } else {
+        "${bps / 1000} KB/s"
+    }
+}
+
+/** 横屏顶部：返回 + 片名 + 倍速/分辨率/集数 + 快捷入口。 */
+@Composable
+private fun LandscapeTopBar(
+    title: String,
+    resolution: String?,
+    episodeLabel: String?,
+    speed: Float,
+    isFavorite: Boolean,
+    isLive: Boolean,
+    accent: Color,
+    backFocusRequester: FocusRequester,
+    onBack: () -> Unit,
+    onPip: () -> Unit,
+    onToggleFavorite: () -> Unit,
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .background(
+                Brush.verticalGradient(
+                    listOf(Color.Black.copy(alpha = 0.62f), Color.Transparent),
+                ),
+            )
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        BackIconButton(onBack = onBack, focusRequester = backFocusRequester)
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = title,
+                    color = Color.White,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                if (speed != 1f) {
+                    Spacer(Modifier.width(6.dp))
+                    SpeedBadge(speed, accent)
+                }
+                if (episodeLabel != null) {
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = episodeLabel,
+                        color = Color.White.copy(alpha = 0.8f),
+                        fontSize = 11.sp,
+                        maxLines = 1,
+                    )
+                }
+            }
+            if (resolution != null && resolution.isNotBlank()) {
+                Text(
+                    text = resolution,
+                    color = Color.White.copy(alpha = 0.55f),
+                    fontSize = 10.sp,
+                )
+            }
+        }
+        if (!isLive) {
+            ControlCircularButton(
+                icon = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                contentDesc = if (isFavorite) "取消收藏" else "收藏",
+                onClick = onToggleFavorite,
+                tint = if (isFavorite) accent else Color.White,
+            )
+            Spacer(Modifier.width(8.dp))
+        }
+        ControlCircularButton(
+            icon = Icons.Rounded.PictureInPictureAlt,
+            contentDesc = "画中画",
+            onClick = onPip,
+        )
+    }
+}
+
+@Composable
+private fun SpeedBadge(speed: Float, accent: Color) {
+    Box(
+        Modifier
+            .clip(RoundedCornerShape(6.dp))
+            .background(accent.copy(alpha = 0.22f))
+            .border(1.dp, accent.copy(alpha = 0.5f), RoundedCornerShape(6.dp))
+            .padding(horizontal = 6.dp, vertical = 2.dp),
+    ) {
+        Text(
+            text = formatSpeed(speed),
+            color = accent,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.Bold,
+        )
+    }
+}
+
+/** 左边缘：画面比例。 */
+@Composable
+private fun SideRatioButton(
+    accent: Color,
+    resizeMode: Int,
+    onPick: (Int) -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        ControlCircularButton(
+            icon = Icons.Rounded.AspectRatio,
+            contentDesc = "画面比例",
+            onClick = { expanded = true },
+        )
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            containerColor = Color(0xF21E1712),
+        ) {
+            ResizeOptions.forEach { (mode, label) ->
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            text = label,
+                            color = if (mode == resizeMode) accent else BlinkText,
+                            fontSize = 12.sp,
+                        )
+                    },
+                    onClick = {
+                        expanded = false
+                        onPick(mode)
+                    },
+                )
+            }
+        }
+    }
+}
+
+/** 右边缘：锁定。 */
+@Composable
+private fun SideLockButton(
+    locked: Boolean,
+    accent: Color,
+    onToggle: (Boolean) -> Unit,
+) {
+    ControlCircularButton(
+        icon = if (locked) Icons.Rounded.Lock else Icons.Rounded.LockOpen,
+        contentDesc = if (locked) "解锁" else "锁定",
+        onClick = { onToggle(!locked) },
+        tint = if (locked) accent else Color.White,
+    )
+}
+
+/** 横屏选集抽屉：右侧面板 + 遮罩。 */
+@Composable
+private fun EpisodeDrawer(
+    episodes: List<Episode>,
+    currentIndex: Int,
+    accent: Color,
+    onSelect: (Int) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val scrimInteraction = remember { MutableInteractionSource() }
+    val panelInteraction = remember { MutableInteractionSource() }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val panelWidth = (maxWidth * 0.42f).coerceAtMost(380.dp)
+        Row(Modifier.fillMaxSize()) {
+            Box(
+                Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .background(Color.Black.copy(alpha = 0.45f))
+                    .clickable(
+                        interactionSource = scrimInteraction,
+                        indication = null,
+                        onClick = onDismiss,
+                    ),
+            )
+            Column(
+                Modifier
+                    .fillMaxHeight()
+                    .width(panelWidth)
+                    .background(Color(0xF212151D))
+                    .clickable(interactionSource = panelInteraction, indication = null) {}
+                    .navigationBarsPadding()
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+            ) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = "选集 · 共 ${episodes.size} 集",
+                        color = BlinkText,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    ControlCircularButton(
+                        icon = Icons.Rounded.Close,
+                        contentDesc = "关闭",
+                        onClick = onDismiss,
+                    )
+                }
+                Spacer(Modifier.height(12.dp))
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(4),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    gridItemsIndexed(episodes) { idx, ep ->
+                        val selected = idx == currentIndex
+                        val shape = RoundedCornerShape(10.dp)
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(shape)
+                                .background(
+                                    if (selected) {
+                                        accent.copy(alpha = 0.22f)
+                                    } else {
+                                        Color.White.copy(alpha = 0.06f)
+                                    },
+                                )
+                                .then(
+                                    if (selected) {
+                                        Modifier.border(1.2.dp, accent.copy(alpha = 0.8f), shape)
+                                    } else {
+                                        Modifier
+                                    },
+                                )
+                                .clickable { onSelect(idx) }
+                                .padding(vertical = 10.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = ep.name,
+                                color = if (selected) accent else BlinkText,
+                                fontSize = 11.sp,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** 播放/详情错误覆盖层。 */
+@Composable
+private fun PlaybackErrorOverlay(
+    message: String,
+    accent: Color,
+    onRetry: () -> Unit,
+    onSwitchSource: (() -> Unit)?,
+    onDismiss: () -> Unit,
+) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.62f))
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onDismiss,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            Modifier
+                .widthIn(max = 320.dp)
+                .clip(RoundedCornerShape(18.dp))
+                .background(Color(0xF21A1E28))
+                .border(1.dp, accent.copy(alpha = 0.35f), RoundedCornerShape(18.dp))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                ) {}
+                .padding(20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Refresh,
+                contentDescription = null,
+                tint = accent,
+                modifier = Modifier.size(30.dp),
+            )
+            Spacer(Modifier.height(10.dp))
+            Text(
+                text = "播放出错了",
+                color = BlinkText,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Bold,
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = message,
+                color = BlinkMuted,
+                fontSize = 12.sp,
+                lineHeight = 17.sp,
+                textAlign = TextAlign.Center,
+            )
+            Spacer(Modifier.height(16.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                ErrorAction(label = "重试", accent = accent, onClick = onRetry)
+                val switch = onSwitchSource
+                if (switch != null) {
+                    ErrorAction(label = "换源", accent = accent, primary = true, onClick = switch)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ErrorAction(
+    label: String,
+    accent: Color,
+    primary: Boolean = false,
+    onClick: () -> Unit,
+) {
+    Box(
+        Modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (primary) accent else Color.White.copy(alpha = 0.08f))
+            .border(1.dp, accent.copy(alpha = if (primary) 0.9f else 0.35f), RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 18.dp, vertical = 9.dp),
+    ) {
+        Text(
+            text = label,
+            color = if (primary) Color.Black else BlinkText,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Medium,
+        )
+    }
+}
+
 /** 覆盖在视频上的控制栏：时间在进度条上面，按钮在进度条左下角。 */
 @Composable
 private fun PlayerControlBar(
     positionMs: Int,
     durationMs: Int,
+    bufferedMs: Int,
     isPlaying: Boolean,
     accent: Color,
     isLive: Boolean,
+    speed: Float = 1f,
+    subtitlesOn: Boolean = true,
+    hasPrev: Boolean = true,
+    hasNext: Boolean = true,
+    netSpeedBps: Long = 0L,
+    isFullscreen: Boolean = false,
+    showEpisodeSkip: Boolean = false,
+    onUserInteraction: () -> Unit = {},
     onSeek: (Int) -> Unit,
     onPlayPause: () -> Unit,
     onSeekBack10: () -> Unit,
     onSeekForward10: () -> Unit,
+    onPrev: () -> Unit = {},
+    onNext: () -> Unit = {},
+    onToggleSubtitles: (() -> Unit)? = null,
+    onOpenEpisodes: (() -> Unit)? = null,
+    onToggleFullscreen: (() -> Unit)? = null,
     onOpenSettings: () -> Unit,
     showWhenLocked: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     if (!showWhenLocked) return
+    // 拖动进度时的手指位置（-1 表示没在拖）
+    var scrubFraction by remember { mutableFloatStateOf(-1f) }
     Box(
         modifier
             .fillMaxWidth()
@@ -1079,43 +1769,77 @@ private fun PlayerControlBar(
             .padding(horizontal = 20.dp, vertical = 16.dp),
     ) {
         Column(Modifier.fillMaxWidth()) {
-            // 时间（进度条上面）
+            // 时间 + 右侧倍速/网速
             Row(
                 Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = if (isLive) "LIVE" else formatTime(positionMs),
+                    text = if (isLive) "LIVE" else "${formatTime(positionMs)} / ${formatTime(durationMs)}",
                     color = Color.White.copy(alpha = 0.9f),
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Medium,
                 )
-                Text(
-                    text = if (isLive) "" else formatTime(durationMs),
-                    color = Color.White.copy(alpha = 0.6f),
-                    fontSize = 12.sp,
-                )
+                val rightMeta = buildList {
+                    if (!isLive && speed != 1f) add(formatSpeed(speed))
+                    if (netSpeedBps > 0L) add(formatBitrate(netSpeedBps))
+                }.joinToString(" · ")
+                if (rightMeta.isNotBlank()) {
+                    Text(
+                        text = rightMeta,
+                        color = Color.White.copy(alpha = 0.65f),
+                        fontSize = 11.sp,
+                    )
+                }
             }
 
             Spacer(Modifier.height(6.dp))
 
-            // 进度条
+            // 进度条：轨道 + 缓冲 + 已播 + 拖动预览
             if (durationMs > 0) {
                 val fraction = (positionMs.toFloat() / durationMs).coerceIn(0f, 1f)
                 val animated by animateFloatAsState(fraction, label = "scrub")
+                val shown = if (scrubFraction >= 0f) scrubFraction else animated
+                val bufferedFraction = (bufferedMs.toFloat() / durationMs).coerceIn(0f, 1f)
 
-                Box(
+                BoxWithConstraints(
                     Modifier
                         .fillMaxWidth()
                         .height(20.dp)
-                        .pointerInput(durationMs) {
+                        .pointerInput(durationMs, isLive) {
+                            if (isLive || durationMs <= 0) return@pointerInput
+                            var touchWidth = 1f
+                            detectDragGestures(
+                                onDragStart = { offset ->
+                                    onUserInteraction()
+                                    touchWidth = size.width.toFloat().coerceAtLeast(1f)
+                                    scrubFraction = (offset.x / touchWidth).coerceIn(0f, 1f)
+                                },
+                                onDrag = { change, _ ->
+                                    onUserInteraction()
+                                    scrubFraction = (change.position.x / touchWidth).coerceIn(0f, 1f)
+                                    change.consume()
+                                },
+                                onDragEnd = {
+                                    if (scrubFraction >= 0f) {
+                                        onSeek((scrubFraction * durationMs).toInt())
+                                    }
+                                    scrubFraction = -1f
+                                },
+                                onDragCancel = { scrubFraction = -1f },
+                            )
+                        }
+                        .pointerInput(durationMs, isLive) {
+                            if (isLive || durationMs <= 0) return@pointerInput
                             detectTapGestures { offset ->
+                                onUserInteraction()
                                 val ratio = (offset.x / size.width).coerceIn(0f, 1f)
                                 onSeek((ratio * durationMs).toInt())
                             }
                         },
                 ) {
+                    val barWidth = maxWidth
                     Box(
                         Modifier
                             .align(Alignment.CenterStart)
@@ -1123,21 +1847,49 @@ private fun PlayerControlBar(
                             .height(3.dp)
                             .background(Color.White.copy(alpha = 0.28f), RoundedCornerShape(2.dp)),
                     )
+                    if (bufferedFraction > 0f) {
+                        Box(
+                            Modifier
+                                .align(Alignment.CenterStart)
+                                .fillMaxWidth(bufferedFraction)
+                                .height(3.dp)
+                                .background(Color.White.copy(alpha = 0.45f), RoundedCornerShape(2.dp)),
+                        )
+                    }
                     Box(
                         Modifier
                             .align(Alignment.CenterStart)
-                            .fillMaxWidth(animated)
+                            .fillMaxWidth(shown)
                             .height(3.dp)
                             .background(accent, RoundedCornerShape(2.dp)),
                     )
                     Box(
                         Modifier
                             .align(Alignment.CenterStart)
-                            .fillMaxWidth(animated)
-                            .height(12.dp)
-                            .background(Color.White, CircleShape)
-                            .align(Alignment.CenterEnd),
+                            .offset(x = (barWidth * shown - 5.dp).coerceAtLeast(0.dp))
+                            .size(10.dp)
+                            .background(Color.White, CircleShape),
                     )
+                    if (scrubFraction >= 0f) {
+                        val bubbleWidth = 54.dp
+                        val bubbleX = (barWidth * scrubFraction - bubbleWidth / 2)
+                            .coerceIn(0.dp, (barWidth - bubbleWidth).coerceAtLeast(0.dp))
+                        Box(
+                            Modifier
+                                .align(Alignment.TopStart)
+                                .offset(x = bubbleX, y = (-30).dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(accent)
+                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                        ) {
+                            Text(
+                                text = formatTime((scrubFraction * durationMs).toInt()),
+                                color = Color.Black,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                    }
                 }
             } else if (isLive) {
                 Box(
@@ -1150,7 +1902,7 @@ private fun PlayerControlBar(
 
             Spacer(Modifier.height(14.dp))
 
-            // 按钮行：左下放快退/暂停/快进，右下放设置
+            // 按钮行：左播放控制 + 右功能入口
             Row(
                 Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -1158,8 +1910,16 @@ private fun PlayerControlBar(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
+                    if (showEpisodeSkip) {
+                        ControlCircularButton(
+                            icon = Icons.Rounded.SkipPrevious,
+                            contentDesc = "上一集",
+                            onClick = onPrev,
+                            enabled = hasPrev,
+                        )
+                    }
                     ControlCircularButton(
                         icon = Icons.Rounded.Replay10,
                         contentDesc = "快退 10 秒",
@@ -1190,13 +1950,48 @@ private fun PlayerControlBar(
                         contentDesc = "快进 10 秒",
                         onClick = onSeekForward10,
                     )
+                    if (showEpisodeSkip) {
+                        ControlCircularButton(
+                            icon = Icons.Rounded.SkipNext,
+                            contentDesc = "下一集",
+                            onClick = onNext,
+                            enabled = hasNext,
+                        )
+                    }
                 }
 
-                ControlCircularButton(
-                    icon = Icons.Rounded.Settings,
-                    contentDesc = "设置",
-                    onClick = onOpenSettings,
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    onToggleSubtitles?.let { toggle ->
+                        ControlCircularButton(
+                            icon = Icons.Rounded.Subtitles,
+                            contentDesc = if (subtitlesOn) "关闭字幕" else "打开字幕",
+                            onClick = toggle,
+                            tint = if (subtitlesOn) Color.White else Color.White.copy(alpha = 0.5f),
+                        )
+                    }
+                    onOpenEpisodes?.let { open ->
+                        ControlCircularButton(
+                            icon = Icons.Rounded.PlaylistPlay,
+                            contentDesc = "选集",
+                            onClick = open,
+                        )
+                    }
+                    onToggleFullscreen?.let { toggle ->
+                        ControlCircularButton(
+                            icon = if (isFullscreen) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
+                            contentDesc = if (isFullscreen) "退出全屏" else "全屏",
+                            onClick = toggle,
+                        )
+                    }
+                    ControlCircularButton(
+                        icon = Icons.Rounded.Settings,
+                        contentDesc = "设置",
+                        onClick = onOpenSettings,
+                    )
+                }
             }
         }
     }
@@ -1274,6 +2069,8 @@ private fun ControlCircularButton(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     contentDesc: String,
     onClick: () -> Unit,
+    enabled: Boolean = true,
+    tint: Color = Color.White,
 ) {
     var focused by remember { mutableStateOf(false) }
     Box(
@@ -1293,6 +2090,7 @@ private fun ControlCircularButton(
             )
             .onFocusChanged { focused = it.isFocused }
             .clickable(
+                enabled = enabled,
                 indication = null,
                 interactionSource = remember { MutableInteractionSource() },
                 onClick = onClick,
@@ -1302,7 +2100,7 @@ private fun ControlCircularButton(
         Icon(
             imageVector = icon,
             contentDescription = contentDesc,
-            tint = Color.White,
+            tint = if (enabled) tint else Color.White.copy(alpha = 0.35f),
             modifier = Modifier.size(18.dp),
         )
     }
@@ -1400,14 +2198,7 @@ private fun PlaybackSettingsSheet(
     val maxHeight = (LocalConfiguration.current.screenHeightDp * 0.92f).dp
 
     // 画面比例（Media3 1.11.1 常量从 PlayerView 移到 AspectRatioFrameLayout）
-    val resizeEntries = listOf(
-        RESIZE_MODE_FIT to "默认",
-        RESIZE_MODE_FIXED_WIDTH to "16:9",
-        RESIZE_MODE_FIXED_HEIGHT to "4:3",
-        RESIZE_MODE_FILL to "填充",
-        RESIZE_MODE_FIT to "原始",
-        RESIZE_MODE_ZOOM to "裁剪",
-    )
+    val resizeEntries = ResizeOptions
     val resizeLabels = resizeEntries.map { it.second }
     val resizeSelected = resizeEntries.indexOfFirst { it.first == resizeMode }.coerceAtLeast(0)
 
@@ -1492,31 +2283,24 @@ private fun PlaybackSettingsSheet(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     FieldLabel("字幕延迟")
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconCircleButton(
-                            icon = Icons.Rounded.Remove,
-                            onClick = { onSubtitleOffset((subtitleOffsetMs - 500).coerceIn(-5000, 5000)) },
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            text = formatSubtitleOffset(subtitleOffsetMs),
-                            color = accent,
-                            fontSize = 12.sp,
-                            modifier = Modifier.width(48.dp),
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        IconCircleButton(
-                            icon = Icons.Rounded.Add,
-                            onClick = { onSubtitleOffset((subtitleOffsetMs + 500).coerceIn(-5000, 5000)) },
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        IconCircleButton(
-                            icon = Icons.Rounded.Refresh,
-                            onClick = { onSubtitleOffset(0) },
-                        )
-                    }
+                    Text(
+                        text = formatSubtitleOffset(subtitleOffsetMs),
+                        color = accent,
+                        fontSize = 12.sp,
+                    )
                 }
-                Spacer(Modifier.height(10.dp))
+                Slider(
+                    value = subtitleOffsetMs.toFloat(),
+                    onValueChange = { onSubtitleOffset((it / 500f).roundToInt() * 500) },
+                    valueRange = -5000f..5000f,
+                    steps = 19,
+                    colors = SliderDefaults.colors(
+                        thumbColor = accent,
+                        activeTrackColor = accent,
+                        inactiveTrackColor = Color.White.copy(alpha = 0.18f),
+                    ),
+                )
+                Spacer(Modifier.height(6.dp))
 
                 Row(
                     Modifier.fillMaxWidth(),
@@ -1524,25 +2308,23 @@ private fun PlaybackSettingsSheet(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     FieldLabel("字幕大小")
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconCircleButton(
-                            icon = Icons.Rounded.Remove,
-                            onClick = { onSubtitleSize((subtitleSizeDp - 2f).coerceIn(14f, 40f)) },
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            text = "${subtitleSizeDp.toInt()} sp",
-                            color = accent,
-                            fontSize = 12.sp,
-                            modifier = Modifier.width(48.dp),
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        IconCircleButton(
-                            icon = Icons.Rounded.Add,
-                            onClick = { onSubtitleSize((subtitleSizeDp + 2f).coerceIn(14f, 40f)) },
-                        )
-                    }
+                    Text(
+                        text = "${subtitleSizeDp.toInt()} sp",
+                        color = accent,
+                        fontSize = 12.sp,
+                    )
                 }
+                Slider(
+                    value = subtitleSizeDp,
+                    onValueChange = { onSubtitleSize(((it / 2f).roundToInt() * 2f).coerceIn(14f, 40f)) },
+                    valueRange = 14f..40f,
+                    steps = 12,
+                    colors = SliderDefaults.colors(
+                        thumbColor = accent,
+                        activeTrackColor = accent,
+                        inactiveTrackColor = Color.White.copy(alpha = 0.18f),
+                    ),
+                )
 
                 Spacer(Modifier.height(22.dp))
             }
@@ -1635,8 +2417,14 @@ private fun SheetChipRow(
             val isSelected = idx == selected
             val shape = RoundedCornerShape(14.dp)
             var focused by remember { mutableStateOf(false) }
+            val chipScale by animateFloatAsState(
+                targetValue = if (isSelected) 1.06f else 1f,
+                animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
+                label = "chipScale",
+            )
             Box(
                 Modifier
+                    .scale(chipScale)
                     .clip(shape)
                     .background(
                         when {
