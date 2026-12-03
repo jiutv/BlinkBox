@@ -325,6 +325,11 @@ fun PlayerScreen(
     // 设置面板打开时，返回键先关面板
     BackHandler(enabled = settingsOpen) { settingsOpen = false }
 
+    // 竖屏 + 设置面板关 → 离开播放页（关键！之前没这个，返回键直接退出 App）
+    BackHandler(enabled = !isLandscape && !settingsOpen) {
+        leavePlayer()
+    }
+
     fun exitFullscreen() {
         activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
     }
