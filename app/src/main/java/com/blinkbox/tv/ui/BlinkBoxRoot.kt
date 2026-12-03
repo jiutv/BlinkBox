@@ -20,6 +20,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -71,6 +72,8 @@ sealed interface Screen {
         val index: Int,
         val startPositionMs: Long = 0L,
         val detailForUi: com.blinkbox.tv.model.MediaDetail? = null,
+        /** 换源时用于在新源里定位同一集（按集名匹配）。 */
+        val preferredEpisodeName: String? = null,
     ) : Screen
 }
 
@@ -165,6 +168,35 @@ fun BlinkBoxRoot(
         vm.openDetail(item)
     }
 
+    /**
+     * 播放页内换源：替换当前播放页而不是再压一层，并保留当前集与播放进度。
+     * 避免返回时又回到旧源重新起播。
+     */
+    fun switchPlayerSource(item: MediaItem, episodeName: String?, positionMs: Long) {
+        val top = stack.lastOrNull()
+        if (top is Screen.Player) {
+            stack[stack.lastIndex] = Screen.Player(
+                item = item,
+                episodes = emptyList(),
+                index = 0,
+                startPositionMs = positionMs.coerceAtLeast(0L),
+                detailForUi = null,
+                preferredEpisodeName = episodeName,
+            )
+        } else {
+            push(
+                Screen.Player(
+                    item = item,
+                    episodes = emptyList(),
+                    index = 0,
+                    startPositionMs = positionMs.coerceAtLeast(0L),
+                    preferredEpisodeName = episodeName,
+                ),
+            )
+        }
+        vm.openDetail(item)
+    }
+
     // 系统返回键：先回上一层，没有上一层再回首页
     BackHandler(enabled = current !is Screen.Home) {
         back()
@@ -222,33 +254,38 @@ fun BlinkBoxRoot(
 
     if (current is Screen.Player) {
         val detailItem = current.detailForUi?.item ?: current.item
-        PlayerScreen(
-            item = current.item,
-            detail = current.detailForUi ?: state.detail?.takeIf {
-                it.item.siteKey == current.item.siteKey && it.item.id == current.item.id
-            },
-            detailError = state.detailError,
-            isFavorite = state.favorites.any {
-                it.siteKey == detailItem.siteKey && it.id == detailItem.id
-            },
-            sourceCandidates = state.sourceCandidates.filterNot {
-                it.siteKey == detailItem.siteKey && it.id == detailItem.id
-            },
-            sourceSearching = state.sourceSearching,
-            initialIndex = current.index,
-            startPositionMs = current.startPositionMs,
-            onBack = { pop() },
-            onToggleFavorite = { vm.toggleFavorite(detailItem) },
-            onFindSources = { vm.findSources() },
-            onSwitchSource = { candidate ->
-                openPlayerFromItem(candidate)
-            },
-            onError = { vm.recordPlayError(current.item.siteKey) },
-            onResolve = { episode -> vm.resolvePlayback(current.item.siteKey, episode) },
-            onProgress = { episode, position, duration ->
-                vm.recordPlayback(current.item, episode.name, position, duration)
-            },
-        )
+        // 按内容 key 重建播放器：换源后使用全新的 ExoPlayer，旧实例随旧组合一起释放
+        key(current.item.siteKey, current.item.id) {
+            PlayerScreen(
+                item = current.item,
+                detail = current.detailForUi ?: state.detail?.takeIf {
+                    it.item.siteKey == current.item.siteKey && it.item.id == current.item.id
+                },
+                detailError = state.detailError,
+                isFavorite = state.favorites.any {
+                    it.siteKey == detailItem.siteKey && it.id == detailItem.id
+                },
+                sourceCandidates = state.sourceCandidates.filterNot {
+                    it.siteKey == detailItem.siteKey && it.id == detailItem.id
+                },
+                sourceSearching = state.sourceSearching,
+                initialIndex = current.index,
+                startPositionMs = current.startPositionMs,
+                preferredEpisodeName = current.preferredEpisodeName,
+                onBack = { pop() },
+                onToggleFavorite = { vm.toggleFavorite(detailItem) },
+                onFindSources = { vm.findSources() },
+                onRetryDetail = { vm.openDetail(current.item) },
+                onSwitchSource = { candidate, episodeName, positionMs ->
+                    switchPlayerSource(candidate, episodeName, positionMs)
+                },
+                onError = { vm.recordPlayError(current.item.siteKey) },
+                onResolve = { episode -> vm.resolvePlayback(current.item.siteKey, episode) },
+                onProgress = { episode, position, duration ->
+                    vm.recordPlayback(current.item, episode.name, position, duration)
+                },
+            )
+        }
         return
     }
 
