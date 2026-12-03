@@ -122,6 +122,9 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem as ExoMediaItem
 import androidx.media3.common.PlaybackException
@@ -328,6 +331,33 @@ fun PlayerScreen(
         ?.filter { it.type == C.TRACK_TYPE_AUDIO && it.isSupported }
         .orEmpty()
 
+    // 退到后台（Home 键 / 切走 App）时暂停播放，回到前台再恢复；画中画不会触发 onStop，不受影响
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var resumeOnForeground by remember { mutableStateOf(false) }
+    var appInBackground by remember { mutableStateOf(false) }
+    DisposableEffect(lifecycleOwner, player) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_STOP -> {
+                    appInBackground = true
+                    // 正在解析新集时也算“想继续看”，回前台后自动接着播
+                    resumeOnForeground = player.playWhenReady || resolving
+                    if (player.playWhenReady) player.pause()
+                }
+                Lifecycle.Event.ON_START -> {
+                    appInBackground = false
+                    if (resumeOnForeground) {
+                        resumeOnForeground = false
+                        player.play()
+                    }
+                }
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
     fun jumpToGroup(gIdx: Int) {
         groupIndex = gIdx
         val targetGroup = groups.getOrNull(gIdx) ?: return
@@ -407,13 +437,17 @@ fun PlayerScreen(
             .createMediaSource(ExoMediaItem.fromUri(source.url))
         player.setMediaSource(mediaSource, positionMs.coerceAtLeast(0L))
         player.prepare()
-        player.playWhenReady = true
+        // 后台时只准备好不发声，回前台再继续
+        player.playWhenReady = !appInBackground
         player.setPlaybackSpeed(speed)
     }
 
     fun playEpisode(episode: Episode, positionMs: Long) {
         error = null
         val token = ++resolveToken
+        // 切集立刻停掉上一集，避免解析新地址期间旧集的声音还在继续
+        player.stop()
+        player.clearMediaItems()
         val cached = preloaded?.takeIf { it.first == episode.url }?.second
         if (cached != null) {
             resolving = false
@@ -452,6 +486,8 @@ fun PlayerScreen(
         while (true) {
             delay(5000)
             val episode = episodes.getOrNull(index) ?: continue
+            // 正在解析新集（播放器已清空）时不写进度，避免把上一集的位置或 0 记到新集上
+            if (player.mediaItemCount == 0) continue
             val duration = player.duration
             if (!isLive && duration > 0L && player.currentPosition.toDouble() > duration * 0.7) {
                 val next = episodes.getOrNull(index + 1)
@@ -499,8 +535,10 @@ fun PlayerScreen(
         }
         player.addListener(listener)
         onDispose {
-            episodes.getOrNull(index)?.let { episode ->
-                onProgress(episode, player.currentPosition.coerceAtLeast(0), player.duration.coerceAtLeast(0))
+            if (player.mediaItemCount > 0) {
+                episodes.getOrNull(index)?.let { episode ->
+                    onProgress(episode, player.currentPosition.coerceAtLeast(0), player.duration.coerceAtLeast(0))
+                }
             }
             player.removeListener(listener)
             player.release()
