@@ -517,11 +517,12 @@ fun PlayerScreen(
     val activity = context.findActivity()
 
     fun exitFullscreen() {
-        activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        // 强制回竖屏播放详情页；用 UNSPECIFIED 在横握设备上不会转向
+        activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
     }
 
     fun leavePlayer() {
-        exitFullscreen()
+        // 直接离开播放页，方向由 onDispose 统一恢复
         onBack()
     }
 
@@ -561,9 +562,9 @@ fun PlayerScreen(
     // 设置面板打开时，返回键先关面板
     BackHandler(enabled = settingsOpen) { settingsOpen = false }
 
-    // 横屏 → 返回键退回竖屏（让用户回到剧集列表，再按一次离开）
+    // 横屏 → 返回键退回竖屏播放详情页（再按一次才离开播放页）
     BackHandler(enabled = isLandscape && !screenLocked && !settingsOpen && !episodesOpen) {
-        activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        exitFullscreen()
     }
 
     // 竖屏 + 面板关 + 未锁定 → 离开播放页
@@ -572,10 +573,10 @@ fun PlayerScreen(
     }
 
     fun toggleFullscreen() {
-        activity?.requestedOrientation = if (isLandscape) {
-            ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        if (isLandscape) {
+            exitFullscreen()
         } else {
-            ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         }
     }
 
@@ -643,7 +644,7 @@ fun PlayerScreen(
                         isLive = isLive,
                         accent = accent.primary,
                         backFocusRequester = backFocusRequester,
-                        onBack = { markInteractive(); leavePlayer() },
+                        onBack = { markInteractive(); exitFullscreen() },
                         onPip = { context.findActivity()?.enterPipSafely() },
                         onToggleFavorite = onToggleFavorite,
                     )
