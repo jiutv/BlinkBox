@@ -73,6 +73,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
@@ -193,6 +194,9 @@ fun PlayerScreen(
     var resolveToken by remember { mutableIntStateOf(0) }
     // 播放状态（定时关闭和控制栏都依赖它，提前定义）
     var playIsPlaying by remember { mutableStateOf(false) }
+    // 方向 + 设置面板状态（自动隐藏协程和 BackHandler 都依赖，提前定义）
+    val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    var settingsOpen by remember { mutableStateOf(false) }
 
     val player = remember(decoderPref) {
         // 根据用户选择的内核配置渲染策略
@@ -422,8 +426,6 @@ fun PlayerScreen(
     val currentEpisode = episodes.getOrNull(index)
     val accent = LocalAccent.current
     val activity = context.findActivity()
-    val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
-    var settingsOpen by remember { mutableStateOf(false) }
 
     fun exitFullscreen() {
         activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
