@@ -23,6 +23,7 @@
             android:exported="true"
             android:launchMode="singleTask"
             android:supportsPictureInPicture="true"
+            android:windowSoftInputMode="adjustResize"
             android:theme="@style/Theme.BlinkBox">
 
             <intent-filter>

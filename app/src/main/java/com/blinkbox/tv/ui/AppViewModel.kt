@@ -230,6 +230,9 @@ class AppViewModel(
                             hasRollback = status.hasRollback,
                         )
                     }
+                    // 断网冷启动：配置拉取失败时仍尝试用本地缓存的站点加载首页，
+                    // 失败会给出可见的“重试”入口，而不是停在空白首页
+                    refreshHome()
                 }
             }
         }

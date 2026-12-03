@@ -197,9 +197,13 @@ fun BlinkBoxRoot(
         vm.openDetail(item)
     }
 
-    // 系统返回键：先回上一层，没有上一层再回首页
-    BackHandler(enabled = current !is Screen.Home) {
-        back()
+    // 系统返回键：首页分类先回主页；其他页面先回上一层，没有上一层再回首页
+    BackHandler(enabled = current !is Screen.Home || homeChannel != HomeChannel.Main) {
+        if (current is Screen.Home && homeChannel != HomeChannel.Main) {
+            homeChannel = HomeChannel.Main
+        } else {
+            back()
+        }
     }
 
     // 离开搜索页后（栈里已没有搜索页）清空上一次的搜索内容，再次进入是干净页面
