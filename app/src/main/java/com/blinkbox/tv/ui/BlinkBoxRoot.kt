@@ -306,6 +306,7 @@ fun BlinkBoxRoot(
                         onQueryChange = { searchVm.suggest(it) },
                         onSelectSource = { searchVm.selectSource(it) },
                         onViewMode = { searchVm.setViewMode(it) },
+                        onExactOnly = { searchVm.setExactOnly(it) },
                         onRemoveHistory = { searchVm.removeHistory(it) },
                         onClearHistory = { searchVm.clearHistory() },
                         onOpenDetail = { item -> openPlayerFromItem(item) },

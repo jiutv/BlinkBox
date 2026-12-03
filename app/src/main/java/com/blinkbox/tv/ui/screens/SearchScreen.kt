@@ -86,6 +86,7 @@ fun SearchScreen(
     onQueryChange: (String) -> Unit,
     onSelectSource: (String?) -> Unit,
     onViewMode: (SearchViewMode) -> Unit,
+    onExactOnly: (Boolean) -> Unit,
     onRemoveHistory: (String) -> Unit,
     onClearHistory: () -> Unit,
     onOpenDetail: (MediaItem) -> Unit,
@@ -218,6 +219,7 @@ fun SearchScreen(
                     state = state,
                     onSelectSource = onSelectSource,
                     onViewMode = onViewMode,
+                    onExactOnly = onExactOnly,
                     onRetry = { submit(state.keyword) },
                     onOpenDetail = onOpenDetail,
                 )
@@ -434,16 +436,23 @@ private fun ResultsPanel(
     state: SearchUiState,
     onSelectSource: (String?) -> Unit,
     onViewMode: (SearchViewMode) -> Unit,
+    onExactOnly: (Boolean) -> Unit,
     onRetry: () -> Unit,
     onOpenDetail: (MediaItem) -> Unit,
 ) {
     val accent = LocalAccent.current
     val selected = state.selectedSource
     val doneSources = state.sources.filter { it.phase == SourcePhase.Done && it.count > 0 }
-    val visibleHits = if (selected == null) {
+    val baseHits = if (selected == null) {
         state.hits
     } else {
         state.hits.filter { hit -> hit.hits.any { it.siteKey == selected } }
+    }
+    val visibleHits = if (state.exactOnly) {
+        val target = normalizedTitle(state.keyword)
+        baseHits.filter { normalizedTitle(it.name) == target }
+    } else {
+        baseHits
     }
 
     Column(Modifier.fillMaxSize()) {
@@ -459,7 +468,7 @@ private fun ResultsPanel(
                 )
                 Text(
                     text = buildString {
-                        append("${state.hits.size} 部 · ${doneSources.size} 个源")
+                        append("${visibleHits.size} 部 · ${doneSources.size} 个源")
                         when {
                             state.running -> append(
                                 " · 扫描中 ${state.finishedSites}/${state.totalSites}",
@@ -476,6 +485,16 @@ private fun ResultsPanel(
                     modifier = Modifier.padding(top = 2.dp),
                 )
             }
+            Spacer(Modifier.width(8.dp))
+            Row(
+                Modifier
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(Color.White.copy(alpha = 0.06f))
+                    .padding(3.dp),
+            ) {
+                ToggleItem("精确", state.exactOnly) { onExactOnly(!state.exactOnly) }
+            }
+            Spacer(Modifier.width(6.dp))
             ViewModeToggle(selected = state.viewMode, onSelect = onViewMode)
         }
 
@@ -538,9 +557,21 @@ private fun ResultsPanel(
                     )
                 }
 
+                visibleHits.isEmpty() && state.exactOnly -> {
+                    Text(
+                        text = "没有与“${state.keyword}”完全一致的结果，关闭「精确」查看全部",
+                        color = BlinkMuted,
+                        fontSize = 13.sp,
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .padding(horizontal = 24.dp),
+                    )
+                }
+
                 state.viewMode == SearchViewMode.BySource -> {
                     SourceSections(
                         state = state,
+                        hits = visibleHits,
                         selectedSource = selected,
                         onOpenDetail = onOpenDetail,
                     )
@@ -574,6 +605,7 @@ private fun ResultsPanel(
 @Composable
 private fun SourceSections(
     state: SearchUiState,
+    hits: List<AggregatedHit>,
     selectedSource: String?,
     onOpenDetail: (MediaItem) -> Unit,
 ) {
@@ -584,7 +616,7 @@ private fun SourceSections(
             SourceGroup(
                 key = source.siteKey,
                 name = source.siteName,
-                items = state.hits.mapNotNull { hit ->
+                items = hits.mapNotNull { hit ->
                     hit.hits.firstOrNull { it.siteKey == source.siteKey }?.item
                 },
             )
@@ -813,6 +845,12 @@ private fun SourceToggleChip(
         )
     }
 }
+
+private val TITLE_PUNCTUATION = Regex("[\\s\\p{Punct}·，。！？：；、“”‘’（）【】《》]+")
+
+/** 片名归一化：忽略大小写、空格和常见中英文标点，用于「精确」匹配。 */
+private fun normalizedTitle(raw: String): String =
+    raw.lowercase().replace(TITLE_PUNCTUATION, "")
 
 @Composable
 private fun SectionCard(
