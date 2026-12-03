@@ -257,17 +257,21 @@ class TvBoxApi(
         )
     }
 
-    suspend fun search(site: SiteConfig, keyword: String): Result<List<MediaItem>> = runResult {
+    suspend fun search(
+        site: SiteConfig,
+        keyword: String,
+        quick: Boolean = false,
+    ): Result<List<MediaItem>> = runResult {
         val encoded = URLEncoder.encode(keyword, "UTF-8")
         val query = if (site.type == 4) {
             buildString {
-                append("wd=").append(encoded).append("&ac=detail&quick=false")
+                append("wd=").append(encoded).append("&ac=detail&quick=").append(quick)
                 siteExtend(site)?.takeIf { it.isNotBlank() }?.let {
                     append("&extend=").append(URLEncoder.encode(it, "UTF-8"))
                 }
             }
         } else {
-            "ac=video&wd=$encoded&quick=false"
+            "ac=video&wd=$encoded&quick=$quick"
         }
         val raw = get(apiUrl(site, query), site.headers)
         val root = json.parseToJsonElement(raw).jsonObject

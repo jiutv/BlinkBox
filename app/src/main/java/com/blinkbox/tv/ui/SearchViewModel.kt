@@ -59,6 +59,9 @@ class SearchViewModel(
     private var job: Job? = null
     private var suggestJob: Job? = null
 
+    /** 搜索是否因进入详情/播放页而被暂停，返回搜索页时续搜未完成站点。 */
+    private var paused = false
+
     /** 联想词序号：网络返回慢于下一次输入时丢弃旧结果（对齐 AVBox/jiutv 的 seq 防串）。 */
     private var suggestSeq = 0
 
@@ -85,13 +88,9 @@ class SearchViewModel(
         job?.cancel()
         suggestJob?.cancel()
         suggestSeq++
+        paused = false
 
-        val configured = sites.filter {
-            it.searchable && it.api.isNotBlank() && (it.isWebApi || it.isSpider)
-        }
-        val available = configured.filter {
-            _ui.value.enabledSources?.let { keys -> it.key in keys } ?: true
-        }
+        val available = availableSites(sites)
         if (available.isEmpty()) {
             _ui.update {
                 it.copy(
@@ -106,40 +105,68 @@ class SearchViewModel(
                     } else {
                         "没有可搜索的站点，请先在设置中配置接口"
                     },
-                    sources = configured.map { site ->
+                    sources = searchableSites(sites).map { site ->
                         SourceState(site.key, site.name, SourcePhase.Failed, message = "未启用")
                     },
                 )
             }
             return
         }
+        startSearch(target, available, keepProgress = false)
+    }
+
+    /**
+     * 统一的搜索启动入口。
+     * [keepProgress] = true 时保留已有结果与站点状态，只把新结果合并进来（用于「暂停后续搜」）。
+     */
+    private fun startSearch(
+        target: String,
+        sitesToSearch: List<SiteConfig>,
+        keepProgress: Boolean,
+    ) {
+        job?.cancel()
+        suggestJob?.cancel()
+        suggestSeq++
+        paused = false
 
         _ui.update {
             it.copy(
                 keyword = target,
                 running = true,
                 finished = false,
-                sources = emptyList(),
-                hits = emptyList(),
+                sources = if (keepProgress) it.sources else emptyList(),
+                hits = if (keepProgress) it.hits else emptyList(),
                 error = null,
                 suggestions = emptyList(),
                 selectedSource = null,
             )
         }
-        viewModelScope.launch { appRepository.addSearchHistory(target) }
+        if (!keepProgress) {
+            viewModelScope.launch { appRepository.addSearchHistory(target) }
+        }
 
         job = viewModelScope.launch {
-            repository.search(available, target).collect { event ->
+            repository.search(sitesToSearch, target).collect { event ->
                 when (event) {
-                    is SearchEvent.Started -> _ui.update { it.copy(sources = event.sources) }
-                    is SearchEvent.Update -> _ui.update { state ->
-                        val exact = normalize(target)
+                    is SearchEvent.Started -> _ui.update { state ->
                         state.copy(
-                            sources = event.sources,
-                            hits = event.hits.sortedWith(
-                                compareByDescending<AggregatedHit> { normalize(it.name) == exact }
-                                    .thenByDescending { it.sourceCount }
-                                    .thenBy { it.name },
+                            sources = if (keepProgress) {
+                                mergeSources(state.sources, event.sources)
+                            } else {
+                                event.sources
+                            },
+                        )
+                    }
+                    is SearchEvent.Update -> _ui.update { state ->
+                        state.copy(
+                            sources = if (keepProgress) {
+                                mergeSources(state.sources, event.sources)
+                            } else {
+                                event.sources
+                            },
+                            hits = sortHits(
+                                if (keepProgress) mergeHits(state.hits, event.hits) else event.hits,
+                                target,
                             ),
                         )
                     }
@@ -158,6 +185,87 @@ class SearchViewModel(
                     }
                 }
             }
+        }
+    }
+
+    /** 打开详情/播放页时暂停搜索，把 :spider 车道让给详情请求。 */
+    fun pauseSearch() {
+        if (!_ui.value.running) return
+        job?.cancel()
+        job = null
+        paused = true
+    }
+
+    /** 回到搜索页时只补搜未完成的站点，已拿到的结果不丢失。 */
+    fun resumeSearch(sites: List<SiteConfig>) {
+        if (!paused) return
+        paused = false
+        val keyword = _ui.value.keyword.trim()
+        if (keyword.isBlank()) return
+        val done = _ui.value.sources
+            .filter { it.phase == SourcePhase.Done || it.phase == SourcePhase.Failed }
+            .map { it.siteKey }
+            .toSet()
+        val remaining = availableSites(sites).filter { it.key !in done }
+        if (remaining.isEmpty()) {
+            _ui.update { it.copy(running = false, finished = true) }
+            return
+        }
+        startSearch(keyword, remaining, keepProgress = true)
+    }
+
+    private fun searchableSites(sites: List<SiteConfig>): List<SiteConfig> = sites.filter {
+        it.searchable && it.api.isNotBlank() && (it.isWebApi || it.isSpider)
+    }
+
+    private fun availableSites(sites: List<SiteConfig>): List<SiteConfig> {
+        val enabled = _ui.value.enabledSources
+        return searchableSites(sites).filter { enabled?.let { keys -> it.key in keys } ?: true }
+    }
+
+    private fun mergeSources(
+        current: List<SourceState>,
+        incoming: List<SourceState>,
+    ): List<SourceState> {
+        val map = LinkedHashMap<String, SourceState>()
+        current.forEach { map[it.siteKey] = it }
+        incoming.forEach { map[it.siteKey] = it }
+        return map.values.toList()
+    }
+
+    private fun mergeHits(
+        current: List<AggregatedHit>,
+        incoming: List<AggregatedHit>,
+    ): List<AggregatedHit> {
+        val map = LinkedHashMap<String, AggregatedHit>()
+        (current + incoming).forEach { hit ->
+            val prev = map[hit.key]
+            map[hit.key] = if (prev == null) {
+                hit
+            } else {
+                prev.copy(hits = (prev.hits + hit.hits).distinctBy { it.siteKey to it.item.id })
+            }
+        }
+        return map.values.toList()
+    }
+
+    /** 相关度排序：完全一致 > 互为前缀 > 包含，再按片名长度、来源数收敛。 */
+    private fun sortHits(hits: List<AggregatedHit>, keyword: String): List<AggregatedHit> =
+        hits.sortedWith(
+            compareByDescending<AggregatedHit> { relevance(it.name, keyword) }
+                .thenBy { it.name.length }
+                .thenByDescending { it.sourceCount }
+                .thenBy { it.name },
+        )
+
+    private fun relevance(name: String, keyword: String): Int {
+        val n = normalize(name)
+        val k = normalize(keyword)
+        return when {
+            n == k -> 100
+            n.startsWith(k) || k.startsWith(n) -> 80
+            n.contains(k) -> 60
+            else -> 0
         }
     }
 
@@ -220,6 +328,7 @@ class SearchViewModel(
         job?.cancel()
         suggestJob?.cancel()
         suggestSeq++
+        paused = false
         _ui.update {
             SearchUiState(
                 history = it.history,

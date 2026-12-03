@@ -44,7 +44,11 @@ class SearchRepository(
     @Volatile private var hotCache: List<String> = emptyList()
     @Volatile private var hotCacheDay: String = ""
 
-    fun search(sites: List<SiteConfig>, keyword: String): Flow<SearchEvent> = channelFlow {
+    fun search(
+        sites: List<SiteConfig>,
+        keyword: String,
+        quick: Boolean = false,
+    ): Flow<SearchEvent> = channelFlow {
         val target = keyword.trim()
         val candidates = sites.filter {
             it.searchable && it.api.isNotBlank() && (it.isWebApi || it.isSpider)
@@ -82,9 +86,9 @@ class SearchRepository(
                     val result = withTimeoutOrNull(SITE_TIMEOUT_MS) {
                         gate.withPermit {
                             if (site.isSpider) {
-                                spider.search(site, target)
+                                spider.search(site, target, quick)
                             } else {
-                                api.search(site, target)
+                                api.search(site, target, quick)
                             }
                         }
                     }
@@ -140,7 +144,8 @@ class SearchRepository(
         if (target.isBlank()) return emptyList()
         var latest: List<AggregatedHit> = emptyList()
         withTimeoutOrNull(CANDIDATE_TIMEOUT_MS) {
-            search(sites, target).collect { event ->
+            // 换源候选只做轻量搜索（quick），明显快于全量详情检索
+            search(sites, target, quick = true).collect { event ->
                 if (event is SearchEvent.Update) latest = event.hits
             }
         }
