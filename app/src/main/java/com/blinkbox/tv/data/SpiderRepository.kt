@@ -40,6 +40,11 @@ class SpiderRepository(
         allowTrailingComma = true
     }
 
+    /** 主进程侧 JAR 熔断：架构不兼容/损坏的 JAR，不再尝试调用。 */
+    private val incompatibleJars = java.util.Collections.newSetFromMap(
+        java.util.concurrent.ConcurrentHashMap<String, Boolean>()
+    )
+
     suspend fun home(site: SiteConfig): Result<HomeFeed> {
         val raw = call(site, SpiderProtocol.ACTION_HOME) {
             putBoolean(SpiderProtocol.KEY_FILTER, true)
@@ -158,6 +163,16 @@ class SpiderRepository(
         configure: Bundle.() -> Unit,
     ): Result<String> {
         if (!site.isSpider) return Result.failure(IllegalStateException("不是 Spider 站点"))
+        // 主进程侧熔断：已标记为架构不兼容/损坏的 JAR，不再尝试
+        val jarFingerprint = site.jar?.ifBlank { null }?.let {
+            java.security.MessageDigest.getInstance("SHA-256").digest(it.toByteArray())
+                .joinToString("") { byte -> "%02x".format(byte) }
+                .take(16)
+        } ?: site.key
+        if (incompatibleJars.contains(jarFingerprint)) {
+            Diagnostics.log("spider-fused", "${site.name} 已熔断（架构不兼容/损坏），跳过 $action")
+            return Result.failure(IllegalStateException("JAR 已熔断：${site.name}"))
+        }
         if (site.isJsSource) {
             val result = client.call(
                 jarPath = site.jar.orEmpty(),
@@ -191,10 +206,20 @@ class SpiderRepository(
             configure = configure,
         ).onFailure {
             val msg = it.message.orEmpty()
-            if (SpiderProtocol.isDisabledMessage(msg)) {
-                Diagnostics.log("spider-disabled", "${site.name} JAR 已被禁用，跳过 $action")
-            } else {
-                Diagnostics.log("spider", "${site.name} $action 失败：$msg")
+            when {
+                SpiderProtocol.isDisabledMessage(msg) -> {
+                    Diagnostics.log("spider-disabled", "${site.name} JAR 已被禁用，跳过 $action")
+                }
+                SpiderProtocol.isIncompatibleMessage(msg) -> {
+                    incompatibleJars.add(jarFingerprint)
+                    Diagnostics.log(
+                        "spider-fused",
+                        "${site.name} JAR 架构不兼容/已损坏，标记熔断（后续不再尝试）：${msg.take(100)}",
+                    )
+                }
+                else -> {
+                    Diagnostics.log("spider", "${site.name} $action 失败：$msg")
+                }
             }
         }
     }

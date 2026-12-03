@@ -45,6 +45,8 @@ class SpiderService : Service() {
     private val siteExecutors = ConcurrentHashMap<String, ExecutorService>()
     // 每个 Spider 实例一把创建锁：首次加载互不阻塞
     private val instanceLocks = ConcurrentHashMap<String, Any>()
+    // 连续失败熔断：某个 JAR 因 native/架构问题失败一次后永久跳过，不再尝试
+    private val incompatibleJars = Collections.newSetFromMap(ConcurrentHashMap<String, Boolean>())
     private val cancelled = Collections.newSetFromMap(ConcurrentHashMap<String, Boolean>())
     private val gson = Gson()
     private val spiders = mutableMapOf<String, SpiderEntry>()
@@ -226,6 +228,12 @@ class SpiderService : Service() {
                 "${SpiderProtocol.ERR_DISABLED_PREFIX} JAR 已被禁用（sha=${sha.take(8)}），跳过本次调用"
             )
         }
+        val jarFingerprint = sha.ifBlank { jarPath }
+        if (incompatibleJars.contains(jarFingerprint)) {
+            throw IllegalStateException(
+                "JAR 架构不兼容（进程内已熔断），跳过本次调用：${jarPath.substringAfterLast('/')}"
+            )
+        }
         if (jarPath.isBlank()) throw IllegalStateException("缺少 JAR 地址")
         val file = File(jarPath)
         if (!file.exists() || file.length() <= 0L) {
@@ -304,6 +312,19 @@ class SpiderService : Service() {
         if (jar.canWrite()) {
             runCatching { jar.setReadOnly() }
         }
+        // ── loadSpider 前再清一次残留 —— onCreate 可能因进程常驻没跑，这里每次都跑 ──
+        runCatching { cleanStaleNativeArtifacts(cacheDir) }
+
+        // ── 硬校验：JAR 必须是有效的 ZIP/DEX ──
+        // 某些被污染的配置把 jar URL 指向 PNG/HTML（如 nos.netease.com/vcloud-statistic/...），
+        // DexClassLoader 虽然能"加载"它们但找不到任何类，更糟的是 ReLinker 可能会尝试解压
+        runCatching { ZipFile(jar).close() }.onFailure {
+            val msg = "JAR 不是有效的 ZIP/Dex 文件（可能 URL 被污染成了图片/HTML），拒绝加载：${jar.name} size=${jar.length()}"
+            Log.w(TAG, msg)
+            markIncompatible(sha)
+            throw IllegalStateException(msg)
+        }
+
         val loader = synchronized(loaders) {
             loaders[key] ?: DexClassLoader(
                 jar.absolutePath,
@@ -314,21 +335,33 @@ class SpiderService : Service() {
         }
 
         // ── 架构预检：在任何类加载之前检查 JAR 内嵌 native .so 是否兼容当前设备 ──
-        // 第三方 CatVod JAR 常内嵌 ReLinker，会在首次类初始化时把 lib/<abi>/xxx.so
-        // 解压到 cacheDir 再 System.load。如果 JAR 只有 arm64-v8a 而设备是 x86_64，
-        // dlopen 必炸，且会让整个 Spider 类（及其父类的静态初始化）全部失败。
+        // 第三方 CatVod JAR 常内嵌 ReLinker，会在首次类初始化时把 .so 解压到 cacheDir
+        // 再 System.load。如果 JAR 只有 arm64-v8a 而设备是 x86_64，dlopen 必炸，
+        // 且会让整个 Spider 类（及其父类的静态初始化）全部失败。
         // 这里读 JAR 的 ZIP 目录（零副作用），不触发任何 native 解压。
-        val nativeOk = jarHasCompatibleNative(jar)
-        if (nativeOk != null && !nativeOk) {
-            val msg = "JAR 内嵌 native .so 与设备架构不兼容（需要 abis=${targetAbis().joinToString()}），跳过加载：${jar.name}"
-            Log.w(TAG, msg)
-            throw IllegalStateException(msg)
+        val nativeResult = jarNativeAbiCompatibility(jar)
+        when (nativeResult) {
+            is NativeAbiResult.Incompatible -> {
+                val msg = "JAR 内嵌 native .so 与设备架构不兼容：${nativeResult.reason}，跳过加载：${jar.name}"
+                Log.w(TAG, msg)
+                markIncompatible(sha)
+                throw IllegalStateException(msg)
+            }
+            is NativeAbiResult.ReadError -> {
+                // ZIP 能打开但条目读失败（加密包？损坏？），保守放行
+                Log.w(TAG, "JAR ZIP 条目读异常，保守放行：${nativeResult.message}")
+            }
+            NativeAbiResult.Compatible, NativeAbiResult.NoNative -> { /* OK */ }
         }
 
         prepare(loader, key, jar, sha)
 
         val classes = findSpiderClasses(jar, api, loader)
-        if (classes.isEmpty()) throw IllegalStateException("JAR 中没有找到 Spider 子类")
+        if (classes.isEmpty()) {
+            val msg = "JAR 中没有找到 Spider 子类（可能是损坏的 JAR 或非 Spider 格式）"
+            Log.w(TAG, msg)
+            throw IllegalStateException(msg)
+        }
 
         val simple = api.removePrefix("csp_").substringAfterLast('.')
         val target = classes.firstOrNull { it.simpleName.equals(simple, true) }
@@ -340,6 +373,7 @@ class SpiderService : Service() {
         } catch (linkage: LinkageError) {
             val chain = linkage.readable()
             Log.w(TAG, "JAR 类初始化失败（native 不兼容或类缺失）：$chain")
+            markIncompatible(sha)
             throw IllegalStateException("JAR 类初始化失败：${chain.take(300)}")
         }
         val spider = instance as Spider
@@ -347,6 +381,14 @@ class SpiderService : Service() {
         runCatching { spider.initApi(spiderApi) }
             .onFailure { Log.w(TAG, "initApi 跳过：${it.readable()}") }
         return SpiderEntry(spider)
+    }
+
+    private fun markIncompatible(sha: String) {
+        val fingerprint = sha.ifBlank { "" }
+        if (fingerprint.isNotBlank()) {
+            incompatibleJars.add(fingerprint)
+            Log.i(TAG, "JAR 已标记架构不兼容：sha=${fingerprint.take(8)}，后续调用直接跳过")
+        }
     }
 
     private fun prepare(loader: DexClassLoader, key: String, jar: File, sha: String) {
@@ -461,28 +503,63 @@ class SpiderService : Service() {
 
     // ─── Native 架构兼容预检 & 残留清理 ──────────────────────────────
 
+    /** JAR native ABI 预检结果。 */
+    private sealed class NativeAbiResult {
+        data object Compatible : NativeAbiResult()
+        data object NoNative : NativeAbiResult()
+        data class Incompatible(val reason: String) : NativeAbiResult()
+        data class ReadError(val message: String) : NativeAbiResult()
+    }
+
     /**
      * 读 JAR ZIP 目录（零副作用，不触发任何类加载或 native 解压），
      * 判断 JAR 内嵌的 native .so 与当前设备架构是否兼容。
      *
-     * @return true=兼容或无 native so; false=确定不兼容; null=读 JAR 失败（保守放行）
+     * 扫描**所有** `.so` 条目（不管是否在 lib/<abi>/ 下），兼容 ReLinker 的各种打包方式。
      */
-    private fun jarHasCompatibleNative(jar: File): Boolean? {
+    private fun jarNativeAbiCompatibility(jar: File): NativeAbiResult {
         val targetAbis = targetAbis().toSet()
         return runCatching {
             ZipFile(jar).use { zip ->
                 val entries = zip.entries().toList()
-                // 没有任何 native .so → 纯 Java/DEX，肯定兼容
-                val soRegex = Regex("^lib/([^/]+)/[^/]+\\.so$")
-                val jarSoAbis = entries.mapNotNull { entry ->
-                    soRegex.matchEntire(entry.name)?.groupValues?.get(1)
-                }.toSet()
-                if (jarSoAbis.isEmpty()) return@use true
-                // JAR 里有 .so，但没有任何 ABI 匹配当前设备 → 架构不兼容
-                jarSoAbis.any { it in targetAbis }
+                // 扫描所有以 .so 结尾的条目，从路径中提取 ABI
+                val soAbis = mutableSetOf<String>()
+                for (entry in entries) {
+                    val name = entry.name
+                    if (!name.endsWith(".so", ignoreCase = true)) continue
+                    // 从常见路径提取 ABI：lib/<abi>/xxx.so, assets/lib/<abi>/xxx.so, jni/<abi>/xxx.so
+                    // 也兼容 Relinker 自定义打包路径中的 abis/<abi>/ 段
+                    val path = name.replace('\\', '/')
+                    val parts = path.split('/')
+                    // 检查路径中任何段是否是有效 ABI 名称
+                    for (part in parts) {
+                        if (part in ALL_KNOWN_ABIS) {
+                            soAbis.add(part)
+                            break
+                        }
+                    }
+                }
+                if (soAbis.isEmpty()) return@use NativeAbiResult.NoNative
+                if (soAbis.any { it in targetAbis }) {
+                    NativeAbiResult.Compatible
+                } else {
+                    NativeAbiResult.Incompatible(
+                        "JAR 内嵌 so 架构=$soAbis，设备需要=$targetAbis"
+                    )
+                }
             }
-        }.getOrNull()
+        }.fold(
+            onSuccess = { it },
+            onFailure = { NativeAbiResult.ReadError(it.message ?: "unknown") },
+        )
     }
+
+    /** 所有可能在 Android JAR 里出现的 ABI 名称。 */
+    private val ALL_KNOWN_ABIS = setOf(
+        "arm64-v8a", "armeabi-v7a", "armeabi",
+        "x86_64", "x86",
+        "mips64", "mips",
+    )
 
     /** 当前设备支持的所有 ABI（64 位优先，Android 兼容时会 fallback 到 32 位）。 */
     private fun targetAbis(): List<String> = buildList {

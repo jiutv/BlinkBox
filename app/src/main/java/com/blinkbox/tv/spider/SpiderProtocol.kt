@@ -53,6 +53,16 @@ object SpiderProtocol {
     /** 错误消息前缀：JAR 已被 :spider 进程的 BootGuard 禁用，主进程不该再重试。 */
     const val ERR_DISABLED_PREFIX = "SPIDER_DISABLED:"
 
+    /** 错误消息前缀：JAR 架构不兼容（native so 不匹配设备），主进程不该再重试。 */
+    const val ERR_INCOMPATIBLE_PREFIX = "SPIDER_INCOMPATIBLE:"
+
     fun isDisabledMessage(msg: String?): Boolean =
         !msg.isNullOrBlank() && msg.startsWith(ERR_DISABLED_PREFIX)
+
+    fun isIncompatibleMessage(msg: String?): Boolean =
+        !msg.isNullOrBlank() && (
+            msg.contains("架构不兼容") ||
+                msg.contains("ZIP/Dex 文件") ||
+                msg.contains("UnsatisfiedLinkError")
+        )
 }
