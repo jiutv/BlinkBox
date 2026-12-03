@@ -64,6 +64,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.blinkbox.tv.model.AggregatedHit
 import com.blinkbox.tv.model.MediaItem
+import com.blinkbox.tv.model.SiteConfig
 import com.blinkbox.tv.model.SourcePhase
 import com.blinkbox.tv.ui.SearchUiState
 import com.blinkbox.tv.ui.SearchViewMode
@@ -76,6 +77,10 @@ import com.blinkbox.tv.ui.theme.LocalAccent
 @Composable
 fun SearchScreen(
     state: SearchUiState,
+    sites: List<SiteConfig>,
+    enabledSources: Set<String>?,
+    onToggleSource: (String) -> Unit,
+    onResetSources: () -> Unit,
     onBack: () -> Unit,
     onSearch: (String) -> Unit,
     onQueryChange: (String) -> Unit,
@@ -89,6 +94,9 @@ fun SearchScreen(
     val accent = LocalAccent.current
     var query by remember { mutableStateOf(state.keyword) }
     val fieldFocus = remember { FocusRequester() }
+    val searchableSites = remember(sites) {
+        sites.filter { it.searchable && it.api.isNotBlank() && (it.isWebApi || it.isSpider) }
+    }
 
     fun submit(text: String) {
         val target = text.trim()
@@ -221,6 +229,10 @@ fun SearchScreen(
                 hot = state.hot,
                 suggestions = state.suggestions,
                 query = query.trim(),
+                sites = searchableSites,
+                enabledSources = enabledSources,
+                onToggleSource = onToggleSource,
+                onResetSources = onResetSources,
                 onSearch = { submit(it) },
                 onRemoveHistory = onRemoveHistory,
                 onClearHistory = onClearHistory,
@@ -236,6 +248,10 @@ private fun IdleContent(
     hot: List<String>,
     suggestions: List<String>,
     query: String,
+    sites: List<SiteConfig>,
+    enabledSources: Set<String>?,
+    onToggleSource: (String) -> Unit,
+    onResetSources: () -> Unit,
     onSearch: (String) -> Unit,
     onRemoveHistory: (String) -> Unit,
     onClearHistory: () -> Unit,
@@ -358,6 +374,57 @@ private fun IdleContent(
                 )
             }
         }
+
+        if (sites.isNotEmpty()) {
+            val selectedCount = enabledSources
+                ?.let { keys -> sites.count { it.key in keys } }
+                ?: sites.size
+            SectionCard(Modifier.padding(top = 12.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = "搜索源",
+                        color = BlinkText,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = "$selectedCount/${sites.size}",
+                        color = BlinkMuted,
+                        fontSize = 11.sp,
+                    )
+                    Spacer(Modifier.weight(1f))
+                    if (enabledSources != null) {
+                        Text(
+                            text = "全选",
+                            color = accent.primary,
+                            fontSize = 12.sp,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .combinedClickable(
+                                    indication = null,
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    onClick = onResetSources,
+                                )
+                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                        )
+                    }
+                }
+                FlowRow(
+                    modifier = Modifier.padding(top = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    sites.forEach { site ->
+                        SourceToggleChip(
+                            text = site.name,
+                            selected = enabledSources == null || site.key in enabledSources,
+                            onClick = { onToggleSource(site.key) },
+                        )
+                    }
+                }
+            }
+        }
         Spacer(Modifier.height(24.dp))
     }
 }
@@ -397,7 +464,11 @@ private fun ResultsPanel(
                             state.running -> append(
                                 " · 扫描中 ${state.finishedSites}/${state.totalSites}",
                             )
-                            state.sources.isNotEmpty() -> append(" · 已扫描 ${state.totalSites} 个源")
+                            state.sources.isNotEmpty() -> {
+                                append(" · 已扫描 ${state.totalSites} 个源")
+                                val failed = state.sources.count { it.phase == SourcePhase.Failed }
+                                if (failed > 0) append(" · $failed 个无响应")
+                            }
                         }
                     },
                     color = if (state.running) accent.primary else BlinkMuted,
@@ -703,6 +774,42 @@ private fun WordChip(
             text = text,
             color = BlinkText.copy(alpha = if (pressed) 1f else 0.78f),
             fontSize = 12.sp,
+        )
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun SourceToggleChip(
+    text: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    val accent = LocalAccent.current
+    Box(
+        Modifier
+            .clip(RoundedCornerShape(15.dp))
+            .background(
+                if (selected) accent.primary.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.04f),
+            )
+            .border(
+                1.dp,
+                if (selected) accent.primary.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.10f),
+                RoundedCornerShape(15.dp),
+            )
+            .combinedClickable(
+                indication = null,
+                interactionSource = remember { MutableInteractionSource() },
+                onClick = onClick,
+            )
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+    ) {
+        Text(
+            text = text,
+            color = if (selected) accent.primary else BlinkMuted,
+            fontSize = 12.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }
