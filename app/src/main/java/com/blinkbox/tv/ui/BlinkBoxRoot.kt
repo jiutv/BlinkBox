@@ -168,6 +168,16 @@ fun BlinkBoxRoot(
         back()
     }
 
+    // 离开搜索页后（栈里已没有搜索页）清空上一次的搜索内容，再次进入是干净页面
+    var lastScreen by remember { mutableStateOf<Screen?>(null) }
+    LaunchedEffect(current) {
+        val previous = lastScreen
+        lastScreen = current
+        if (previous is Screen.Search && stack.none { it is Screen.Search }) {
+            searchVm.clear()
+        }
+    }
+
     LaunchedEffect(state.message) {
         if (state.message != null) {
             delay(2600)
@@ -254,6 +264,7 @@ fun BlinkBoxRoot(
                         top = if (isHome) 0.dp else 36.dp,
                         bottom = when {
                             isHome -> 0.dp
+                            current is Screen.Search -> 24.dp
                             isSubPage -> 24.dp
                             else -> 68.dp
                         },
@@ -390,9 +401,9 @@ fun BlinkBoxRoot(
             }
         }
 
+        // 搜索页隐藏底部导航，让结果区占满
         val currentTab = when (current) {
             Screen.Home -> NavTab.Home
-            Screen.Search -> NavTab.Search
             Screen.Live -> NavTab.Live
             Screen.Library -> NavTab.Library
             Screen.Settings -> NavTab.Settings

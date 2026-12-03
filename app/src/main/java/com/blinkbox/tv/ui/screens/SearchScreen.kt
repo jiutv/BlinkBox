@@ -358,7 +358,7 @@ private fun IdleContent(
                 )
             }
         }
-        Spacer(Modifier.height(80.dp))
+        Spacer(Modifier.height(24.dp))
     }
 }
 
@@ -479,7 +479,7 @@ private fun ResultsPanel(
                     LazyVerticalGrid(
                         columns = GridCells.Adaptive(150.dp),
                         modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(bottom = 70.dp, top = 2.dp),
+                        contentPadding = PaddingValues(bottom = 24.dp, top = 2.dp),
                         horizontalArrangement = Arrangement.spacedBy(18.dp),
                         verticalArrangement = Arrangement.spacedBy(20.dp),
                     ) {
@@ -522,7 +522,7 @@ private fun SourceSections(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(bottom = 70.dp),
+        contentPadding = PaddingValues(bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
         items(groups, key = { it.key }) { group ->
