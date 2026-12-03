@@ -94,6 +94,7 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -104,6 +105,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -164,9 +166,8 @@ import com.blinkbox.tv.model.HistoryEntry
 import com.blinkbox.tv.model.MediaDetail
 import com.blinkbox.tv.model.MediaItem
 import com.blinkbox.tv.model.PlaybackSource
-import com.blinkbox.tv.ui.theme.BlinkMuted
+import com.blinkbox.tv.ui.theme.AccentPalette
 import com.blinkbox.tv.ui.theme.BlinkText
-import com.blinkbox.tv.ui.theme.LocalAccent
 import com.blinkbox.tv.ui.components.PosterArt
 import com.blinkbox.tv.ui.components.rememberImageModel
 import coil.compose.AsyncImage
@@ -176,6 +177,55 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlin.math.roundToInt
+
+/** 播放页两套主题：云金浅色 / 云金深色，自动跟随系统。 */
+private enum class PlayerThemeMode { AUTO, LIGHT, DARK }
+
+/** 本次进程内记住选择，切集/换片不重置。 */
+private object PlayerThemeStore {
+    var mode = PlayerThemeMode.LIGHT
+}
+
+private data class PlayerSkin(
+    val dark: Boolean,
+    val bg: Color,
+    val surface: Color,
+    val surfaceAlt: Color,
+    val text: Color,
+    val muted: Color,
+    val accent: Color,
+    val onAccent: Color,
+    val line: Color,
+    val overlaySurface: Color,
+)
+
+private val LightPlayerSkin = PlayerSkin(
+    dark = false,
+    bg = Color(0xFFF7EEE5),
+    surface = Color(0xFFFFF9F3),
+    surfaceAlt = Color(0xFFEFE0D2),
+    text = Color(0xFF3B2C24),
+    muted = Color(0xFF8B7465),
+    accent = Color(0xFF8A5A3B),
+    onAccent = Color(0xFFFFF8F0),
+    line = Color(0x1F3B2C24),
+    overlaySurface = Color(0xFAFFF9F3),
+)
+
+private val DarkPlayerSkin = PlayerSkin(
+    dark = true,
+    bg = Color(0xFF17110C),
+    surface = Color(0xFF221A14),
+    surfaceAlt = Color(0xFF2C221A),
+    text = Color(0xFFF7F1E8),
+    muted = Color(0xFFA3968A),
+    accent = Color(0xFFD9A66C),
+    onAccent = Color(0xFF2A1B0F),
+    line = Color(0x1FF7F1E8),
+    overlaySurface = Color(0xFA221A14),
+)
+
+private val LocalPlayerSkin = staticCompositionLocalOf { LightPlayerSkin }
 
 @Composable
 fun PlayerScreen(
@@ -253,6 +303,8 @@ fun PlayerScreen(
     var screenLocked by remember { mutableStateOf(false) }
     // 控制栏可见性（横屏自动隐藏，竖屏始终显示）
     var controlsVisible by remember { mutableStateOf(true) }
+    // 播放页配色：自动 / 浅色 / 深色
+    var playerThemeMode by remember { mutableStateOf(PlayerThemeStore.mode) }
     // 最近一次交互时间：手势/拖动进度条只刷新这个值，不强弹控制栏
     var lastInteractionAt by remember { mutableLongStateOf(System.currentTimeMillis()) }
     // 任何用户交互都重置计时器
@@ -273,6 +325,13 @@ fun PlayerScreen(
     var playIsPlaying by remember { mutableStateOf(false) }
     // 全屏是独立的 UI 状态，不跟设备方向绑定：TV/平板恒横屏时也能退回详情页
     val configuration = LocalConfiguration.current
+    val systemDark = (configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+        Configuration.UI_MODE_NIGHT_YES
+    val playerSkin = when (playerThemeMode) {
+        PlayerThemeMode.AUTO -> if (systemDark) DarkPlayerSkin else LightPlayerSkin
+        PlayerThemeMode.LIGHT -> LightPlayerSkin
+        PlayerThemeMode.DARK -> DarkPlayerSkin
+    }
     var fullscreen by remember {
         mutableStateOf(configuration.orientation == Configuration.ORIENTATION_LANDSCAPE)
     }
@@ -679,7 +738,14 @@ fun PlayerScreen(
     }
 
     val currentEpisode = episodes.getOrNull(index)
-    val accent = LocalAccent.current
+    val accent = remember(playerSkin) {
+        AccentPalette(
+            name = if (playerSkin.dark) "云金 · 深" else "云金 · 浅",
+            primary = playerSkin.accent,
+            secondary = if (playerSkin.dark) Color(0xFFB97A4A) else Color(0xFF6E452C),
+            glow = playerSkin.accent.copy(alpha = 0.28f),
+        )
+    }
     val activity = context.findActivity()
 
     fun exitFullscreen() {
@@ -775,7 +841,8 @@ fun PlayerScreen(
 
     val waitingDetail = detail == null && pageError == null && !isLive
 
-    BoxWithConstraints(Modifier.fillMaxSize().background(Color(0xFF06070D))) {
+    CompositionLocalProvider(LocalPlayerSkin provides playerSkin) {
+    BoxWithConstraints(Modifier.fillMaxSize().background(playerSkin.bg)) {
         // 竖屏视频按实际比例（9:16 等）展示，横屏视频仍用 16:9
         val videoAspect = if (isPortraitVideo) {
             (videoWidth.toFloat() / videoHeight.toFloat()).coerceIn(0.5f, 0.75f)
@@ -1017,7 +1084,7 @@ fun PlayerScreen(
                             Brush.verticalGradient(
                                 listOf(
                                     item.artSeed.heroColor().copy(alpha = 0.18f),
-                                    Color(0xFF06070D),
+                                    playerSkin.bg,
                                 ),
                             )
                         },
@@ -1201,8 +1268,8 @@ fun PlayerScreen(
                         Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(18.dp))
-                            .background(Color(0xE610131B))
-                            .border(1.dp, accent.primary.copy(alpha = 0.18f), RoundedCornerShape(18.dp))
+                            .background(playerSkin.surface)
+                            .border(1.dp, playerSkin.line, RoundedCornerShape(18.dp))
                             .padding(12.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalAlignment = Alignment.Top,
@@ -1212,7 +1279,7 @@ fun PlayerScreen(
                                 .width(88.dp)
                                 .height(126.dp)
                                 .clip(RoundedCornerShape(12.dp))
-                                .background(Color.White.copy(alpha = 0.05f)),
+                                .background(playerSkin.surfaceAlt),
                         ) {
                             if (!item.poster.isNullOrBlank()) {
                                 var failed by remember { mutableStateOf(false) }
@@ -1235,7 +1302,7 @@ fun PlayerScreen(
                         Column(Modifier.weight(1f)) {
                             Text(
                                 text = item.name,
-                                color = BlinkText,
+                                color = playerSkin.text,
                                 fontSize = 18.sp,
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 2,
@@ -1250,13 +1317,13 @@ fun PlayerScreen(
                                 add(item.siteName)
                             }.joinToString(" · ")
                             if (meta.isNotBlank()) {
-                                Text(text = meta, color = BlinkMuted, fontSize = 11.sp, maxLines = 2)
+                                Text(text = meta, color = playerSkin.muted, fontSize = 11.sp, maxLines = 2)
                             }
                             detail?.content?.takeIf { it.isNotBlank() }?.let { content ->
                                 Spacer(Modifier.height(6.dp))
                                 Text(
                                     text = content,
-                                    color = BlinkMuted,
+                                    color = playerSkin.muted,
                                     fontSize = 12.sp,
                                     lineHeight = 17.sp,
                                     maxLines = 3,
@@ -1310,14 +1377,14 @@ fun PlayerScreen(
                             Column(Modifier.weight(1f)) {
                                 Text(
                                     text = "上次看到 ${resumeInfo.episodeName}",
-                                    color = BlinkText,
+                                    color = playerSkin.text,
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.Medium,
                                     maxLines = 1,
                                 )
                                 Text(
                                     text = "${formatTime(resumeInfo.positionMs.toInt())} · 点击继续",
-                                    color = BlinkMuted,
+                                    color = playerSkin.muted,
                                     fontSize = 11.sp,
                                 )
                             }
@@ -1372,7 +1439,7 @@ fun PlayerScreen(
                         Spacer(Modifier.height(18.dp))
                         Text(
                             text = if (sourceSearching) "搜索源中…" else "可换源",
-                            color = BlinkText,
+                            color = playerSkin.text,
                             fontSize = 14.sp,
                             fontWeight = FontWeight.SemiBold,
                         )
@@ -1386,7 +1453,7 @@ fun PlayerScreen(
                                         .scale(if (focused) 1.05f else 1f)
                                         .clip(shape)
                                         .background(
-                                            if (focused) Color.White.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.06f),
+                                            if (focused) playerSkin.surfaceAlt else playerSkin.surface,
                                         )
                                         .then(
                                             if (focused) {
@@ -1423,8 +1490,8 @@ fun PlayerScreen(
                                         }
                                         Spacer(Modifier.width(8.dp))
                                         Column {
-                                            Text(text = cand.name, color = BlinkText, fontSize = 12.sp, maxLines = 1)
-                                            Text(text = cand.siteName, color = BlinkMuted, fontSize = 10.sp)
+                                            Text(text = cand.name, color = playerSkin.text, fontSize = 12.sp, maxLines = 1)
+                                            Text(text = cand.siteName, color = playerSkin.muted, fontSize = 10.sp)
                                         }
                                     }
                                 }
@@ -1444,7 +1511,7 @@ fun PlayerScreen(
                                 if (groups.size > 1) append("  ·  ${groups.size} 线路")
                                 if (episodes.isNotEmpty()) append("  ·  第 ${index + 1} 集")
                             },
-                            color = BlinkText,
+                            color = playerSkin.text,
                             fontSize = 15.sp,
                             fontWeight = FontWeight.SemiBold,
                             modifier = Modifier.weight(1f),
@@ -1452,7 +1519,7 @@ fun PlayerScreen(
                         Box(
                             Modifier
                                 .clip(RoundedCornerShape(10.dp))
-                                .background(Color.White.copy(alpha = 0.08f))
+                                .background(playerSkin.surfaceAlt)
                                 .clickable { episodesDescending = !episodesDescending }
                                 .padding(horizontal = 10.dp, vertical = 5.dp),
                         ) {
@@ -1479,9 +1546,9 @@ fun PlayerScreen(
                                         .clip(shape)
                                         .background(
                                             when {
-                                                selected -> accent.primary.copy(alpha = 0.25f)
-                                                focused -> Color.White.copy(alpha = 0.14f)
-                                                else -> Color.White.copy(alpha = 0.06f)
+                                                selected -> accent.primary.copy(alpha = 0.18f)
+                                                focused -> playerSkin.surfaceAlt
+                                                else -> playerSkin.surface
                                             },
                                         )
                                         .then(
@@ -1497,7 +1564,7 @@ fun PlayerScreen(
                                 ) {
                                     Text(
                                         text = name,
-                                        color = if (selected) accent.primary else BlinkMuted,
+                                        color = if (selected) accent.primary else playerSkin.muted,
                                         fontSize = 12.sp,
                                     )
                                 }
@@ -1540,9 +1607,9 @@ fun PlayerScreen(
                                     }
                                     var focused by remember { mutableStateOf(false) }
                                     val epBg = when {
-                                        selected -> accent.primary.copy(alpha = 0.22f)
-                                        focused -> Color.White.copy(alpha = 0.14f)
-                                        else -> Color.White.copy(alpha = 0.05f)
+                                        selected -> accent.primary.copy(alpha = 0.18f)
+                                        focused -> playerSkin.surfaceAlt
+                                        else -> playerSkin.surface
                                     }
                                     Box(
                                         Modifier
@@ -1562,7 +1629,7 @@ fun PlayerScreen(
                                                         accent.primary.copy(alpha = 0.9f),
                                                         shape,
                                                     )
-                                                    else -> Modifier
+                                                    else -> Modifier.border(1.dp, playerSkin.line, shape)
                                                 },
                                             )
                                             .onFocusChanged { focused = it.isFocused }
@@ -1575,7 +1642,7 @@ fun PlayerScreen(
                                     ) {
                                         Text(
                                             text = ep.name,
-                                            color = if (selected) accent.primary else BlinkText,
+                                            color = if (selected) accent.primary else playerSkin.text,
                                             fontSize = 12.sp,
                                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
                                             maxLines = 1,
@@ -1621,6 +1688,11 @@ fun PlayerScreen(
                     sleepTimerMin = sleepTimerMin,
                     isLive = isLive,
                     showOsd = showOsd,
+                    themeMode = playerThemeMode,
+                    onThemeMode = {
+                        playerThemeMode = it
+                        PlayerThemeStore.mode = it
+                    },
                     onSpeed = {
                         speed = it
                         applySpeed()
@@ -1718,6 +1790,7 @@ fun PlayerScreen(
                 onDismiss = { sourcesOpen = false },
             )
         }
+    }
     }
 }
 
@@ -2011,6 +2084,7 @@ private fun EpisodeDrawer(
     onSelect: (Int) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val skin = LocalPlayerSkin.current
     val scrimInteraction = remember { MutableInteractionSource() }
     val panelInteraction = remember { MutableInteractionSource() }
     // 正序/倒序展示 + 打开时自动定位当前集
@@ -2041,7 +2115,7 @@ private fun EpisodeDrawer(
                 Modifier
                     .fillMaxHeight()
                     .width(panelWidth)
-                    .background(Color(0xF212151D))
+                    .background(skin.overlaySurface)
                     .clickable(interactionSource = panelInteraction, indication = null) {}
                     .padding(horizontal = 16.dp, vertical = 14.dp),
             ) {
@@ -2052,7 +2126,7 @@ private fun EpisodeDrawer(
                 ) {
                     Text(
                         text = "选集 · 共 ${episodes.size} 集",
-                        color = BlinkText,
+                        color = skin.text,
                         fontSize = 15.sp,
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.weight(1f),
@@ -2076,6 +2150,7 @@ private fun EpisodeDrawer(
                         icon = Icons.Rounded.Close,
                         contentDesc = "关闭",
                         onClick = onDismiss,
+                        useSkin = true,
                     )
                 }
                 Spacer(Modifier.height(12.dp))
@@ -2096,16 +2171,16 @@ private fun EpisodeDrawer(
                                 .clip(shape)
                                 .background(
                                     if (selected) {
-                                        accent.copy(alpha = 0.22f)
+                                        accent.copy(alpha = 0.18f)
                                     } else {
-                                        Color.White.copy(alpha = 0.06f)
+                                        skin.surfaceAlt
                                     },
                                 )
                                 .then(
                                     if (selected) {
                                         Modifier.border(1.2.dp, accent.copy(alpha = 0.8f), shape)
                                     } else {
-                                        Modifier
+                                        Modifier.border(1.dp, skin.line, shape)
                                     },
                                 )
                                 .clickable { onSelect(realIdx) }
@@ -2114,7 +2189,7 @@ private fun EpisodeDrawer(
                         ) {
                             Text(
                                 text = ep.name,
-                                color = if (selected) accent else BlinkText,
+                                color = if (selected) accent else skin.text,
                                 fontSize = 11.sp,
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
                                 maxLines = 1,
@@ -2137,6 +2212,7 @@ private fun SourceDrawer(
     onRefresh: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val skin = LocalPlayerSkin.current
     val scrimInteraction = remember { MutableInteractionSource() }
     val panelInteraction = remember { MutableInteractionSource() }
     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -2157,7 +2233,7 @@ private fun SourceDrawer(
                 Modifier
                     .fillMaxHeight()
                     .width(panelWidth)
-                    .background(Color(0xF212151D))
+                    .background(skin.overlaySurface)
                     .clickable(interactionSource = panelInteraction, indication = null) {}
                     .padding(horizontal = 16.dp, vertical = 14.dp),
             ) {
@@ -2168,7 +2244,7 @@ private fun SourceDrawer(
                 ) {
                     Text(
                         text = "换源",
-                        color = BlinkText,
+                        color = skin.text,
                         fontSize = 15.sp,
                         fontWeight = FontWeight.SemiBold,
                     )
@@ -2176,6 +2252,7 @@ private fun SourceDrawer(
                         icon = Icons.Rounded.Close,
                         contentDesc = "关闭",
                         onClick = onDismiss,
+                        useSkin = true,
                     )
                 }
                 Spacer(Modifier.height(12.dp))
@@ -2187,10 +2264,10 @@ private fun SourceDrawer(
                             modifier = Modifier.size(20.dp),
                         )
                         Spacer(Modifier.width(10.dp))
-                        Text("搜索可用源中…", color = BlinkMuted, fontSize = 13.sp)
+                        Text("搜索可用源中…", color = skin.muted, fontSize = 13.sp)
                     }
                     sources.isEmpty() -> Column {
-                        Text("暂时没有找到其他可用源", color = BlinkMuted, fontSize = 13.sp)
+                        Text("暂时没有找到其他可用源", color = skin.muted, fontSize = 13.sp)
                         Spacer(Modifier.height(10.dp))
                         Box(
                             Modifier
@@ -2216,7 +2293,7 @@ private fun SourceDrawer(
                                 Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(12.dp))
-                                    .background(Color.White.copy(alpha = 0.06f))
+                                    .background(skin.surfaceAlt)
                                     .clickable { onSelect(cand) }
                                     .padding(horizontal = 12.dp, vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -2239,12 +2316,12 @@ private fun SourceDrawer(
                                 Column {
                                     Text(
                                         text = cand.name,
-                                        color = BlinkText,
+                                        color = skin.text,
                                         fontSize = 12.sp,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
-                                    Text(text = cand.siteName, color = BlinkMuted, fontSize = 10.sp)
+                                    Text(text = cand.siteName, color = skin.muted, fontSize = 10.sp)
                                 }
                             }
                         }
@@ -2292,6 +2369,7 @@ private fun PlaybackErrorOverlay(
     onSwitchSource: (() -> Unit)?,
     onDismiss: () -> Unit,
 ) {
+    val skin = LocalPlayerSkin.current
     Box(
         Modifier
             .fillMaxSize()
@@ -2307,7 +2385,7 @@ private fun PlaybackErrorOverlay(
             Modifier
                 .widthIn(max = 320.dp)
                 .clip(RoundedCornerShape(18.dp))
-                .background(Color(0xF21A1E28))
+                .background(skin.overlaySurface)
                 .border(1.dp, accent.copy(alpha = 0.35f), RoundedCornerShape(18.dp))
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
@@ -2325,14 +2403,14 @@ private fun PlaybackErrorOverlay(
             Spacer(Modifier.height(10.dp))
             Text(
                 text = "播放出错了",
-                color = BlinkText,
+                color = skin.text,
                 fontSize = 16.sp,
                 fontWeight = FontWeight.Bold,
             )
             Spacer(Modifier.height(6.dp))
             Text(
                 text = message,
-                color = BlinkMuted,
+                color = skin.muted,
                 fontSize = 12.sp,
                 lineHeight = 17.sp,
                 textAlign = TextAlign.Center,
@@ -2356,17 +2434,18 @@ private fun ErrorAction(
     primary: Boolean = false,
     onClick: () -> Unit,
 ) {
+    val skin = LocalPlayerSkin.current
     Box(
         Modifier
             .clip(RoundedCornerShape(10.dp))
-            .background(if (primary) accent else Color.White.copy(alpha = 0.08f))
+            .background(if (primary) accent else skin.surfaceAlt)
             .border(1.dp, accent.copy(alpha = if (primary) 0.9f else 0.35f), RoundedCornerShape(10.dp))
             .clickable(onClick = onClick)
             .padding(horizontal = 18.dp, vertical = 9.dp),
     ) {
         Text(
             text = label,
-            color = if (primary) Color.Black else BlinkText,
+            color = if (primary) skin.onAccent else skin.text,
             fontSize = 13.sp,
             fontWeight = FontWeight.Medium,
         )
@@ -2939,19 +3018,22 @@ private fun ControlCircularButton(
     onClick: () -> Unit,
     enabled: Boolean = true,
     tint: Color = Color.White,
+    useSkin: Boolean = false,
 ) {
+    val skin = LocalPlayerSkin.current
     var focused by remember { mutableStateOf(false) }
+    val idleBg = if (useSkin) skin.surface else Color.White.copy(alpha = 0.1f)
+    val focusBg = if (useSkin) skin.surfaceAlt else Color.White.copy(alpha = 0.22f)
+    val focusBorder = if (useSkin) skin.accent else Color.White.copy(alpha = 0.9f)
     Box(
         Modifier
             .size(36.dp)
             .scale(if (focused) 1.1f else 1f)
             .clip(CircleShape)
-            .background(
-                if (focused) Color.White.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.1f),
-            )
+            .background(if (focused) focusBg else idleBg)
             .then(
                 if (focused) {
-                    Modifier.border(1.2.dp, Color.White.copy(alpha = 0.9f), CircleShape)
+                    Modifier.border(1.2.dp, focusBorder, CircleShape)
                 } else {
                     Modifier
                 },
@@ -2968,7 +3050,11 @@ private fun ControlCircularButton(
         Icon(
             imageVector = icon,
             contentDescription = contentDesc,
-            tint = if (enabled) tint else Color.White.copy(alpha = 0.35f),
+            tint = when {
+                !enabled -> if (useSkin) skin.muted.copy(alpha = 0.5f) else Color.White.copy(alpha = 0.35f)
+                useSkin -> skin.text
+                else -> tint
+            },
             modifier = Modifier.size(18.dp),
         )
     }
@@ -2982,7 +3068,8 @@ private fun FocusAction(
     active: Boolean = false,
     onClick: () -> Unit,
 ) {
-    val accent = LocalAccent.current
+    val skin = LocalPlayerSkin.current
+    val accent = skin.accent
     var focused by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(
         targetValue = if (focused) 1.1f else 1f,
@@ -2997,13 +3084,13 @@ private fun FocusAction(
                 .clip(CircleShape)
                 .background(
                     when {
-                        active -> accent.primary.copy(alpha = 0.22f)
-                        focused -> Color.White.copy(alpha = 0.16f)
-                        else -> Color.White.copy(alpha = 0.07f)
+                        active -> accent.copy(alpha = 0.18f)
+                        focused -> skin.surfaceAlt
+                        else -> skin.surface
                     },
                 )
                 .then(
-                    if (focused) Modifier.border(1.4.dp, accent.primary.copy(alpha = 0.9f), CircleShape) else Modifier,
+                    if (focused) Modifier.border(1.4.dp, accent.copy(alpha = 0.9f), CircleShape) else Modifier,
                 )
                 .onFocusChanged { focused = it.isFocused }
                 .clickable(onClick = onClick),
@@ -3012,14 +3099,14 @@ private fun FocusAction(
             Icon(
                 imageVector = icon,
                 contentDescription = label,
-                tint = if (active) accent.primary else BlinkText,
+                tint = if (active) accent else skin.text,
                 modifier = Modifier.size(22.dp),
             )
         }
         Spacer(Modifier.height(5.dp))
         Text(
             text = label,
-            color = if (active) accent.primary else BlinkMuted,
+            color = if (active) accent else skin.muted,
             fontSize = 10.sp,
             maxLines = 1,
         )
@@ -3046,6 +3133,8 @@ private fun PlaybackSettingsSheet(
     sleepTimerMin: Int,
     isLive: Boolean,
     showOsd: Boolean,
+    themeMode: PlayerThemeMode,
+    onThemeMode: (PlayerThemeMode) -> Unit,
     onSpeed: (Float) -> Unit,
     onAutoNext: () -> Unit,
     onAutoPreload: () -> Unit,
@@ -3063,6 +3152,7 @@ private fun PlaybackSettingsSheet(
     onToggleOsd: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val skin = LocalPlayerSkin.current
     val scrimInteraction = remember { MutableInteractionSource() }
     val contentInteraction = remember { MutableInteractionSource() }
     val maxHeight = (LocalConfiguration.current.screenHeightDp * 0.92f).dp
@@ -3100,7 +3190,7 @@ private fun PlaybackSettingsSheet(
                 .fillMaxWidth()
                 .heightIn(max = maxHeight)
                 .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
-                .background(Color(0xFF12151D))
+                .background(skin.overlaySurface)
                 .clickable(interactionSource = contentInteraction, indication = null) {}
                 .verticalScroll(rememberScrollState())
                 .navigationBarsPadding()
@@ -3112,18 +3202,28 @@ private fun PlaybackSettingsSheet(
                     .width(36.dp)
                     .height(4.dp)
                     .clip(RoundedCornerShape(2.dp))
-                    .background(Color.White.copy(alpha = 0.2f)),
+                    .background(skin.muted.copy(alpha = 0.3f)),
             )
             Spacer(Modifier.height(14.dp))
-            Text(text = "播放设置", color = BlinkText, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(12.dp))
+            Text(text = "播放设置", color = skin.text, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(14.dp))
+
+            FieldLabel("主题模式")
+            Spacer(Modifier.height(6.dp))
+            SheetChipRow(
+                labels = listOf("自动", "浅色", "深色"),
+                selected = themeMode.ordinal,
+                accent = accent,
+                onSelect = { onThemeMode(PlayerThemeMode.entries[it]) },
+            )
+            Spacer(Modifier.height(16.dp))
 
             // 双 Tab：播放参数 / 画面
             Row(
                 Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(12.dp))
-                    .background(Color.White.copy(alpha = 0.05f))
+                    .background(skin.surfaceAlt)
                     .padding(4.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
@@ -3140,7 +3240,7 @@ private fun PlaybackSettingsSheet(
                     ) {
                         Text(
                             text = label,
-                            color = if (selected) accent else BlinkMuted,
+                            color = if (selected) accent else skin.muted,
                             fontSize = 13.sp,
                             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                         )
@@ -3219,7 +3319,7 @@ private fun PlaybackSettingsSheet(
                         colors = SliderDefaults.colors(
                             thumbColor = accent,
                             activeTrackColor = accent,
-                            inactiveTrackColor = Color.White.copy(alpha = 0.18f),
+                            inactiveTrackColor = skin.line,
                         ),
                     )
                     Spacer(Modifier.height(6.dp))
@@ -3244,7 +3344,7 @@ private fun PlaybackSettingsSheet(
                         colors = SliderDefaults.colors(
                             thumbColor = accent,
                             activeTrackColor = accent,
-                            inactiveTrackColor = Color.White.copy(alpha = 0.18f),
+                            inactiveTrackColor = skin.line,
                         ),
                     )
                 }
@@ -3368,13 +3468,14 @@ private fun formatSubtitleOffset(ms: Int): String = when {
 
 @Composable
 private fun GroupHeader(text: String) {
+    val skin = LocalPlayerSkin.current
     Row(
         Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             text = text,
-            color = BlinkMuted,
+            color = skin.muted,
             fontSize = 12.sp,
             fontWeight = FontWeight.SemiBold,
         )
@@ -3383,14 +3484,14 @@ private fun GroupHeader(text: String) {
             Modifier
                 .weight(1f)
                 .height(0.5.dp)
-                .background(Color.White.copy(alpha = 0.08f)),
+                .background(skin.line),
         )
     }
 }
 
 @Composable
 private fun FieldLabel(text: String) {
-    Text(text = text, color = BlinkMuted, fontSize = 11.sp)
+    Text(text = text, color = LocalPlayerSkin.current.muted, fontSize = 11.sp)
 }
 
 /** AVBox 风格互斥选项行：每个是圆角胶囊，选中态 = 主题色底 + 主题色描边。 */
@@ -3401,6 +3502,7 @@ private fun SheetChipRow(
     accent: Color,
     onSelect: (Int) -> Unit,
 ) {
+    val skin = LocalPlayerSkin.current
     Row(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         modifier = Modifier.fillMaxWidth(),
@@ -3420,14 +3522,14 @@ private fun SheetChipRow(
                     .clip(shape)
                     .background(
                         when {
-                            isSelected -> accent.copy(alpha = 0.22f)
-                            focused -> Color.White.copy(alpha = 0.12f)
-                            else -> Color.White.copy(alpha = 0.05f)
+                            isSelected -> accent.copy(alpha = 0.18f)
+                            focused -> skin.surfaceAlt
+                            else -> skin.surface
                         },
                     )
                     .then(
                         if (isSelected) Modifier.border(1.2.dp, accent.copy(alpha = 0.8f), shape)
-                        else if (focused) Modifier.border(1.dp, Color.White.copy(alpha = 0.4f), shape)
+                        else if (focused) Modifier.border(1.dp, skin.line, shape)
                         else Modifier,
                     )
                     .onFocusChanged { focused = it.isFocused }
@@ -3436,7 +3538,7 @@ private fun SheetChipRow(
             ) {
                 Text(
                     text = label,
-                    color = if (isSelected) accent else BlinkText,
+                    color = if (isSelected) accent else skin.text,
                     fontSize = 13.sp,
                     fontWeight = if (isSelected) FontWeight.Medium else FontWeight.Normal,
                     modifier = Modifier.align(Alignment.Center),
@@ -3453,13 +3555,14 @@ private fun SettingRow(
     accent: Color,
     onClick: () -> Unit,
 ) {
+    val skin = LocalPlayerSkin.current
     var focused by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(10.dp)
     Row(
         Modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(if (focused) Color.White.copy(alpha = 0.08f) else Color.Transparent)
+            .background(if (focused) skin.surfaceAlt else Color.Transparent)
             .then(if (focused) Modifier.border(1.dp, accent.copy(alpha = 0.6f), shape) else Modifier)
             .onFocusChanged { focused = it.isFocused }
             .clickable(onClick = onClick)
@@ -3467,7 +3570,7 @@ private fun SettingRow(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(text = label, color = BlinkText, fontSize = 14.sp)
+        Text(text = label, color = skin.text, fontSize = 14.sp)
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(text = value, color = accent, fontSize = 12.sp)
             Spacer(Modifier.width(6.dp))
