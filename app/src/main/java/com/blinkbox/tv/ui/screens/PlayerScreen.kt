@@ -1006,7 +1006,7 @@ fun PlayerScreen(
                             },
                     )
 
-                    AnimatedVisibility(
+                    androidx.compose.animation.AnimatedVisibility(
                         visible = controlsVisible,
                         enter = fadeIn(tween(180)),
                         exit = fadeOut(tween(180)),
@@ -1054,7 +1054,7 @@ fun PlayerScreen(
                     }
 
                     // 自定义底部控制栏（淡入淡出）
-                    AnimatedVisibility(
+                    androidx.compose.animation.AnimatedVisibility(
                         visible = controlsVisible,
                         enter = fadeIn(tween(180)),
                         exit = fadeOut(tween(180)),
