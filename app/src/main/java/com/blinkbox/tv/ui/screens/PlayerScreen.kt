@@ -792,7 +792,8 @@ fun PlayerScreen(
             animationSpec = tween(durationMillis = 320),
             label = "playerVideoHeight",
         )
-        if (fullscreen) {
+        // 竖屏视频全屏时沿用竖屏轻量控制层，不再显示横屏那一整套按钮
+        if (fullscreen && !isPortraitVideo) {
             // ── 横屏 / 全屏：视频铺满，只留返回与标题 ──────────────────
             Box(
                 Modifier
@@ -1029,7 +1030,7 @@ fun PlayerScreen(
                         onSubtitleView = { subtitleViewRef = it },
                     )
 
-                    if (subtitleOffsetMs > 0 && !fullscreen) {
+                    if (subtitleOffsetMs > 0) {
                         SubtitleOverlay(
                             cues = delayedCues,
                             fontSizeDp = subtitleSizeDp,
@@ -1039,7 +1040,7 @@ fun PlayerScreen(
                         )
                     }
 
-                    if (waitingDetail && !fullscreen) {
+                    if (waitingDetail) {
                         CircularProgressIndicator(
                             color = accent.primary,
                             strokeWidth = 2.dp,
@@ -1055,7 +1056,7 @@ fun PlayerScreen(
                             .matchParentSize()
                             .pointerInput(screenLocked, settingsOpen, episodesOpen, sourcesOpen, fullscreen) {
                                 detectTapGestures {
-                                    if (!fullscreen && !screenLocked && !settingsOpen && !episodesOpen && !sourcesOpen) {
+                                    if ((!fullscreen || isPortraitVideo) && !screenLocked && !settingsOpen && !episodesOpen && !sourcesOpen) {
                                         // 先刷新计时，再切换显示状态；显示后 3 秒会自动收起
                                         touchControls()
                                         controlsVisible = !controlsVisible
@@ -1064,7 +1065,7 @@ fun PlayerScreen(
                             },
                     )
 
-                    if (showOsd && !fullscreen && !screenLocked) {
+                    if (showOsd && !screenLocked) {
                         PlaybackInfoOsd(
                             width = videoWidth,
                             height = videoHeight,
@@ -1083,7 +1084,7 @@ fun PlayerScreen(
                     }
 
                     androidx.compose.animation.AnimatedVisibility(
-                        visible = controlsVisible && !fullscreen,
+                        visible = controlsVisible && (!fullscreen || isPortraitVideo),
                         enter = fadeIn(tween(180)),
                         exit = fadeOut(tween(180)),
                         modifier = Modifier.align(Alignment.TopStart),
@@ -1100,7 +1101,12 @@ fun PlayerScreen(
                                 .padding(horizontal = 12.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            BackIconButton(onBack = { leavePlayer() })
+                            BackIconButton(
+                                onBack = {
+                                    // 竖屏视频全屏时，返回键先退回竖屏详情
+                                    if (fullscreen && isPortraitVideo) exitFullscreen() else leavePlayer()
+                                },
+                            )
                             Spacer(Modifier.width(8.dp))
                             Column(Modifier.weight(1f)) {
                                 Text(
@@ -1131,7 +1137,7 @@ fun PlayerScreen(
 
                     // 自定义底部控制栏（淡入淡出）
                     androidx.compose.animation.AnimatedVisibility(
-                        visible = controlsVisible && !fullscreen,
+                        visible = controlsVisible && (!fullscreen || isPortraitVideo),
                         enter = fadeIn(tween(180)),
                         exit = fadeOut(tween(180)),
                         modifier = Modifier.align(Alignment.BottomCenter),
@@ -1169,7 +1175,13 @@ fun PlayerScreen(
                             onPrev = { if (index > 0) index -= 1 },
                             onNext = { if (index < episodes.lastIndex) index += 1 },
                             onToggleSubtitles = if (isLive) null else ({ toggleSubtitles() }),
+                            onOpenEpisodes = if (!isLive && episodes.isNotEmpty()) {
+                                ({ touchControls(); episodesOpen = true })
+                            } else {
+                                null
+                            },
                             onToggleFullscreen = { toggleFullscreen() },
+                            showExitIcon = fullscreen,
                             onOpenSettings = { touchControls(); settingsOpen = true },
                         )
                     }
@@ -2376,6 +2388,7 @@ private fun PlayerControlBar(
     hasNext: Boolean = true,
     netSpeedBps: Long = 0L,
     isFullscreen: Boolean = false,
+    showExitIcon: Boolean = false,
     onUserInteraction: () -> Unit = {},
     onSeek: (Int) -> Unit,
     onPlayPause: () -> Unit,
@@ -2591,10 +2604,17 @@ private fun PlayerControlBar(
             }
             Spacer(Modifier.width(4.dp))
 
+            onOpenEpisodes?.let { open ->
+                ControlCircularButton(
+                    icon = Icons.Rounded.PlaylistPlay,
+                    contentDesc = "选集",
+                    onClick = open,
+                )
+            }
             onToggleFullscreen?.let { toggle ->
                 ControlCircularButton(
-                    icon = Icons.Rounded.Fullscreen,
-                    contentDesc = "全屏",
+                    icon = if (showExitIcon) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
+                    contentDesc = if (showExitIcon) "退出全屏" else "全屏",
                     onClick = toggle,
                 )
             }
