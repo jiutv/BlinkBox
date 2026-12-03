@@ -110,6 +110,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.input.pointer.pointerInput
@@ -988,7 +989,7 @@ fun PlayerScreen(
                     .height(videoAreaHeight)
                     .background(
                         if (fullscreen) {
-                            Color.Black
+                            SolidColor(Color.Black)
                         } else {
                             Brush.verticalGradient(
                                 listOf(
