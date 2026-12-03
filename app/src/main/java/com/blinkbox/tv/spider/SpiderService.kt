@@ -3,6 +3,7 @@ package com.blinkbox.tv.spider
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.IBinder
@@ -30,6 +31,7 @@ import java.util.concurrent.ExecutorService
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
+import java.util.zip.ZipFile
 
 /**
  * 运行在独立 :spider 进程的 JAR 宿主。
@@ -76,6 +78,10 @@ class SpiderService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        // 清理上次运行留下的 ReLinker / 第三方 JAR 解压的 native .so
+        // —— 它们可能来自不同架构（如 aarch64 模拟器遗留到 x86_64），
+        //    每次 System.load 都会触发 UnsatisfiedLinkError 并让整个 Spider 类初始化失败。
+        runCatching { cleanStaleNativeArtifacts(cacheDir) }
         BootGuard.start()
         // JS 源的 getProxy()/js2Proxy() 需要本地 HTTP 服务；与 JAR/JS 同进程才能直接回传流
         ProxyServer.start(this, jsLoader)
@@ -306,6 +312,19 @@ class SpiderService : Service() {
                 javaClass.classLoader,
             ).also { loaders[key] = it }
         }
+
+        // ── 架构预检：在任何类加载之前检查 JAR 内嵌 native .so 是否兼容当前设备 ──
+        // 第三方 CatVod JAR 常内嵌 ReLinker，会在首次类初始化时把 lib/<abi>/xxx.so
+        // 解压到 cacheDir 再 System.load。如果 JAR 只有 arm64-v8a 而设备是 x86_64，
+        // dlopen 必炸，且会让整个 Spider 类（及其父类的静态初始化）全部失败。
+        // 这里读 JAR 的 ZIP 目录（零副作用），不触发任何 native 解压。
+        val nativeOk = jarHasCompatibleNative(jar)
+        if (nativeOk != null && !nativeOk) {
+            val msg = "JAR 内嵌 native .so 与设备架构不兼容（需要 abis=${targetAbis().joinToString()}），跳过加载：${jar.name}"
+            Log.w(TAG, msg)
+            throw IllegalStateException(msg)
+        }
+
         prepare(loader, key, jar, sha)
 
         val classes = findSpiderClasses(jar, api, loader)
@@ -315,7 +334,14 @@ class SpiderService : Service() {
         val target = classes.firstOrNull { it.simpleName.equals(simple, true) }
             ?: classes.firstOrNull { simple.isNotBlank() && it.simpleName.contains(simple, true) }
             ?: classes.first()
-        val instance = target.getDeclaredConstructor().newInstance()
+        // ── newInstance 会触发目标类的静态初始化块，可能因 native so 不兼容而炸 ──
+        val instance = try {
+            target.getDeclaredConstructor().newInstance()
+        } catch (linkage: LinkageError) {
+            val chain = linkage.readable()
+            Log.w(TAG, "JAR 类初始化失败（native 不兼容或类缺失）：$chain")
+            throw IllegalStateException("JAR 类初始化失败：${chain.take(300)}")
+        }
         val spider = instance as Spider
         spider.init(this, extend)
         runCatching { spider.initApi(spiderApi) }
@@ -432,6 +458,63 @@ class SpiderService : Service() {
                 error.javaClass.simpleName + (error.message?.let { ": $it" } ?: "")
             }
             .take(1200)
+
+    // ─── Native 架构兼容预检 & 残留清理 ──────────────────────────────
+
+    /**
+     * 读 JAR ZIP 目录（零副作用，不触发任何类加载或 native 解压），
+     * 判断 JAR 内嵌的 native .so 与当前设备架构是否兼容。
+     *
+     * @return true=兼容或无 native so; false=确定不兼容; null=读 JAR 失败（保守放行）
+     */
+    private fun jarHasCompatibleNative(jar: File): Boolean? {
+        val targetAbis = targetAbis().toSet()
+        return runCatching {
+            ZipFile(jar).use { zip ->
+                val entries = zip.entries().toList()
+                // 没有任何 native .so → 纯 Java/DEX，肯定兼容
+                val soRegex = Regex("^lib/([^/]+)/[^/]+\\.so$")
+                val jarSoAbis = entries.mapNotNull { entry ->
+                    soRegex.matchEntire(entry.name)?.groupValues?.get(1)
+                }.toSet()
+                if (jarSoAbis.isEmpty()) return@use true
+                // JAR 里有 .so，但没有任何 ABI 匹配当前设备 → 架构不兼容
+                jarSoAbis.any { it in targetAbis }
+            }
+        }.getOrNull()
+    }
+
+    /** 当前设备支持的所有 ABI（64 位优先，Android 兼容时会 fallback 到 32 位）。 */
+    private fun targetAbis(): List<String> = buildList {
+        addAll(Build.SUPPORTED_64_BIT_ABIS)
+        addAll(Build.SUPPORTED_32_BIT_ABIS)
+    }
+
+    /**
+     * 清理 cacheDir 中 ReLinker / 第三方 JAR 解压的残留 native so。
+     *
+     * 这些文件通常是隐藏的（`.` 开头）、无扩展名、大小 4KB+，
+     * 命名形态如 `.aowucig4vv72vmz`（hash 化）。它们属于上次运行时从 JAR 解压出的 .so，
+     * 可能来自不兼容架构（如 aarch64 模拟器遗留到 x86_64），每次加载都会触发 dlopen 失败。
+     * 我们自己管理的文件都在 filesDir/spider/ 下或 cacheDir/catvod_jsapi/ 下，不会被误删。
+     */
+    private fun cleanStaleNativeArtifacts(cacheDir: File) {
+        val deleted = mutableListOf<String>()
+        runCatching {
+            cacheDir.listFiles()?.forEach { file ->
+                if (file.isDirectory) return@forEach
+                val name = file.name
+                // 只处理隐藏文件（`.` 开头）且无常见后缀的
+                if (!name.startsWith('.')) return@forEach
+                if (name.endsWith(".jar") || name.endsWith(".dex") || name.endsWith(".tmp")) return@forEach
+                if (file.length() < 4_096) return@forEach  // 太小的不是 so
+                if (file.delete()) deleted.add(name)
+            }
+        }
+        if (deleted.isNotEmpty()) {
+            Log.i(TAG, "清理残留 native 文件 ${deleted.size} 个：${deleted.take(3).joinToString()}${if (deleted.size > 3) "…" else ""}")
+        }
+    }
 
     private data class SpiderEntry(val spider: Spider)
 

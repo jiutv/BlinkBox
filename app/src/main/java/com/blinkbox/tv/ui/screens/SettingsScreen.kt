@@ -1,6 +1,10 @@
 package com.blinkbox.tv.ui.screens
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.net.Uri
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateFloatAsState
@@ -62,6 +66,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -106,6 +111,7 @@ fun SettingsScreen(
     modifier: Modifier = Modifier,
 ) {
     val accent = LocalAccent.current
+    val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     var configUrl by remember(state.settings.configUrl) { mutableStateOf(state.settings.configUrl) }
     var wallpaper by remember(state.settings.wallpaper) { mutableStateOf(state.settings.wallpaper) }
@@ -565,7 +571,19 @@ fun SettingsScreen(
             Spacer(Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 GhostButton(text = "复制日志") {
-                    clipboard.setText(AnnotatedString(diagnostics.joinToString("\n")))
+                    val text = diagnostics.joinToString("\n")
+                    if (text.isBlank()) {
+                        Toast.makeText(context, "没有可复制的日志", Toast.LENGTH_SHORT).show()
+                        return@GhostButton
+                    }
+                    // 优先用系统 ClipboardManager —— Compose LocalClipboardManager 在某些 TV 设备模拟器上
+                    // 可能不真正写入系统剪贴板，导致"复制了但粘贴不出来"。系统 ClipboardManager 是硬兜底。
+                    runCatching {
+                        val sysClip = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                        sysClip?.setPrimaryClip(ClipData.newPlainText("BlinkBox 诊断日志", text))
+                    }
+                    clipboard.setText(AnnotatedString(text))
+                    Toast.makeText(context, "已复制 ${diagnostics.size} 条日志", Toast.LENGTH_SHORT).show()
                 }
                 GhostButton(text = "清空日志") { onClearDiagnostics() }
             }
