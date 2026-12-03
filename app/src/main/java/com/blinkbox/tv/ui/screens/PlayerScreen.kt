@@ -4,8 +4,11 @@ import android.app.Activity
 import android.app.PictureInPictureParams
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.pm.ActivityInfo
+import android.content.res.Configuration
 import android.os.Build
 import android.util.Rational
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -24,16 +27,25 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowBackIosNew
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.Fullscreen
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material3.Icon
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
@@ -54,11 +66,15 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem as ExoMediaItem
 import androidx.media3.common.PlaybackException
@@ -284,381 +300,479 @@ fun PlayerScreen(
 
     val currentEpisode = episodes.getOrNull(index)
     val accent = LocalAccent.current
+    val activity = context.findActivity()
+    val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    var settingsOpen by remember { mutableStateOf(false) }
 
-    Column(Modifier.fillMaxSize().background(Color(0xFF06070D))) {
-        // ── 顶部：播放器 16:9 ──────────────────────────────────
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .aspectRatio(16f / 9f)
-                // ✅ 视频区背景用 heroColor 渐变，无视频侧黑时也好看
-                .background(
-                    Brush.verticalGradient(
-                        listOf(
-                            item.artSeed.heroColor().copy(alpha = 0.18f),
-                            Color(0xFF06070D),
-                        ),
-                    ),
-                ),
-        ) {
-            AndroidView(
-                factory = { ctx ->
-                    PlayerView(ctx).apply {
-                        this.player = player
-                        useController = true
-                        setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
-                        controllerAutoShow = true
-                        // TV 遥控器：进入播放页先把焦点交给播放器，方向键直接控制播放/暂停与进度
-                        isFocusable = true
-                        isFocusableInTouchMode = true
-                        post { requestFocus() }
-                    }
-                },
-                modifier = Modifier.fillMaxSize(),
-            )
-
-            // 详情还没回来时，先给一个加载反馈，页面本身已经打开（直播没有详情，不显示）
-            if (!isLive && detail == null && pageError == null) {
-                CircularProgressIndicator(
-                    color = accent.primary,
-                    strokeWidth = 2.dp,
-                    modifier = Modifier
-                        .align(Alignment.Center)
-                        .size(26.dp),
-                )
-            }
-
-            // 左上返回 + 标题
-            Row(
-                Modifier
-                    .align(Alignment.TopStart)
-                    .padding(start = 12.dp, top = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                BackIconButton(onBack)
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = item.name,
-                    color = Color.White,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                )
-            }
-
-            // 左下状态
-            Text(
-                text = when {
-                    error != null -> error.orEmpty()
-                    resolving -> "解析中…"
-                    pageError != null -> "加载失败：$pageError"
-                    detail == null -> if (isLive) "" else "正在加载剧集…"
-                    episodes.isEmpty() -> "暂无可用剧集"
-                    else -> ""
-                },
-                color = if (error == null && pageError == null) Color(0xBBFFFFFF) else Color(0xFFFF8A8A),
-                fontSize = 11.sp,
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .padding(start = 12.dp, bottom = 24.dp),
-            )
+    // 横屏即全屏：隐藏系统栏，退回竖屏或离开页面时恢复
+    DisposableEffect(isLandscape) {
+        val controller = activity?.window?.let {
+            WindowCompat.getInsetsController(it, it.decorView)
         }
+        if (isLandscape) {
+            controller?.systemBarsBehavior =
+                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            controller?.hide(WindowInsetsCompat.Type.systemBars())
+        }
+        onDispose { controller?.show(WindowInsetsCompat.Type.systemBars()) }
+    }
 
-        // ── 下方：详情 + 剧集（可滚动） ──────────────────────────────────
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .fillMaxHeight()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-        ) {
-            // 详情行
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.Top,
-            ) {
-                Box(
-                    Modifier
-                        .width(90.dp)
-                        .height(130.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(Color.White.copy(alpha = 0.06f)),
-                ) {
-                    if (!item.poster.isNullOrBlank()) {
-                        var failed by remember { mutableStateOf(false) }
-                        if (failed) {
-                            PosterArt(item.artSeed, Modifier.fillMaxSize(), item.name)
-                        } else {
-                            AsyncImage(
-                                model = rememberImageModel(item.poster),
-                                contentDescription = item.name,
-                                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize(),
-                                onError = { failed = true },
-                            )
-                        }
-                    } else {
-                        PosterArt(item.artSeed, Modifier.fillMaxSize(), item.name)
-                    }
-                }
+    // 全屏时返回键先退回竖屏，而不是直接离开播放页
+    BackHandler(enabled = isLandscape) {
+        activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+    }
 
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = item.name,
-                        color = BlinkText,
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.Bold,
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    val meta = buildList {
-                        item.typeName?.takeIf { it.isNotBlank() }?.let { add(it) }
-                        item.year?.takeIf { it.isNotBlank() }?.let { add(it) }
-                        item.area?.takeIf { it.isNotBlank() }?.let { add(it) }
-                        item.score?.takeIf { it.isNotBlank() }?.let { add("★ $it") }
-                        item.remarks?.takeIf { it.isNotBlank() }?.let { add(it) }
-                        add(item.siteName)
-                    }.joinToString(" · ")
-                    if (meta.isNotBlank()) {
-                        Text(text = meta, color = BlinkMuted, fontSize = 11.sp)
-                        Spacer(Modifier.height(6.dp))
-                    }
-                    detail?.content?.takeIf { it.isNotBlank() }?.let { content ->
-                        Text(
-                            text = content,
-                            color = BlinkMuted,
-                            fontSize = 12.sp,
-                            lineHeight = 16.sp,
-                            maxLines = 2,
-                        )
-                        Spacer(Modifier.height(8.dp))
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        ActionChip(
-                            text = if (isFavorite) "★ 已收藏" else "☆ 收藏",
-                            onClick = onToggleFavorite,
-                        )
-                        ActionChip(
-                            text = if (!isLive && sourceCandidates.isNotEmpty()) "换源(${sourceCandidates.size})" else "找源",
-                            onClick = onFindSources,
-                        )
-                        if (pageError != null) {
-                            ActionChip(text = "重试加载") { onRetryDetail() }
-                        }
-                    }
-                }
-            }
+    // 设置面板打开时，返回键先关面板
+    BackHandler(enabled = settingsOpen) { settingsOpen = false }
 
-            // 换源候选
-            if (sourceSearching || sourceCandidates.isNotEmpty()) {
-                Spacer(Modifier.height(16.dp))
-                Text(
-                    text = if (sourceSearching) "搜索源中…" else "可换源",
-                    color = BlinkText,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                Spacer(Modifier.height(6.dp))
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    itemsIndexed(sourceCandidates, key = { _, c -> "${c.siteKey}-${c.id}" }) { _, cand ->
-                        var focused by remember { mutableStateOf(false) }
-                        val shape = RoundedCornerShape(16.dp)
-                        Box(
-                            Modifier
-                                .scale(if (focused) 1.05f else 1f)
-                                .clip(shape)
-                                .background(
-                                    if (focused) Color.White.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.06f),
-                                )
-                                .then(
-                                    if (focused) {
-                                        Modifier.border(1.4.dp, accent.primary.copy(alpha = 0.9f), shape)
-                                    } else {
-                                        Modifier
-                                    },
-                                )
-                                .onFocusChanged { focused = it.isFocused }
-                                .clickable {
-                                    onSwitchSource(
-                                        cand,
-                                        currentEpisode?.name,
-                                        player.currentPosition.coerceAtLeast(0L),
-                                    )
-                                }
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
-                        ) {
-                            Column {
-                                Text(text = cand.name, color = BlinkText, fontSize = 12.sp, maxLines = 1)
-                                Text(text = cand.siteName, color = BlinkMuted, fontSize = 10.sp)
-                            }
-                        }
-                    }
-                }
-            }
+    fun exitFullscreen() {
+        activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+    }
 
-            // ── 播放列表 ──────────────────────────────────
-            Spacer(Modifier.height(18.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = buildString {
-                        append("播放列表  ·  共 ${episodes.size} 集")
-                        if (groups.size > 1) append("  ·  ${groups.size} 线路")
-                        if (episodes.isNotEmpty()) append("  ·  第 ${index + 1} 集")
-                    },
-                    color = BlinkText,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.SemiBold,
-                )
-            }
-            Spacer(Modifier.height(10.dp))
+    fun leavePlayer() {
+        exitFullscreen()
+        onBack()
+    }
 
-            // 快速控制按钮行（遥控器可左右滚动）
-            LazyRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                item {
-                    QuickCtrlBtn(text = "${speed}x") {
-                        speed = when (speed) { 1f -> 1.25f; 1.25f -> 1.5f; 1.5f -> 2f; else -> 1f }
-                        applySpeed()
-                    }
-                }
-                if (!isLive) {
-                    item {
-                        QuickCtrlBtn(text = if (autoNext) "连播" else "连播×") { autoNext = !autoNext }
-                    }
-                    item {
-                        QuickCtrlBtn(text = if (subtitles) "字幕·开" else "字幕·关") { toggleSubtitles() }
-                    }
-                    item {
-                        QuickCtrlBtn(text = "上一集", enabled = index > 0) {
-                            if (index > 0) index -= 1
-                        }
-                    }
-                    item {
-                        QuickCtrlBtn(text = "下一集", enabled = index < episodes.lastIndex) {
-                            if (index < episodes.lastIndex) index += 1
-                        }
-                    }
-                }
-                if (audioGroups.size > 1) {
-                    item { QuickCtrlBtn(text = "音轨") { cycleAudio() } }
-                }
-                item { QuickCtrlBtn(text = "画中画") { context.findActivity()?.enterPipSafely() } }
-                item {
-                    QuickCtrlBtn(text = "重试") {
-                        currentEpisode?.let { playEpisode(it, player.currentPosition.coerceAtLeast(0L)) }
-                    }
-                }
-            }
-            Spacer(Modifier.height(12.dp))
-
-            // 线路切换
-            if (groups.size > 1) {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    itemsIndexed(groups) { gIdx, name ->
-                        val selected = gIdx == groupIndex
-                        var focused by remember { mutableStateOf(false) }
-                        val shape = RoundedCornerShape(14.dp)
-                        Box(
-                            Modifier
-                                .scale(if (focused) 1.05f else 1f)
-                                .clip(shape)
-                                .background(
-                                    when {
-                                        selected -> accent.primary.copy(alpha = 0.25f)
-                                        focused -> Color.White.copy(alpha = 0.14f)
-                                        else -> Color.White.copy(alpha = 0.06f)
-                                    },
-                                )
-                                .then(
-                                    if (focused) {
-                                        Modifier.border(1.4.dp, accent.primary.copy(alpha = 0.9f), shape)
-                                    } else {
-                                        Modifier
-                                    },
-                                )
-                                .onFocusChanged { focused = it.isFocused }
-                                .clickable { jumpToGroup(gIdx) }
-                                .padding(horizontal = 12.dp, vertical = 6.dp),
-                        ) {
-                            Text(
-                                text = name,
-                                color = if (selected) accent.primary else BlinkMuted,
-                                fontSize = 12.sp,
-                            )
-                        }
-                    }
-                }
-                Spacer(Modifier.height(12.dp))
-            }
-
-            // 剧集（3 列网格）
-            val rows = (episodes.size + 2) / 3
-            repeat(rows) { rowIdx ->
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    repeat(3) { colIdx ->
-                        val idx = rowIdx * 3 + colIdx
-                        if (idx < episodes.size) {
-                            val ep = episodes[idx]
-                            val selected = idx == index
-                            val shape = RoundedCornerShape(12.dp)
-                            var focused by remember { mutableStateOf(false) }
-                            val epBg = when {
-                                selected -> accent.primary.copy(alpha = 0.22f)
-                                focused -> Color.White.copy(alpha = 0.14f)
-                                else -> Color.White.copy(alpha = 0.05f)
-                            }
-                            Box(
-                                Modifier
-                                    .weight(1f)
-                                    .scale(if (focused) 1.04f else 1f)
-                                    .clip(shape)
-                                    .background(epBg)
-                                    .then(
-                                        when {
-                                            selected -> Modifier.border(
-                                                1.2.dp,
-                                                accent.primary.copy(alpha = 0.7f),
-                                                shape,
-                                            )
-                                            focused -> Modifier.border(
-                                                1.4.dp,
-                                                accent.primary.copy(alpha = 0.9f),
-                                                shape,
-                                            )
-                                            else -> Modifier
-                                        },
-                                    )
-                                    .onFocusChanged { focused = it.isFocused }
-                                    .clickable { index = idx }
-                                    .padding(vertical = 11.dp),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(
-                                    text = ep.name,
-                                    color = if (selected) accent.primary else BlinkText,
-                                    fontSize = 12.sp,
-                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                                    maxLines = 1,
-                                )
-                            }
-                        } else {
-                            Spacer(Modifier.weight(1f))
-                        }
-                    }
-                }
-                Spacer(Modifier.height(8.dp))
-            }
+    fun toggleFullscreen() {
+        activity?.requestedOrientation = if (isLandscape) {
+            ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        } else {
+            ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         }
     }
+
+    val statusText = when {
+        error != null -> error.orEmpty()
+        resolving -> "解析中…"
+        pageError != null -> "加载失败：$pageError"
+        detail == null -> if (isLive) "" else "正在加载剧集…"
+        episodes.isEmpty() -> "暂无可用剧集"
+        else -> ""
+    }
+    val statusColor = if (error == null && pageError == null) Color(0xBBFFFFFF) else Color(0xFFFF8A8A)
+    val waitingDetail = detail == null && pageError == null && !isLive
+
+    Box(Modifier.fillMaxSize().background(Color(0xFF06070D))) {
+        if (isLandscape) {
+            // ── 横屏 / 全屏：视频铺满，只留返回与标题 ──────────────────
+            Box(Modifier.fillMaxSize()) {
+                VideoSurface(player)
+
+                Row(
+                    Modifier
+                        .align(Alignment.TopStart)
+                        .padding(start = 12.dp, top = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    BackIconButton { exitFullscreen() }
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = item.name,
+                        color = Color.White,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                    )
+                }
+
+                if (waitingDetail) {
+                    CircularProgressIndicator(
+                        color = accent.primary,
+                        strokeWidth = 2.dp,
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .size(26.dp),
+                    )
+                }
+
+                if (statusText.isNotBlank()) {
+                    Text(
+                        text = statusText,
+                        color = statusColor,
+                        fontSize = 11.sp,
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .padding(start = 16.dp, bottom = 20.dp),
+                    )
+                }
+            }
+        } else {
+            Column(Modifier.fillMaxSize()) {
+                // ── 视频 16:9 ─────────────────────────────────────
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(16f / 9f)
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(
+                                    item.artSeed.heroColor().copy(alpha = 0.18f),
+                                    Color(0xFF06070D),
+                                ),
+                            ),
+                        ),
+                ) {
+                    VideoSurface(player)
+
+                    if (waitingDetail) {
+                        CircularProgressIndicator(
+                            color = accent.primary,
+                            strokeWidth = 2.dp,
+                            modifier = Modifier
+                                .align(Alignment.Center)
+                                .size(26.dp),
+                        )
+                    }
+
+                    Row(
+                        Modifier
+                            .align(Alignment.TopStart)
+                            .statusBarsPadding()
+                            .padding(start = 12.dp, top = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        BackIconButton { leavePlayer() }
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = item.name,
+                            color = Color.White,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                        )
+                    }
+
+                    Text(
+                        text = statusText,
+                        color = statusColor,
+                        fontSize = 11.sp,
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .padding(start = 12.dp, bottom = 24.dp),
+                    )
+                }
+
+                // ── 下方：信息卡 + 操作 + 剧集 ───────────────────────
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .verticalScroll(rememberScrollState())
+                        .navigationBarsPadding()
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                ) {
+                    // 信息卡
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(Color(0xFF10131B))
+                            .padding(12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.Top,
+                    ) {
+                        Box(
+                            Modifier
+                                .width(88.dp)
+                                .height(126.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color.White.copy(alpha = 0.05f)),
+                        ) {
+                            if (!item.poster.isNullOrBlank()) {
+                                var failed by remember { mutableStateOf(false) }
+                                if (failed) {
+                                    PosterArt(item.artSeed, Modifier.fillMaxSize(), item.name)
+                                } else {
+                                    AsyncImage(
+                                        model = rememberImageModel(item.poster),
+                                        contentDescription = item.name,
+                                        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize(),
+                                        onError = { failed = true },
+                                    )
+                                }
+                            } else {
+                                PosterArt(item.artSeed, Modifier.fillMaxSize(), item.name)
+                            }
+                        }
+
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                text = item.name,
+                                color = BlinkText,
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 2,
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            val meta = buildList {
+                                item.typeName?.takeIf { it.isNotBlank() }?.let { add(it) }
+                                item.year?.takeIf { it.isNotBlank() }?.let { add(it) }
+                                item.area?.takeIf { it.isNotBlank() }?.let { add(it) }
+                                item.score?.takeIf { it.isNotBlank() }?.let { add("★ $it") }
+                                item.remarks?.takeIf { it.isNotBlank() }?.let { add(it) }
+                                add(item.siteName)
+                            }.joinToString(" · ")
+                            if (meta.isNotBlank()) {
+                                Text(text = meta, color = BlinkMuted, fontSize = 11.sp, maxLines = 2)
+                            }
+                            detail?.content?.takeIf { it.isNotBlank() }?.let { content ->
+                                Spacer(Modifier.height(6.dp))
+                                Text(
+                                    text = content,
+                                    color = BlinkMuted,
+                                    fontSize = 12.sp,
+                                    lineHeight = 17.sp,
+                                    maxLines = 3,
+                                )
+                            }
+                        }
+                    }
+
+                    Spacer(Modifier.height(16.dp))
+
+                    // 主操作：图标 + 文案，等距排布
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        FocusAction(
+                            icon = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                            label = if (isFavorite) "已收藏" else "收藏",
+                            active = isFavorite,
+                            onClick = onToggleFavorite,
+                        )
+                        if (!isLive) {
+                            FocusAction(
+                                icon = Icons.Rounded.SwapHoriz,
+                                label = if (sourceCandidates.isNotEmpty()) {
+                                    "换源 ${sourceCandidates.size}"
+                                } else {
+                                    "换源"
+                                },
+                                onClick = onFindSources,
+                            )
+                        }
+                        FocusAction(
+                            icon = Icons.Rounded.Settings,
+                            label = "设置",
+                            onClick = { settingsOpen = true },
+                        )
+                        FocusAction(
+                            icon = Icons.Rounded.Fullscreen,
+                            label = "全屏",
+                            onClick = { toggleFullscreen() },
+                        )
+                    }
+
+                    // 换源候选
+                    if (sourceSearching || sourceCandidates.isNotEmpty()) {
+                        Spacer(Modifier.height(18.dp))
+                        Text(
+                            text = if (sourceSearching) "搜索源中…" else "可换源",
+                            color = BlinkText,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            itemsIndexed(sourceCandidates, key = { _, c -> "${c.siteKey}-${c.id}" }) { _, cand ->
+                                var focused by remember { mutableStateOf(false) }
+                                val shape = RoundedCornerShape(14.dp)
+                                Box(
+                                    Modifier
+                                        .scale(if (focused) 1.05f else 1f)
+                                        .clip(shape)
+                                        .background(
+                                            if (focused) Color.White.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.06f),
+                                        )
+                                        .then(
+                                            if (focused) {
+                                                Modifier.border(1.4.dp, accent.primary.copy(alpha = 0.9f), shape)
+                                            } else {
+                                                Modifier
+                                            },
+                                        )
+                                        .onFocusChanged { focused = it.isFocused }
+                                        .clickable {
+                                            onSwitchSource(
+                                                cand,
+                                                currentEpisode?.name,
+                                                player.currentPosition.coerceAtLeast(0L),
+                                            )
+                                        }
+                                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                                ) {
+                                    Column {
+                                        Text(text = cand.name, color = BlinkText, fontSize = 12.sp, maxLines = 1)
+                                        Text(text = cand.siteName, color = BlinkMuted, fontSize = 10.sp)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // ── 播放列表 ──────────────────────────────────
+                    Spacer(Modifier.height(22.dp))
+                    Text(
+                        text = buildString {
+                            append("播放列表  ·  共 ${episodes.size} 集")
+                            if (groups.size > 1) append("  ·  ${groups.size} 线路")
+                            if (episodes.isNotEmpty()) append("  ·  第 ${index + 1} 集")
+                        },
+                        color = BlinkText,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Spacer(Modifier.height(12.dp))
+
+                    // 线路切换
+                    if (groups.size > 1) {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            itemsIndexed(groups) { gIdx, name ->
+                                val selected = gIdx == groupIndex
+                                var focused by remember { mutableStateOf(false) }
+                                val shape = RoundedCornerShape(14.dp)
+                                Box(
+                                    Modifier
+                                        .scale(if (focused) 1.05f else 1f)
+                                        .clip(shape)
+                                        .background(
+                                            when {
+                                                selected -> accent.primary.copy(alpha = 0.25f)
+                                                focused -> Color.White.copy(alpha = 0.14f)
+                                                else -> Color.White.copy(alpha = 0.06f)
+                                            },
+                                        )
+                                        .then(
+                                            if (focused) {
+                                                Modifier.border(1.4.dp, accent.primary.copy(alpha = 0.9f), shape)
+                                            } else {
+                                                Modifier
+                                            },
+                                        )
+                                        .onFocusChanged { focused = it.isFocused }
+                                        .clickable { jumpToGroup(gIdx) }
+                                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                                ) {
+                                    Text(
+                                        text = name,
+                                        color = if (selected) accent.primary else BlinkMuted,
+                                        fontSize = 12.sp,
+                                    )
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(12.dp))
+                    }
+
+                    // 剧集（3 列网格）
+                    val rows = (episodes.size + 2) / 3
+                    repeat(rows) { rowIdx ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            repeat(3) { colIdx ->
+                                val idx = rowIdx * 3 + colIdx
+                                if (idx < episodes.size) {
+                                    val ep = episodes[idx]
+                                    val selected = idx == index
+                                    val shape = RoundedCornerShape(12.dp)
+                                    var focused by remember { mutableStateOf(false) }
+                                    val epBg = when {
+                                        selected -> accent.primary.copy(alpha = 0.22f)
+                                        focused -> Color.White.copy(alpha = 0.14f)
+                                        else -> Color.White.copy(alpha = 0.05f)
+                                    }
+                                    Box(
+                                        Modifier
+                                            .weight(1f)
+                                            .scale(if (focused) 1.04f else 1f)
+                                            .clip(shape)
+                                            .background(epBg)
+                                            .then(
+                                                when {
+                                                    selected -> Modifier.border(
+                                                        1.2.dp,
+                                                        accent.primary.copy(alpha = 0.7f),
+                                                        shape,
+                                                    )
+                                                    focused -> Modifier.border(
+                                                        1.4.dp,
+                                                        accent.primary.copy(alpha = 0.9f),
+                                                        shape,
+                                                    )
+                                                    else -> Modifier
+                                                },
+                                            )
+                                            .onFocusChanged { focused = it.isFocused }
+                                            .clickable { index = idx }
+                                            .padding(vertical = 11.dp),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Text(
+                                            text = ep.name,
+                                            color = if (selected) accent.primary else BlinkText,
+                                            fontSize = 12.sp,
+                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                            maxLines = 1,
+                                        )
+                                    }
+                                } else {
+                                    Spacer(Modifier.weight(1f))
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(8.dp))
+                    }
+                }
+            }
+        }
+
+        if (settingsOpen) {
+            PlaybackSettingsSheet(
+                accent = accent.primary,
+                speed = speed,
+                autoNext = autoNext,
+                subtitles = subtitles,
+                audioCount = audioGroups.size,
+                isLive = isLive,
+                onSpeed = {
+                    speed = it
+                    applySpeed()
+                },
+                onAutoNext = { autoNext = !autoNext },
+                onSubtitles = { toggleSubtitles() },
+                onAudio = { cycleAudio() },
+                onPip = { context.findActivity()?.enterPipSafely() },
+                onRetry = { currentEpisode?.let { playEpisode(it, 0L) } },
+                onFullscreen = { toggleFullscreen() },
+                onDismiss = { settingsOpen = false },
+            )
+        }
+    }
+}
+
+@Composable
+private fun VideoSurface(player: ExoPlayer) {
+    AndroidView(
+        factory = { ctx ->
+            PlayerView(ctx).apply {
+                this.player = player
+                useController = true
+                setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
+                controllerAutoShow = true
+                // 进入页面先把焦点交给播放器，方向键可直接控制播放/进度
+                isFocusable = true
+                isFocusableInTouchMode = true
+                post { requestFocus() }
+            }
+        },
+        modifier = Modifier.fillMaxSize(),
+    )
 }
 
 @Composable
@@ -687,98 +801,186 @@ private fun BackIconButton(onBack: () -> Unit) {
     }
 }
 
+/** 播放页主操作：圆形图标 + 文字，手机与遥控器都适用。 */
 @Composable
-private fun QuickCtrlBtn(
-    text: String,
-    enabled: Boolean = true,
+private fun FocusAction(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    active: Boolean = false,
     onClick: () -> Unit,
 ) {
     val accent = LocalAccent.current
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
     var focused by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(
-        targetValue = when {
-            pressed -> 0.94f
-            focused -> 1.06f
-            else -> 1f
-        },
-        animationSpec = tween(140), label = "qctrl",
+        targetValue = if (focused) 1.1f else 1f,
+        animationSpec = tween(140),
+        label = "action",
     )
-    val shape = RoundedCornerShape(16.dp)
-    Box(
-        Modifier
-            .scale(scale)
-            .clip(shape)
-            .background(
-                when {
-                    !enabled -> Color.White.copy(alpha = 0.03f)
-                    pressed -> Color.White.copy(alpha = 0.18f)
-                    focused -> Color.White.copy(alpha = 0.16f)
-                    else -> Color.White.copy(alpha = 0.08f)
-                },
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(
+            Modifier
+                .size(46.dp)
+                .scale(scale)
+                .clip(CircleShape)
+                .background(
+                    when {
+                        active -> accent.primary.copy(alpha = 0.22f)
+                        focused -> Color.White.copy(alpha = 0.16f)
+                        else -> Color.White.copy(alpha = 0.07f)
+                    },
+                )
+                .then(
+                    if (focused) Modifier.border(1.4.dp, accent.primary.copy(alpha = 0.9f), CircleShape) else Modifier,
+                )
+                .onFocusChanged { focused = it.isFocused }
+                .clickable(onClick = onClick),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = if (active) accent.primary else BlinkText,
+                modifier = Modifier.size(22.dp),
             )
-            .then(
-                if (focused) Modifier.border(1.4.dp, accent.primary.copy(alpha = 0.9f), shape) else Modifier,
-            )
-            .onFocusChanged { focused = it.isFocused }
-            .clickable(
-                enabled = enabled,
-                interactionSource = interaction,
-                indication = null,
-                onClick = onClick,
-            )
-            .padding(horizontal = 14.dp, vertical = 7.dp),
-    ) {
+        }
+        Spacer(Modifier.height(5.dp))
         Text(
-            text = text,
-            color = if (enabled) BlinkText else BlinkMuted.copy(alpha = 0.45f),
-            fontSize = 12.sp,
+            text = label,
+            color = if (active) accent.primary else BlinkMuted,
+            fontSize = 10.sp,
+            maxLines = 1,
         )
     }
 }
 
+/** 播放设置面板：倍速、连播、字幕、音轨、画中画等统一收纳，避免首页堆一排小按钮。 */
 @Composable
-private fun ActionChip(text: String, onClick: () -> Unit) {
-    val accent = LocalAccent.current
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    var focused by remember { mutableStateOf(false) }
-    val scale by animateFloatAsState(
-        targetValue = when {
-            pressed -> 0.95f
-            focused -> 1.06f
-            else -> 1f
-        },
-        animationSpec = tween(140), label = "chip",
-    )
-    val shape = RoundedCornerShape(16.dp)
+private fun PlaybackSettingsSheet(
+    accent: Color,
+    speed: Float,
+    autoNext: Boolean,
+    subtitles: Boolean,
+    audioCount: Int,
+    isLive: Boolean,
+    onSpeed: (Float) -> Unit,
+    onAutoNext: () -> Unit,
+    onSubtitles: () -> Unit,
+    onAudio: () -> Unit,
+    onPip: () -> Unit,
+    onRetry: () -> Unit,
+    onFullscreen: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val scrimInteraction = remember { MutableInteractionSource() }
+    val contentInteraction = remember { MutableInteractionSource() }
+    val maxHeight = (LocalConfiguration.current.screenHeightDp * 0.86f).dp
     Box(
         Modifier
-            .scale(scale)
-            .clip(shape)
-            .background(
-                when {
-                    pressed -> accent.primary.copy(alpha = 0.32f)
-                    focused -> accent.primary.copy(alpha = 0.28f)
-                    else -> accent.primary.copy(alpha = 0.18f)
-                },
-            )
-            .then(
-                if (focused) Modifier.border(1.4.dp, accent.primary.copy(alpha = 0.9f), shape) else Modifier,
-            )
-            .onFocusChanged { focused = it.isFocused }
-            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 7.dp),
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.55f))
+            .clickable(interactionSource = scrimInteraction, indication = null, onClick = onDismiss),
+        contentAlignment = Alignment.BottomCenter,
     ) {
-        Text(
-            text = text,
-            color = accent.primary,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Medium,
-        )
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .heightIn(max = maxHeight)
+                .clip(RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp))
+                .background(Color(0xFF12151D))
+                .clickable(interactionSource = contentInteraction, indication = null) {}
+                .verticalScroll(rememberScrollState())
+                .navigationBarsPadding()
+                .padding(horizontal = 18.dp, vertical = 12.dp),
+        ) {
+            Box(
+                Modifier
+                    .align(Alignment.CenterHorizontally)
+                    .width(34.dp)
+                    .height(4.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(Color.White.copy(alpha = 0.18f)),
+            )
+            Spacer(Modifier.height(16.dp))
+            Text(
+                text = "播放设置",
+                color = BlinkText,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Bold,
+            )
+            Spacer(Modifier.height(16.dp))
+            Text(text = "播放速度", color = BlinkMuted, fontSize = 12.sp)
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                listOf(0.75f, 1f, 1.25f, 1.5f, 2f).forEach { value ->
+                    val selected = kotlin.math.abs(speed - value) < 0.01f
+                    val shape = RoundedCornerShape(12.dp)
+                    Box(
+                        Modifier
+                            .clip(shape)
+                            .background(
+                                if (selected) accent.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.06f),
+                            )
+                            .then(
+                                if (selected) Modifier.border(1.dp, accent.copy(alpha = 0.7f), shape) else Modifier,
+                            )
+                            .clickable { onSpeed(value) }
+                            .padding(horizontal = 13.dp, vertical = 8.dp),
+                    ) {
+                        Text(
+                            text = formatSpeed(value),
+                            color = if (selected) accent else BlinkText,
+                            fontSize = 12.sp,
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(16.dp))
+            if (!isLive) {
+                SettingRow("自动连播", if (autoNext) "开" else "关", accent, onAutoNext)
+                SettingRow("字幕", if (subtitles) "开" else "关", accent, onSubtitles)
+            }
+            if (audioCount > 1) {
+                SettingRow("音轨", "$audioCount 条 · 点击切换", accent, onAudio)
+            }
+            SettingRow("画中画", "进入", accent, onPip)
+            SettingRow("重新播放", "从本集开头", accent, onRetry)
+            SettingRow("全屏播放", "横屏观看", accent) {
+                onFullscreen()
+                onDismiss()
+            }
+            Spacer(Modifier.height(6.dp))
+        }
     }
 }
+
+@Composable
+private fun SettingRow(
+    label: String,
+    value: String,
+    accent: Color,
+    onClick: () -> Unit,
+) {
+    var focused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(12.dp)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(if (focused) Color.White.copy(alpha = 0.10f) else Color.Transparent)
+            .then(if (focused) Modifier.border(1.2.dp, accent.copy(alpha = 0.8f), shape) else Modifier)
+            .onFocusChanged { focused = it.isFocused }
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 13.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(text = label, color = BlinkText, fontSize = 14.sp)
+        Text(text = value, color = accent, fontSize = 12.sp)
+    }
+}
+
+private fun formatSpeed(speed: Float): String =
+    if (speed % 1f == 0f) "${speed.toInt()}x" else "${speed}x"
 
 private fun Context.findActivity(): Activity? {
     var current: Context = this
