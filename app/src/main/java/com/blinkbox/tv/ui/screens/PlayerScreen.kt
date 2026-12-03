@@ -2239,9 +2239,42 @@ private fun PlayerControlBar(
                     listOf(Color.Transparent, Color.Black.copy(alpha = 0.65f)),
                 ),
             )
-            .padding(horizontal = 20.dp, vertical = 16.dp),
+            .padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 6.dp),
     ) {
-        Column(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            // 播放/暂停
+            Box(
+                Modifier
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .clickable(
+                        indication = null,
+                        interactionSource = remember { MutableInteractionSource() },
+                        onClick = onPlayPause,
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                    contentDescription = if (isPlaying) "暂停" else "播放",
+                    tint = Color.White,
+                    modifier = Modifier.size(24.dp),
+                )
+            }
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = if (isLive) "LIVE" else formatTime(positionMs),
+                color = Color.White.copy(alpha = 0.9f),
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Medium,
+            )
+            Spacer(Modifier.width(10.dp))
+
+            // 进度条与时间同一行，贴近屏幕底部（参考 AVBox / TVBox 的布局）
+            Box(Modifier.weight(1f)) {
             // 进度条：轨道 + 缓冲 + 已播 + 拖动预览
             if (durationMs > 0) {
                 val fraction = (positionMs.toFloat() / durationMs).coerceIn(0f, 1f)
@@ -2345,70 +2378,40 @@ private fun PlayerControlBar(
                         .background(Color.White.copy(alpha = 0.28f), RoundedCornerShape(2.dp)),
                 )
             }
+            }
 
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.width(10.dp))
+            if (durationMs > 0) {
+                Text(
+                    text = formatTime(durationMs),
+                    color = Color.White.copy(alpha = 0.9f),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium,
+                )
+            }
+            Spacer(Modifier.width(4.dp))
 
-            // 底部一行：播放/暂停 + 时间 + 选集/全屏/设置（对齐参考图的极简样式）
-            Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        Modifier
-                            .size(40.dp)
-                            .clip(CircleShape)
-                            .clickable(
-                                indication = null,
-                                interactionSource = remember { MutableInteractionSource() },
-                                onClick = onPlayPause,
-                            ),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                            contentDescription = if (isPlaying) "暂停" else "播放",
-                            tint = Color.White,
-                            modifier = Modifier.size(26.dp),
-                        )
-                    }
-                    Spacer(Modifier.width(10.dp))
-                    Text(
-                        text = if (isLive) "LIVE" else "${formatTime(positionMs)} / ${formatTime(durationMs)}",
-                        color = Color.White.copy(alpha = 0.9f),
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium,
-                    )
-                }
-
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    if (isFullscreen) {
-                        onOpenEpisodes?.let { open ->
-                            ControlCircularButton(
-                                icon = Icons.Rounded.PlaylistPlay,
-                                contentDesc = "选集",
-                                onClick = open,
-                            )
-                        }
-                    }
-                    onToggleFullscreen?.let { toggle ->
-                        ControlCircularButton(
-                            icon = if (isFullscreen) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
-                            contentDesc = if (isFullscreen) "退出全屏" else "全屏",
-                            onClick = toggle,
-                        )
-                    }
+            if (isFullscreen) {
+                onOpenEpisodes?.let { open ->
                     ControlCircularButton(
-                        icon = Icons.Rounded.Settings,
-                        contentDesc = "设置",
-                        onClick = onOpenSettings,
+                        icon = Icons.Rounded.PlaylistPlay,
+                        contentDesc = "选集",
+                        onClick = open,
                     )
                 }
             }
+            onToggleFullscreen?.let { toggle ->
+                ControlCircularButton(
+                    icon = if (isFullscreen) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
+                    contentDesc = if (isFullscreen) "退出全屏" else "全屏",
+                    onClick = toggle,
+                )
+            }
+            ControlCircularButton(
+                icon = Icons.Rounded.Settings,
+                contentDesc = "设置",
+                onClick = onOpenSettings,
+            )
         }
     }
 }
