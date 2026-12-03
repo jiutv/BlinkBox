@@ -8,6 +8,7 @@ import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.os.Build
 import android.util.Rational
+import android.view.View
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -43,6 +44,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -97,6 +99,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.scale
@@ -105,6 +108,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -114,6 +118,7 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -131,6 +136,7 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
+import androidx.media3.common.text.Cue
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.upstream.DefaultBandwidthMeter
 import androidx.media3.datasource.okhttp.OkHttpDataSource
@@ -218,6 +224,11 @@ fun PlayerScreen(
     // 字幕设置（AVBox 同款：偏移 ±0.5s、字号 ±）
     var subtitleOffsetMs by remember { mutableIntStateOf(0) }
     var subtitleSizeDp by remember { mutableFloatStateOf(22f) }
+    // 字幕延迟：内置 SubtitleView 不支持偏移，延迟期间由 Compose 覆盖层在到点后显示
+    var delayedCues by remember { mutableStateOf<List<Cue>>(emptyList()) }
+    var lastShiftCues by remember { mutableStateOf<List<Cue>>(emptyList()) }
+    var lastShiftOffset by remember { mutableIntStateOf(0) }
+    var cueShiftToken by remember { mutableIntStateOf(0) }
     // 画面锁定（横屏防误触）
     var screenLocked by remember { mutableStateOf(false) }
     // 控制栏可见性（横屏自动隐藏，竖屏始终显示）
@@ -271,8 +282,9 @@ fun PlayerScreen(
             settingsMounted = false
         }
     }
-    // 横屏选集抽屉
+    // 横屏选集抽屉 / 换源抽屉
     var episodesOpen by remember { mutableStateOf(false) }
+    var sourcesOpen by remember { mutableStateOf(false) }
     // 竖屏续播提示：点过就不再显示
     var resumeDismissed by remember(item.siteKey, item.id) { mutableStateOf(false) }
     // 缓冲进度 / 实时网速 / 视频分辨率
@@ -387,8 +399,8 @@ fun PlayerScreen(
         subtitleViewRef?.let { view ->
             // Media3 1.11.1：setTextSize → setFixedTextSize
             view.setFixedTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, subtitleSizeDp)
-            // 字幕偏移：SubtitleView 1.11.1 没有 subtitleOffsetMs 属性，
-            // 这里暂时跳过，后续可能需要用 SeekParameters 或自定义实现
+            // 有延迟时隐藏内置字幕，避免它提前显示；改由 Compose 覆盖层延迟渲染
+            view.visibility = if (subtitleOffsetMs > 0) View.GONE else View.VISIBLE
         }
     }
 
@@ -404,14 +416,14 @@ fun PlayerScreen(
     }
 
     // ── 横屏自动隐藏控制栏（3s 无操作，播放中才隐藏） ──
-    LaunchedEffect(controlsVisible, settingsOpen, episodesOpen, screenLocked, fullscreen, playIsPlaying) {
+    LaunchedEffect(controlsVisible, settingsOpen, episodesOpen, sourcesOpen, screenLocked, fullscreen, playIsPlaying) {
         if (!fullscreen) return@LaunchedEffect
-        if (settingsOpen || episodesOpen || screenLocked) { controlsVisible = true; return@LaunchedEffect }
+        if (settingsOpen || episodesOpen || sourcesOpen || screenLocked) { controlsVisible = true; return@LaunchedEffect }
         if (!playIsPlaying) { controlsVisible = true; return@LaunchedEffect }
         if (!controlsVisible) return@LaunchedEffect
         while (controlsVisible) {
             delay(250)
-            if (!playIsPlaying || settingsOpen || episodesOpen || screenLocked) return@LaunchedEffect
+            if (!playIsPlaying || settingsOpen || episodesOpen || sourcesOpen || screenLocked) return@LaunchedEffect
             if (System.currentTimeMillis() - lastInteractionAt >= 3000) {
                 controlsVisible = false
             }
@@ -419,8 +431,8 @@ fun PlayerScreen(
     }
 
     // 横屏控制栏出现时把遥控器焦点交给返回键（PlayerView 不再抢焦点）
-    LaunchedEffect(fullscreen, controlsVisible, settingsOpen, episodesOpen, screenLocked) {
-        if (fullscreen && controlsVisible && !settingsOpen && !episodesOpen && !screenLocked) {
+    LaunchedEffect(fullscreen, controlsVisible, settingsOpen, episodesOpen, sourcesOpen, screenLocked) {
+        if (fullscreen && controlsVisible && !settingsOpen && !episodesOpen && !sourcesOpen && !screenLocked) {
             runCatching { backFocusRequester.requestFocus() }
         }
     }
@@ -443,6 +455,9 @@ fun PlayerScreen(
         // 切集立刻停掉上一集，避免解析新地址期间旧集的声音还在继续
         player.stop()
         player.clearMediaItems()
+        // 清掉上一集残留的延迟字幕
+        delayedCues = emptyList()
+        lastShiftCues = emptyList()
         val cached = preloaded?.takeIf { it.first == episode.url }?.second
         if (cached != null) {
             resolving = false
@@ -519,6 +534,14 @@ fun PlayerScreen(
                     retryCount = 0
                     applySpeed()
                 }
+                if (playbackState == Player.STATE_ENDED) {
+                    // 看完后立即按“已看完”落库，避免下次仍提示继续观看
+                    val episode = episodes.getOrNull(index)
+                    val duration = player.duration.coerceAtLeast(0L)
+                    if (episode != null && duration > 0L) {
+                        onProgress(episode, duration, duration)
+                    }
+                }
                 if (playbackState == Player.STATE_ENDED && autoNext && !isLive && index < episodes.lastIndex) {
                     index += 1
                 }
@@ -569,6 +592,22 @@ fun PlayerScreen(
                 ?.getFormat(0)
             videoWidth = videoFormat?.width ?: 0
             videoHeight = videoFormat?.height ?: 0
+            // 字幕延迟：记录当前字幕，等延迟到点后再交给覆盖层显示
+            if (isLive || subtitleOffsetMs <= 0) {
+                if (delayedCues.isNotEmpty()) delayedCues = emptyList()
+            } else {
+                val cues = player.currentCues.cues
+                if (cues != lastShiftCues || subtitleOffsetMs != lastShiftOffset) {
+                    lastShiftCues = cues
+                    lastShiftOffset = subtitleOffsetMs
+                    val token = ++cueShiftToken
+                    val shiftMs = subtitleOffsetMs
+                    scope.launch {
+                        delay(shiftMs.toLong())
+                        if (token == cueShiftToken) delayedCues = cues
+                    }
+                }
+            }
             delay(250)
         }
     }
@@ -582,6 +621,7 @@ fun PlayerScreen(
         fullscreen = false
         settingsOpen = false
         episodesOpen = false
+        sourcesOpen = false
         if (isPhoneLike) {
             activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         } else {
@@ -624,6 +664,9 @@ fun PlayerScreen(
     // 横屏选集抽屉打开时，返回键先关抽屉
     BackHandler(enabled = episodesOpen) { episodesOpen = false }
 
+    // 换源抽屉打开时，返回键先关抽屉
+    BackHandler(enabled = sourcesOpen) { sourcesOpen = false }
+
     // 画面锁定时，返回键先解锁
     BackHandler(enabled = screenLocked) { screenLocked = false }
 
@@ -631,7 +674,7 @@ fun PlayerScreen(
     BackHandler(enabled = settingsOpen) { settingsOpen = false }
 
     // 全屏 → 返回键先收控制栏；控制栏已收起时退回竖屏播放详情页
-    BackHandler(enabled = fullscreen && !screenLocked && !settingsOpen && !episodesOpen) {
+    BackHandler(enabled = fullscreen && !screenLocked && !settingsOpen && !episodesOpen && !sourcesOpen) {
         if (controlsVisible) {
             controlsVisible = false
         } else {
@@ -640,7 +683,7 @@ fun PlayerScreen(
     }
 
     // 非全屏（竖屏详情）+ 面板关 + 未锁定 → 离开播放页
-    BackHandler(enabled = !fullscreen && !settingsOpen && !episodesOpen && !screenLocked) {
+    BackHandler(enabled = !fullscreen && !settingsOpen && !episodesOpen && !sourcesOpen && !screenLocked) {
         leavePlayer()
     }
 
@@ -672,7 +715,7 @@ fun PlayerScreen(
                     .fillMaxSize()
                     .onKeyEvent { event ->
                         // 控制栏隐藏时，任何按键先把它亮起来，再让按键继续传递
-                        if (event.type == KeyEventType.KeyDown && !controlsVisible && !screenLocked && !settingsOpen && !episodesOpen) {
+                        if (event.type == KeyEventType.KeyDown && !controlsVisible && !screenLocked && !settingsOpen && !episodesOpen && !sourcesOpen) {
                             controlsVisible = true
                         }
                         false // 不拦截按键，继续传递
@@ -685,16 +728,26 @@ fun PlayerScreen(
                     onSubtitleView = { subtitleViewRef = it },
                 )
 
+                if (subtitleOffsetMs > 0) {
+                    SubtitleOverlay(
+                        cues = delayedCues,
+                        fontSizeDp = subtitleSizeDp,
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(bottom = 72.dp),
+                    )
+                }
+
                 // 手势层：左亮度 / 右音量 / 横滑快进 / 双击快进快退
                 PlayerGestureLayer(
-                    enabled = !screenLocked && !settingsOpen && !episodesOpen,
+                    enabled = !screenLocked && !settingsOpen && !episodesOpen && !sourcesOpen,
                     isLive = isLive,
                     durationMs = playDuration,
                     positionMs = playPosition,
                     accent = accent.primary,
                     onInteraction = { touchControls() },
                     onSingleTap = {
-                        if (!screenLocked && !settingsOpen && !episodesOpen) {
+                        if (!screenLocked && !settingsOpen && !episodesOpen && !sourcesOpen) {
                             touchControls()
                             controlsVisible = !controlsVisible
                         }
@@ -729,6 +782,15 @@ fun PlayerScreen(
                         onBack = { markInteractive(); exitFullscreen() },
                         onPip = { context.findActivity()?.enterPipSafely() },
                         onToggleFavorite = onToggleFavorite,
+                        onOpenSources = if (isLive) {
+                            null
+                        } else {
+                            {
+                                markInteractive()
+                                sourcesOpen = true
+                                if (sourceCandidates.isEmpty() && !sourceSearching) onFindSources()
+                            }
+                        },
                     )
                 }
 
@@ -860,6 +922,16 @@ fun PlayerScreen(
                         onPlayerView = { playerViewRef = it },
                         onSubtitleView = { subtitleViewRef = it },
                     )
+
+                    if (subtitleOffsetMs > 0) {
+                        SubtitleOverlay(
+                            cues = delayedCues,
+                            fontSizeDp = subtitleSizeDp,
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .padding(bottom = 44.dp),
+                        )
+                    }
 
                     if (waitingDetail) {
                         CircularProgressIndicator(
@@ -1011,6 +1083,8 @@ fun PlayerScreen(
                             startPositionMs == 0L &&
                                 it.episodeName.isNotBlank() &&
                                 it.positionMs > 5000L &&
+                                it.durationMs > 0L &&
+                                it.progress < 0.95f &&
                                 !resumeDismissed
                         }
                         ?.let { entry -> episodes.indexOfFirst { it.name == entry.episodeName } }
@@ -1389,6 +1463,37 @@ fun PlayerScreen(
                 }
             }
         }
+
+        // 详情已加载却没有可播放剧集：给提示，避免一直黑屏
+        if (error == null && pageError == null && !isLive && detail != null &&
+            episodes.isEmpty() && !sourcesOpen
+        ) {
+            PlaybackErrorOverlay(
+                message = "这个片源没有可播放的剧集，可以点「换源」换一个片源",
+                accent = accent.primary,
+                onRetry = onRetryDetail,
+                onSwitchSource = {
+                    sourcesOpen = true
+                    onFindSources()
+                },
+                onDismiss = {},
+            )
+        }
+
+        // 换源抽屉（全屏/竖屏都可打开），放在最后保证盖在错误层之上
+        if (sourcesOpen) {
+            SourceDrawer(
+                sources = sourceCandidates,
+                searching = sourceSearching,
+                accent = accent.primary,
+                onSelect = { cand ->
+                    sourcesOpen = false
+                    onSwitchSource(cand, currentEpisode?.name, index, player.currentPosition.coerceAtLeast(0L))
+                },
+                onRefresh = onFindSources,
+                onDismiss = { sourcesOpen = false },
+            )
+        }
     }
 }
 
@@ -1489,6 +1594,7 @@ private fun LandscapeTopBar(
     onBack: () -> Unit,
     onPip: () -> Unit,
     onToggleFavorite: () -> Unit,
+    onOpenSources: (() -> Unit)? = null,
 ) {
     Row(
         Modifier
@@ -1535,6 +1641,14 @@ private fun LandscapeTopBar(
                     fontSize = 10.sp,
                 )
             }
+        }
+        if (onOpenSources != null) {
+            ControlCircularButton(
+                icon = Icons.Rounded.SwapHoriz,
+                contentDesc = "换源",
+                onClick = onOpenSources,
+            )
+            Spacer(Modifier.width(8.dp))
         }
         if (!isLive) {
             ControlCircularButton(
@@ -1719,6 +1833,162 @@ private fun EpisodeDrawer(
             }
         }
     }
+}
+
+/** 换源抽屉：全屏/竖屏都可用，列出当前片源的候选替身。 */
+@Composable
+private fun SourceDrawer(
+    sources: List<MediaItem>,
+    searching: Boolean,
+    accent: Color,
+    onSelect: (MediaItem) -> Unit,
+    onRefresh: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val scrimInteraction = remember { MutableInteractionSource() }
+    val panelInteraction = remember { MutableInteractionSource() }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val panelWidth = (maxWidth * 0.42f).coerceAtMost(380.dp)
+        Row(Modifier.fillMaxSize()) {
+            Box(
+                Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .background(Color.Black.copy(alpha = 0.45f))
+                    .clickable(
+                        interactionSource = scrimInteraction,
+                        indication = null,
+                        onClick = onDismiss,
+                    ),
+            )
+            Column(
+                Modifier
+                    .fillMaxHeight()
+                    .width(panelWidth)
+                    .background(Color(0xF212151D))
+                    .clickable(interactionSource = panelInteraction, indication = null) {}
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+            ) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = "换源",
+                        color = BlinkText,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    ControlCircularButton(
+                        icon = Icons.Rounded.Close,
+                        contentDesc = "关闭",
+                        onClick = onDismiss,
+                    )
+                }
+                Spacer(Modifier.height(12.dp))
+                when {
+                    searching -> Row(verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator(
+                            color = accent,
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Text("搜索可用源中…", color = BlinkMuted, fontSize = 13.sp)
+                    }
+                    sources.isEmpty() -> Column {
+                        Text("暂时没有找到其他可用源", color = BlinkMuted, fontSize = 13.sp)
+                        Spacer(Modifier.height(10.dp))
+                        Box(
+                            Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(accent.copy(alpha = 0.18f))
+                                .clickable(onClick = onRefresh)
+                                .padding(horizontal = 14.dp, vertical = 8.dp),
+                        ) {
+                            Text(
+                                text = "重新搜索",
+                                color = accent,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                            )
+                        }
+                    }
+                    else -> LazyColumn(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        itemsIndexed(sources, key = { _, c -> "${c.siteKey}-${c.id}" }) { _, cand ->
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(Color.White.copy(alpha = 0.06f))
+                                    .clickable { onSelect(cand) }
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Box(
+                                    Modifier
+                                        .size(26.dp)
+                                        .clip(CircleShape)
+                                        .background(accent.copy(alpha = 0.18f)),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        text = cand.siteName.take(1).ifBlank { "源" },
+                                        color = accent,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                }
+                                Spacer(Modifier.width(8.dp))
+                                Column {
+                                    Text(
+                                        text = cand.name,
+                                        color = BlinkText,
+                                        fontSize = 12.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(text = cand.siteName, color = BlinkMuted, fontSize = 10.sp)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** 延迟字幕覆盖层：内置 SubtitleView 不支持偏移，这里按延迟后的 cues 渲染文字。 */
+@Composable
+private fun SubtitleOverlay(
+    cues: List<Cue>,
+    fontSizeDp: Float,
+    modifier: Modifier = Modifier,
+) {
+    val text = remember(cues) {
+        cues.mapNotNull { it.text?.toString()?.trim() }
+            .filter { it.isNotEmpty() }
+            .joinToString("\n")
+    }
+    if (text.isBlank()) return
+    Text(
+        text = text,
+        color = Color.White,
+        fontSize = fontSizeDp.sp,
+        lineHeight = (fontSizeDp * 1.25f).sp,
+        textAlign = TextAlign.Center,
+        style = TextStyle(
+            shadow = Shadow(color = Color.Black, offset = Offset(1f, 1f), blurRadius = 4f),
+        ),
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 24.dp),
+    )
 }
 
 /** 播放/详情错误覆盖层。 */
@@ -2378,8 +2648,8 @@ private fun PlaybackSettingsSheet(
                 Slider(
                     value = subtitleOffsetMs.toFloat(),
                     onValueChange = { onSubtitleOffset((it / 500f).roundToInt() * 500) },
-                    valueRange = -5000f..5000f,
-                    steps = 19,
+                    valueRange = 0f..5000f,
+                    steps = 9,
                     colors = SliderDefaults.colors(
                         thumbColor = accent,
                         activeTrackColor = accent,
