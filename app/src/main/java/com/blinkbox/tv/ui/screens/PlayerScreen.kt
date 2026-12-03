@@ -67,6 +67,7 @@ import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Replay10
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.ScreenRotation
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.SwapHoriz
@@ -759,6 +760,17 @@ fun PlayerScreen(
         }
     }
 
+    fun toggleOrientation() {
+        val landscape = activity?.resources?.configuration?.orientation == Configuration.ORIENTATION_LANDSCAPE
+        activity?.requestedOrientation = if (landscape) {
+            ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+        } else {
+            ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        }
+        controlsVisible = true
+        markInteractive()
+    }
+
     val waitingDetail = detail == null && pageError == null && !isLive
 
     Box(Modifier.fillMaxSize().background(Color(0xFF06070D))) {
@@ -944,6 +956,7 @@ fun PlayerScreen(
                             null
                         },
                         onToggleFullscreen = { markInteractive(); exitFullscreen() },
+                        onRotate = { toggleOrientation() },
                         onOpenSettings = { markInteractive(); settingsOpen = true },
                         showWhenLocked = !screenLocked,
                     )
@@ -2224,6 +2237,7 @@ private fun PlayerControlBar(
     onToggleSubtitles: (() -> Unit)? = null,
     onOpenEpisodes: (() -> Unit)? = null,
     onToggleFullscreen: (() -> Unit)? = null,
+    onRotate: (() -> Unit)? = null,
     onOpenSettings: () -> Unit,
     showWhenLocked: Boolean = true,
     modifier: Modifier = Modifier,
@@ -2397,6 +2411,15 @@ private fun PlayerControlBar(
                         icon = Icons.Rounded.PlaylistPlay,
                         contentDesc = "选集",
                         onClick = open,
+                    )
+                }
+            }
+            if (isFullscreen) {
+                onRotate?.let { rotate ->
+                    ControlCircularButton(
+                        icon = Icons.Rounded.ScreenRotation,
+                        contentDesc = "旋转屏幕",
+                        onClick = rotate,
                     )
                 }
             }
