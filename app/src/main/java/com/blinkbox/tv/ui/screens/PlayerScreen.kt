@@ -436,6 +436,20 @@ fun PlayerScreen(
         onBack()
     }
 
+    // PlayerScreen 退出时无条件恢复 Activity 方向 + 系统栏
+    // （不管什么路径离开——返回键、onBack()、进程被杀重启，都要重置，否则 App 下次进来还是横屏）
+    DisposableEffect(Unit) {
+        onDispose {
+            activity?.apply {
+                // 1. 恢复方向传感器（允许横竖屏旋转）
+                requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                // 2. 恢复系统栏（退出全屏）
+                WindowCompat.getInsetsController(window, window.decorView)
+                    ?.show(WindowInsetsCompat.Type.systemBars())
+            }
+        }
+    }
+
     // 横屏即全屏：隐藏系统栏，退回竖屏或离开页面时恢复
     DisposableEffect(isLandscape) {
         val controller = activity?.window?.let {
