@@ -297,6 +297,8 @@ fun PlayerScreen(
     var bitrateEstimate by remember { mutableLongStateOf(0L) }
     var videoWidth by remember { mutableIntStateOf(0) }
     var videoHeight by remember { mutableIntStateOf(0) }
+    // 竖屏视频（短剧常见 9:16）：竖屏页按视频比例展示，全屏时不强制横屏
+    val isPortraitVideo = videoWidth > 0 && videoHeight > videoWidth
     // 遥控器焦点：控制栏出现时落到返回键，避免方向键没有落点
     val backFocusRequester = remember { FocusRequester() }
 
@@ -744,8 +746,10 @@ fun PlayerScreen(
         episodesOpen = false
         markInteractive()
         if (target) {
-            // 进入全屏：手机/平板强制横屏；TV 本来就横屏，设置也无副作用
-            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            // 竖屏视频（短剧）全屏时保持竖屏，只有横屏视频才强制横屏
+            if (!isPortraitVideo) {
+                activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            }
         } else if (isPhoneLike) {
             // 手机退出全屏：强制回竖屏详情
             activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
@@ -951,12 +955,18 @@ fun PlayerScreen(
                 }
             }
         } else {
+            // 竖屏视频按实际比例（9:16 等）展示，横屏视频仍用 16:9
+            val videoAspect = if (isPortraitVideo) {
+                (videoWidth.toFloat() / videoHeight.toFloat()).coerceIn(0.5f, 0.75f)
+            } else {
+                16f / 9f
+            }
             Column(Modifier.fillMaxSize()) {
-                // ── 视频 16:9 ─────────────────────────────────────
+                // ── 视频区域 ─────────────────────────────────────
                 Box(
                     Modifier
                         .fillMaxWidth()
-                        .aspectRatio(16f / 9f)
+                        .aspectRatio(videoAspect)
                         .background(
                             Brush.verticalGradient(
                                 listOf(
