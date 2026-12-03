@@ -332,7 +332,6 @@ fun BlinkBoxRoot(
                         onOpenDetail = { item -> openPlayerFromItem(item) },
                         onOpenLive = { goTab(NavTab.Live) },
                         onOpenSearch = { goTab(NavTab.Search) },
-                        onResume = { vm.resumeHistory(it) },
                         onSelectSite = {
                             homeChannel = HomeChannel.Main
                             vm.selectSite(it)

@@ -66,7 +66,6 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.blinkbox.tv.model.Category
 import com.blinkbox.tv.model.CategoryPage
-import com.blinkbox.tv.model.HistoryEntry
 import com.blinkbox.tv.model.MediaItem
 import com.blinkbox.tv.ui.UiState
 import com.blinkbox.tv.ui.components.HomeTopBar
@@ -102,7 +101,6 @@ fun HomeScreen(
     onOpenDetail: (MediaItem) -> Unit,
     onOpenLive: () -> Unit,
     onOpenSearch: () -> Unit,
-    onResume: (HistoryEntry) -> Unit,
     onSelectSite: (String) -> Unit,
     onRefresh: () -> Unit,
     onOpenConfig: () -> Unit,
@@ -184,44 +182,6 @@ fun HomeScreen(
                 glassStrength = glassStrength,
                 onHeroTint = { heroSeed = it },
             )
-        }
-
-        val knownSiteKeys = state.sites.map { it.key }.toSet()
-        val continueList = state.history
-            .filter {
-                // 看完的、或所属站点已不存在的记录不再出现在“继续观看”
-                !it.finished && it.durationMs > 0L &&
-                    (knownSiteKeys.isEmpty() || it.siteKey in knownSiteKeys)
-            }
-            .take(6)
-
-        if (continueList.isNotEmpty()) {
-            item {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Text(
-                        text = "继续观看",
-                        color = BlinkText,
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.Bold,
-                    )
-                }
-            }
-            item {
-                androidx.compose.foundation.lazy.LazyRow(
-                    contentPadding = PaddingValues(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    items(continueList, key = { "${it.siteKey}:${it.id}" }) { entry ->
-                        ContinueCard(entry = entry, onClick = { onResume(entry) })
-                    }
-                }
-            }
         }
 
         if (state.home.categories.isNotEmpty()) {
@@ -835,86 +795,3 @@ fun GhostButton(text: String, modifier: Modifier = Modifier, onClick: () -> Unit
     HeroButton(text = text, filled = false, onClick = onClick)
 }
 
-@Composable
-private fun ContinueCard(entry: HistoryEntry, onClick: () -> Unit) {
-    val accent = LocalAccent.current
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.95f else 1f,
-        animationSpec = tween(durationMillis = 140),
-        label = "contScale",
-    )
-    Column(
-        Modifier
-            .scale(scale)
-            .clip(RoundedCornerShape(14.dp))
-            .background(Color.White.copy(alpha = 0.06f))
-            .border(
-                1.dp,
-                if (pressed) accent.primary.copy(alpha = 0.5f) else Color.White.copy(alpha = 0.08f),
-                RoundedCornerShape(14.dp),
-            )
-            .combinedClickable(interactionSource = interaction, indication = null, onClick = onClick)
-            .padding(8.dp),
-    ) {
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(86.dp)
-                .clip(RoundedCornerShape(10.dp)),
-        ) {
-            if (!entry.poster.isNullOrBlank()) {
-                var posterFailed by remember(entry.poster) { mutableStateOf(false) }
-                if (!posterFailed) {
-                    AsyncImage(
-                        model = rememberImageModel(entry.poster),
-                        contentDescription = entry.name,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize(),
-                        onError = { posterFailed = true },
-                    )
-                } else {
-                    PosterArt(seed = entry.artSeed, label = entry.name, modifier = Modifier.fillMaxSize())
-                }
-            } else {
-                PosterArt(seed = entry.artSeed, label = entry.name, modifier = Modifier.fillMaxSize())
-            }
-            // 进度条（更粗 + 渐变色）
-            Box(
-                Modifier
-                    .align(Alignment.BottomStart)
-                    .fillMaxWidth()
-                    .height(3.dp)
-                    .background(Color.White.copy(alpha = 0.22f)),
-            ) {
-                Box(
-                    Modifier
-                        .fillMaxWidth(entry.progress.coerceIn(0f, 1f))
-                        .fillMaxSize()
-                        .background(
-                            Brush.horizontalGradient(
-                                colors = listOf(accent.secondary, accent.primary),
-                            ),
-                        ),
-                )
-            }
-        }
-        Spacer(Modifier.height(6.dp))
-        Text(
-            text = entry.name,
-            color = BlinkText,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Text(
-            text = entry.episodeName.ifBlank { "继续播放" },
-            color = BlinkMuted,
-            fontSize = 10.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
-}
