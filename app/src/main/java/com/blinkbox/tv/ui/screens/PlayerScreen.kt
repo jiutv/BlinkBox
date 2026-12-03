@@ -239,8 +239,24 @@ fun PlayerScreen(
     var resolveToken by remember { mutableIntStateOf(0) }
     // 播放状态（定时关闭和控制栏都依赖它，提前定义）
     var playIsPlaying by remember { mutableStateOf(false) }
-    // 方向 + 设置面板状态（自动隐藏协程和 BackHandler 都依赖，提前定义）
-    val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    // 全屏是独立的 UI 状态，不跟设备方向绑定：TV/平板恒横屏时也能退回详情页
+    val configuration = LocalConfiguration.current
+    var fullscreen by remember {
+        mutableStateOf(configuration.orientation == Configuration.ORIENTATION_LANDSCAPE)
+    }
+    // 电视/盒子不参与方向切换（很多 TV 的 smallestScreenWidthDp 也只有 540）；手机/平板可以转
+    val isPhoneLike = (configuration.uiMode and Configuration.UI_MODE_TYPE_MASK) !=
+        Configuration.UI_MODE_TYPE_TELEVISION
+    // 手机物理旋转时同步全屏状态；平板/TV 恒横屏，不能跟着方向走
+    LaunchedEffect(configuration.orientation) {
+        if (!isPhoneLike) return@LaunchedEffect
+        val nowLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        if (nowLandscape != fullscreen) {
+            fullscreen = nowLandscape
+            controlsVisible = true
+            touchControls()
+        }
+    }
     var settingsOpen by remember { mutableStateOf(false) }
     // 设置面板退场动画期间保持挂载
     var settingsMounted by remember { mutableStateOf(false) }
@@ -360,8 +376,8 @@ fun PlayerScreen(
     }
 
     // ── 横屏自动隐藏控制栏（3s 无操作，播放中才隐藏） ──
-    LaunchedEffect(controlsVisible, settingsOpen, episodesOpen, screenLocked, isLandscape, playIsPlaying) {
-        if (!isLandscape) return@LaunchedEffect
+    LaunchedEffect(controlsVisible, settingsOpen, episodesOpen, screenLocked, fullscreen, playIsPlaying) {
+        if (!fullscreen) return@LaunchedEffect
         if (settingsOpen || episodesOpen || screenLocked) { controlsVisible = true; return@LaunchedEffect }
         if (!playIsPlaying) { controlsVisible = true; return@LaunchedEffect }
         if (!controlsVisible) return@LaunchedEffect
@@ -375,8 +391,8 @@ fun PlayerScreen(
     }
 
     // 横屏控制栏出现时把遥控器焦点交给返回键（PlayerView 不再抢焦点）
-    LaunchedEffect(isLandscape, controlsVisible, settingsOpen, episodesOpen, screenLocked) {
-        if (isLandscape && controlsVisible && !settingsOpen && !episodesOpen && !screenLocked) {
+    LaunchedEffect(fullscreen, controlsVisible, settingsOpen, episodesOpen, screenLocked) {
+        if (fullscreen && controlsVisible && !settingsOpen && !episodesOpen && !screenLocked) {
             runCatching { backFocusRequester.requestFocus() }
         }
     }
@@ -517,8 +533,15 @@ fun PlayerScreen(
     val activity = context.findActivity()
 
     fun exitFullscreen() {
-        // 强制回竖屏播放详情页；用 UNSPECIFIED 在横握设备上不会转向
-        activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        // 退出全屏 = 回到详情页 UI；全屏状态与设备方向解耦
+        fullscreen = false
+        settingsOpen = false
+        episodesOpen = false
+        if (isPhoneLike) {
+            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        } else {
+            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
     }
 
     fun leavePlayer() {
@@ -541,11 +564,11 @@ fun PlayerScreen(
     }
 
     // 横屏即全屏：隐藏系统栏，退回竖屏或离开页面时恢复
-    DisposableEffect(isLandscape) {
+    DisposableEffect(fullscreen) {
         val controller = activity?.window?.let {
             WindowCompat.getInsetsController(it, it.decorView)
         }
-        if (isLandscape) {
+        if (fullscreen) {
             controller?.systemBarsBehavior =
                 WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             controller?.hide(WindowInsetsCompat.Type.systemBars())
@@ -562,28 +585,42 @@ fun PlayerScreen(
     // 设置面板打开时，返回键先关面板
     BackHandler(enabled = settingsOpen) { settingsOpen = false }
 
-    // 横屏 → 返回键退回竖屏播放详情页（再按一次才离开播放页）
-    BackHandler(enabled = isLandscape && !screenLocked && !settingsOpen && !episodesOpen) {
-        exitFullscreen()
+    // 全屏 → 返回键先收控制栏；控制栏已收起时退回竖屏播放详情页
+    BackHandler(enabled = fullscreen && !screenLocked && !settingsOpen && !episodesOpen) {
+        if (controlsVisible) {
+            controlsVisible = false
+        } else {
+            exitFullscreen()
+        }
     }
 
-    // 竖屏 + 面板关 + 未锁定 → 离开播放页
-    BackHandler(enabled = !isLandscape && !settingsOpen && !episodesOpen && !screenLocked) {
+    // 非全屏（竖屏详情）+ 面板关 + 未锁定 → 离开播放页
+    BackHandler(enabled = !fullscreen && !settingsOpen && !episodesOpen && !screenLocked) {
         leavePlayer()
     }
 
     fun toggleFullscreen() {
-        if (isLandscape) {
-            exitFullscreen()
-        } else {
+        val target = !fullscreen
+        fullscreen = target
+        settingsOpen = false
+        episodesOpen = false
+        markInteractive()
+        if (target) {
+            // 进入全屏：手机/平板强制横屏；TV 本来就横屏，设置也无副作用
             activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        } else if (isPhoneLike) {
+            // 手机退出全屏：强制回竖屏详情
+            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        } else {
+            // 平板/TV：恢复系统方向，靠 fullscreen 标记展示详情布局
+            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         }
     }
 
     val waitingDetail = detail == null && pageError == null && !isLive
 
     Box(Modifier.fillMaxSize().background(Color(0xFF06070D))) {
-        if (isLandscape) {
+        if (fullscreen) {
             // ── 横屏 / 全屏：视频铺满，只留返回与标题 ──────────────────
             Box(
                 Modifier
