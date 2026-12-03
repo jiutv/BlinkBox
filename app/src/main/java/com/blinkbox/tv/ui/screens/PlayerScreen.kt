@@ -423,9 +423,8 @@ fun PlayerScreen(
         }
     }
 
-    // ── 横屏自动隐藏控制栏（3s 无操作，播放中才隐藏） ──
+    // ── 自动隐藏控制栏（横屏/竖屏通用，3s 无操作且播放中才隐藏） ──
     LaunchedEffect(controlsVisible, settingsOpen, episodesOpen, sourcesOpen, screenLocked, fullscreen, playIsPlaying) {
-        if (!fullscreen) return@LaunchedEffect
         if (settingsOpen || episodesOpen || sourcesOpen || screenLocked) { controlsVisible = true; return@LaunchedEffect }
         if (!playIsPlaying) { controlsVisible = true; return@LaunchedEffect }
         if (!controlsVisible) return@LaunchedEffect
@@ -1023,6 +1022,8 @@ fun PlayerScreen(
                             .pointerInput(screenLocked, settingsOpen, episodesOpen, sourcesOpen) {
                                 detectTapGestures {
                                     if (!screenLocked && !settingsOpen && !episodesOpen && !sourcesOpen) {
+                                        // 先刷新计时，再切换显示状态；显示后 3 秒会自动收起
+                                        touchControls()
                                         controlsVisible = !controlsVisible
                                     }
                                 }
@@ -1095,8 +1096,10 @@ fun PlayerScreen(
                             subtitlesOn = subtitles,
                             hasPrev = index > 0,
                             hasNext = index < episodes.lastIndex,
-                            onSeek = { player.seekTo(it.toLong()) },
+                            onUserInteraction = { touchControls() },
+                            onSeek = { touchControls(); player.seekTo(it.toLong()) },
                             onPlayPause = {
+                                touchControls()
                                 if (player.isPlaying) player.pause() else player.play()
                             },
                             onSeekBack10 = {
@@ -1115,7 +1118,7 @@ fun PlayerScreen(
                             onNext = { if (index < episodes.lastIndex) index += 1 },
                             onToggleSubtitles = if (isLive) null else ({ toggleSubtitles() }),
                             onToggleFullscreen = { toggleFullscreen() },
-                            onOpenSettings = { settingsOpen = true },
+                            onOpenSettings = { touchControls(); settingsOpen = true },
                         )
                     }
                 }
