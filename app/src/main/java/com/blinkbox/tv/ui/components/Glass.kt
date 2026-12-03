@@ -44,8 +44,8 @@ fun Modifier.glass(
     accent: Color = Color.Unspecified,
     dark: Boolean = true,
 ): Modifier {
-    val panelColor = if (dark) Color(0xCC120D08) else Color(0xE6FFF9F3)
-    val tintColor = if (dark) Color.White else Color(0xFF2B211A)
+    val panelColor = if (dark) Color(0xCC120D08) else Color(0xFAFFF9F3)
+    val tintColor = if (dark) Color.White else Color(0xFF3B2C24)
     return this
         .clip(shape)
         .hazeEffect(
@@ -65,7 +65,12 @@ fun Modifier.glass(
         .border(1.dp, tintColor.copy(alpha = borderAlpha), shape)
 }
 
-/** 动态磨砂背景：跟随 accent 调色板，blob 颜色平滑过渡。 */
+/**
+ * 页面背景：
+ * - 浅色：纯净米色底，不画光斑，和播放页保持一致，文字对比度稳定；
+ * - 深色：保留 accent 氛围光斑；
+ * - 设置壁纸时统一压一层底色蒙层，保证文字可读。
+ */
 @Composable
 fun AmbientBackground(
     wallpaper: String,
@@ -99,17 +104,7 @@ fun AmbientBackground(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    listOf(
-                        colors.ink,
-                        primary.copy(alpha = 0.06f),
-                        colors.ink,
-                        secondary.copy(alpha = 0.05f),
-                        colors.ink,
-                    ),
-                ),
-            ),
+            .background(colors.ink),
     ) {
         if (wallpaper.isNotBlank()) {
             AsyncImage(
@@ -120,37 +115,50 @@ fun AmbientBackground(
             )
         }
 
-        val screenWidth = LocalConfiguration.current.screenWidthDp.dp
-        GlowBlob(
-            color = primary,
-            size = 720.dp,
-            position = Offset(screenWidth.value * 0.65f + drift * 60f, 200f + drift * 40f),
-        )
-        GlowBlob(
-            color = secondary,
-            size = 540.dp,
-            position = Offset(-120f - drift * 50f, 580f + drift * 70f),
-        )
-        GlowBlob(
-            color = primary.copy(alpha = 0.7f),
-            size = 640.dp,
-            position = Offset(screenWidth.value * 0.35f, 900f - drift * 90f),
-        )
+        // 浅色下不要光斑：大面积亮光会让背景过曝、文字发灰
+        if (colors.isDark) {
+            val screenWidth = LocalConfiguration.current.screenWidthDp.dp
+            GlowBlob(
+                color = primary,
+                size = 720.dp,
+                position = Offset(screenWidth.value * 0.65f + drift * 60f, 200f + drift * 40f),
+            )
+            GlowBlob(
+                color = secondary,
+                size = 540.dp,
+                position = Offset(-120f - drift * 50f, 580f + drift * 70f),
+            )
+            GlowBlob(
+                color = primary.copy(alpha = 0.7f),
+                size = 640.dp,
+                position = Offset(screenWidth.value * 0.35f, 900f - drift * 90f),
+            )
+        }
 
-        // 全局磨砂 tint 蒙层
-        Box(
-            Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        listOf(
-                            colors.ink.copy(alpha = 0.55f),
-                            colors.ink.copy(alpha = 0.25f),
-                            colors.ink.copy(alpha = 0.60f),
+        // 壁纸可读性蒙层：浅色压米白，深色压暖黑
+        if (wallpaper.isNotBlank()) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            if (colors.isDark) {
+                                listOf(
+                                    colors.ink.copy(alpha = 0.55f),
+                                    colors.ink.copy(alpha = 0.25f),
+                                    colors.ink.copy(alpha = 0.60f),
+                                )
+                            } else {
+                                listOf(
+                                    colors.ink.copy(alpha = 0.82f),
+                                    colors.ink.copy(alpha = 0.74f),
+                                    colors.ink.copy(alpha = 0.86f),
+                                )
+                            },
                         ),
                     ),
-                ),
-        )
+            )
+        }
 
         content()
     }

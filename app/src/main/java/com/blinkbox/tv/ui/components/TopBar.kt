@@ -161,7 +161,7 @@ fun HomeTopBar(
                         },
                     )
                 }
-                HorizontalDivider(color = BlinkTheme.colors.overlay.copy(alpha = 0.08f))
+                HorizontalDivider(color = BlinkTheme.colors.line.copy(alpha = 0.08f))
                 DropdownMenuItem(
                     text = { Text("刷新首页", color = BlinkTheme.colors.text, fontSize = 13.sp) },
                     onClick = {

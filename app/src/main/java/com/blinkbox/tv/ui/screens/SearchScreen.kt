@@ -138,8 +138,8 @@ fun SearchScreen(
                 Modifier
                     .size(44.dp)
                     .clip(CircleShape)
-                    .background(BlinkTheme.colors.overlay.copy(alpha = 0.06f))
-                    .border(1.dp, BlinkTheme.colors.overlay.copy(alpha = 0.12f), CircleShape)
+                    .background(BlinkTheme.colors.card)
+                    .border(1.dp, BlinkTheme.colors.line.copy(alpha = 0.12f), CircleShape)
                     .combinedClickable(
                         indication = null,
                         interactionSource = remember { MutableInteractionSource() },
@@ -160,13 +160,13 @@ fun SearchScreen(
                     .weight(1f)
                     .height(50.dp)
                     .clip(RoundedCornerShape(26.dp))
-                    .background(BlinkTheme.colors.overlay.copy(alpha = 0.07f))
+                    .background(BlinkTheme.colors.card)
                     .border(
                         1.dp,
                         if (query.isNotBlank()) {
                             accent.primary.copy(alpha = 0.5f)
                         } else {
-                            BlinkTheme.colors.overlay.copy(alpha = 0.16f)
+                            BlinkTheme.colors.line.copy(alpha = 0.16f)
                         },
                         RoundedCornerShape(26.dp),
                     )
@@ -228,7 +228,7 @@ fun SearchScreen(
                     .clip(RoundedCornerShape(20.dp))
                     .background(
                         if (selectedCount == searchableSites.size) {
-                            BlinkTheme.colors.overlay.copy(alpha = 0.06f)
+                            BlinkTheme.colors.card
                         } else {
                             accent.primary.copy(alpha = 0.15f)
                         },
@@ -236,7 +236,7 @@ fun SearchScreen(
                     .border(
                         1.dp,
                         if (selectedCount == searchableSites.size) {
-                            BlinkTheme.colors.overlay.copy(alpha = 0.12f)
+                            BlinkTheme.colors.line.copy(alpha = 0.12f)
                         } else {
                             accent.primary.copy(alpha = 0.5f)
                         },
@@ -283,8 +283,8 @@ fun SearchScreen(
                     Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(22.dp))
-                        .background(BlinkTheme.colors.overlay.copy(alpha = 0.04f))
-                        .border(1.dp, BlinkTheme.colors.overlay.copy(alpha = 0.07f), RoundedCornerShape(22.dp))
+                        .background(BlinkTheme.colors.card)
+                        .border(1.dp, BlinkTheme.colors.line.copy(alpha = 0.07f), RoundedCornerShape(22.dp))
                         .padding(horizontal = 14.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -566,7 +566,7 @@ private fun ResultsPanel(
             Row(
                 Modifier
                     .clip(RoundedCornerShape(18.dp))
-                    .background(BlinkTheme.colors.overlay.copy(alpha = 0.06f))
+                    .background(BlinkTheme.colors.card)
                     .padding(3.dp),
             ) {
                 ToggleItem("精确", state.exactOnly) { onExactOnly(!state.exactOnly) }
@@ -775,7 +775,7 @@ private fun ViewModeToggle(
     Row(
         Modifier
             .clip(RoundedCornerShape(18.dp))
-            .background(BlinkTheme.colors.overlay.copy(alpha = 0.06f))
+            .background(BlinkTheme.colors.card)
             .padding(3.dp),
         horizontalArrangement = Arrangement.spacedBy(3.dp),
     ) {
@@ -824,10 +824,10 @@ private fun SourceFilterChip(
     Row(
         Modifier
             .clip(RoundedCornerShape(15.dp))
-            .background(if (selected) accent.primary.copy(alpha = 0.12f) else BlinkTheme.colors.overlay.copy(alpha = 0.05f))
+            .background(if (selected) accent.primary.copy(alpha = 0.12f) else BlinkTheme.colors.card)
             .border(
                 1.dp,
-                if (selected) accent.primary.copy(alpha = 0.65f) else BlinkTheme.colors.overlay.copy(alpha = 0.10f),
+                if (selected) accent.primary.copy(alpha = 0.65f) else BlinkTheme.colors.line.copy(alpha = 0.10f),
                 RoundedCornerShape(15.dp),
             )
             .combinedClickable(
@@ -870,7 +870,7 @@ private fun WordChip(
         Modifier
             .scale(scale)
             .clip(RoundedCornerShape(18.dp))
-            .background(if (pressed) BlinkTheme.colors.overlay.copy(alpha = 0.15f) else BlinkTheme.colors.overlay.copy(alpha = 0.05f))
+            .background(if (pressed) BlinkTheme.colors.deep else BlinkTheme.colors.card)
             .combinedClickable(
                 interactionSource = interaction,
                 indication = null,
@@ -899,11 +899,11 @@ private fun SourceToggleChip(
         Modifier
             .clip(RoundedCornerShape(15.dp))
             .background(
-                if (selected) accent.primary.copy(alpha = 0.14f) else BlinkTheme.colors.overlay.copy(alpha = 0.04f),
+                if (selected) accent.primary.copy(alpha = 0.14f) else BlinkTheme.colors.card,
             )
             .border(
                 1.dp,
-                if (selected) accent.primary.copy(alpha = 0.55f) else BlinkTheme.colors.overlay.copy(alpha = 0.10f),
+                if (selected) accent.primary.copy(alpha = 0.55f) else BlinkTheme.colors.line.copy(alpha = 0.10f),
                 RoundedCornerShape(15.dp),
             )
             .combinedClickable(
@@ -938,8 +938,8 @@ private fun SectionCard(
         modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(22.dp))
-            .background(BlinkTheme.colors.overlay.copy(alpha = 0.04f))
-            .border(1.dp, BlinkTheme.colors.overlay.copy(alpha = 0.07f), RoundedCornerShape(22.dp))
+            .background(BlinkTheme.colors.card)
+            .border(1.dp, BlinkTheme.colors.line.copy(alpha = 0.07f), RoundedCornerShape(22.dp))
             .padding(horizontal = 14.dp, vertical = 12.dp),
         content = content,
     )

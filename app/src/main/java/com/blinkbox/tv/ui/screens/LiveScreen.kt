@@ -169,10 +169,10 @@ private fun LiveFilterChip(text: String, selected: Boolean, onClick: () -> Unit)
             .scale(scale)
             .clip(RoundedCornerShape(18.dp))
             // ✅ 修了 bug：selected || false → selected
-            .background(if (selected) accent.primary.copy(alpha = 0.22f) else BlinkTheme.colors.overlay.copy(alpha = 0.05f))
+            .background(if (selected) accent.primary.copy(alpha = 0.22f) else BlinkTheme.colors.card)
             .border(
                 1.dp,
-                if (selected) accent.primary.copy(alpha = 0.65f) else BlinkTheme.colors.overlay.copy(alpha = 0.1f),
+                if (selected) accent.primary.copy(alpha = 0.65f) else BlinkTheme.colors.line.copy(alpha = 0.1f),
                 RoundedCornerShape(18.dp),
             )
             .clickable(interactionSource = interaction, indication = null, onClick = onClick)
@@ -210,10 +210,10 @@ private fun ChannelCard(
             .scale(scale)
             .width(155.dp)  // 手机合适尺寸，FlowRow 自动排
             .clip(RoundedCornerShape(16.dp))
-            .background(BlinkTheme.colors.overlay.copy(alpha = 0.05f))
+            .background(BlinkTheme.colors.card)
             .border(
                 1.dp,
-                if (pressed) accent.primary.copy(alpha = 0.45f) else BlinkTheme.colors.overlay.copy(alpha = 0.08f),
+                if (pressed) accent.primary.copy(alpha = 0.45f) else BlinkTheme.colors.line.copy(alpha = 0.08f),
                 RoundedCornerShape(16.dp),
             )
             .clickable(interactionSource = interaction, indication = null, onClick = onClick)
@@ -242,7 +242,7 @@ private fun ChannelCard(
             )
             Text(
                 text = if (favorite) "★" else "☆",
-                color = if (favorite) Color(0xFFFFC857) else BlinkTheme.colors.overlay.copy(alpha = 0.6f),
+                color = if (favorite) Color(0xFFFFC857) else BlinkTheme.colors.muted.copy(alpha = 0.75f),
                 fontSize = 18.sp,
                 modifier = Modifier
                     .align(Alignment.TopEnd)
@@ -296,7 +296,7 @@ private fun ChannelCard(
                     .padding(top = 5.dp)
                     .height(2.dp)
                     .clip(RoundedCornerShape(50))
-                    .background(BlinkTheme.colors.overlay.copy(alpha = 0.12f)),
+                    .background(BlinkTheme.colors.line.copy(alpha = 0.12f)),
             ) {
                 Box(
                     Modifier

@@ -390,11 +390,11 @@ private fun FilterChip(text: String, active: Boolean, onClick: () -> Unit) {
         Modifier
             .clip(RoundedCornerShape(16.dp))
             .background(
-                if (active) accent.primary.copy(alpha = 0.12f) else BlinkTheme.colors.overlay.copy(alpha = 0.05f),
+                if (active) accent.primary.copy(alpha = 0.12f) else BlinkTheme.colors.card,
             )
             .border(
                 1.dp,
-                if (active) accent.primary.copy(alpha = 0.55f) else BlinkTheme.colors.overlay.copy(alpha = 0.10f),
+                if (active) accent.primary.copy(alpha = 0.55f) else BlinkTheme.colors.line.copy(alpha = 0.10f),
                 RoundedCornerShape(16.dp),
             )
             .clickable(onClick = onClick)

@@ -148,7 +148,7 @@ fun LibraryScreen(
                         Modifier
                             .size(34.dp)
                             .clip(RoundedCornerShape(50))
-                            .background(BlinkTheme.colors.overlay.copy(alpha = if (isEmpty) 0.03f else 0.07f))
+                            .background(BlinkTheme.colors.card)
                             .clickable(enabled = !isEmpty) { confirmClear = true },
                         contentAlignment = Alignment.Center,
                     ) {
@@ -391,10 +391,10 @@ private fun SegmentPill(
         modifier = modifier
             .height(36.dp)
             .clip(RoundedCornerShape(18.dp))
-            .background(if (selected) accent.copy(alpha = 0.18f) else BlinkTheme.colors.overlay.copy(alpha = 0.05f))
+            .background(if (selected) accent.copy(alpha = 0.18f) else BlinkTheme.colors.card)
             .border(
                 1.dp,
-                if (selected) accent.copy(alpha = 0.65f) else BlinkTheme.colors.overlay.copy(alpha = 0.08f),
+                if (selected) accent.copy(alpha = 0.65f) else BlinkTheme.colors.line.copy(alpha = 0.08f),
                 RoundedCornerShape(18.dp),
             )
             .clickable(onClick = onClick),

@@ -172,7 +172,7 @@ fun MediaCard(
         label = "cardScale",
     )
     val borderColor by animateColorAsState(
-        targetValue = if (pressed) accent.primary.copy(alpha = 0.55f) else BlinkTheme.colors.overlay.copy(alpha = 0.08f),
+        targetValue = if (pressed) accent.primary.copy(alpha = 0.55f) else BlinkTheme.colors.line.copy(alpha = 0.08f),
         animationSpec = tween(durationMillis = 140),
         label = "cardBorder",
     )

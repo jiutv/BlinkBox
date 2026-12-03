@@ -38,18 +38,24 @@ data class BlinkColors(
     val text: Color,
     /** 次要文字 */
     val muted: Color,
-    /** 叠在页面底色上的描边 / 微高光：深色主题为白，浅色主题为深棕 */
+    /** 叠在页面底色上的微高光 */
     val overlay: Color,
+    /** 卡片 / 输入框底色（浅色主题为实心暖白，和播放页一致） */
+    val card: Color,
+    /** 分隔线 / 卡片描边 */
+    val line: Color,
     val isDark: Boolean,
 )
 
 val LightBlinkColors = BlinkColors(
-    ink = Color(0xFFF7F0E6),
-    deep = Color(0xFFEFE3D4),
-    surface = Color(0xFFFFFBF4),
-    text = Color(0xFF2B211A),
-    muted = Color(0xFF7A6A5C),
-    overlay = Color(0xFF2B211A),
+    ink = Color(0xFFF7EEE5),
+    deep = Color(0xFFEFE0D2),
+    surface = Color(0xFFFFF9F3),
+    text = Color(0xFF3B2C24),
+    muted = Color(0xFF8B7465),
+    overlay = Color(0xFFFFF9F3),
+    card = Color(0xFFFFF9F3),
+    line = Color(0xFF3B2C24),
     isDark = false,
 )
 
@@ -60,6 +66,8 @@ val DarkBlinkColors = BlinkColors(
     text = BlinkText,
     muted = BlinkMuted,
     overlay = Color.White,
+    card = Color(0x0DFFFFFF),
+    line = Color.White,
     isDark = true,
 )
 

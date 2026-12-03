@@ -141,8 +141,8 @@ fun SettingsScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(14.dp))
-                .background(BlinkTheme.colors.overlay.copy(alpha = 0.045f))
-                .border(1.dp, BlinkTheme.colors.overlay.copy(alpha = 0.08f), RoundedCornerShape(14.dp))
+                .background(BlinkTheme.colors.card)
+                .border(1.dp, BlinkTheme.colors.line.copy(alpha = 0.08f), RoundedCornerShape(14.dp))
                 .padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(14.dp),
@@ -346,8 +346,8 @@ fun SettingsScreen(
                 Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(14.dp))
-                    .background(BlinkTheme.colors.overlay.copy(alpha = 0.045f))
-                    .border(1.dp, BlinkTheme.colors.overlay.copy(alpha = 0.08f), RoundedCornerShape(14.dp))
+                    .background(BlinkTheme.colors.card)
+                    .border(1.dp, BlinkTheme.colors.line.copy(alpha = 0.08f), RoundedCornerShape(14.dp))
                     .clickable { kernelExpanded = !kernelExpanded }
                     .padding(horizontal = 16.dp, vertical = 14.dp),
             ) {
@@ -389,7 +389,7 @@ fun SettingsScreen(
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(12.dp))
                         .background(BlinkTheme.colors.surface)
-                        .border(1.dp, BlinkTheme.colors.overlay.copy(alpha = 0.1f), RoundedCornerShape(12.dp))
+                        .border(1.dp, BlinkTheme.colors.line.copy(alpha = 0.1f), RoundedCornerShape(12.dp))
                         .padding(vertical = 4.dp),
                 ) {
                     kernelOptions.forEach { (key, label) ->
@@ -425,7 +425,7 @@ fun SettingsScreen(
                                     .fillMaxWidth()
                                     .padding(horizontal = 16.dp)
                                     .height(0.5.dp)
-                                    .background(BlinkTheme.colors.overlay.copy(alpha = 0.08f)),
+                                    .background(BlinkTheme.colors.line.copy(alpha = 0.08f)),
                             )
                         }
                     }
@@ -492,7 +492,7 @@ fun SettingsScreen(
                             .background(palette.gradient())
                             .border(
                                 width = if (sel) 2.5.dp else 1.dp,
-                                color = if (sel) BlinkTheme.colors.text else BlinkTheme.colors.overlay.copy(alpha = 0.2f),
+                                color = if (sel) BlinkTheme.colors.text else BlinkTheme.colors.line.copy(alpha = 0.2f),
                                 shape = RoundedCornerShape(50),
                             )
                             .clickable { onAccent(index) },
@@ -535,7 +535,7 @@ fun SettingsScreen(
                         .height(28.dp)
                         .clip(RoundedCornerShape(14.dp))
                         .background(previewPalette.gradient())
-                        .border(1.dp, BlinkTheme.colors.overlay.copy(alpha = 0.22f), RoundedCornerShape(14.dp)),
+                        .border(1.dp, BlinkTheme.colors.line.copy(alpha = 0.22f), RoundedCornerShape(14.dp)),
                 )
                 Column {
                     Text(
@@ -571,11 +571,11 @@ fun SettingsScreen(
                             Modifier
                                 .clip(RoundedCornerShape(16.dp))
                                 .background(
-                                    if (sel) accent.primary.copy(alpha = 0.22f) else BlinkTheme.colors.overlay.copy(alpha = 0.05f),
+                                    if (sel) accent.primary.copy(alpha = 0.22f) else BlinkTheme.colors.card,
                                 )
                                 .border(
                                     1.dp,
-                                    if (sel) accent.primary.copy(alpha = 0.65f) else BlinkTheme.colors.overlay.copy(alpha = 0.1f),
+                                    if (sel) accent.primary.copy(alpha = 0.65f) else BlinkTheme.colors.line.copy(alpha = 0.1f),
                                     RoundedCornerShape(16.dp),
                                 )
                                 .clickable { onCustomHarmony(h.name) }
@@ -778,10 +778,10 @@ private fun SettingCardExpandable(
             .fillMaxWidth()
             .scale(scale)
             .clip(RoundedCornerShape(16.dp))
-            .background(BlinkTheme.colors.overlay.copy(alpha = if (pressed) 0.07f else 0.04f))
+            .background(if (pressed) BlinkTheme.colors.deep else BlinkTheme.colors.card)
             .border(
                 1.dp,
-                if (pressed) accent.primary.copy(alpha = 0.45f) else BlinkTheme.colors.overlay.copy(alpha = 0.08f),
+                if (pressed) accent.primary.copy(alpha = 0.45f) else BlinkTheme.colors.line.copy(alpha = 0.08f),
                 RoundedCornerShape(16.dp),
             )
             .clickable(interactionSource = interaction, indication = null) { expanded = !expanded }
@@ -840,8 +840,8 @@ private fun InputRow(value: String, placeholder: String, onChange: (String) -> U
             .fillMaxWidth()
             .height(40.dp)
             .clip(RoundedCornerShape(20.dp))
-            .background(Color.Black.copy(alpha = 0.35f))
-            .border(1.dp, BlinkTheme.colors.overlay.copy(alpha = 0.12f), RoundedCornerShape(20.dp))
+            .background(BlinkTheme.colors.card)
+            .border(1.dp, BlinkTheme.colors.line.copy(alpha = 0.12f), RoundedCornerShape(20.dp))
             .padding(horizontal = 14.dp),
         contentAlignment = Alignment.CenterStart,
     ) {
@@ -928,7 +928,7 @@ private fun HueSlider(
                 .height(12.dp)
                 .clip(RoundedCornerShape(6.dp))
                 .background(Brush.horizontalGradient(hueColors))
-                .border(1.dp, BlinkTheme.colors.overlay.copy(alpha = 0.16f), RoundedCornerShape(6.dp)),
+                .border(1.dp, BlinkTheme.colors.line.copy(alpha = 0.16f), RoundedCornerShape(6.dp)),
         )
         Box(
             Modifier
@@ -950,11 +950,11 @@ private fun ChoiceChip(text: String, selected: Boolean, onClick: () -> Unit) {
         Modifier
             .clip(RoundedCornerShape(14.dp))
             .background(
-                if (selected) accent.primary.copy(alpha = 0.22f) else BlinkTheme.colors.overlay.copy(alpha = 0.05f),
+                if (selected) accent.primary.copy(alpha = 0.22f) else BlinkTheme.colors.card,
             )
             .border(
                 1.dp,
-                if (selected) accent.primary else BlinkTheme.colors.overlay.copy(alpha = 0.1f),
+                if (selected) accent.primary else BlinkTheme.colors.line.copy(alpha = 0.1f),
                 RoundedCornerShape(14.dp),
             )
             .clickable(onClick = onClick)
@@ -977,10 +977,10 @@ private fun StrengthPill(
         modifier = modifier
             .height(34.dp)
             .clip(RoundedCornerShape(17.dp))
-            .background(if (selected) accent.primary.copy(alpha = 0.18f) else BlinkTheme.colors.overlay.copy(alpha = 0.05f))
+            .background(if (selected) accent.primary.copy(alpha = 0.18f) else BlinkTheme.colors.card)
             .border(
                 1.dp,
-                if (selected) accent.primary.copy(alpha = 0.65f) else BlinkTheme.colors.overlay.copy(alpha = 0.08f),
+                if (selected) accent.primary.copy(alpha = 0.65f) else BlinkTheme.colors.line.copy(alpha = 0.08f),
                 RoundedCornerShape(17.dp),
             )
             .clickable(onClick = onClick),
