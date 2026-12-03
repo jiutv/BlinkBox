@@ -1,5 +1,10 @@
 package com.blinkbox.tv.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -38,7 +43,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowBackIosNew
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.FilterList
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -94,10 +101,14 @@ fun SearchScreen(
 ) {
     val accent = LocalAccent.current
     var query by remember { mutableStateOf(state.keyword) }
+    var sourcesExpanded by remember { mutableStateOf(false) }
     val fieldFocus = remember { FocusRequester() }
     val searchableSites = remember(sites) {
         sites.filter { it.searchable && it.api.isNotBlank() && (it.isWebApi || it.isSpider) }
     }
+    val selectedCount = enabledSources
+        ?.let { keys -> searchableSites.count { it.key in keys } }
+        ?: searchableSites.size
 
     fun submit(text: String) {
         val target = text.trim()
@@ -207,8 +218,122 @@ fun SearchScreen(
                     }
                 }
             }
-            Spacer(Modifier.width(10.dp))
-            GhostButton(text = "搜索") { submit(query) }
+            Spacer(Modifier.width(8.dp))
+            // ── 搜索源紧凑开关（替代原来的"搜索"按钮） ──
+            Row(
+                Modifier
+                    .height(40.dp)
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(
+                        if (selectedCount == searchableSites.size) {
+                            Color.White.copy(alpha = 0.06f)
+                        } else {
+                            accent.primary.copy(alpha = 0.15f)
+                        },
+                    )
+                    .border(
+                        1.dp,
+                        if (selectedCount == searchableSites.size) {
+                            Color.White.copy(alpha = 0.12f)
+                        } else {
+                            accent.primary.copy(alpha = 0.5f)
+                        },
+                        RoundedCornerShape(20.dp),
+                    )
+                    .combinedClickable(
+                        indication = null,
+                        interactionSource = remember { MutableInteractionSource() },
+                        onClick = { sourcesExpanded = !sourcesExpanded },
+                    )
+                    .padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.FilterList,
+                    contentDescription = null,
+                    tint = if (selectedCount == searchableSites.size) BlinkText.copy(alpha = 0.7f) else accent.primary,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(Modifier.width(5.dp))
+                Text(
+                    text = "$selectedCount/${searchableSites.size}",
+                    color = if (selectedCount == searchableSites.size) BlinkText.copy(alpha = 0.8f) else accent.primary,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                )
+                Icon(
+                    imageVector = if (sourcesExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                    contentDescription = if (sourcesExpanded) "收起" else "展开",
+                    tint = BlinkMuted,
+                    modifier = Modifier.size(16.dp),
+                )
+            }
+        }
+
+        // ── 展开式搜索源面板（搜索/结果状态都能调） ──
+        AnimatedVisibility(
+            visible = sourcesExpanded && searchableSites.isNotEmpty(),
+            enter = fadeIn() + slideInVertically { it / 2 },
+            exit = fadeOut() + slideOutVertically { it / 2 },
+        ) {
+            Column(Modifier.padding(top = 10.dp)) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(22.dp))
+                        .background(Color.White.copy(alpha = 0.04f))
+                        .border(1.dp, Color.White.copy(alpha = 0.07f), RoundedCornerShape(22.dp))
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.FilterList,
+                        contentDescription = null,
+                        tint = accent.primary,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = "搜索源",
+                        color = BlinkText,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = "$selectedCount/${searchableSites.size}",
+                        color = BlinkMuted,
+                        fontSize = 11.sp,
+                    )
+                    Spacer(Modifier.weight(1f))
+                    Text(
+                        text = if (selectedCount == searchableSites.size) "全选" else "全选",
+                        color = accent.primary,
+                        fontSize = 12.sp,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .combinedClickable(
+                                indication = null,
+                                interactionSource = remember { MutableInteractionSource() },
+                                onClick = onResetSources,
+                            )
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                    )
+                }
+                FlowRow(
+                    modifier = Modifier.padding(top = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    searchableSites.forEach { site ->
+                        SourceToggleChip(
+                            text = site.name,
+                            selected = enabledSources == null || site.key in enabledSources,
+                            onClick = { onToggleSource(site.key) },
+                        )
+                    }
+                }
+            }
         }
 
         Spacer(Modifier.height(16.dp))
@@ -377,56 +502,6 @@ private fun IdleContent(
             }
         }
 
-        if (sites.isNotEmpty()) {
-            val selectedCount = enabledSources
-                ?.let { keys -> sites.count { it.key in keys } }
-                ?: sites.size
-            SectionCard(Modifier.padding(top = 12.dp)) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = "搜索源",
-                        color = BlinkText,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold,
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = "$selectedCount/${sites.size}",
-                        color = BlinkMuted,
-                        fontSize = 11.sp,
-                    )
-                    Spacer(Modifier.weight(1f))
-                    if (enabledSources != null) {
-                        Text(
-                            text = "全选",
-                            color = accent.primary,
-                            fontSize = 12.sp,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(10.dp))
-                                .combinedClickable(
-                                    indication = null,
-                                    interactionSource = remember { MutableInteractionSource() },
-                                    onClick = onResetSources,
-                                )
-                                .padding(horizontal = 8.dp, vertical = 4.dp),
-                        )
-                    }
-                }
-                FlowRow(
-                    modifier = Modifier.padding(top = 10.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    sites.forEach { site ->
-                        SourceToggleChip(
-                            text = site.name,
-                            selected = enabledSources == null || site.key in enabledSources,
-                            onClick = { onToggleSource(site.key) },
-                        )
-                    }
-                }
-            }
-        }
         Spacer(Modifier.height(24.dp))
     }
 }
