@@ -64,6 +64,8 @@ fun PlayerGestureLayer(
     onInteraction: () -> Unit,
     onSingleTap: () -> Unit,
     onSeek: (Int) -> Unit,
+    onPlayPause: () -> Unit = {},
+    onSpeedBoost: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -193,17 +195,51 @@ fun PlayerGestureLayer(
             }
             .pointerInput(enabled, isLive) {
                 if (!enabled) return@pointerInput
+                var boosting = false
                 detectTapGestures(
                     onTap = { onSingleTap() },
+                    // 长按 → 临时 3x 倍速，松手恢复
+                    onLongPress = {
+                        boosting = true
+                        onInteraction()
+                        showHud("3x 倍速播放中")
+                        onSpeedBoost(true)
+                    },
+                    onPress = {
+                        tryAwaitRelease()
+                        if (boosting) {
+                            boosting = false
+                            onSpeedBoost(false)
+                            showHud("恢复常速")
+                        }
+                    },
                     onDoubleTap = { offset ->
                         if (!isLive) {
+                            val third = size.width / 3f
                             val duration = currentDuration
-                            if (duration > 0) {
-                                val forward = offset.x > size.width / 2f
-                                val delta = if (forward) 10_000 else -10_000
-                                val target = (currentPos + delta).coerceIn(0, duration)
-                                onSeek(target)
-                                showHud(if (forward) "快进 10 秒" else "快退 10 秒")
+                            when {
+                                // 左侧 1/3：快退 10 秒
+                                offset.x < third -> {
+                                    if (duration > 0) {
+                                        val target = (currentPos - 10_000).coerceIn(0, duration)
+                                        onSeek(target)
+                                        showHud("快退 10 秒")
+                                    }
+                                }
+                                // 右侧 1/3：快进 10 秒
+                                offset.x > third * 2 -> {
+                                    if (duration > 0) {
+                                        val target = (currentPos + 10_000).coerceIn(0, duration)
+                                        onSeek(target)
+                                        showHud("快进 10 秒")
+                                    }
+                                }
+                                // 中间 1/3：播放/暂停
+                                else -> {
+                                    onInteraction()
+                                    onPlayPause()
+                                    showHud("播放 / 暂停")
+                                }
                             }
                         }
                     },
