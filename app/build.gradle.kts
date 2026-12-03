@@ -12,7 +12,7 @@ val hasReleaseKeystore = releaseKeystore.exists()
 
 android {
     namespace = "com.blinkbox.tv"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.blinkbox.tv"
