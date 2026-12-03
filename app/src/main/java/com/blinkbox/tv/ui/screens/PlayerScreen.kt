@@ -73,7 +73,6 @@ import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Replay10
 import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.ScreenRotation
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.SwapHoriz
@@ -774,17 +773,6 @@ fun PlayerScreen(
         }
     }
 
-    fun toggleOrientation() {
-        val landscape = activity?.resources?.configuration?.orientation == Configuration.ORIENTATION_LANDSCAPE
-        activity?.requestedOrientation = if (landscape) {
-            ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
-        } else {
-            ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-        }
-        controlsVisible = true
-        markInteractive()
-    }
-
     val waitingDetail = detail == null && pageError == null && !isLive
 
     BoxWithConstraints(Modifier.fillMaxSize().background(Color(0xFF06070D))) {
@@ -966,7 +954,6 @@ fun PlayerScreen(
                         bufferedMs = playBuffered,
                         netSpeedBps = bitrateEstimate,
                         isFullscreen = true,
-                        showEpisodeSkip = true,
                         onUserInteraction = { touchControls() },
                         isPlaying = playIsPlaying,
                         accent = accent.primary,
@@ -1003,7 +990,6 @@ fun PlayerScreen(
                             null
                         },
                         onToggleFullscreen = { markInteractive(); exitFullscreen() },
-                        onRotate = { toggleOrientation() },
                         onOpenSettings = { markInteractive(); settingsOpen = true },
                         showWhenLocked = !screenLocked,
                     )
@@ -2390,7 +2376,6 @@ private fun PlayerControlBar(
     hasNext: Boolean = true,
     netSpeedBps: Long = 0L,
     isFullscreen: Boolean = false,
-    showEpisodeSkip: Boolean = false,
     onUserInteraction: () -> Unit = {},
     onSeek: (Int) -> Unit,
     onPlayPause: () -> Unit,
@@ -2401,12 +2386,37 @@ private fun PlayerControlBar(
     onToggleSubtitles: (() -> Unit)? = null,
     onOpenEpisodes: (() -> Unit)? = null,
     onToggleFullscreen: (() -> Unit)? = null,
-    onRotate: (() -> Unit)? = null,
     onOpenSettings: () -> Unit,
     showWhenLocked: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     if (!showWhenLocked) return
+    // 全屏使用 AVBox 风格：时间合并显示，进度条独占一行，传输键在下一行
+    if (isFullscreen) {
+        FullscreenControlBar(
+            positionMs = positionMs,
+            durationMs = durationMs,
+            bufferedMs = bufferedMs,
+            netSpeedBps = netSpeedBps,
+            isPlaying = isPlaying,
+            accent = accent,
+            isLive = isLive,
+            hasPrev = hasPrev,
+            hasNext = hasNext,
+            onUserInteraction = onUserInteraction,
+            onSeek = onSeek,
+            onPlayPause = onPlayPause,
+            onSeekBack10 = onSeekBack10,
+            onSeekForward10 = onSeekForward10,
+            onPrev = onPrev,
+            onNext = onNext,
+            onOpenEpisodes = onOpenEpisodes,
+            onToggleFullscreen = onToggleFullscreen,
+            onOpenSettings = onOpenSettings,
+            modifier = modifier,
+        )
+        return
+    }
     // 拖动进度时的手指位置（-1 表示没在拖）
     var scrubFraction by remember { mutableFloatStateOf(-1f) }
     Box(
@@ -2423,28 +2433,26 @@ private fun PlayerControlBar(
             Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            // 播放/暂停（全屏时移到底部第二行，第一行让位给进度）
-            if (!isFullscreen) {
-                Box(
-                    Modifier
-                        .size(36.dp)
-                        .clip(CircleShape)
-                        .clickable(
-                            indication = null,
-                            interactionSource = remember { MutableInteractionSource() },
-                            onClick = onPlayPause,
-                        ),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                        contentDescription = if (isPlaying) "暂停" else "播放",
-                        tint = Color.White,
-                        modifier = Modifier.size(24.dp),
-                    )
-                }
-                Spacer(Modifier.width(8.dp))
+            // 播放/暂停
+            Box(
+                Modifier
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .clickable(
+                        indication = null,
+                        interactionSource = remember { MutableInteractionSource() },
+                        onClick = onPlayPause,
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                    contentDescription = if (isPlaying) "暂停" else "播放",
+                    tint = Color.White,
+                    modifier = Modifier.size(24.dp),
+                )
             }
+            Spacer(Modifier.width(8.dp))
             Text(
                 text = if (isLive) "LIVE" else formatTime(positionMs),
                 color = Color.White.copy(alpha = 0.9f),
@@ -2583,28 +2591,10 @@ private fun PlayerControlBar(
             }
             Spacer(Modifier.width(4.dp))
 
-            if (isFullscreen) {
-                onOpenEpisodes?.let { open ->
-                    ControlCircularButton(
-                        icon = Icons.Rounded.PlaylistPlay,
-                        contentDesc = "选集",
-                        onClick = open,
-                    )
-                }
-            }
-            if (isFullscreen) {
-                onRotate?.let { rotate ->
-                    ControlCircularButton(
-                        icon = Icons.Rounded.ScreenRotation,
-                        contentDesc = "旋转屏幕",
-                        onClick = rotate,
-                    )
-                }
-            }
             onToggleFullscreen?.let { toggle ->
                 ControlCircularButton(
-                    icon = if (isFullscreen) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
-                    contentDesc = if (isFullscreen) "退出全屏" else "全屏",
+                    icon = Icons.Rounded.Fullscreen,
+                    contentDesc = "全屏",
                     onClick = toggle,
                 )
             }
@@ -2614,14 +2604,187 @@ private fun PlayerControlBar(
                 onClick = onOpenSettings,
             )
         }
+    }
+}
 
-        // 全屏第二行：传输键（-10s / 上一集 / 播放暂停 / 下一集 / +10s）
-        if (isFullscreen) {
+/**
+ * 全屏控制栏（参考 AVBox）：
+ * 第一行「当前 / 总时长」与网速，第二行整条进度条，第三行传输键与页面按钮。
+ * 播放键不再压住进度条。
+ */
+@Composable
+private fun FullscreenControlBar(
+    positionMs: Int,
+    durationMs: Int,
+    bufferedMs: Int,
+    netSpeedBps: Long,
+    isPlaying: Boolean,
+    accent: Color,
+    isLive: Boolean,
+    hasPrev: Boolean,
+    hasNext: Boolean,
+    onUserInteraction: () -> Unit,
+    onSeek: (Int) -> Unit,
+    onPlayPause: () -> Unit,
+    onSeekBack10: () -> Unit,
+    onSeekForward10: () -> Unit,
+    onPrev: () -> Unit,
+    onNext: () -> Unit,
+    onOpenEpisodes: (() -> Unit)?,
+    onToggleFullscreen: (() -> Unit)?,
+    onOpenSettings: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var scrubFraction by remember { mutableFloatStateOf(-1f) }
+    Box(
+        modifier
+            .fillMaxWidth()
+            .background(
+                Brush.verticalGradient(
+                    listOf(Color.Transparent, Color.Black.copy(alpha = 0.72f)),
+                ),
+            )
+            .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 8.dp),
+    ) {
+        Column(Modifier.fillMaxWidth()) {
             Row(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(top = 4.dp),
-                horizontalArrangement = Arrangement.Center,
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = if (isLive) "LIVE" else "${formatTime(positionMs)} / ${formatTime(durationMs)}",
+                    color = Color.White.copy(alpha = 0.85f),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium,
+                )
+                Spacer(Modifier.weight(1f))
+                val speedText = formatBitrate(netSpeedBps)
+                if (speedText.isNotBlank()) {
+                    Text(
+                        text = speedText,
+                        color = Color.White.copy(alpha = 0.45f),
+                        fontSize = 10.sp,
+                    )
+                }
+            }
+            Spacer(Modifier.height(2.dp))
+
+            if (durationMs > 0) {
+                val fraction = (positionMs.toFloat() / durationMs).coerceIn(0f, 1f)
+                val animated by animateFloatAsState(fraction, label = "fsScrub")
+                val shown = if (scrubFraction >= 0f) scrubFraction else animated
+                val bufferedFraction = (bufferedMs.toFloat() / durationMs).coerceIn(0f, 1f)
+                val scrubbing = scrubFraction >= 0f
+                val trackHeight by animateDpAsState(
+                    targetValue = if (scrubbing) 5.dp else 3.dp,
+                    animationSpec = tween(120),
+                    label = "fsTrackHeight",
+                )
+                val thumbSize by animateDpAsState(
+                    targetValue = if (scrubbing) 12.dp else 8.dp,
+                    animationSpec = tween(120),
+                    label = "fsThumbSize",
+                )
+                BoxWithConstraints(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(20.dp)
+                        .pointerInput(durationMs, isLive) {
+                            if (isLive || durationMs <= 0) return@pointerInput
+                            var touchWidth = 1f
+                            detectDragGestures(
+                                onDragStart = { offset ->
+                                    onUserInteraction()
+                                    touchWidth = size.width.toFloat().coerceAtLeast(1f)
+                                    scrubFraction = (offset.x / touchWidth).coerceIn(0f, 1f)
+                                },
+                                onDrag = { change, _ ->
+                                    onUserInteraction()
+                                    scrubFraction = (change.position.x / touchWidth).coerceIn(0f, 1f)
+                                    change.consume()
+                                },
+                                onDragEnd = {
+                                    if (scrubFraction >= 0f) {
+                                        onSeek((scrubFraction * durationMs).toInt())
+                                    }
+                                    scrubFraction = -1f
+                                },
+                                onDragCancel = { scrubFraction = -1f },
+                            )
+                        }
+                        .pointerInput(durationMs, isLive) {
+                            if (isLive || durationMs <= 0) return@pointerInput
+                            detectTapGestures { offset ->
+                                onUserInteraction()
+                                val ratio = (offset.x / size.width).coerceIn(0f, 1f)
+                                onSeek((ratio * durationMs).toInt())
+                            }
+                        },
+                ) {
+                    val barWidth = maxWidth
+                    Box(
+                        Modifier
+                            .align(Alignment.CenterStart)
+                            .fillMaxWidth()
+                            .height(trackHeight)
+                            .background(Color.White.copy(alpha = 0.24f), RoundedCornerShape(2.dp)),
+                    )
+                    if (bufferedFraction > 0f) {
+                        Box(
+                            Modifier
+                                .align(Alignment.CenterStart)
+                                .fillMaxWidth(bufferedFraction)
+                                .height(trackHeight)
+                                .background(Color.White.copy(alpha = 0.38f), RoundedCornerShape(2.dp)),
+                        )
+                    }
+                    Box(
+                        Modifier
+                            .align(Alignment.CenterStart)
+                            .fillMaxWidth(shown)
+                            .height(trackHeight)
+                            .background(Color.White.copy(alpha = 0.92f), RoundedCornerShape(2.dp)),
+                    )
+                    Box(
+                        Modifier
+                            .align(Alignment.CenterStart)
+                            .offset(x = (barWidth * shown - thumbSize / 2).coerceAtLeast(0.dp))
+                            .size(thumbSize)
+                            .background(Color.White, CircleShape),
+                    )
+                    if (scrubFraction >= 0f) {
+                        val bubbleWidth = 54.dp
+                        val bubbleX = (barWidth * scrubFraction - bubbleWidth / 2)
+                            .coerceIn(0.dp, (barWidth - bubbleWidth).coerceAtLeast(0.dp))
+                        Box(
+                            Modifier
+                                .align(Alignment.TopStart)
+                                .offset(x = bubbleX, y = (-28).dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(accent)
+                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                        ) {
+                            Text(
+                                text = formatTime((scrubFraction * durationMs).toInt()),
+                                color = Color.Black,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                    }
+                }
+            } else if (isLive) {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(3.dp)
+                        .background(Color.White.copy(alpha = 0.24f), RoundedCornerShape(2.dp)),
+                )
+            }
+
+            Spacer(Modifier.height(6.dp))
+            Row(
+                Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 ControlCircularButton(
@@ -2629,45 +2792,53 @@ private fun PlayerControlBar(
                     contentDesc = "快退10秒",
                     onClick = onSeekBack10,
                 )
-                Spacer(Modifier.width(10.dp))
+                Spacer(Modifier.width(6.dp))
                 ControlCircularButton(
                     icon = Icons.Rounded.SkipPrevious,
                     contentDesc = "上一集",
                     onClick = onPrev,
                     enabled = hasPrev,
                 )
-                Spacer(Modifier.width(12.dp))
-                Box(
-                    Modifier
-                        .size(46.dp)
-                        .clip(CircleShape)
-                        .background(accent.copy(alpha = 0.92f))
-                        .clickable(
-                            indication = null,
-                            interactionSource = remember { MutableInteractionSource() },
-                            onClick = onPlayPause,
-                        ),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                        contentDescription = if (isPlaying) "暂停" else "播放",
-                        tint = Color.Black,
-                        modifier = Modifier.size(28.dp),
-                    )
-                }
-                Spacer(Modifier.width(12.dp))
+                Spacer(Modifier.width(10.dp))
+                ControlCircularButton(
+                    icon = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                    contentDesc = if (isPlaying) "暂停" else "播放",
+                    onClick = onPlayPause,
+                )
+                Spacer(Modifier.width(10.dp))
                 ControlCircularButton(
                     icon = Icons.Rounded.SkipNext,
                     contentDesc = "下一集",
                     onClick = onNext,
                     enabled = hasNext,
                 )
-                Spacer(Modifier.width(10.dp))
+                Spacer(Modifier.width(6.dp))
                 ControlCircularButton(
                     icon = Icons.Rounded.Forward10,
                     contentDesc = "快进10秒",
                     onClick = onSeekForward10,
+                )
+                Spacer(Modifier.weight(1f))
+                onOpenEpisodes?.let { open ->
+                    ControlCircularButton(
+                        icon = Icons.Rounded.PlaylistPlay,
+                        contentDesc = "选集",
+                        onClick = open,
+                    )
+                    Spacer(Modifier.width(6.dp))
+                }
+                onToggleFullscreen?.let { toggle ->
+                    ControlCircularButton(
+                        icon = Icons.Rounded.FullscreenExit,
+                        contentDesc = "退出全屏",
+                        onClick = toggle,
+                    )
+                    Spacer(Modifier.width(6.dp))
+                }
+                ControlCircularButton(
+                    icon = Icons.Rounded.Settings,
+                    contentDesc = "设置",
+                    onClick = onOpenSettings,
                 )
             }
         }
