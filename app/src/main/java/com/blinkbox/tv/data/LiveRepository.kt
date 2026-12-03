@@ -12,6 +12,7 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import java.net.URI
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -97,13 +98,17 @@ class LiveRepository(
         val template = groups.firstNotNullOfOrNull { group ->
             group.epg?.takeIf { it.contains("{name}") }
         }
-        if (template != null && System.currentTimeMillis() >= epgBlockedUntil) {
+        // 模板 host 在黑名单里（已知 DNS 污染 / 永久失效）直接跳过，不占熔断计数
+        if (template != null && !isEpgHostBlocked(template) &&
+            System.currentTimeMillis() >= epgBlockedUntil
+        ) {
             val channels = groups
                 .filter { it.epg?.contains("{name}") == true }
                 .flatMap { it.channels }
                 .distinctBy { it.name }
                 .take(MAX_TEMPLATE_CHANNELS)
-            val gate = Semaphore(4)
+            // 同站点串行 → 最多同时 2 个，熔断阈值 2，连死 2 个立刻停剩余
+            val gate = Semaphore(2)
             val failures = AtomicInteger(0)
             val success = AtomicInteger(0)
             val results = coroutineScope {
@@ -138,7 +143,7 @@ class LiveRepository(
             .mapNotNull { it.epg }
             .filterNot { it.contains("{name}") }
             .map { it.replace("{date}", date) }
-            .filter { it.isNotBlank() }
+            .filter { it.isNotBlank() && !isEpgHostBlocked(it) }
             .distinct()
             .take(2)
             .forEach { url ->
@@ -194,12 +199,27 @@ class LiveRepository(
             ?: channel.tvgName?.takeIf { it.isNotBlank() }
             ?: channel.name
 
+    /**
+     * 已知被 DNS 污染 / 永久失效的 EPG 域名（后缀匹配）。
+     * 命中后直接跳过请求，不占用熔断计数，也不会在日志里刷一堆 Socket closed。
+     */
+    private fun isEpgHostBlocked(url: String): Boolean {
+        val host = runCatching { URI(url).host }.getOrNull()?.lowercase() ?: return false
+        return BLOCKED_EPG_SUFFIXES.any { suffix -> host == suffix || host.endsWith(".$suffix") }
+    }
+
     private companion object {
         const val EPG_TIMEOUT_MS = 6_000L
         const val WHOLE_EPG_TIMEOUT_MS = 12_000L
         const val MAX_TEMPLATE_CHANNELS = 30
-        const val EPG_MAX_FAILURES = 3
+        // 最多 2 个并发 + 熔断阈值 2 → 连死 2 个立刻停剩余，只等 12s 而不是 24s
+        const val EPG_MAX_FAILURES = 2
         const val EPG_BLOCK_MS = 15 * 60 * 1000L
         const val MAX_EPG_CACHE = 600
+
+        /** 已知 DNS 污染或永久失效的 EPG 域名后缀。 */
+        val BLOCKED_EPG_SUFFIXES = setOf(
+            "112114.xyz",          // 被污染到 199.96.62.21，Socket closed
+        )
     }
 }
