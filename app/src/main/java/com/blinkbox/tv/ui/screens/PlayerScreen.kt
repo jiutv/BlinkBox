@@ -993,60 +993,108 @@ fun PlayerScreen(
                         )
                     }
 
-                    Row(
+                    // 轻点画面：显示/隐藏控制层（默认自动隐藏）
+                    Box(
                         Modifier
-                            .align(Alignment.TopStart)
-                            .statusBarsPadding()
-                            .padding(start = 12.dp, top = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                            .matchParentSize()
+                            .pointerInput(screenLocked, settingsOpen, episodesOpen, sourcesOpen) {
+                                detectTapGestures {
+                                    if (!screenLocked && !settingsOpen && !episodesOpen && !sourcesOpen) {
+                                        controlsVisible = !controlsVisible
+                                    }
+                                }
+                            },
+                    )
+
+                    AnimatedVisibility(
+                        visible = controlsVisible,
+                        enter = fadeIn(tween(180)),
+                        exit = fadeOut(tween(180)),
+                        modifier = Modifier.align(Alignment.TopStart),
                     ) {
-                        BackIconButton(onBack = { leavePlayer() })
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            text = item.name,
-                            color = Color.White,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                        )
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .background(
+                                    Brush.verticalGradient(
+                                        listOf(Color.Black.copy(alpha = 0.6f), Color.Transparent),
+                                    ),
+                                )
+                                .statusBarsPadding()
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            BackIconButton(onBack = { leavePlayer() })
+                            Spacer(Modifier.width(8.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    text = buildString {
+                                        append(item.name)
+                                        val episodeLabel = episodes.getOrNull(index)?.name
+                                        if (!isLive && !episodeLabel.isNullOrBlank()) {
+                                            append("  ")
+                                            append(episodeLabel)
+                                        }
+                                    },
+                                    color = Color.White,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                if (videoWidth > 0 && videoHeight > 0) {
+                                    Text(
+                                        text = "${videoWidth}×${videoHeight}",
+                                        color = Color.White.copy(alpha = 0.55f),
+                                        fontSize = 10.sp,
+                                    )
+                                }
+                            }
+                        }
                     }
 
-                    // 自定义底部控制栏
-                    PlayerControlBar(
-                        positionMs = playPosition,
-                        durationMs = playDuration,
-                        bufferedMs = playBuffered,
-                        netSpeedBps = 0L,
-                        isPlaying = playIsPlaying,
-                        accent = accent.primary,
-                        isLive = isLive,
-                        speed = speed,
-                        subtitlesOn = subtitles,
-                        hasPrev = index > 0,
-                        hasNext = index < episodes.lastIndex,
-                        onSeek = { player.seekTo(it.toLong()) },
-                        onPlayPause = {
-                            if (player.isPlaying) player.pause() else player.play()
-                        },
-                        onSeekBack10 = {
-                            val target = (player.currentPosition - 10000L).coerceAtLeast(0L)
-                            player.seekTo(target)
-                        },
-                        onSeekForward10 = {
-                            val target = player.currentPosition + 10000L
-                            if (playDuration > 0) {
-                                target.coerceAtMost(playDuration.toLong())
-                            } else {
-                                target
-                            }.let { player.seekTo(it) }
-                        },
-                        onPrev = { if (index > 0) index -= 1 },
-                        onNext = { if (index < episodes.lastIndex) index += 1 },
-                        onToggleSubtitles = if (isLive) null else ({ toggleSubtitles() }),
-                        onToggleFullscreen = { toggleFullscreen() },
-                        onOpenSettings = { settingsOpen = true },
+                    // 自定义底部控制栏（淡入淡出）
+                    AnimatedVisibility(
+                        visible = controlsVisible,
+                        enter = fadeIn(tween(180)),
+                        exit = fadeOut(tween(180)),
                         modifier = Modifier.align(Alignment.BottomCenter),
-                    )
+                    ) {
+                        PlayerControlBar(
+                            positionMs = playPosition,
+                            durationMs = playDuration,
+                            bufferedMs = playBuffered,
+                            netSpeedBps = 0L,
+                            isPlaying = playIsPlaying,
+                            accent = accent.primary,
+                            isLive = isLive,
+                            speed = speed,
+                            subtitlesOn = subtitles,
+                            hasPrev = index > 0,
+                            hasNext = index < episodes.lastIndex,
+                            onSeek = { player.seekTo(it.toLong()) },
+                            onPlayPause = {
+                                if (player.isPlaying) player.pause() else player.play()
+                            },
+                            onSeekBack10 = {
+                                val target = (player.currentPosition - 10000L).coerceAtLeast(0L)
+                                player.seekTo(target)
+                            },
+                            onSeekForward10 = {
+                                val target = player.currentPosition + 10000L
+                                if (playDuration > 0) {
+                                    target.coerceAtMost(playDuration.toLong())
+                                } else {
+                                    target
+                                }.let { player.seekTo(it) }
+                            },
+                            onPrev = { if (index > 0) index -= 1 },
+                            onNext = { if (index < episodes.lastIndex) index += 1 },
+                            onToggleSubtitles = if (isLive) null else ({ toggleSubtitles() }),
+                            onToggleFullscreen = { toggleFullscreen() },
+                            onOpenSettings = { settingsOpen = true },
+                        )
+                    }
                 }
 
                 // ── 下方：信息卡 + 操作 + 剧集 ───────────────────────
@@ -2184,33 +2232,6 @@ private fun PlayerControlBar(
             .padding(horizontal = 20.dp, vertical = 16.dp),
     ) {
         Column(Modifier.fillMaxWidth()) {
-            // 时间 + 右侧倍速/网速
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = if (isLive) "LIVE" else "${formatTime(positionMs)} / ${formatTime(durationMs)}",
-                    color = Color.White.copy(alpha = 0.9f),
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium,
-                )
-                val rightMeta = buildList {
-                    if (!isLive && speed != 1f) add(formatSpeed(speed))
-                    if (netSpeedBps > 0L) add(formatBitrate(netSpeedBps))
-                }.joinToString(" · ")
-                if (rightMeta.isNotBlank()) {
-                    Text(
-                        text = rightMeta,
-                        color = Color.White.copy(alpha = 0.65f),
-                        fontSize = 11.sp,
-                    )
-                }
-            }
-
-            Spacer(Modifier.height(6.dp))
-
             // 进度条：轨道 + 缓冲 + 已播 + 拖动预览
             if (durationMs > 0) {
                 val fraction = (positionMs.toFloat() / durationMs).coerceIn(0f, 1f)
@@ -2315,37 +2336,19 @@ private fun PlayerControlBar(
                 )
             }
 
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(10.dp))
 
-            // 按钮行：左播放控制 + 右功能入口
+            // 底部一行：播放/暂停 + 时间 + 选集/全屏/设置（对齐参考图的极简样式）
             Row(
                 Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    if (showEpisodeSkip) {
-                        ControlCircularButton(
-                            icon = Icons.Rounded.SkipPrevious,
-                            contentDesc = "上一集",
-                            onClick = onPrev,
-                            enabled = hasPrev,
-                        )
-                    }
-                    ControlCircularButton(
-                        icon = Icons.Rounded.Replay10,
-                        contentDesc = "快退 10 秒",
-                        onClick = onSeekBack10,
-                    )
+                Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(
                         Modifier
-                            .size(48.dp)
+                            .size(40.dp)
                             .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.18f))
-                            .border(1.dp, Color.White.copy(alpha = 0.3f), CircleShape)
                             .clickable(
                                 indication = null,
                                 interactionSource = remember { MutableInteractionSource() },
@@ -2357,42 +2360,30 @@ private fun PlayerControlBar(
                             imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                             contentDescription = if (isPlaying) "暂停" else "播放",
                             tint = Color.White,
-                            modifier = Modifier.size(24.dp),
+                            modifier = Modifier.size(26.dp),
                         )
                     }
-                    ControlCircularButton(
-                        icon = Icons.Rounded.Forward10,
-                        contentDesc = "快进 10 秒",
-                        onClick = onSeekForward10,
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        text = if (isLive) "LIVE" else "${formatTime(positionMs)} / ${formatTime(durationMs)}",
+                        color = Color.White.copy(alpha = 0.9f),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
                     )
-                    if (showEpisodeSkip) {
-                        ControlCircularButton(
-                            icon = Icons.Rounded.SkipNext,
-                            contentDesc = "下一集",
-                            onClick = onNext,
-                            enabled = hasNext,
-                        )
-                    }
                 }
 
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    onToggleSubtitles?.let { toggle ->
-                        ControlCircularButton(
-                            icon = Icons.Rounded.Subtitles,
-                            contentDesc = if (subtitlesOn) "关闭字幕" else "打开字幕",
-                            onClick = toggle,
-                            tint = if (subtitlesOn) Color.White else Color.White.copy(alpha = 0.5f),
-                        )
-                    }
-                    onOpenEpisodes?.let { open ->
-                        ControlCircularButton(
-                            icon = Icons.Rounded.PlaylistPlay,
-                            contentDesc = "选集",
-                            onClick = open,
-                        )
+                    if (isFullscreen) {
+                        onOpenEpisodes?.let { open ->
+                            ControlCircularButton(
+                                icon = Icons.Rounded.PlaylistPlay,
+                                contentDesc = "选集",
+                                onClick = open,
+                            )
+                        }
                     }
                     onToggleFullscreen?.let { toggle ->
                         ControlCircularButton(
