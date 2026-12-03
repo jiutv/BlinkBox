@@ -51,6 +51,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -93,10 +94,13 @@ fun PlayerScreen(
     sourceSearching: Boolean,
     initialIndex: Int,
     startPositionMs: Long,
+    /** 换源后在新源里按集名定位到同一集；为 null 时按 [initialIndex] 定位。 */
+    preferredEpisodeName: String? = null,
     onBack: () -> Unit,
     onToggleFavorite: () -> Unit,
     onFindSources: () -> Unit,
-    onSwitchSource: (MediaItem) -> Unit,
+    onRetryDetail: () -> Unit,
+    onSwitchSource: (MediaItem, String?, Long) -> Unit,
     onError: () -> Unit,
     onResolve: suspend (Episode) -> Result<PlaybackSource>,
     onProgress: (Episode, Long, Long) -> Unit,
@@ -105,9 +109,19 @@ fun PlayerScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val isLive = item.siteKey == "live"
-    var index by remember(episodes) {
-        mutableIntStateOf(initialIndex.coerceIn(0, (episodes.size - 1).coerceAtLeast(0)))
+    // 直播没有详情页，不能沿用上一个影片留下的错误状态
+    val pageError = if (isLive) null else detailError
+    val resolvedStartIndex = remember(episodes) {
+        if (episodes.isEmpty()) {
+            initialIndex
+        } else {
+            preferredEpisodeName
+                ?.let { name -> episodes.indexOfFirst { it.name == name } }
+                ?.takeIf { it >= 0 }
+                ?: initialIndex.coerceIn(0, episodes.lastIndex)
+        }
     }
+    var index by remember(episodes) { mutableIntStateOf(resolvedStartIndex) }
     var error by remember { mutableStateOf<String?>(null) }
     var resolving by remember { mutableStateOf(false) }
     var retryCount by remember { mutableIntStateOf(0) }
@@ -119,6 +133,8 @@ fun PlayerScreen(
     var audioIndex by remember { mutableIntStateOf(0) }
     var currentTracks by remember { mutableStateOf<Tracks?>(null) }
     var preloaded by remember { mutableStateOf<Pair<String, PlaybackSource>?>(null) }
+    // 快速连点剧集时，只让最后一次解析结果生效
+    var resolveToken by remember { mutableIntStateOf(0) }
 
     val player = remember {
         val renderers = DefaultRenderersFactory(context).setEnableDecoderFallback(true)
@@ -151,6 +167,14 @@ fun PlayerScreen(
         player.setPlaybackSpeed(speed)
     }
 
+    fun toggleSubtitles() {
+        subtitles = !subtitles
+        player.trackSelectionParameters = player.trackSelectionParameters
+            .buildUpon()
+            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, !subtitles)
+            .build()
+    }
+
     fun startSource(source: PlaybackSource, positionMs: Long) {
         val dataSource = OkHttpDataSource.Factory(PlaybackHttp.client)
             .setDefaultRequestProperties(com.blinkbox.tv.data.UserAgents.resolveHeaders(source.headers))
@@ -164,15 +188,19 @@ fun PlayerScreen(
 
     fun playEpisode(episode: Episode, positionMs: Long) {
         error = null
+        val token = ++resolveToken
         val cached = preloaded?.takeIf { it.first == episode.url }?.second
         if (cached != null) {
+            resolving = false
             preloaded = null
             startSource(cached, positionMs)
             return
         }
+        resolving = true
         scope.launch {
-            resolving = true
             val result = onResolve(episode)
+            // 期间用户又点了别的集，本次结果直接丢弃
+            if (token != resolveToken) return@launch
             resolving = false
             result.onSuccess { source -> startSource(source, positionMs) }
                 .onFailure { failure ->
@@ -280,13 +308,17 @@ fun PlayerScreen(
                         useController = true
                         setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
                         controllerAutoShow = true
+                        // TV 遥控器：进入播放页先把焦点交给播放器，方向键直接控制播放/暂停与进度
+                        isFocusable = true
+                        isFocusableInTouchMode = true
+                        post { requestFocus() }
                     }
                 },
                 modifier = Modifier.fillMaxSize(),
             )
 
-            // 详情还没回来时，先给一个加载反馈，页面本身已经打开
-            if (detail == null && detailError == null) {
+            // 详情还没回来时，先给一个加载反馈，页面本身已经打开（直播没有详情，不显示）
+            if (!isLive && detail == null && pageError == null) {
                 CircularProgressIndicator(
                     color = accent.primary,
                     strokeWidth = 2.dp,
@@ -319,12 +351,12 @@ fun PlayerScreen(
                 text = when {
                     error != null -> error.orEmpty()
                     resolving -> "解析中…"
-                    detailError != null -> "加载失败：$detailError"
-                    detail == null -> "正在加载剧集…"
+                    pageError != null -> "加载失败：$pageError"
+                    detail == null -> if (isLive) "" else "正在加载剧集…"
                     episodes.isEmpty() -> "暂无可用剧集"
                     else -> ""
                 },
-                color = if (error == null && detailError == null) Color(0xBBFFFFFF) else Color(0xFFFF8A8A),
+                color = if (error == null && pageError == null) Color(0xBBFFFFFF) else Color(0xFFFF8A8A),
                 fontSize = 11.sp,
                 modifier = Modifier
                     .align(Alignment.BottomStart)
@@ -383,6 +415,8 @@ fun PlayerScreen(
                         item.typeName?.takeIf { it.isNotBlank() }?.let { add(it) }
                         item.year?.takeIf { it.isNotBlank() }?.let { add(it) }
                         item.area?.takeIf { it.isNotBlank() }?.let { add(it) }
+                        item.score?.takeIf { it.isNotBlank() }?.let { add("★ $it") }
+                        item.remarks?.takeIf { it.isNotBlank() }?.let { add(it) }
                         add(item.siteName)
                     }.joinToString(" · ")
                     if (meta.isNotBlank()) {
@@ -408,6 +442,9 @@ fun PlayerScreen(
                             text = if (!isLive && sourceCandidates.isNotEmpty()) "换源(${sourceCandidates.size})" else "找源",
                             onClick = onFindSources,
                         )
+                        if (pageError != null) {
+                            ActionChip(text = "重试加载") { onRetryDetail() }
+                        }
                     }
                 }
             }
@@ -424,11 +461,30 @@ fun PlayerScreen(
                 Spacer(Modifier.height(6.dp))
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     itemsIndexed(sourceCandidates, key = { _, c -> "${c.siteKey}-${c.id}" }) { _, cand ->
+                        var focused by remember { mutableStateOf(false) }
+                        val shape = RoundedCornerShape(16.dp)
                         Box(
                             Modifier
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(Color.White.copy(alpha = 0.06f))
-                                .clickable { onSwitchSource(cand) }
+                                .scale(if (focused) 1.05f else 1f)
+                                .clip(shape)
+                                .background(
+                                    if (focused) Color.White.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.06f),
+                                )
+                                .then(
+                                    if (focused) {
+                                        Modifier.border(1.4.dp, accent.primary.copy(alpha = 0.9f), shape)
+                                    } else {
+                                        Modifier
+                                    },
+                                )
+                                .onFocusChanged { focused = it.isFocused }
+                                .clickable {
+                                    onSwitchSource(
+                                        cand,
+                                        currentEpisode?.name,
+                                        player.currentPosition.coerceAtLeast(0L),
+                                    )
+                                }
                                 .padding(horizontal = 12.dp, vertical = 8.dp),
                         ) {
                             Column {
@@ -448,7 +504,11 @@ fun PlayerScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = "播放列表  ·  共 ${episodes.size} 集${if (groups.size > 1) "  ·  ${groups.size} 线路" else ""}",
+                    text = buildString {
+                        append("播放列表  ·  共 ${episodes.size} 集")
+                        if (groups.size > 1) append("  ·  ${groups.size} 线路")
+                        if (episodes.isNotEmpty()) append("  ·  第 ${index + 1} 集")
+                    },
                     color = BlinkText,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -456,19 +516,43 @@ fun PlayerScreen(
             }
             Spacer(Modifier.height(10.dp))
 
-            // 快速控制按钮行
-            Row(
+            // 快速控制按钮行（遥控器可左右滚动）
+            LazyRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                QuickCtrlBtn(text = "${speed}x") {
-                    speed = when (speed) { 1f -> 1.25f; 1.25f -> 1.5f; 1.5f -> 2f; else -> 1f }
-                    applySpeed()
+                item {
+                    QuickCtrlBtn(text = "${speed}x") {
+                        speed = when (speed) { 1f -> 1.25f; 1.25f -> 1.5f; 1.5f -> 2f; else -> 1f }
+                        applySpeed()
+                    }
                 }
-                if (!isLive) QuickCtrlBtn(text = if (autoNext) "连播" else "连播×") { autoNext = !autoNext }
-                QuickCtrlBtn(text = "画中画") { context.findActivity()?.enterPipSafely() }
-                QuickCtrlBtn(text = "重试") {
-                    currentEpisode?.let { playEpisode(it, player.currentPosition.coerceAtLeast(0L)) }
+                if (!isLive) {
+                    item {
+                        QuickCtrlBtn(text = if (autoNext) "连播" else "连播×") { autoNext = !autoNext }
+                    }
+                    item {
+                        QuickCtrlBtn(text = if (subtitles) "字幕·开" else "字幕·关") { toggleSubtitles() }
+                    }
+                    item {
+                        QuickCtrlBtn(text = "上一集", enabled = index > 0) {
+                            if (index > 0) index -= 1
+                        }
+                    }
+                    item {
+                        QuickCtrlBtn(text = "下一集", enabled = index < episodes.lastIndex) {
+                            if (index < episodes.lastIndex) index += 1
+                        }
+                    }
+                }
+                if (audioGroups.size > 1) {
+                    item { QuickCtrlBtn(text = "音轨") { cycleAudio() } }
+                }
+                item { QuickCtrlBtn(text = "画中画") { context.findActivity()?.enterPipSafely() } }
+                item {
+                    QuickCtrlBtn(text = "重试") {
+                        currentEpisode?.let { playEpisode(it, player.currentPosition.coerceAtLeast(0L)) }
+                    }
                 }
             }
             Spacer(Modifier.height(12.dp))
@@ -478,12 +562,27 @@ fun PlayerScreen(
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     itemsIndexed(groups) { gIdx, name ->
                         val selected = gIdx == groupIndex
+                        var focused by remember { mutableStateOf(false) }
+                        val shape = RoundedCornerShape(14.dp)
                         Box(
                             Modifier
-                                .clip(RoundedCornerShape(14.dp))
+                                .scale(if (focused) 1.05f else 1f)
+                                .clip(shape)
                                 .background(
-                                    if (selected) accent.primary.copy(alpha = 0.25f) else Color.White.copy(alpha = 0.06f),
+                                    when {
+                                        selected -> accent.primary.copy(alpha = 0.25f)
+                                        focused -> Color.White.copy(alpha = 0.14f)
+                                        else -> Color.White.copy(alpha = 0.06f)
+                                    },
                                 )
+                                .then(
+                                    if (focused) {
+                                        Modifier.border(1.4.dp, accent.primary.copy(alpha = 0.9f), shape)
+                                    } else {
+                                        Modifier
+                                    },
+                                )
+                                .onFocusChanged { focused = it.isFocused }
                                 .clickable { jumpToGroup(gIdx) }
                                 .padding(horizontal = 12.dp, vertical = 6.dp),
                         ) {
@@ -510,19 +609,35 @@ fun PlayerScreen(
                         if (idx < episodes.size) {
                             val ep = episodes[idx]
                             val selected = idx == index
-                            val epBg = if (selected) accent.primary.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.05f)
+                            val shape = RoundedCornerShape(12.dp)
+                            var focused by remember { mutableStateOf(false) }
+                            val epBg = when {
+                                selected -> accent.primary.copy(alpha = 0.22f)
+                                focused -> Color.White.copy(alpha = 0.14f)
+                                else -> Color.White.copy(alpha = 0.05f)
+                            }
                             Box(
                                 Modifier
                                     .weight(1f)
-                                    .clip(RoundedCornerShape(12.dp))
+                                    .scale(if (focused) 1.04f else 1f)
+                                    .clip(shape)
                                     .background(epBg)
                                     .then(
-                                        if (selected) Modifier.border(
-                                            1.2.dp,
-                                            accent.primary.copy(alpha = 0.7f),
-                                            RoundedCornerShape(12.dp),
-                                        ) else Modifier
+                                        when {
+                                            selected -> Modifier.border(
+                                                1.2.dp,
+                                                accent.primary.copy(alpha = 0.7f),
+                                                shape,
+                                            )
+                                            focused -> Modifier.border(
+                                                1.4.dp,
+                                                accent.primary.copy(alpha = 0.9f),
+                                                shape,
+                                            )
+                                            else -> Modifier
+                                        },
                                     )
+                                    .onFocusChanged { focused = it.isFocused }
                                     .clickable { index = idx }
                                     .padding(vertical = 11.dp),
                                 contentAlignment = Alignment.Center,
@@ -548,11 +663,18 @@ fun PlayerScreen(
 
 @Composable
 private fun BackIconButton(onBack: () -> Unit) {
+    var focused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(18.dp)
     Box(
         Modifier
             .size(36.dp)
-            .clip(RoundedCornerShape(18.dp))
-            .background(Color.White.copy(alpha = 0.12f))
+            .scale(if (focused) 1.08f else 1f)
+            .clip(shape)
+            .background(if (focused) Color.White.copy(alpha = 0.28f) else Color.White.copy(alpha = 0.12f))
+            .then(
+                if (focused) Modifier.border(1.5.dp, Color.White.copy(alpha = 0.9f), shape) else Modifier,
+            )
+            .onFocusChanged { focused = it.isFocused }
             .clickable(onClick = onBack),
         contentAlignment = Alignment.Center,
     ) {
@@ -566,22 +688,53 @@ private fun BackIconButton(onBack: () -> Unit) {
 }
 
 @Composable
-private fun QuickCtrlBtn(text: String, onClick: () -> Unit) {
+private fun QuickCtrlBtn(
+    text: String,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+) {
+    val accent = LocalAccent.current
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
+    var focused by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.94f else 1f,
+        targetValue = when {
+            pressed -> 0.94f
+            focused -> 1.06f
+            else -> 1f
+        },
         animationSpec = tween(140), label = "qctrl",
     )
+    val shape = RoundedCornerShape(16.dp)
     Box(
         Modifier
             .scale(scale)
-            .clip(RoundedCornerShape(16.dp))
-            .background(if (pressed) Color.White.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.08f))
-            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
+            .clip(shape)
+            .background(
+                when {
+                    !enabled -> Color.White.copy(alpha = 0.03f)
+                    pressed -> Color.White.copy(alpha = 0.18f)
+                    focused -> Color.White.copy(alpha = 0.16f)
+                    else -> Color.White.copy(alpha = 0.08f)
+                },
+            )
+            .then(
+                if (focused) Modifier.border(1.4.dp, accent.primary.copy(alpha = 0.9f), shape) else Modifier,
+            )
+            .onFocusChanged { focused = it.isFocused }
+            .clickable(
+                enabled = enabled,
+                interactionSource = interaction,
+                indication = null,
+                onClick = onClick,
+            )
             .padding(horizontal = 14.dp, vertical = 7.dp),
     ) {
-        Text(text = text, color = BlinkText, fontSize = 12.sp)
+        Text(
+            text = text,
+            color = if (enabled) BlinkText else BlinkMuted.copy(alpha = 0.45f),
+            fontSize = 12.sp,
+        )
     }
 }
 
@@ -590,17 +743,31 @@ private fun ActionChip(text: String, onClick: () -> Unit) {
     val accent = LocalAccent.current
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
+    var focused by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.95f else 1f,
+        targetValue = when {
+            pressed -> 0.95f
+            focused -> 1.06f
+            else -> 1f
+        },
         animationSpec = tween(140), label = "chip",
     )
+    val shape = RoundedCornerShape(16.dp)
     Box(
         Modifier
             .scale(scale)
-            .clip(RoundedCornerShape(16.dp))
+            .clip(shape)
             .background(
-                if (pressed) accent.primary.copy(alpha = 0.32f) else accent.primary.copy(alpha = 0.18f),
+                when {
+                    pressed -> accent.primary.copy(alpha = 0.32f)
+                    focused -> accent.primary.copy(alpha = 0.28f)
+                    else -> accent.primary.copy(alpha = 0.18f)
+                },
             )
+            .then(
+                if (focused) Modifier.border(1.4.dp, accent.primary.copy(alpha = 0.9f), shape) else Modifier,
+            )
+            .onFocusChanged { focused = it.isFocused }
             .clickable(interactionSource = interaction, indication = null, onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 7.dp),
     ) {
