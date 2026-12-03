@@ -328,13 +328,14 @@ fun SettingsScreen(
 
         val kernelOptions = remember {
             listOf(
+                "EXO_FFMPEG" to "Media3 + FFmpeg（格式最全，推荐）",
                 "EXO_DEFAULT" to "Media3 · 硬解优先",
                 "EXO_HARDWARE" to "Media3 · 纯硬解",
                 "EXO_SOFTWARE" to "Media3 · 纯软解",
                 "MEDIA_PLAYER" to "系统 MediaPlayer",
             )
         }
-        val currentKernel = state.settings.playerKernel.ifBlank { "EXO_DEFAULT" }
+        val currentKernel = state.settings.playerKernel.ifBlank { "EXO_FFMPEG" }
         val currentKernelLabel = kernelOptions.firstOrNull { it.first == currentKernel }?.second ?: kernelOptions.first().second
         var kernelExpanded by remember { mutableStateOf(false) }
 

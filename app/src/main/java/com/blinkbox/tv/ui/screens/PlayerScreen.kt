@@ -120,7 +120,7 @@ fun PlayerScreen(
     startPositionMs: Long,
     /** 换源后在新源里按集名定位到同一集；为 null 时按 [initialIndex] 定位。 */
     preferredEpisodeName: String? = null,
-    playerKernel: String = "EXO_DEFAULT",
+    playerKernel: String = "EXO_FFMPEG",
     onBack: () -> Unit,
     onToggleFavorite: () -> Unit,
     onFindSources: () -> Unit,
@@ -166,6 +166,7 @@ fun PlayerScreen(
         // EXO_DEFAULT：硬解优先，失败自动软解兜底（大多数设备推荐）
         // EXO_HARDWARE：纯硬解，省电，但部分文件硬解解不出会黑屏（需切软解）
         // EXO_SOFTWARE：纯软解，兼容最广，但耗电高、发热大
+        // EXO_FFMPEG：硬解优先 + ffmpeg 扩展兜底（格式覆盖最全，AVBox 同款）
         // MEDIA_PLAYER：映射到 EXO_DEFAULT（Media3 已封装 MediaPlayer，无法单独切换）
         val factory = DefaultRenderersFactory(context).apply {
             when (playerKernel) {
@@ -175,6 +176,11 @@ fun PlayerScreen(
                 }
                 "EXO_SOFTWARE" -> {
                     setEnableSoftwareRendering(true)
+                }
+                "EXO_FFMPEG" -> {
+                    // 硬解优先 + 内置软解 + Jellyfin ffmpeg 扩展三重兜底
+                    setEnableDecoderFallback(true)
+                    setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
                 }
                 else -> {
                     // EXO_DEFAULT + MEDIA_PLAYER 兜底：硬解优先 + 软解兜底
