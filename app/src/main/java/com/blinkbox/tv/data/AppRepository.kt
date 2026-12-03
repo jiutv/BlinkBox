@@ -167,6 +167,27 @@ class AppRepository(context: Context) {
         return !existing
     }
 
+    /** 点击即写入历史：已有记录时保持原进度，没有则先建一条 0 进度记录。 */
+    suspend fun ensureHistory(item: MediaItem) {
+        store.edit { prefs ->
+            val all = decode(prefs[Keys.history], ListSerializer(HistoryEntry.serializer())) ?: emptyList()
+            if (all.any { it.siteKey == item.siteKey && it.id == item.id }) return@edit
+            val entry = HistoryEntry(
+                siteKey = item.siteKey,
+                id = item.id,
+                name = item.name,
+                siteName = item.siteName,
+                poster = item.poster,
+                artSeed = item.artSeed,
+                updatedAt = System.currentTimeMillis(),
+            )
+            prefs[Keys.history] = json.encodeToString(
+                ListSerializer(HistoryEntry.serializer()),
+                (listOf(entry) + all).take(60),
+            )
+        }
+    }
+
     suspend fun recordPlayback(
         item: MediaItem,
         episodeName: String,
@@ -182,17 +203,32 @@ class AppRepository(context: Context) {
             val existing = all.firstOrNull { it.siteKey == item.siteKey && it.id == item.id }
             val switchedEpisode = episodeName.isNotBlank() &&
                 existing != null && existing.episodeName != episodeName
+            // position/duration 都为 0 表示“刚点开这一集”：只把记录提到最前，不动已有进度
+            val touchTarget = existing?.takeIf {
+                positionMs <= 0L && durationMs <= 0L && it.episodeName == episodeName
+            }
+            if (touchTarget != null) {
+                val next = listOf(touchTarget.copy(updatedAt = now)) +
+                    all.filterNot { it.siteKey == item.siteKey && it.id == item.id }
+                prefs[Keys.history] = json.encodeToString(ListSerializer(HistoryEntry.serializer()), next.take(60))
+                return@edit
+            }
             // AVBox 规则：刚开播的几秒不记，避免历史被 0~5 秒的记录占满；
             // 但切到新一集时要更新“看到哪一集”，即使只看了几秒，否则自动连播后会指回上一集
-            val minimum = if (durationMs > 0L) minOf(30_000L, (durationMs * 0.3).toLong()) else 1L
+            val minimum = if (durationMs > 0L) minOf(30_000L, (durationMs * 0.3).toLong()) else 0L
             if (!finished && !switchedEpisode && positionMs < minimum) {
                 return@edit
             }
+            // 刚点开时 duration 还是 0，沿用这一集已保存的时长，避免进度显示被清零
+            val savedDuration = existing?.episodePositions?.get(episodeName)?.durationMs
+                ?: existing?.takeIf { it.episodeName == episodeName }?.durationMs
+                ?: 0L
+            val effectiveDuration = if (durationMs > 0L) durationMs else savedDuration
             val positions = existing?.episodePositions.orEmpty().toMutableMap()
             if (episodeName.isNotBlank()) {
                 positions[episodeName] = EpisodeProgress(
                     positionMs = if (finished) durationMs else positionMs,
-                    durationMs = durationMs,
+                    durationMs = effectiveDuration,
                     updatedAt = now,
                 )
                 // 一部剧可能有几百集，只保留最近 300 集进度
@@ -214,7 +250,7 @@ class AppRepository(context: Context) {
                 artSeed = item.artSeed,
                 episodeName = episodeName,
                 positionMs = if (finished) durationMs else positionMs,
-                durationMs = durationMs,
+                durationMs = effectiveDuration,
                 updatedAt = now,
                 episodePositions = positions.toMap(),
             )

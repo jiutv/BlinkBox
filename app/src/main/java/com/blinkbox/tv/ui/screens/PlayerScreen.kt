@@ -528,6 +528,8 @@ fun PlayerScreen(
         playbackStarted = true
         retryCount = 0
         errorReported = false
+        // 点开就记历史：进度沿用该集已保存的值，不必等看满 30 秒
+        onProgress(episode, restoredPosition, 0L)
         playEpisode(episode, restoredPosition)
         pendingStartMs = 0L
         val gIdx = groups.indexOfFirst { it == episode.group }

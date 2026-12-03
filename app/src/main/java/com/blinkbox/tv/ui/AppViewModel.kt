@@ -391,6 +391,10 @@ class AppViewModel(
             }
             return
         }
+        // 点击就进历史：先写一条记录，不必等看满 30 秒
+        if (item.siteKey != LiveSourceKey && item.siteKey != WebSandboxSiteKey) {
+            viewModelScope.launch { runCatching { repository.ensureHistory(item) } }
+        }
         // 同一影片第二次点击直接命中缓存，不再等网络
         val cacheKey = "${site.key}:${item.id}"
         detailJob?.cancel()
