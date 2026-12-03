@@ -44,8 +44,14 @@ import androidx.compose.material.icons.rounded.ArrowBackIosNew
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Fullscreen
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Replay10
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.SwapHoriz
+import androidx.compose.material.icons.rounded.Forward10
 import androidx.compose.material3.Icon
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
@@ -66,6 +72,8 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.detectTapGestures
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -298,6 +306,21 @@ fun PlayerScreen(
         }
     }
 
+    // ── 播放器状态（自定义控制栏用） ─────────────────────
+    var playPosition by remember { mutableIntStateOf(0) }
+    var playDuration by remember { mutableIntStateOf(0) }
+    var playIsPlaying by remember { mutableStateOf(false) }
+
+    // 每 250ms 轮询一次播放状态
+    LaunchedEffect(player) {
+        while (true) {
+            playPosition = player.currentPosition.coerceAtLeast(0L).toInt()
+            playDuration = if (player.duration > 0L) player.duration.toInt() else 0
+            playIsPlaying = player.isPlaying
+            delay(250)
+        }
+    }
+
     val currentEpisode = episodes.getOrNull(index)
     val accent = LocalAccent.current
     val activity = context.findActivity()
@@ -347,15 +370,6 @@ fun PlayerScreen(
         }
     }
 
-    val statusText = when {
-        error != null -> error.orEmpty()
-        resolving -> "解析中…"
-        pageError != null -> "加载失败：$pageError"
-        detail == null -> if (isLive) "" else "正在加载剧集…"
-        episodes.isEmpty() -> "暂无可用剧集"
-        else -> ""
-    }
-    val statusColor = if (error == null && pageError == null) Color(0xBBFFFFFF) else Color(0xFFFF8A8A)
     val waitingDetail = detail == null && pageError == null && !isLive
 
     Box(Modifier.fillMaxSize().background(Color(0xFF06070D))) {
@@ -391,16 +405,34 @@ fun PlayerScreen(
                     )
                 }
 
-                if (statusText.isNotBlank()) {
-                    Text(
-                        text = statusText,
-                        color = statusColor,
-                        fontSize = 11.sp,
-                        modifier = Modifier
-                            .align(Alignment.BottomStart)
-                            .padding(start = 16.dp, bottom = 20.dp),
-                    )
-                }
+                // 自定义底部控制栏
+                PlayerControlBar(
+                    positionMs = playPosition,
+                    durationMs = playDuration,
+                    isPlaying = playIsPlaying,
+                    accent = accent.primary,
+                    isLive = isLive,
+                    onSeek = { player.seekTo(it.toLong()) },
+                    onPlayPause = {
+                        if (player.isPlaying) player.pause() else player.play()
+                    },
+                    onSeekBack10 = {
+                        val target = (player.currentPosition - 10000L).coerceAtLeast(0L)
+                        player.seekTo(target)
+                    },
+                    onSeekForward10 = {
+                        val target = player.currentPosition + 10000L
+                        if (playDuration > 0) {
+                            target.coerceAtMost(playDuration.toLong())
+                        } else {
+                            target
+                        }.let { player.seekTo(it) }
+                    },
+                    onOpenSettings = { settingsOpen = true },
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .navigationBarsPadding(),
+                )
             }
         } else {
             Column(Modifier.fillMaxSize()) {
@@ -448,13 +480,31 @@ fun PlayerScreen(
                         )
                     }
 
-                    Text(
-                        text = statusText,
-                        color = statusColor,
-                        fontSize = 11.sp,
-                        modifier = Modifier
-                            .align(Alignment.BottomStart)
-                            .padding(start = 12.dp, bottom = 24.dp),
+                    // 自定义底部控制栏
+                    PlayerControlBar(
+                        positionMs = playPosition,
+                        durationMs = playDuration,
+                        isPlaying = playIsPlaying,
+                        accent = accent.primary,
+                        isLive = isLive,
+                        onSeek = { player.seekTo(it.toLong()) },
+                        onPlayPause = {
+                            if (player.isPlaying) player.pause() else player.play()
+                        },
+                        onSeekBack10 = {
+                            val target = (player.currentPosition - 10000L).coerceAtLeast(0L)
+                            player.seekTo(target)
+                        },
+                        onSeekForward10 = {
+                            val target = player.currentPosition + 10000L
+                            if (playDuration > 0) {
+                                target.coerceAtMost(playDuration.toLong())
+                            } else {
+                                target
+                            }.let { player.seekTo(it) }
+                        },
+                        onOpenSettings = { settingsOpen = true },
+                        modifier = Modifier.align(Alignment.BottomCenter),
                     )
                 }
 
@@ -767,9 +817,8 @@ private fun VideoSurface(player: ExoPlayer) {
         factory = { ctx ->
             PlayerView(ctx).apply {
                 this.player = player
-                useController = true
+                useController = false  // 我们自己写控制栏
                 setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
-                controllerAutoShow = true
                 // 进入页面先把焦点交给播放器，方向键可直接控制播放/进度
                 isFocusable = true
                 isFocusableInTouchMode = true
@@ -802,6 +851,203 @@ private fun BackIconButton(onBack: () -> Unit) {
             contentDescription = "返回",
             tint = Color.White,
             modifier = Modifier.size(16.dp),
+        )
+    }
+}
+
+/** 毫秒 → "H:MM:SS" 或 "M:SS" */
+private fun formatTime(ms: Int): String {
+    val total = (ms / 1000).coerceAtLeast(0)
+    val h = total / 3600
+    val m = (total % 3600) / 60
+    val s = total % 60
+    return if (h > 0) String.format("%d:%02d:%02d", h, m, s) else String.format("%d:%02d", m, s)
+}
+
+/** 覆盖在视频上的控制栏：时间在进度条上面，按钮在进度条左下角。 */
+@Composable
+private fun PlayerControlBar(
+    positionMs: Int,
+    durationMs: Int,
+    isPlaying: Boolean,
+    accent: Color,
+    isLive: Boolean,
+    onSeek: (Int) -> Unit,
+    onPlayPause: () -> Unit,
+    onSeekBack10: () -> Unit,
+    onSeekForward10: () -> Unit,
+    onOpenSettings: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier
+            .fillMaxWidth()
+            .background(
+                Brush.verticalGradient(
+                    listOf(Color.Transparent, Color.Black.copy(alpha = 0.65f)),
+                ),
+            )
+            .padding(horizontal = 20.dp, vertical = 16.dp),
+    ) {
+        Column(Modifier.fillMaxWidth()) {
+            // 时间（进度条上面）
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = if (isLive) "LIVE" else formatTime(positionMs),
+                    color = Color.White.copy(alpha = 0.9f),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                )
+                Text(
+                    text = if (isLive) "" else formatTime(durationMs),
+                    color = Color.White.copy(alpha = 0.6f),
+                    fontSize = 12.sp,
+                )
+            }
+
+            Spacer(Modifier.height(6.dp))
+
+            // 进度条
+            if (durationMs > 0) {
+                val fraction = (positionMs.toFloat() / durationMs).coerceIn(0f, 1f)
+                val animated by animateFloatAsState(fraction, label = "scrub")
+
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(20.dp)
+                        .pointerInput(durationMs) {
+                            detectTapGestures { offset ->
+                                val ratio = (offset.x / size.width).coerceIn(0f, 1f)
+                                onSeek((ratio * durationMs).toInt())
+                            }
+                        },
+                ) {
+                    Box(
+                        Modifier
+                            .align(Alignment.CenterStart)
+                            .fillMaxWidth()
+                            .height(3.dp)
+                            .background(Color.White.copy(alpha = 0.28f), RoundedCornerShape(2.dp)),
+                    )
+                    Box(
+                        Modifier
+                            .align(Alignment.CenterStart)
+                            .fillMaxWidth(animated)
+                            .height(3.dp)
+                            .background(accent, RoundedCornerShape(2.dp)),
+                    )
+                    Box(
+                        Modifier
+                            .align(Alignment.CenterStart)
+                            .fillMaxWidth(animated)
+                            .height(12.dp)
+                            .background(Color.White, CircleShape)
+                            .align(Alignment.CenterEnd),
+                    )
+                }
+            } else if (isLive) {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(3.dp)
+                        .background(Color.White.copy(alpha = 0.28f), RoundedCornerShape(2.dp)),
+                )
+            }
+
+            Spacer(Modifier.height(14.dp))
+
+            // 按钮行：左下放快退/暂停/快进，右下放设置
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    ControlCircularButton(
+                        icon = Icons.Rounded.Replay10,
+                        contentDesc = "快退 10 秒",
+                        onClick = onSeekBack10,
+                    )
+                    Box(
+                        Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.18f))
+                            .border(1.dp, Color.White.copy(alpha = 0.3f), CircleShape)
+                            .clickable(
+                                indication = null,
+                                interactionSource = remember { MutableInteractionSource() },
+                                onClick = onPlayPause,
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                            contentDescription = if (isPlaying) "暂停" else "播放",
+                            tint = Color.White,
+                            modifier = Modifier.size(24.dp),
+                        )
+                    }
+                    ControlCircularButton(
+                        icon = Icons.Rounded.Forward10,
+                        contentDesc = "快进 10 秒",
+                        onClick = onSeekForward10,
+                    )
+                }
+
+                ControlCircularButton(
+                    icon = Icons.Rounded.Settings,
+                    contentDesc = "设置",
+                    onClick = onOpenSettings,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ControlCircularButton(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    contentDesc: String,
+    onClick: () -> Unit,
+) {
+    var focused by remember { mutableStateOf(false) }
+    Box(
+        Modifier
+            .size(36.dp)
+            .scale(if (focused) 1.1f else 1f)
+            .clip(CircleShape)
+            .background(
+                if (focused) Color.White.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.1f),
+            )
+            .then(
+                if (focused) {
+                    Modifier.border(1.2.dp, Color.White.copy(alpha = 0.9f), CircleShape)
+                } else {
+                    Modifier
+                },
+            )
+            .onFocusChanged { focused = it.isFocused }
+            .clickable(
+                indication = null,
+                interactionSource = remember { MutableInteractionSource() },
+                onClick = onClick,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDesc,
+            tint = Color.White,
+            modifier = Modifier.size(18.dp),
         )
     }
 }
