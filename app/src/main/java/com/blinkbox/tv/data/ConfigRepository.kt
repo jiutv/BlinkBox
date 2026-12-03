@@ -67,7 +67,9 @@ class ConfigRepository(
         val raw = prefs[Keys.current].orEmpty()
         if (raw.isBlank()) return null
         val source = prefs[Keys.sourceUrl].orEmpty()
-        val config = runCatching { ConfigParser.parse(raw, source.ifBlank { null }) }.getOrNull() ?: return null
+        val config = withContext(Dispatchers.Default) {
+            runCatching { ConfigParser.parse(raw, source.ifBlank { null }) }.getOrNull()
+        } ?: return null
         applyNetwork(config)
         return config
     }
@@ -96,15 +98,19 @@ class ConfigRepository(
         }
 
         if (fetched.notModified && currentRaw.isNotBlank()) {
-            val config = runCatching { ConfigParser.parse(currentRaw, prefs[Keys.sourceUrl]) }.getOrNull()
-                ?: return LoadResult.Failure("缓存配置解析失败", keptLastGood = false)
+            val config = withContext(Dispatchers.Default) {
+                runCatching { ConfigParser.parse(currentRaw, prefs[Keys.sourceUrl]) }.getOrNull()
+            } ?: return LoadResult.Failure("缓存配置解析失败", keptLastGood = false)
             store.edit { it[Keys.fetchedAt] = System.currentTimeMillis() }
             applyNetwork(config)
             return LoadResult.Success(config, fromCache = true)
         }
 
-        val raw = ConfigCodec.decode(fetched.raw, resolved.key)
-        var config = runCatching { ConfigParser.parse(raw, resolved.url) }.getOrElse { error ->
+        val (raw, parsed) = withContext(Dispatchers.Default) {
+            val decoded = ConfigCodec.decode(fetched.raw, resolved.key)
+            decoded to runCatching { ConfigParser.parse(decoded, resolved.url) }
+        }
+        var config = parsed.getOrElse { error ->
             Diagnostics.log("config", "解析失败：${readable(error)}")
             return LoadResult.Failure(
                 "配置解析失败：${readable(error)}",
@@ -176,11 +182,20 @@ class ConfigRepository(
                 continue
             }
             if (fetched.notModified) continue
-            val raw = ConfigCodec.decode(fetched.raw, resolved.key)
-            val parsed = runCatching { ConfigParser.parse(raw, resolved.url) }.getOrElse {
-                Diagnostics.log("config", "仓库线路解析失败：${line.name}（${readable(it)}）")
+            val decoded = withContext(Dispatchers.Default) {
+                runCatching {
+                    val raw = ConfigCodec.decode(fetched.raw, resolved.key)
+                    raw to ConfigParser.parse(raw, resolved.url)
+                }
+            }
+            if (decoded.isFailure) {
+                Diagnostics.log(
+                    "config",
+                    "仓库线路解析失败：${line.name}（${readable(decoded.exceptionOrNull()!!)}）",
+                )
                 continue
             }
+            val (raw, parsed) = decoded.getOrThrow()
             if (parsed.depotLines.isNotEmpty()) {
                 parsed.depotLines.forEach { queue.addLast(it) }
                 continue
@@ -221,8 +236,9 @@ class ConfigRepository(
         if (previous.isBlank()) return null
         val current = prefs[Keys.current].orEmpty()
         val source = prefs[Keys.sourceUrl].orEmpty()
-        val config = runCatching { ConfigParser.parse(previous, source.ifBlank { null }) }.getOrNull()
-            ?: return null
+        val config = withContext(Dispatchers.Default) {
+            runCatching { ConfigParser.parse(previous, source.ifBlank { null }) }.getOrNull()
+        } ?: return null
 
         store.edit { prefs ->
             prefs[Keys.current] = previous

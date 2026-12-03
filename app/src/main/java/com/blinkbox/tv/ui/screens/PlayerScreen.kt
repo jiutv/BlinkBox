@@ -166,6 +166,8 @@ fun PlayerScreen(
     sourceSearching: Boolean,
     initialIndex: Int,
     startPositionMs: Long,
+    /** 直播等没有详情页的播放源，直接使用导航传入的集列表。 */
+    fallbackEpisodes: List<Episode> = emptyList(),
     /** 换源后在新源里按集名定位到同一集；为 null 时按 [initialIndex] 定位。 */
     preferredEpisodeName: String? = null,
     /** 当前影片的历史记录，用于竖屏“继续观看”和剧集进度线。 */
@@ -180,7 +182,8 @@ fun PlayerScreen(
     onResolve: suspend (Episode) -> Result<PlaybackSource>,
     onProgress: (Episode, Long, Long) -> Unit,
 ) {
-    val episodes = detail?.episodes ?: emptyList()
+    // 直播没有详情页，用导航传入的集列表兜底，避免起播时无集可播
+    val episodes = detail?.episodes?.takeIf { it.isNotEmpty() } ?: fallbackEpisodes
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val isLive = item.siteKey == "live"

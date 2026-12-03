@@ -271,6 +271,7 @@ fun BlinkBoxRoot(
                 sourceSearching = state.sourceSearching,
                 initialIndex = current.index,
                 startPositionMs = current.startPositionMs,
+                fallbackEpisodes = current.episodes,
                 preferredEpisodeName = current.preferredEpisodeName,
                 resumeEntry = state.history.firstOrNull {
                     it.siteKey == detailItem.siteKey && it.id == detailItem.id
