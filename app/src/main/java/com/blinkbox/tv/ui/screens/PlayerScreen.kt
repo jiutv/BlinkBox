@@ -52,7 +52,11 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.SwapHoriz
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Forward10
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material3.Icon
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
@@ -161,15 +165,26 @@ fun PlayerScreen(
     var speed by remember { mutableFloatStateOf(1f) }
     var subtitles by remember { mutableStateOf(true) }
     var autoNext by remember { mutableStateOf(true) }
+    var autoPreload by remember { mutableStateOf(true) }
     var audioIndex by remember { mutableIntStateOf(0) }
     var currentTracks by remember { mutableStateOf<Tracks?>(null) }
     var preloaded by remember { mutableStateOf<Pair<String, PlaybackSource>?>(null) }
     var resizeMode by remember { mutableIntStateOf(RESIZE_MODE_FIT) }
     var playerViewRef by remember { mutableStateOf<PlayerView?>(null) }
+    var subtitleViewRef by remember { mutableStateOf<androidx.media3.ui.SubtitleView?>(null) }
+    // 字幕设置（AVBox 同款：偏移 ±0.5s、字号 ±）
+    var subtitleOffsetMs by remember { mutableIntStateOf(0) }
+    var subtitleSizeDp by remember { mutableFloatStateOf(22f) }
+    // 画面锁定（横屏防误触）
+    var screenLocked by remember { mutableStateOf(false) }
+    // 播放内核（local，和设置页 sync，播放面板里可切）
+    var decoderPref by remember { mutableStateOf(playerKernel) }
+    // 定时关闭：0=关，其他=分钟数
+    var sleepTimerMin by remember { mutableIntStateOf(0) }
     // 快速连点剧集时，只让最后一次解析结果生效
     var resolveToken by remember { mutableIntStateOf(0) }
 
-    val player = remember(playerKernel) {
+    val player = remember(decoderPref) {
         // 根据用户选择的内核配置渲染策略
         // EXO_DEFAULT：硬解优先，失败自动软解兜底（大多数设备推荐）
         // EXO_HARDWARE：纯硬解，省电，但部分文件硬解解不出会黑屏（需切软解）
@@ -177,7 +192,7 @@ fun PlayerScreen(
         // EXO_FFMPEG：硬解优先 + ffmpeg 扩展兜底（格式覆盖最全，AVBox 同款）
         // MEDIA_PLAYER：映射到 EXO_DEFAULT（Media3 已封装 MediaPlayer，无法单独切换）
         val factory = DefaultRenderersFactory(context).apply {
-            when (playerKernel) {
+            when (decoderPref) {
                 "EXO_HARDWARE" -> {
                     setEnableDecoderFallback(false)
                     setEnableSoftwareRendering(false)
@@ -231,6 +246,25 @@ fun PlayerScreen(
             .buildUpon()
             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, !subtitles)
             .build()
+    }
+
+    // ── 字幕偏移 + 字号（每次变了实时 apply 到 SubtitleView） ──
+    LaunchedEffect(subtitleOffsetMs, subtitleSizeDp, subtitleViewRef) {
+        subtitleViewRef?.let { view ->
+            view.subtitleOffsetMs = subtitleOffsetMs
+            view.setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, subtitleSizeDp)
+        }
+    }
+
+    // ── 定时关闭：到点了自动暂停 ──
+    LaunchedEffect(sleepTimerMin, playIsPlaying) {
+        if (sleepTimerMin > 0 && playIsPlaying) {
+            delay(sleepTimerMin * 60_000L)
+            if (player.isPlaying) {
+                player.pause()
+                sleepTimerMin = 0
+            }
+        }
     }
 
     fun startSource(source: PlaybackSource, positionMs: Long) {
@@ -374,16 +408,19 @@ fun PlayerScreen(
         onDispose { controller?.show(WindowInsetsCompat.Type.systemBars()) }
     }
 
-    // 全屏时返回键先退回竖屏，而不是直接离开播放页
-    BackHandler(enabled = isLandscape) {
+    // 画面锁定时，返回键先解锁
+    BackHandler(enabled = screenLocked) { screenLocked = false }
+
+    // 横屏时返回键先退回竖屏（但锁定态由上面的 BackHandler 先处理）
+    BackHandler(enabled = isLandscape && !screenLocked) {
         activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
     }
 
     // 设置面板打开时，返回键先关面板
     BackHandler(enabled = settingsOpen) { settingsOpen = false }
 
-    // 竖屏 + 设置面板关 → 离开播放页（关键！之前没这个，返回键直接退出 App）
-    BackHandler(enabled = !isLandscape && !settingsOpen) {
+    // 竖屏 + 设置面板关 + 未锁定 → 离开播放页
+    BackHandler(enabled = !isLandscape && !settingsOpen && !screenLocked) {
         leavePlayer()
     }
 
@@ -410,7 +447,12 @@ fun PlayerScreen(
         if (isLandscape) {
             // ── 横屏 / 全屏：视频铺满，只留返回与标题 ──────────────────
             Box(Modifier.fillMaxSize()) {
-                VideoSurface(player, resizeMode = resizeMode, onPlayerView = { playerViewRef = it })
+                VideoSurface(
+                    player,
+                    resizeMode = resizeMode,
+                    onPlayerView = { playerViewRef = it },
+                    onSubtitleView = { subtitleViewRef = it },
+                )
 
                 Row(
                     Modifier
@@ -463,10 +505,16 @@ fun PlayerScreen(
                         }.let { player.seekTo(it) }
                     },
                     onOpenSettings = { settingsOpen = true },
+                    showWhenLocked = !screenLocked,
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .navigationBarsPadding(),
                 )
+
+                // 画面锁定：横屏时防误触
+                if (screenLocked) {
+                    ScreenLockOverlay { screenLocked = false }
+                }
             }
         } else {
             Column(Modifier.fillMaxSize()) {
@@ -484,7 +532,12 @@ fun PlayerScreen(
                             ),
                         ),
                 ) {
-                    VideoSurface(player, resizeMode = resizeMode, onPlayerView = { playerViewRef = it })
+                    VideoSurface(
+                        player,
+                        resizeMode = resizeMode,
+                        onPlayerView = { playerViewRef = it },
+                        onSubtitleView = { subtitleViewRef = it },
+                    )
 
                     if (waitingDetail) {
                         CircularProgressIndicator(
@@ -826,18 +879,30 @@ fun PlayerScreen(
                 accent = accent.primary,
                 speed = speed,
                 autoNext = autoNext,
+                autoPreload = autoPreload,
                 subtitles = subtitles,
                 audioCount = audioGroups.size,
                 resizeMode = resizeMode,
+                decoderPref = decoderPref,
+                subtitleOffsetMs = subtitleOffsetMs,
+                subtitleSizeDp = subtitleSizeDp,
+                screenLocked = screenLocked,
+                sleepTimerMin = sleepTimerMin,
                 isLive = isLive,
                 onSpeed = {
                     speed = it
                     applySpeed()
                 },
                 onAutoNext = { autoNext = !autoNext },
+                onAutoPreload = { autoPreload = !autoPreload },
                 onSubtitles = { toggleSubtitles() },
                 onAudio = { cycleAudio() },
                 onResize = { resizeMode = it },
+                onDecoder = { decoderPref = it },
+                onSubtitleOffset = { subtitleOffsetMs = it },
+                onSubtitleSize = { subtitleSizeDp = it },
+                onScreenLock = { screenLocked = it },
+                onSleepTimer = { sleepTimerMin = it },
                 onPip = { context.findActivity()?.enterPipSafely() },
                 onRetry = { currentEpisode?.let { playEpisode(it, 0L) } },
                 onFullscreen = { toggleFullscreen() },
@@ -852,6 +917,7 @@ private fun VideoSurface(
     player: ExoPlayer,
     resizeMode: Int = RESIZE_MODE_FIT,
     onPlayerView: (PlayerView) -> Unit = {},
+    onSubtitleView: (androidx.media3.ui.SubtitleView) -> Unit = {},
 ) {
     AndroidView(
         factory = { ctx ->
@@ -864,6 +930,7 @@ private fun VideoSurface(
                 isFocusableInTouchMode = true
                 setResizeMode(resizeMode)
                 onPlayerView(this)
+                subtitleView?.let { onSubtitleView(it) }
                 post { requestFocus() }
             }
         },
@@ -923,8 +990,10 @@ private fun PlayerControlBar(
     onSeekBack10: () -> Unit,
     onSeekForward10: () -> Unit,
     onOpenSettings: () -> Unit,
+    showWhenLocked: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
+    if (!showWhenLocked) return
     Box(
         modifier
             .fillMaxWidth()
@@ -1059,6 +1128,73 @@ private fun PlayerControlBar(
     }
 }
 
+/** 画面锁定遮罩：全屏半透明 + 🔒 图标 + 双击/点按解锁。 */
+@Composable
+private fun ScreenLockOverlay(onUnlock: () -> Unit) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.35f))
+            .clickable { onUnlock() }
+            .pointerInput(Unit) {
+                detectTapGestures(onDoubleTap = { onUnlock() })
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(
+                Modifier
+                    .size(72.dp)
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = 0.18f))
+                    .border(2.dp, Color.White.copy(alpha = 0.5f), CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Lock,
+                    contentDescription = "已锁定",
+                    tint = Color.White,
+                    modifier = Modifier.size(32.dp),
+                )
+            }
+            Spacer(Modifier.height(10.dp))
+            Text(
+                text = "画面已锁定 · 点击或双击解锁",
+                color = Color.White.copy(alpha = 0.85f),
+                fontSize = 12.sp,
+            )
+        }
+    }
+}
+
+/** 小圆形图标按钮：字幕偏移/字号调整用，紧凑 28dp。 */
+@Composable
+private fun IconCircleButton(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    onClick: () -> Unit,
+) {
+    var focused by remember { mutableStateOf(false) }
+    Box(
+        Modifier
+            .size(28.dp)
+            .scale(if (focused) 1.1f else 1f)
+            .clip(CircleShape)
+            .background(
+                if (focused) Color.White.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.1f),
+            )
+            .onFocusChanged { focused = it.isFocused }
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = Color.White.copy(alpha = 0.9f),
+            modifier = Modifier.size(16.dp),
+        )
+    }
+}
+
 @Composable
 private fun ControlCircularButton(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
@@ -1151,25 +1287,35 @@ private fun FocusAction(
 }
 
 /**
- * 播放设置面板（参考 AVBox PictureParams 布局）。
- * 分 3 组：🎬 画面 / ⚡ 播放 / 🔧 其他。
- * 互斥选项用 SheetChipRow（选中态 = 主题色胶囊），
- * 操作项用 SettingRow（label + value + 箭头）。
+ * 播放设置面板（参考 AVBox PlayerSheets 布局，7 个新功能全在这）。
+ * 分 4 组：🎬 画面 / 📝 字幕 / ⚡ 播放 / 🔧 其他。
  */
 @Composable
 private fun PlaybackSettingsSheet(
     accent: Color,
     speed: Float,
     autoNext: Boolean,
+    autoPreload: Boolean,
     subtitles: Boolean,
     audioCount: Int,
     resizeMode: Int,
+    decoderPref: String,
+    subtitleOffsetMs: Int,
+    subtitleSizeDp: Float,
+    screenLocked: Boolean,
+    sleepTimerMin: Int,
     isLive: Boolean,
     onSpeed: (Float) -> Unit,
     onAutoNext: () -> Unit,
+    onAutoPreload: () -> Unit,
     onSubtitles: () -> Unit,
     onAudio: () -> Unit,
     onResize: (Int) -> Unit,
+    onDecoder: (String) -> Unit,
+    onSubtitleOffset: (Int) -> Unit,
+    onSubtitleSize: (Float) -> Unit,
+    onScreenLock: (Boolean) -> Unit,
+    onSleepTimer: (Int) -> Unit,
     onPip: () -> Unit,
     onRetry: () -> Unit,
     onFullscreen: () -> Unit,
@@ -1177,9 +1323,9 @@ private fun PlaybackSettingsSheet(
 ) {
     val scrimInteraction = remember { MutableInteractionSource() }
     val contentInteraction = remember { MutableInteractionSource() }
-    val maxHeight = (LocalConfiguration.current.screenHeightDp * 0.88f).dp
+    val maxHeight = (LocalConfiguration.current.screenHeightDp * 0.92f).dp
 
-    // 画面比例：PlayerView.RESIZE_MODE_* 常量 → 显示标签
+    // 画面比例
     val resizeEntries = listOf(
         RESIZE_MODE_FIT to "默认",
         RESIZE_MODE_FIXED_WIDTH to "16:9",
@@ -1194,6 +1340,16 @@ private fun PlaybackSettingsSheet(
     val speedOptions = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f, 3f, 4f)
     val speedLabels = speedOptions.map { formatSpeed(it) }
     val speedSelected = speedOptions.indexOfFirst { kotlin.math.abs(it - speed) < 0.01f }.coerceAtLeast(2)
+
+    // 解码方式
+    val decoderOptions = listOf("EXO_FFMPEG" to "FFmpeg", "EXO_DEFAULT" to "默认", "EXO_HARDWARE" to "硬解", "EXO_SOFTWARE" to "软解")
+    val decoderLabels = decoderOptions.map { it.second }
+    val decoderSelected = decoderOptions.indexOfFirst { it.first == decoderPref }.coerceAtLeast(0)
+
+    // 定时关闭
+    val sleepOptions = listOf(0 to "关", 15 to "15 分", 30 to "30 分", 60 to "60 分", 120 to "120 分")
+    val sleepLabels = sleepOptions.map { it.second }
+    val sleepSelected = sleepOptions.indexOfFirst { it.first == sleepTimerMin }.coerceAtLeast(0)
 
     Box(
         Modifier
@@ -1213,7 +1369,6 @@ private fun PlaybackSettingsSheet(
                 .navigationBarsPadding()
                 .padding(horizontal = 20.dp, vertical = 14.dp),
         ) {
-            // ── 拖拽手柄 ────────────────────────────────────
             Box(
                 Modifier
                     .align(Alignment.CenterHorizontally)
@@ -1223,12 +1378,7 @@ private fun PlaybackSettingsSheet(
                     .background(Color.White.copy(alpha = 0.2f)),
             )
             Spacer(Modifier.height(14.dp))
-            Text(
-                text = "播放设置",
-                color = BlinkText,
-                fontSize = 17.sp,
-                fontWeight = FontWeight.Bold,
-            )
+            Text(text = "播放设置", color = BlinkText, fontSize = 17.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(18.dp))
 
             // ── 🎬 画面 ──────────────────────────────────
@@ -1236,32 +1386,116 @@ private fun PlaybackSettingsSheet(
             Spacer(Modifier.height(8.dp))
             FieldLabel("画面比例")
             Spacer(Modifier.height(6.dp))
-            SheetChipRow(
-                labels = resizeLabels,
-                selected = resizeSelected,
+            SheetChipRow(labels = resizeLabels, selected = resizeSelected, accent = accent) { idx ->
+                onResize(resizeEntries[idx].first)
+            }
+            Spacer(Modifier.height(14.dp))
+            FieldLabel("解码方式")
+            Spacer(Modifier.height(6.dp))
+            SheetChipRow(labels = decoderLabels, selected = decoderSelected, accent = accent) { idx ->
+                onDecoder(decoderOptions[idx].first)
+            }
+            Spacer(Modifier.height(14.dp))
+            SettingRow(
+                label = if (screenLocked) "画面已锁定" else "画面锁定",
+                value = if (screenLocked) "🔒 开" else "关",
                 accent = accent,
-                onSelect = { idx -> onResize(resizeEntries[idx].first) },
+                onClick = { onScreenLock(!screenLocked) },
             )
 
             Spacer(Modifier.height(22.dp))
+
+            // ── 📝 字幕 ──────────────────────────────────
+            if (!isLive) {
+                GroupHeader("📝 字幕")
+                Spacer(Modifier.height(8.dp))
+                SettingRow("字幕", if (subtitles) "开" else "关", accent, onSubtitles)
+                Spacer(Modifier.height(10.dp))
+
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    FieldLabel("字幕延迟")
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconCircleButton(
+                            icon = Icons.Rounded.Remove,
+                            onClick = { onSubtitleOffset((subtitleOffsetMs - 500).coerceIn(-5000, 5000)) },
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = formatSubtitleOffset(subtitleOffsetMs),
+                            color = accent,
+                            fontSize = 12.sp,
+                            modifier = Modifier.width(48.dp),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        IconCircleButton(
+                            icon = Icons.Rounded.Add,
+                            onClick = { onSubtitleOffset((subtitleOffsetMs + 500).coerceIn(-5000, 5000)) },
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        IconCircleButton(
+                            icon = Icons.Rounded.Refresh,
+                            onClick = { onSubtitleOffset(0) },
+                        )
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    FieldLabel("字幕大小")
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconCircleButton(
+                            icon = Icons.Rounded.Remove,
+                            onClick = { onSubtitleSize((subtitleSizeDp - 2f).coerceIn(14f, 40f)) },
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = "${subtitleSizeDp.toInt()} sp",
+                            color = accent,
+                            fontSize = 12.sp,
+                            modifier = Modifier.width(48.dp),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        IconCircleButton(
+                            icon = Icons.Rounded.Add,
+                            onClick = { onSubtitleSize((subtitleSizeDp + 2f).coerceIn(14f, 40f)) },
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(22.dp))
+            }
+
+            // ── ⚡ 播放 ──────────────────────────────────
             GroupHeader("⚡ 播放")
             Spacer(Modifier.height(8.dp))
             FieldLabel("倍速")
             Spacer(Modifier.height(6.dp))
-            SheetChipRow(
-                labels = speedLabels,
-                selected = speedSelected,
-                accent = accent,
-                onSelect = { idx -> onSpeed(speedOptions[idx]) },
-            )
-
+            SheetChipRow(labels = speedLabels, selected = speedSelected, accent = accent) { idx ->
+                onSpeed(speedOptions[idx])
+            }
             Spacer(Modifier.height(14.dp))
+
             if (!isLive) {
                 SettingRow("自动连播", if (autoNext) "开" else "关", accent, onAutoNext)
-                SettingRow("字幕", if (subtitles) "开" else "关", accent, onSubtitles)
+                SettingRow("预加载下一集", if (autoPreload) "开" else "关", accent, onAutoPreload)
             }
             if (audioCount > 1) {
                 SettingRow("音轨", "$audioCount 条 · 点击切换", accent, onAudio)
+            }
+
+            Spacer(Modifier.height(22.dp))
+            GroupHeader("🕒 定时")
+            Spacer(Modifier.height(8.dp))
+            SheetChipRow(labels = sleepLabels, selected = sleepSelected, accent = accent) { idx ->
+                onSleepTimer(sleepOptions[idx].first)
             }
 
             Spacer(Modifier.height(22.dp))
@@ -1276,6 +1510,12 @@ private fun PlaybackSettingsSheet(
             Spacer(Modifier.height(8.dp))
         }
     }
+}
+
+private fun formatSubtitleOffset(ms: Int): String = when {
+    ms == 0 -> "同步"
+    ms > 0 -> "+${ms / 1000f}s".trimEnd('0').trimEnd('.') + "s"
+    else -> "-${-ms / 1000f}s".trimEnd('0').trimEnd('.') + "s"
 }
 
 @Composable
