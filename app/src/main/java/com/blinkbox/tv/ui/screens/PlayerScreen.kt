@@ -785,7 +785,6 @@ fun PlayerScreen(
                         onToggleFullscreen = { markInteractive(); exitFullscreen() },
                         onOpenSettings = { markInteractive(); settingsOpen = true },
                         showWhenLocked = !screenLocked,
-                        modifier = Modifier.navigationBarsPadding(),
                     )
                 }
 
@@ -1606,7 +1605,6 @@ private fun EpisodeDrawer(
                     .width(panelWidth)
                     .background(Color(0xF212151D))
                     .clickable(interactionSource = panelInteraction, indication = null) {}
-                    .navigationBarsPadding()
                     .padding(horizontal = 16.dp, vertical = 14.dp),
             ) {
                 Row(
