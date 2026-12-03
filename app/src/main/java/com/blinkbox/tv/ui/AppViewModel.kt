@@ -521,7 +521,12 @@ class AppViewModel(
                         return@onSuccess
                     }
                     val index = detail.episodes.indexOfFirst { episode -> episode.name == entry.episodeName }
-                        .takeIf { it >= 0 } ?: 0
+                    val saved = entry.episodePositions[entry.episodeName]
+                    val savedPosition = saved?.positionMs ?: entry.positionMs
+                    val savedDuration = saved?.durationMs ?: entry.durationMs
+                    val finished = savedDuration > 0L && savedPosition >= savedDuration * 0.95
+                    // 集名对不上时从头播，避免把进度记到错误的剧集上；已看完全集也从头播
+                    val positionMs = if (index >= 0 && !finished) savedPosition.coerceAtLeast(0L) else 0L
                     _ui.update {
                         it.copy(
                             detail = detail,
@@ -530,8 +535,8 @@ class AppViewModel(
                             resume = ResumeTarget(
                                 item = detail.item,
                                 episodes = detail.episodes,
-                                index = index,
-                                positionMs = entry.positionMs.coerceAtLeast(0L),
+                                index = index.coerceAtLeast(0),
+                                positionMs = positionMs,
                                 token = System.currentTimeMillis(),
                             ),
                         )
@@ -742,6 +747,22 @@ class AppViewModel(
         viewModelScope.launch {
             repository.removeFavorite(siteKey, id)
             _ui.update { it.copy(message = "已取消收藏") }
+        }
+    }
+
+    fun removeHistory(entries: List<HistoryEntry>) {
+        if (entries.isEmpty()) return
+        viewModelScope.launch {
+            repository.removeHistory(entries)
+            _ui.update { it.copy(message = "已删除 ${entries.size} 条观看记录") }
+        }
+    }
+
+    fun removeFavorites(items: List<Favorite>) {
+        if (items.isEmpty()) return
+        viewModelScope.launch {
+            repository.removeFavorites(items)
+            _ui.update { it.copy(message = "已取消 ${items.size} 个收藏") }
         }
     }
 

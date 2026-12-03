@@ -20,6 +20,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material3.AlertDialog
@@ -54,19 +55,39 @@ import com.blinkbox.tv.ui.theme.LocalAccent
 fun LibraryScreen(
     state: UiState,
     onOpenDetail: (MediaItem) -> Unit,
+    onResumeHistory: (HistoryEntry) -> Unit,
     onClearHistory: () -> Unit,
     onClearFavorites: () -> Unit,
-    onRemoveHistory: (HistoryEntry) -> Unit,
-    onRemoveFavorite: (Favorite) -> Unit,
+    onRemoveHistoryBatch: (List<HistoryEntry>) -> Unit,
+    onRemoveFavoritesBatch: (List<Favorite>) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val accent = LocalAccent.current
     var tab by rememberSaveable { mutableIntStateOf(0) } // 0 = 历史, 1 = 收藏
     var confirmClear by remember { mutableStateOf(false) }
+    // 多选编辑模式（参考 AVBox CollectPage：长按进入、点按切换、批量删除）
+    var editing by remember { mutableStateOf(false) }
+    var selected by remember { mutableStateOf(setOf<String>()) }
+    var confirmBatch by remember { mutableStateOf(false) }
     val isHistory = tab == 0
     val history = state.history
     val favorites = state.favorites
     val isEmpty = if (isHistory) history.isEmpty() else favorites.isEmpty()
+    val siteKeys = state.sites.map { it.key }.toSet()
+    val allKeys = if (isHistory) {
+        history.map { "${it.siteKey}:${it.id}" }.toSet()
+    } else {
+        favorites.map { "${it.siteKey}:${it.id}" }.toSet()
+    }
+
+    fun exitEdit() {
+        editing = false
+        selected = emptySet()
+    }
+
+    fun toggle(key: String) {
+        selected = if (key in selected) selected - key else selected + key
+    }
 
     LazyVerticalGrid(
         columns = GridCells.Fixed(3),
@@ -75,33 +96,70 @@ fun LibraryScreen(
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        // 标题 + 右上角清空
+        // 标题 + 右上角操作
         item(span = { GridItemSpan(maxLineSpan) }) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = "记录",
-                    color = BlinkText,
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.Bold,
-                )
-                Spacer(Modifier.weight(1f))
-                Box(
-                    Modifier
-                        .size(34.dp)
-                        .clip(RoundedCornerShape(50))
-                        .background(Color.White.copy(alpha = if (isEmpty) 0.03f else 0.07f))
-                        .clickable(enabled = !isEmpty) { confirmClear = true },
-                    contentAlignment = Alignment.Center,
+            if (editing) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.DeleteOutline,
-                        contentDescription = "清空",
-                        tint = if (isEmpty) BlinkMuted.copy(alpha = 0.35f) else BlinkText.copy(alpha = 0.9f),
-                        modifier = Modifier.size(19.dp),
+                    Text(
+                        text = "已选 ${selected.size} 项",
+                        color = BlinkText,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.SemiBold,
                     )
+                    Spacer(Modifier.weight(1f))
+                    TextButton(onClick = {
+                        selected = if (selected.size == allKeys.size) emptySet() else allKeys
+                    }) {
+                        Text(
+                            text = if (selected.size == allKeys.size) "取消全选" else "全选",
+                            color = accent.primary,
+                            fontSize = 13.sp,
+                        )
+                    }
+                    TextButton(
+                        enabled = selected.isNotEmpty(),
+                        onClick = { confirmBatch = true },
+                    ) {
+                        Text(
+                            text = "删除",
+                            color = if (selected.isEmpty()) BlinkMuted.copy(alpha = 0.4f) else Color(0xFFFF8A8A),
+                            fontSize = 13.sp,
+                        )
+                    }
+                    TextButton(onClick = { exitEdit() }) {
+                        Text("完成", color = BlinkMuted, fontSize = 13.sp)
+                    }
+                }
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "记录",
+                        color = BlinkText,
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Spacer(Modifier.weight(1f))
+                    Box(
+                        Modifier
+                            .size(34.dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(Color.White.copy(alpha = if (isEmpty) 0.03f else 0.07f))
+                            .clickable(enabled = !isEmpty) { confirmClear = true },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.DeleteOutline,
+                            contentDescription = "清空",
+                            tint = if (isEmpty) BlinkMuted.copy(alpha = 0.35f) else BlinkText.copy(alpha = 0.9f),
+                            modifier = Modifier.size(19.dp),
+                        )
+                    }
                 }
             }
         }
@@ -118,7 +176,10 @@ fun LibraryScreen(
                     selected = isHistory,
                     accent = accent.primary,
                     modifier = Modifier.weight(1f),
-                    onClick = { tab = 0 },
+                    onClick = {
+                        if (!isHistory) exitEdit()
+                        tab = 0
+                    },
                 )
                 SegmentPill(
                     text = "收藏",
@@ -126,7 +187,10 @@ fun LibraryScreen(
                     selected = !isHistory,
                     accent = accent.primary,
                     modifier = Modifier.weight(1f),
-                    onClick = { tab = 1 },
+                    onClick = {
+                        if (isHistory) exitEdit()
+                        tab = 1
+                    },
                 )
             }
         }
@@ -140,22 +204,70 @@ fun LibraryScreen(
             }
         } else if (isHistory) {
             items(history, key = { it.siteKey + ":" + it.id }) { entry ->
-                val note = "${entry.episodeName} · ${(entry.progress * 100).toInt()}%"
-                val item = entry.toMediaItem().copy(remarks = note)
-                MediaCard(
-                    item = item,
-                    onClick = { onOpenDetail(item) },
-                    onLongClick = { onRemoveHistory(entry) },
+                val key = "${entry.siteKey}:${entry.id}"
+                val isSelected = key in selected
+                val typeLabel = buildString {
+                    if (entry.episodeName.isNotBlank()) append(entry.episodeName)
+                    if (entry.finished) {
+                        if (isNotEmpty()) append(" · ")
+                        append("已看完")
+                    } else if (entry.progress > 0f) {
+                        if (isNotEmpty()) append(" · ")
+                        append("${(entry.progress * 100).toInt()}%")
+                    }
+                }
+                val item = entry.toMediaItem().copy(
+                    remarks = entry.episodeName.ifBlank { null },
+                    typeName = typeLabel.ifBlank { null },
                 )
+                SelectableCard(
+                    selected = isSelected,
+                    editing = editing,
+                    accent = accent.primary,
+                ) {
+                    MediaCard(
+                        item = item,
+                        progress = entry.progress,
+                        onClick = {
+                            if (editing) toggle(key) else onResumeHistory(entry)
+                        },
+                        onLongClick = {
+                            if (!editing) {
+                                editing = true
+                                selected = setOf(key)
+                            }
+                        },
+                    )
+                }
             }
         } else {
             items(favorites, key = { it.siteKey + ":" + it.id }) { favorite ->
-                val item = favorite.toMediaItem()
-                MediaCard(
-                    item = item,
-                    onClick = { onOpenDetail(item) },
-                    onLongClick = { onRemoveFavorite(favorite) },
+                val key = "${favorite.siteKey}:${favorite.id}"
+                val isSelected = key in selected
+                // 配置里找不到对应站点时提示源失效（配置尚未加载时不误判）
+                val sourceMissing = siteKeys.isNotEmpty() && favorite.siteKey !in siteKeys
+                val item = favorite.toMediaItem().copy(
+                    typeName = favorite.siteName.ifBlank { null },
                 )
+                SelectableCard(
+                    selected = isSelected,
+                    editing = editing,
+                    accent = accent.primary,
+                ) {
+                    MediaCard(
+                        item = item,
+                        badge = if (sourceMissing) "源失效" else null,
+                        onClick = {
+                            if (editing) toggle(key) else onOpenDetail(item)
+                        },
+                        onLongClick = {
+                            if (!editing) {
+                                editing = true
+                                selected = setOf(key)
+                            }
+                        },
+                    )
+                }
             }
         }
     }
@@ -186,6 +298,81 @@ fun LibraryScreen(
                 }
             },
         )
+    }
+
+    if (confirmBatch) {
+        AlertDialog(
+            onDismissRequest = { confirmBatch = false },
+            containerColor = Color(0xFF1E1712),
+            title = {
+                Text(
+                    text = if (isHistory) "删除选中的 ${selected.size} 条记录？" else "取消选中的 ${selected.size} 个收藏？",
+                    color = BlinkText,
+                    fontSize = 16.sp,
+                )
+            },
+            text = { Text("此操作不可恢复", color = BlinkMuted, fontSize = 12.sp) },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmBatch = false
+                    if (isHistory) {
+                        onRemoveHistoryBatch(history.filter { "${it.siteKey}:${it.id}" in selected })
+                    } else {
+                        onRemoveFavoritesBatch(favorites.filter { "${it.siteKey}:${it.id}" in selected })
+                    }
+                    exitEdit()
+                }) {
+                    Text("删除", color = Color(0xFFFF8A8A), fontSize = 13.sp)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmBatch = false }) {
+                    Text("取消", color = BlinkMuted, fontSize = 13.sp)
+                }
+            },
+        )
+    }
+}
+
+/** 编辑模式下给卡片叠加选中遮罩与勾选角标。 */
+@Composable
+private fun SelectableCard(
+    selected: Boolean,
+    editing: Boolean,
+    accent: Color,
+    content: @Composable () -> Unit,
+) {
+    Box {
+        content()
+        if (editing) {
+            Box(
+                Modifier
+                    .matchParentSize()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(Color.Black.copy(alpha = if (selected) 0.38f else 0.18f))
+                    .then(
+                        if (selected) Modifier.border(2.dp, accent, RoundedCornerShape(16.dp)) else Modifier,
+                    ),
+            )
+            if (selected) {
+                Box(
+                    Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(6.dp)
+                        .size(20.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(accent),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Check,
+                        contentDescription = null,
+                        tint = Color.Black,
+                        modifier = Modifier.size(14.dp),
+                    )
+                }
+            }
+        }
     }
 }
 

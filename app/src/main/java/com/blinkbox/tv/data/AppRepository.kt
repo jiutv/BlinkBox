@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.blinkbox.tv.model.AppSettings
+import com.blinkbox.tv.model.EpisodeProgress
 import com.blinkbox.tv.model.Favorite
 import com.blinkbox.tv.model.HistoryEntry
 import com.blinkbox.tv.model.MediaItem
@@ -172,25 +173,44 @@ class AppRepository(context: Context) {
         positionMs: Long,
         durationMs: Long,
     ) {
-        val current = history.first()
-            .filterNot { it.siteKey == item.siteKey && it.id == item.id }
-            .toMutableList()
-        current.add(
-            0,
-            HistoryEntry(
-                siteKey = item.siteKey,
-                id = item.id,
-                name = item.name,
-                siteName = item.siteName,
-                poster = item.poster,
-                artSeed = item.artSeed,
-                episodeName = episodeName,
-                positionMs = positionMs,
+        // AVBox 规则：刚开播的几秒不记，避免历史被 0~5 秒的记录占满；看完的始终记录
+        if (positionMs <= 0L) return
+        val finished = durationMs > 0L && positionMs >= durationMs * 0.95
+        if (durationMs > 0L && !finished && positionMs < minOf(30_000L, (durationMs * 0.3).toLong())) return
+        val now = System.currentTimeMillis()
+        val all = history.first()
+        val existing = all.firstOrNull { it.siteKey == item.siteKey && it.id == item.id }
+        val positions = existing?.episodePositions.orEmpty().toMutableMap()
+        if (episodeName.isNotBlank()) {
+            positions[episodeName] = EpisodeProgress(
+                positionMs = if (finished) durationMs else positionMs,
                 durationMs = durationMs,
-                updatedAt = System.currentTimeMillis(),
-            ),
+                updatedAt = now,
+            )
+            // 一部剧可能有几百集，只保留最近 300 集进度
+            if (positions.size > 300) {
+                val keep = positions.entries
+                    .sortedByDescending { it.value.updatedAt }
+                    .take(300)
+                    .map { it.key }
+                    .toSet()
+                positions.keys.retainAll(keep)
+            }
+        }
+        val entry = HistoryEntry(
+            siteKey = item.siteKey,
+            id = item.id,
+            name = item.name,
+            siteName = item.siteName,
+            poster = item.poster,
+            artSeed = item.artSeed,
+            episodeName = episodeName,
+            positionMs = if (finished) durationMs else positionMs,
+            durationMs = durationMs,
+            updatedAt = now,
+            episodePositions = positions.toMap(),
         )
-        val trimmed = current.take(60)
+        val trimmed = (listOf(entry) + all.filterNot { it.siteKey == item.siteKey && it.id == item.id }).take(60)
         store.edit { prefs -> prefs[Keys.history] = json.encodeToString(ListSerializer(HistoryEntry.serializer()), trimmed) }
     }
 
@@ -205,8 +225,26 @@ class AppRepository(context: Context) {
         }
     }
 
+    suspend fun removeHistory(entries: List<HistoryEntry>) {
+        if (entries.isEmpty()) return
+        val keys = entries.map { it.siteKey to it.id }.toSet()
+        val current = history.first().filterNot { keys.contains(it.siteKey to it.id) }
+        store.edit { prefs ->
+            prefs[Keys.history] = json.encodeToString(ListSerializer(HistoryEntry.serializer()), current)
+        }
+    }
+
     suspend fun removeFavorite(siteKey: String, id: String) {
         val current = favorites.first().filterNot { it.siteKey == siteKey && it.id == id }
+        store.edit { prefs ->
+            prefs[Keys.favorites] = json.encodeToString(ListSerializer(Favorite.serializer()), current)
+        }
+    }
+
+    suspend fun removeFavorites(items: List<Favorite>) {
+        if (items.isEmpty()) return
+        val keys = items.map { it.siteKey to it.id }.toSet()
+        val current = favorites.first().filterNot { keys.contains(it.siteKey to it.id) }
         store.edit { prefs ->
             prefs[Keys.favorites] = json.encodeToString(ListSerializer(Favorite.serializer()), current)
         }

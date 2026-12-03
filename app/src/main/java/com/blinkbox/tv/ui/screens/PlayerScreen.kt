@@ -94,6 +94,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -198,6 +199,10 @@ fun PlayerScreen(
     val isLive = item.siteKey == "live"
     // 历史记录在播放过程中会持续更新，这里按影片快照一次，避免播放中反复弹出续播提示
     val resumeSnapshot = remember(item.siteKey, item.id) { resumeEntry }
+    // 本次播放会话里每集的最新进度（集名 -> 位置/时长），切集回看时优先使用
+    val sessionPositions = remember(item.siteKey, item.id) { mutableStateMapOf<String, Pair<Long, Long>>() }
+    var lastPlayedEpisode by remember(item.siteKey, item.id) { mutableStateOf<Episode?>(null) }
+    var playbackStarted by remember(item.siteKey, item.id) { mutableStateOf(false) }
     // 直播没有详情页，不能沿用上一个影片留下的错误状态
     val pageError = if (isLive) null else detailError
     val resolvedStartIndex = remember(episodes) {
@@ -449,7 +454,19 @@ fun PlayerScreen(
         player.setPlaybackSpeed(speed)
     }
 
+    fun captureCurrentProgress() {
+        if (isLive) return
+        val previous = lastPlayedEpisode ?: return
+        if (player.mediaItemCount == 0) return
+        val duration = player.duration
+        if (duration > 0L) {
+            sessionPositions[previous.name] = player.currentPosition.coerceAtLeast(0L) to duration
+        }
+    }
+
     fun playEpisode(episode: Episode, positionMs: Long) {
+        captureCurrentProgress()
+        lastPlayedEpisode = episode
         error = null
         val token = ++resolveToken
         // 切集立刻停掉上一集，避免解析新地址期间旧集的声音还在继续
@@ -484,9 +501,34 @@ fun PlayerScreen(
 
     LaunchedEffect(index, episodes) {
         val episode = episodes.getOrNull(index) ?: return@LaunchedEffect
+        // 切集前先记下上一集的最新位置
+        if (playbackStarted) captureCurrentProgress()
+        // 首次进入沿用导航传入的起点；切集时恢复该集上次看到的位置（已看完则从头播）
+        val restoredPosition = if (!playbackStarted) {
+            pendingStartMs
+        } else {
+            pendingStartMs.takeIf { it > 0L } ?: run {
+                val session = sessionPositions[episode.name]
+                when {
+                    // 本场会话里的进度最新
+                    session != null && session.second > 0L ->
+                        if (session.first >= session.second * 0.95) 0L else session.first
+                    else -> {
+                        val progress = resumeSnapshot?.episodePositions?.get(episode.name)
+                        val fallback = resumeSnapshot?.takeIf { it.episodeName == episode.name }
+                        when {
+                            progress != null -> if (progress.finished) 0L else progress.positionMs
+                            fallback != null -> if (fallback.finished) 0L else fallback.positionMs
+                            else -> 0L
+                        }
+                    }
+                }.coerceAtLeast(0L)
+            }
+        }
+        playbackStarted = true
         retryCount = 0
         errorReported = false
-        playEpisode(episode, pendingStartMs)
+        playEpisode(episode, restoredPosition)
         pendingStartMs = 0L
         val gIdx = groups.indexOfFirst { it == episode.group }
         if (gIdx >= 0) groupIndex = gIdx
@@ -505,7 +547,11 @@ fun PlayerScreen(
                     onResolve(next).onSuccess { source -> preloaded = next.url to source }
                 }
             }
-            onProgress(episode, player.currentPosition.coerceAtLeast(0), duration.coerceAtLeast(0))
+            val position = player.currentPosition.coerceAtLeast(0L)
+            if (!isLive && duration > 0L) {
+                sessionPositions[episode.name] = position to duration
+            }
+            onProgress(episode, position, duration.coerceAtLeast(0L))
         }
     }
 
@@ -1311,10 +1357,19 @@ fun PlayerScreen(
                                     val ep = episodes[idx]
                                     val selected = idx == index
                                     val shape = RoundedCornerShape(12.dp)
-                                    val resumeFraction = resumeSnapshot
-                                        ?.takeIf { it.episodeName == ep.name && it.durationMs > 0L }
-                                        ?.progress
-                                        ?: 0f
+                                    val sessionProgress = sessionPositions[ep.name]
+                                    val resumeFraction = when {
+                                        // 当前集跟着播放进度实时走
+                                        idx == index && playDuration > 0 ->
+                                            (playPosition.toFloat() / playDuration).coerceIn(0f, 1f)
+                                        sessionProgress != null && sessionProgress.second > 0L ->
+                                            (sessionProgress.first.toFloat() / sessionProgress.second).coerceIn(0f, 1f)
+                                        else -> resumeSnapshot?.episodePositions?.get(ep.name)?.progress
+                                            ?: resumeSnapshot
+                                                ?.takeIf { it.episodeName == ep.name && it.durationMs > 0L }
+                                                ?.progress
+                                            ?: 0f
+                                    }
                                     var focused by remember { mutableStateOf(false) }
                                     val epBg = when {
                                         selected -> accent.primary.copy(alpha = 0.22f)

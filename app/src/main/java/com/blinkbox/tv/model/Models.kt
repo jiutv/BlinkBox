@@ -229,6 +229,20 @@ data class Favorite(
     )
 }
 
+/** 单集观看进度（AVBox 按集记录，切回某集可继续播放）。 */
+@Serializable
+data class EpisodeProgress(
+    val positionMs: Long = 0L,
+    val durationMs: Long = 0L,
+    val updatedAt: Long = 0L,
+) {
+    val progress: Float
+        get() = if (durationMs <= 0L) 0f else (positionMs.toFloat() / durationMs).coerceIn(0f, 1f)
+
+    val finished: Boolean
+        get() = durationMs > 0L && positionMs >= durationMs * 0.95
+}
+
 @Serializable
 data class HistoryEntry(
     val siteKey: String,
@@ -241,9 +255,14 @@ data class HistoryEntry(
     val positionMs: Long = 0L,
     val durationMs: Long = 0L,
     val updatedAt: Long = 0L,
+    /** 每集独立进度，key 为集名；旧数据为空 map。 */
+    val episodePositions: Map<String, EpisodeProgress> = emptyMap(),
 ) {
     val progress: Float
         get() = if (durationMs <= 0L) 0f else (positionMs.toFloat() / durationMs).coerceIn(0f, 1f)
+
+    val finished: Boolean
+        get() = durationMs > 0L && positionMs >= durationMs * 0.95
 
     fun toMediaItem(): MediaItem = MediaItem(
         id = id,

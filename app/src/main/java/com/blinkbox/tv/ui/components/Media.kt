@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -158,6 +159,10 @@ fun MediaCard(
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
     onLongClick: (() -> Unit)? = null,
+    /** 观看进度（0~1），非空时在封面底部显示进度条。 */
+    progress: Float? = null,
+    /** 角标文案，例如「源失效」。 */
+    badge: String? = null,
 ) {
     val accent = LocalAccent.current
     val interaction = remember { MutableInteractionSource() }
@@ -256,6 +261,36 @@ fun MediaCard(
                         .background(Color.Black.copy(alpha = 0.62f))
                         .padding(horizontal = 6.dp, vertical = 2.dp),
                 )
+            }
+            if (!badge.isNullOrBlank()) {
+                Text(
+                    text = badge,
+                    color = Color(0xFFFF9A9A),
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(6.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(Color(0xCC3A1414))
+                        .padding(horizontal = 5.dp, vertical = 2.dp),
+                )
+            }
+            if (progress != null && progress > 0f) {
+                Box(
+                    Modifier
+                        .align(Alignment.BottomStart)
+                        .fillMaxWidth()
+                        .height(3.dp)
+                        .background(Color.White.copy(alpha = 0.18f)),
+                ) {
+                    Box(
+                        Modifier
+                            .fillMaxWidth(progress.coerceIn(0f, 1f))
+                            .fillMaxHeight()
+                            .background(accent.primary.copy(alpha = 0.92f)),
+                    )
+                }
             }
         }
         Spacer(Modifier.height(7.dp))

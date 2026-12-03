@@ -402,10 +402,11 @@ fun BlinkBoxRoot(
                     Screen.Library -> LibraryScreen(
                         state = state,
                         onOpenDetail = { item -> openPlayerFromItem(item) },
+                        onResumeHistory = { entry -> vm.resumeHistory(entry) },
                         onClearHistory = { vm.clearHistory() },
                         onClearFavorites = { vm.clearFavorites() },
-                        onRemoveHistory = { entry -> vm.removeHistory(entry.siteKey, entry.id) },
-                        onRemoveFavorite = { favorite -> vm.removeFavorite(favorite.siteKey, favorite.id) },
+                        onRemoveHistoryBatch = { entries -> vm.removeHistory(entries) },
+                        onRemoveFavoritesBatch = { items -> vm.removeFavorites(items) },
                         modifier = contentModifier,
                     )
 
