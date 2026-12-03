@@ -16,6 +16,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -124,6 +125,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
@@ -772,7 +774,23 @@ fun PlayerScreen(
 
     val waitingDetail = detail == null && pageError == null && !isLive
 
-    Box(Modifier.fillMaxSize().background(Color(0xFF06070D))) {
+    BoxWithConstraints(Modifier.fillMaxSize().background(Color(0xFF06070D))) {
+        // 竖屏视频按实际比例（9:16 等）展示，横屏视频仍用 16:9
+        val videoAspect = if (isPortraitVideo) {
+            (videoWidth.toFloat() / videoHeight.toFloat()).coerceIn(0.5f, 0.75f)
+        } else {
+            16f / 9f
+        }
+        // 竖屏小窗高度 ↔ 全屏高度之间做动画，播放器 View 始终是同一个
+        val videoAreaHeight by animateDpAsState(
+            targetValue = if (fullscreen) {
+                maxHeight
+            } else {
+                (maxWidth / videoAspect).coerceAtMost(maxHeight)
+            },
+            animationSpec = tween(durationMillis = 320),
+            label = "playerVideoHeight",
+        )
         if (fullscreen) {
             // ── 横屏 / 全屏：视频铺满，只留返回与标题 ──────────────────
             Box(
@@ -786,13 +804,6 @@ fun PlayerScreen(
                         false // 不拦截按键，继续传递
                     }
             ) {
-                VideoSurface(
-                    player,
-                    resizeMode = resizeMode,
-                    onPlayerView = { playerViewRef = it },
-                    onSubtitleView = { subtitleViewRef = it },
-                )
-
                 if (subtitleOffsetMs > 0) {
                     SubtitleOverlay(
                         cues = delayedCues,
@@ -966,28 +977,28 @@ fun PlayerScreen(
                     ScreenLockOverlay { screenLocked = false }
                 }
             }
-        } else {
-            // 竖屏视频按实际比例（9:16 等）展示，横屏视频仍用 16:9
-            val videoAspect = if (isPortraitVideo) {
-                (videoWidth.toFloat() / videoHeight.toFloat()).coerceIn(0.5f, 0.75f)
-            } else {
-                16f / 9f
-            }
-            Column(Modifier.fillMaxSize()) {
-                // ── 视频区域 ─────────────────────────────────────
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .aspectRatio(videoAspect)
-                        .background(
+        }
+
+        // 竖屏详情页（视频 + 信息）。全屏时视频高度动画展开，信息被顶出屏幕
+        Column(Modifier.fillMaxSize().zIndex(-1f)) {
+            // ── 视频区域（竖屏/全屏共用的唯一播放器实例）────────
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(videoAreaHeight)
+                    .background(
+                        if (fullscreen) {
+                            Color.Black
+                        } else {
                             Brush.verticalGradient(
                                 listOf(
                                     item.artSeed.heroColor().copy(alpha = 0.18f),
                                     Color(0xFF06070D),
                                 ),
-                            ),
-                        ),
-                ) {
+                            )
+                        },
+                    ),
+            ) {
                     VideoSurface(
                         player,
                         resizeMode = resizeMode,
@@ -995,7 +1006,7 @@ fun PlayerScreen(
                         onSubtitleView = { subtitleViewRef = it },
                     )
 
-                    if (subtitleOffsetMs > 0) {
+                    if (subtitleOffsetMs > 0 && !fullscreen) {
                         SubtitleOverlay(
                             cues = delayedCues,
                             fontSizeDp = subtitleSizeDp,
@@ -1005,7 +1016,7 @@ fun PlayerScreen(
                         )
                     }
 
-                    if (waitingDetail) {
+                    if (waitingDetail && !fullscreen) {
                         CircularProgressIndicator(
                             color = accent.primary,
                             strokeWidth = 2.dp,
@@ -1019,9 +1030,9 @@ fun PlayerScreen(
                     Box(
                         Modifier
                             .matchParentSize()
-                            .pointerInput(screenLocked, settingsOpen, episodesOpen, sourcesOpen) {
+                            .pointerInput(screenLocked, settingsOpen, episodesOpen, sourcesOpen, fullscreen) {
                                 detectTapGestures {
-                                    if (!screenLocked && !settingsOpen && !episodesOpen && !sourcesOpen) {
+                                    if (!fullscreen && !screenLocked && !settingsOpen && !episodesOpen && !sourcesOpen) {
                                         // 先刷新计时，再切换显示状态；显示后 3 秒会自动收起
                                         touchControls()
                                         controlsVisible = !controlsVisible
@@ -1031,7 +1042,7 @@ fun PlayerScreen(
                     )
 
                     androidx.compose.animation.AnimatedVisibility(
-                        visible = controlsVisible,
+                        visible = controlsVisible && !fullscreen,
                         enter = fadeIn(tween(180)),
                         exit = fadeOut(tween(180)),
                         modifier = Modifier.align(Alignment.TopStart),
@@ -1079,7 +1090,7 @@ fun PlayerScreen(
 
                     // 自定义底部控制栏（淡入淡出）
                     androidx.compose.animation.AnimatedVisibility(
-                        visible = controlsVisible,
+                        visible = controlsVisible && !fullscreen,
                         enter = fadeIn(tween(180)),
                         exit = fadeOut(tween(180)),
                         modifier = Modifier.align(Alignment.BottomCenter),
@@ -1509,7 +1520,6 @@ fun PlayerScreen(
                     }
                 }
             }
-        }
 
         if (settingsMounted) {
             AnimatedVisibility(
