@@ -30,7 +30,10 @@ class JsLoader {
         private set
 
     private val clearGeneration: AtomicLong = AtomicLong(0)
-    private val creationLock: Any = Any()
+    /** 每个 JS 源一把创建锁：不同源的首次下载/初始化可并行，不再全局串行。 */
+    private val creationLocks = ConcurrentHashMap<String, Any>()
+    /** 同一个 csp JAR 只 dex 加载一次。 */
+    private val jarLocks = ConcurrentHashMap<String, Any>()
     private val destroyExecutor = Executors.newSingleThreadExecutor { r -> Thread(r, "js-loader-destroy") }
 
     fun clear() {
@@ -92,40 +95,47 @@ class JsLoader {
     }
 
     private fun loadJarInternal(jar: String, md5: String, key: String): Class<*>? {
-        if (classes.containsKey(key)) {
+        classes[key]?.let {
             Log.i("JSLoader", "echo-loadJarInternal cached")
-            return classes[key]
+            return it
         }
-        val cache = File(requireNotNull(AppContextHolder.context()) { "app context not ready" }.filesDir.absolutePath + "/csp/" + key + ".jar")
-        try {
-            val parent = cache.parentFile
-            if (parent != null && !parent.exists()) parent.mkdirs()
-        } catch (ignored: Throwable) {
-            AppLog.d("JsLoader", "create csp dir failed")
-        }
-        if (!md5.isEmpty()) {
-            if (cache.exists() && MD5.fileMd5(cache).equals(md5, ignoreCase = true)) {
-                loadClassLoader(cache.absolutePath, key)
-                return classes[key]
+        val lock = jarLocks.getOrPut(key) { Any() }
+        synchronized(lock) {
+            classes[key]?.let {
+                Log.i("JSLoader", "echo-loadJarInternal cached")
+                return it
             }
-        } else {
-            if (cache.exists() && !FileUtils.isWeekAgo(cache)) {
-                if (loadClassLoader(cache.absolutePath, key)) {
+            val cache = File(requireNotNull(AppContextHolder.context()) { "app context not ready" }.filesDir.absolutePath + "/csp/" + key + ".jar")
+            try {
+                val parent = cache.parentFile
+                if (parent != null && !parent.exists()) parent.mkdirs()
+            } catch (ignored: Throwable) {
+                AppLog.d("JsLoader", "create csp dir failed")
+            }
+            if (!md5.isEmpty()) {
+                if (cache.exists() && MD5.fileMd5(cache).equals(md5, ignoreCase = true)) {
+                    loadClassLoader(cache.absolutePath, key)
                     return classes[key]
                 }
+            } else {
+                if (cache.exists() && !FileUtils.isWeekAgo(cache)) {
+                    if (loadClassLoader(cache.absolutePath, key)) {
+                        return classes[key]
+                    }
+                }
             }
-        }
-        try {
-            val bytes = Http.bytes(jar)
-            FileOutputStream(cache).use { output ->
-                output.write(bytes)
+            try {
+                val bytes = Http.bytes(jar)
+                FileOutputStream(cache).use { output ->
+                    output.write(bytes)
+                }
+                loadClassLoader(cache.absolutePath, key)
+                return classes[key]
+            } catch (e: Throwable) {
+                AppLog.e("JsLoader", e)
             }
-            loadClassLoader(cache.absolutePath, key)
-            return classes[key]
-        } catch (e: Throwable) {
-            AppLog.e("JsLoader", e)
+            return null
         }
-        return null
     }
 
     fun getSpider(key: String?, api: String?, ext: String?, jar: String?): Spider {
@@ -135,7 +145,8 @@ class JsLoader {
             return it
         }
         val generation = clearGeneration.get()
-        synchronized(creationLock) {
+        val lock = creationLocks.getOrPut(key) { Any() }
+        synchronized(lock) {
             val cached = spiders[key]
             if (cached != null) {
                 Log.i("JSLoader", "echo-getSpider cached " + key)

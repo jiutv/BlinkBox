@@ -27,7 +27,9 @@ import java.lang.reflect.Modifier
 import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutorService
-import java.util.concurrent.Executors
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 
 /**
  * 运行在独立 :spider 进程的 JAR 宿主。
@@ -39,6 +41,8 @@ class SpiderService : Service() {
 
     // 按站点分流：不同站点可并行，同一站点仍串行，避免 JAR/JS 实例被并发调用
     private val siteExecutors = ConcurrentHashMap<String, ExecutorService>()
+    // 每个 Spider 实例一把创建锁：首次加载互不阻塞
+    private val instanceLocks = ConcurrentHashMap<String, Any>()
     private val cancelled = Collections.newSetFromMap(ConcurrentHashMap<String, Boolean>())
     private val gson = Gson()
     private val spiders = mutableMapOf<String, SpiderEntry>()
@@ -47,7 +51,8 @@ class SpiderService : Service() {
             eldest: MutableMap.MutableEntry<String, DexClassLoader>?,
         ): Boolean = size > MAX_LOADERS
     }
-    private val prepared = mutableSetOf<String>()
+    private val prepared: MutableSet<String> =
+        Collections.newSetFromMap(ConcurrentHashMap<String, Boolean>())
     private val spiderApi = SpiderApi()
     private val jsLoader = JsLoader()
     private val watchdog = Handler(Looper.getMainLooper())
@@ -90,8 +95,8 @@ class SpiderService : Service() {
             spiders.values.toList().also { spiders.clear() }
         }
         entries.forEach { runCatching { it.spider.destroy() } }
-        spiders.clear()
-        loaders.clear()
+        synchronized(loaders) { loaders.clear() }
+        instanceLocks.clear()
         runCatching { JsLoader.destroy() }
         siteExecutors.values.forEach { runCatching { it.shutdownNow() } }
         siteExecutors.clear()
@@ -117,11 +122,7 @@ class SpiderService : Service() {
         val queueKey = data.getString(SpiderProtocol.KEY_SITE_KEY).orEmpty()
             .ifBlank { "$sha|$api|$extend" }
             .ifBlank { jar.ifBlank { "default" } }
-        val executor = siteExecutors.getOrPut(queueKey) {
-            Executors.newSingleThreadExecutor { runnable ->
-                Thread(runnable, "spider-${queueKey.take(24)}").apply { isDaemon = true }
-            }
-        }
+        val executor = siteExecutors.getOrPut(queueKey) { newLaneExecutor(queueKey) }
 
         executor.execute {
             // 客户端已超时/取消：排队中的调用直接丢弃，不再占用执行时间
@@ -156,6 +157,21 @@ class SpiderService : Service() {
             }
         }
     }
+
+    /**
+     * 站点专用车道：单线程保证同站点串行；空闲 [LANE_KEEP_ALIVE_SECONDS] 秒后线程自动回收，
+     * 避免几十个站点各留一个常驻线程。
+     */
+    private fun newLaneExecutor(queueKey: String): ExecutorService =
+        ThreadPoolExecutor(
+            0,
+            1,
+            LANE_KEEP_ALIVE_SECONDS,
+            TimeUnit.SECONDS,
+            LinkedBlockingQueue<Runnable>(),
+        ) { runnable ->
+            Thread(runnable, "spider-${queueKey.take(24)}").apply { isDaemon = true }
+        }
 
     private fun execute(data: Bundle, sha: String): String {
         val action = data.getString(SpiderProtocol.KEY_ACTION).orEmpty()
@@ -211,12 +227,8 @@ class SpiderService : Service() {
         }
 
         // loadSpider 不在 BootGuard 监测内 — 大 JAR 首次加载（DexClassLoader + DexFile 枚举）2~3s 是正常的
-        val entry = synchronized(spiders) {
-            spiders.getOrPut("${sha.ifBlank { file.absolutePath }}|$api|$extend") {
-                loadSpider(file, sha, api, extend)
-            }
-        }
-        val spider = entry.spider
+        // 按实例 key 加创建锁：不同 JAR/站点的首次加载可以并行，不再串行在全局锁上
+        val spider = obtainSpider(file, sha, api, extend)
 
         // BootGuard 只包真正的 Spider API 调用
         BootGuard.beforeCall(sha)
@@ -268,17 +280,32 @@ class SpiderService : Service() {
             normalized.contains(".js;")
     }
 
+    /** 取（必要时创建）Spider 实例；创建按实例 key 加锁，互不阻塞其他站点。 */
+    private fun obtainSpider(file: File, sha: String, api: String, extend: String): Spider {
+        val key = "${sha.ifBlank { file.absolutePath }}|$api|$extend"
+        synchronized(spiders) { spiders[key]?.let { return it.spider } }
+        val lock = instanceLocks.getOrPut(key) { Any() }
+        synchronized(lock) {
+            synchronized(spiders) { spiders[key]?.let { return it.spider } }
+            val entry = loadSpider(file, sha, api, extend)
+            synchronized(spiders) { spiders[key] = entry }
+            return entry.spider
+        }
+    }
+
     private fun loadSpider(jar: File, sha: String, api: String, extend: String): SpiderEntry {
         val key = sha.ifBlank { jar.absolutePath }
         if (jar.canWrite()) {
             runCatching { jar.setReadOnly() }
         }
-        val loader = loaders[key] ?: DexClassLoader(
-            jar.absolutePath,
-            codeCacheDir.absolutePath,
-            null,
-            javaClass.classLoader,
-        ).also { loaders[key] = it }
+        val loader = synchronized(loaders) {
+            loaders[key] ?: DexClassLoader(
+                jar.absolutePath,
+                codeCacheDir.absolutePath,
+                null,
+                javaClass.classLoader,
+            ).also { loaders[key] = it }
+        }
         prepare(loader, key, jar, sha)
 
         val classes = findSpiderClasses(jar, api, loader)
@@ -418,5 +445,6 @@ class SpiderService : Service() {
         const val MAX_DEADLINE_MS = 60_000L
         const val INIT_RETRY_COUNT = 5
         const val INIT_RETRY_MS = 200L
+        const val LANE_KEEP_ALIVE_SECONDS = 30L
     }
 }
