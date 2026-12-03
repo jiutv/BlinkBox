@@ -36,6 +36,7 @@ class AppRepository(context: Context) {
         val glassStrength = floatPreferencesKey("glass_strength")
         val ambientMotion = intPreferencesKey("ambient_motion")
         val dohEnabled = intPreferencesKey("doh_enabled")
+        val playerKernel = stringPreferencesKey("player_kernel")
         val favorites = stringPreferencesKey("favorites")
         val history = stringPreferencesKey("history")
         val liveFavorites = stringPreferencesKey("live_favorites")
@@ -55,6 +56,7 @@ class AppRepository(context: Context) {
             glassStrength = prefs[Keys.glassStrength] ?: 0.65f,
             ambientMotion = (prefs[Keys.ambientMotion] ?: 1) == 1,
             dohEnabled = (prefs[Keys.dohEnabled] ?: 0) == 1,
+            playerKernel = prefs[Keys.playerKernel] ?: "EXO_FFMPEG",
         )
     }
 

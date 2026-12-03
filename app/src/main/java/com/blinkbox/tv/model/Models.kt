@@ -271,4 +271,6 @@ data class AppSettings(
     val ambientMotion: Boolean = true,
     val dohEnabled: Boolean = false,
     val filterAds: Boolean = true,
+    /** 播放内核：EXO_FFMPEG / EXO_DEFAULT / EXO_HARDWARE / EXO_SOFTWARE */
+    val playerKernel: String = "EXO_FFMPEG",
 )

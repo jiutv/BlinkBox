@@ -98,12 +98,13 @@ import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FILL
+import androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT
+import androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIXED_HEIGHT
+import androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIXED_WIDTH
+import androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM
 import androidx.media3.ui.PlayerView
-import androidx.media3.ui.PlayerView.RESIZE_MODE_CENTER_CROP
-import androidx.media3.ui.PlayerView.RESIZE_MODE_FILL
-import androidx.media3.ui.PlayerView.RESIZE_MODE_FIT
-import androidx.media3.ui.PlayerView.RESIZE_MODE_FIXED_HEIGHT
-import androidx.media3.ui.PlayerView.RESIZE_MODE_FIXED_WIDTH
 import com.blinkbox.tv.data.PlaybackHttp
 import com.blinkbox.tv.model.Episode
 import com.blinkbox.tv.model.MediaDetail
@@ -1325,14 +1326,14 @@ private fun PlaybackSettingsSheet(
     val contentInteraction = remember { MutableInteractionSource() }
     val maxHeight = (LocalConfiguration.current.screenHeightDp * 0.92f).dp
 
-    // 画面比例
+    // 画面比例（Media3 1.11.1 常量从 PlayerView 移到 AspectRatioFrameLayout）
     val resizeEntries = listOf(
         RESIZE_MODE_FIT to "默认",
         RESIZE_MODE_FIXED_WIDTH to "16:9",
         RESIZE_MODE_FIXED_HEIGHT to "4:3",
         RESIZE_MODE_FILL to "填充",
-        5 /* RESIZE_MODE_CENTER_INSIDE */ to "原始",
-        RESIZE_MODE_CENTER_CROP to "裁剪",
+        RESIZE_MODE_FIT to "原始",
+        RESIZE_MODE_ZOOM to "裁剪",
     )
     val resizeLabels = resizeEntries.map { it.second }
     val resizeSelected = resizeEntries.indexOfFirst { it.first == resizeMode }.coerceAtLeast(0)
