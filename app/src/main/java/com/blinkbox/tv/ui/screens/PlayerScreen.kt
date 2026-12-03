@@ -120,6 +120,7 @@ fun PlayerScreen(
     startPositionMs: Long,
     /** 换源后在新源里按集名定位到同一集；为 null 时按 [initialIndex] 定位。 */
     preferredEpisodeName: String? = null,
+    playerKernel: String = "EXO_DEFAULT",
     onBack: () -> Unit,
     onToggleFavorite: () -> Unit,
     onFindSources: () -> Unit,
@@ -160,9 +161,28 @@ fun PlayerScreen(
     // 快速连点剧集时，只让最后一次解析结果生效
     var resolveToken by remember { mutableIntStateOf(0) }
 
-    val player = remember {
-        val renderers = DefaultRenderersFactory(context).setEnableDecoderFallback(true)
-        ExoPlayer.Builder(context, renderers).build()
+    val player = remember(playerKernel) {
+        // 根据用户选择的内核配置渲染策略
+        // EXO_DEFAULT：硬解优先，失败自动软解兜底（大多数设备推荐）
+        // EXO_HARDWARE：纯硬解，省电，但部分文件硬解解不出会黑屏（需切软解）
+        // EXO_SOFTWARE：纯软解，兼容最广，但耗电高、发热大
+        // MEDIA_PLAYER：映射到 EXO_DEFAULT（Media3 已封装 MediaPlayer，无法单独切换）
+        val factory = DefaultRenderersFactory(context).apply {
+            when (playerKernel) {
+                "EXO_HARDWARE" -> {
+                    setEnableDecoderFallback(false)
+                    setEnableSoftwareRendering(false)
+                }
+                "EXO_SOFTWARE" -> {
+                    setEnableSoftwareRendering(true)
+                }
+                else -> {
+                    // EXO_DEFAULT + MEDIA_PLAYER 兜底：硬解优先 + 软解兜底
+                    setEnableDecoderFallback(true)
+                }
+            }
+        }
+        ExoPlayer.Builder(context, factory).build()
     }
     val groups = remember(episodes) { episodes.map { it.group }.distinct() }
     var groupIndex by remember(episodes) { mutableIntStateOf(0) }

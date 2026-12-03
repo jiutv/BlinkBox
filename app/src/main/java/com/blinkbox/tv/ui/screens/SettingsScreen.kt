@@ -43,11 +43,15 @@ import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.BlurOn
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.BugReport
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Cloud
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -102,6 +106,7 @@ fun SettingsScreen(
     onMotion: (Boolean) -> Unit,
     onDoh: (Boolean) -> Unit,
     onFilterAds: (Boolean) -> Unit,
+    onPlayerKernel: (String) -> Unit,
     diagnostics: List<String>,
     onClearDiagnostics: () -> Unit,
     onOpenWeb: (String) -> Unit,
@@ -316,6 +321,116 @@ fun SettingsScreen(
         }
 
         Spacer(Modifier.height(16.dp))
+
+        // ── 播放内核 ─────────────────────────────────────────────
+        SectionTitle("播放")
+        Spacer(Modifier.height(8.dp))
+
+        val kernelOptions = remember {
+            listOf(
+                "EXO_DEFAULT" to "Media3 · 硬解优先",
+                "EXO_HARDWARE" to "Media3 · 纯硬解",
+                "EXO_SOFTWARE" to "Media3 · 纯软解",
+                "MEDIA_PLAYER" to "系统 MediaPlayer",
+            )
+        }
+        val currentKernel = state.settings.playerKernel.ifBlank { "EXO_DEFAULT" }
+        val currentKernelLabel = kernelOptions.firstOrNull { it.first == currentKernel }?.second ?: kernelOptions.first().second
+        var kernelExpanded by remember { mutableStateOf(false) }
+
+        Box {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Color.White.copy(alpha = 0.045f))
+                    .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(14.dp))
+                    .clickable { kernelExpanded = !kernelExpanded }
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Rounded.PlayCircle,
+                        contentDescription = null,
+                        tint = Color(0xFF34D399),
+                        modifier = Modifier.size(22.dp),
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    Text(
+                        text = "播放内核",
+                        color = BlinkText,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Spacer(Modifier.weight(1f))
+                    Text(
+                        text = currentKernelLabel,
+                        color = BlinkMuted,
+                        fontSize = 12.sp,
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Icon(
+                        imageVector = if (kernelExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                        contentDescription = null,
+                        tint = BlinkMuted,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            }
+
+            if (kernelExpanded) {
+                Column(
+                    Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(top = 54.dp)
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color(0xFF181C28))
+                        .border(1.dp, Color.White.copy(alpha = 0.1f), RoundedCornerShape(12.dp))
+                        .padding(vertical = 4.dp),
+                ) {
+                    kernelOptions.forEach { (key, label) ->
+                        val selected = key == currentKernel
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    onPlayerKernel(key)
+                                    kernelExpanded = false
+                                }
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = label,
+                                color = if (selected) accent.primary else BlinkText,
+                                fontSize = 13.sp,
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (selected) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Check,
+                                    contentDescription = "已选中",
+                                    tint = accent.primary,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
+                        if (key != kernelOptions.last().first) {
+                            Box(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp)
+                                    .height(0.5.dp)
+                                    .background(Color.White.copy(alpha = 0.08f)),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        Spacer(Modifier.height(20.dp))
 
         // 视觉设置分组标题
         SectionTitle("外观")
