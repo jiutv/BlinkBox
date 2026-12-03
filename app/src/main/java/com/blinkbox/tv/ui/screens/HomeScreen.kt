@@ -186,8 +186,13 @@ fun HomeScreen(
             )
         }
 
+        val knownSiteKeys = state.sites.map { it.key }.toSet()
         val continueList = state.history
-            .filter { it.progress in 0.02f..0.95f && it.durationMs > 0L }
+            .filter {
+                // 看完的、或所属站点已不存在的记录不再出现在“继续观看”
+                !it.finished && it.durationMs > 0L &&
+                    (knownSiteKeys.isEmpty() || it.siteKey in knownSiteKeys)
+            }
             .take(6)
 
         if (continueList.isNotEmpty()) {

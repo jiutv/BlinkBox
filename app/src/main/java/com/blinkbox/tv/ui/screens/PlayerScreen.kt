@@ -535,14 +535,16 @@ fun PlayerScreen(
     }
 
     LaunchedEffect(index) {
+        // 固定本次轮询对应的集，避免刚自动连播、播放器还没切过来时把上一集的位置写到新集上
+        val loopIndex = index
         while (true) {
             delay(5000)
-            val episode = episodes.getOrNull(index) ?: continue
+            val episode = episodes.getOrNull(loopIndex) ?: continue
             // 正在解析新集（播放器已清空）时不写进度，避免把上一集的位置或 0 记到新集上
             if (player.mediaItemCount == 0) continue
             val duration = player.duration
             if (!isLive && duration > 0L && player.currentPosition.toDouble() > duration * 0.7) {
-                val next = episodes.getOrNull(index + 1)
+                val next = episodes.getOrNull(loopIndex + 1)
                 if (next != null && preloaded?.first != next.url) {
                     onResolve(next).onSuccess { source -> preloaded = next.url to source }
                 }

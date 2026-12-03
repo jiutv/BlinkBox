@@ -206,6 +206,8 @@ fun LibraryScreen(
             items(history, key = { it.siteKey + ":" + it.id }) { entry ->
                 val key = "${entry.siteKey}:${entry.id}"
                 val isSelected = key in selected
+                // 配置里找不到对应站点时提示源失效（配置尚未加载时不误判）
+                val sourceMissing = siteKeys.isNotEmpty() && entry.siteKey !in siteKeys
                 val typeLabel = buildString {
                     if (entry.episodeName.isNotBlank()) append(entry.episodeName)
                     if (entry.finished) {
@@ -228,6 +230,7 @@ fun LibraryScreen(
                     MediaCard(
                         item = item,
                         progress = entry.progress,
+                        badge = if (sourceMissing) "源失效" else null,
                         onClick = {
                             if (editing) toggle(key) else onResumeHistory(entry)
                         },

@@ -520,13 +520,18 @@ class AppViewModel(
                         _ui.update { it.copy(message = "该内容暂时没有可播放线路") }
                         return@onSuccess
                     }
-                    val index = detail.episodes.indexOfFirst { episode -> episode.name == entry.episodeName }
+                    val matched = detail.episodes.indexOfFirst { episode -> episode.name == entry.episodeName }
                     val saved = entry.episodePositions[entry.episodeName]
                     val savedPosition = saved?.positionMs ?: entry.positionMs
                     val savedDuration = saved?.durationMs ?: entry.durationMs
                     val finished = savedDuration > 0L && savedPosition >= savedDuration * 0.95
-                    // 集名对不上时从头播，避免把进度记到错误的剧集上；已看完全集也从头播
-                    val positionMs = if (index >= 0 && !finished) savedPosition.coerceAtLeast(0L) else 0L
+                    // 当前集看完且还有下一集时，直接从下一集开始；集名对不上则从头播
+                    val index = when {
+                        matched < 0 -> 0
+                        finished && matched < detail.episodes.lastIndex -> matched + 1
+                        else -> matched
+                    }
+                    val positionMs = if (matched >= 0 && !finished) savedPosition.coerceAtLeast(0L) else 0L
                     _ui.update {
                         it.copy(
                             detail = detail,
@@ -535,7 +540,7 @@ class AppViewModel(
                             resume = ResumeTarget(
                                 item = detail.item,
                                 episodes = detail.episodes,
-                                index = index.coerceAtLeast(0),
+                                index = index,
                                 positionMs = positionMs,
                                 token = System.currentTimeMillis(),
                             ),

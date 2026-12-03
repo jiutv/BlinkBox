@@ -173,45 +173,54 @@ class AppRepository(context: Context) {
         positionMs: Long,
         durationMs: Long,
     ) {
-        // AVBox 规则：刚开播的几秒不记，避免历史被 0~5 秒的记录占满；看完的始终记录
-        if (positionMs <= 0L) return
+        if (positionMs < 0L) return
         val finished = durationMs > 0L && positionMs >= durationMs * 0.95
-        if (durationMs > 0L && !finished && positionMs < minOf(30_000L, (durationMs * 0.3).toLong())) return
         val now = System.currentTimeMillis()
-        val all = history.first()
-        val existing = all.firstOrNull { it.siteKey == item.siteKey && it.id == item.id }
-        val positions = existing?.episodePositions.orEmpty().toMutableMap()
-        if (episodeName.isNotBlank()) {
-            positions[episodeName] = EpisodeProgress(
+        // 读改写放在同一次 edit 里，避免「5 秒轮询」和「本集播完」同时写入时互相覆盖
+        store.edit { prefs ->
+            val all = decode(prefs[Keys.history], ListSerializer(HistoryEntry.serializer())) ?: emptyList()
+            val existing = all.firstOrNull { it.siteKey == item.siteKey && it.id == item.id }
+            val switchedEpisode = episodeName.isNotBlank() &&
+                existing != null && existing.episodeName != episodeName
+            // AVBox 规则：刚开播的几秒不记，避免历史被 0~5 秒的记录占满；
+            // 但切到新一集时要更新“看到哪一集”，即使只看了几秒，否则自动连播后会指回上一集
+            val minimum = if (durationMs > 0L) minOf(30_000L, (durationMs * 0.3).toLong()) else 1L
+            if (!finished && !switchedEpisode && positionMs < minimum) {
+                return@edit
+            }
+            val positions = existing?.episodePositions.orEmpty().toMutableMap()
+            if (episodeName.isNotBlank()) {
+                positions[episodeName] = EpisodeProgress(
+                    positionMs = if (finished) durationMs else positionMs,
+                    durationMs = durationMs,
+                    updatedAt = now,
+                )
+                // 一部剧可能有几百集，只保留最近 300 集进度
+                if (positions.size > 300) {
+                    val keep = positions.entries
+                        .sortedByDescending { it.value.updatedAt }
+                        .take(300)
+                        .map { it.key }
+                        .toSet()
+                    positions.keys.retainAll(keep)
+                }
+            }
+            val entry = HistoryEntry(
+                siteKey = item.siteKey,
+                id = item.id,
+                name = item.name,
+                siteName = item.siteName,
+                poster = item.poster,
+                artSeed = item.artSeed,
+                episodeName = episodeName,
                 positionMs = if (finished) durationMs else positionMs,
                 durationMs = durationMs,
                 updatedAt = now,
+                episodePositions = positions.toMap(),
             )
-            // 一部剧可能有几百集，只保留最近 300 集进度
-            if (positions.size > 300) {
-                val keep = positions.entries
-                    .sortedByDescending { it.value.updatedAt }
-                    .take(300)
-                    .map { it.key }
-                    .toSet()
-                positions.keys.retainAll(keep)
-            }
+            val trimmed = (listOf(entry) + all.filterNot { it.siteKey == item.siteKey && it.id == item.id }).take(60)
+            prefs[Keys.history] = json.encodeToString(ListSerializer(HistoryEntry.serializer()), trimmed)
         }
-        val entry = HistoryEntry(
-            siteKey = item.siteKey,
-            id = item.id,
-            name = item.name,
-            siteName = item.siteName,
-            poster = item.poster,
-            artSeed = item.artSeed,
-            episodeName = episodeName,
-            positionMs = if (finished) durationMs else positionMs,
-            durationMs = durationMs,
-            updatedAt = now,
-            episodePositions = positions.toMap(),
-        )
-        val trimmed = (listOf(entry) + all.filterNot { it.siteKey == item.siteKey && it.id == item.id }).take(60)
-        store.edit { prefs -> prefs[Keys.history] = json.encodeToString(ListSerializer(HistoryEntry.serializer()), trimmed) }
     }
 
     suspend fun clearHistory() {
