@@ -40,6 +40,8 @@ data class SearchUiState(
     val viewMode: SearchViewMode = SearchViewMode.Aggregated,
     /** null = 全部可搜索站点；非 null = 用户勾选参与搜索的站点 key。 */
     val enabledSources: Set<String>? = null,
+    /** 只显示片名与关键词完全一致的结果。 */
+    val exactOnly: Boolean = false,
 ) {
     val totalSites: Int get() = sources.size
     val finishedSites: Int get() = sources.count { it.phase == SourcePhase.Done || it.phase == SourcePhase.Failed }
@@ -183,6 +185,10 @@ class SearchViewModel(
         _ui.update { it.copy(viewMode = mode) }
     }
 
+    fun setExactOnly(value: Boolean) {
+        _ui.update { it.copy(exactOnly = value) }
+    }
+
     fun removeHistory(word: String) {
         viewModelScope.launch { appRepository.removeSearchHistory(word) }
     }
@@ -220,6 +226,7 @@ class SearchViewModel(
                 hot = it.hot,
                 viewMode = it.viewMode,
                 enabledSources = it.enabledSources,
+                exactOnly = it.exactOnly,
             )
         }
     }
