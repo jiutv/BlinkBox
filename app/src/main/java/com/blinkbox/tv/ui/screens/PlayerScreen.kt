@@ -1295,29 +1295,17 @@ fun PlayerScreen(
                                     onError = { failed = true },
                                 )
                             }
-                            // 封面右下角「简介」入口，点开查看完整简介
+                            // 封面右上角「简介」入口，点开查看完整简介
                             if (!detail?.content.isNullOrBlank()) {
-                                // 底部渐变压暗，避免按钮被海报上的文字盖住
                                 Box(
                                     Modifier
-                                        .align(Alignment.BottomCenter)
-                                        .fillMaxWidth()
-                                        .height(40.dp)
-                                        .background(
-                                            Brush.verticalGradient(
-                                                listOf(Color.Transparent, Color.Black.copy(alpha = 0.6f)),
-                                            ),
-                                        ),
-                                )
-                                Box(
-                                    Modifier
-                                        .align(Alignment.BottomEnd)
-                                        .padding(6.dp)
+                                        .align(Alignment.TopEnd)
+                                        .padding(5.dp)
                                         .clip(RoundedCornerShape(50))
-                                        .background(Color.Black.copy(alpha = 0.8f))
+                                        .background(Color.Black.copy(alpha = 0.72f))
                                         .border(1.dp, Color.White.copy(alpha = 0.4f), RoundedCornerShape(50))
                                         .clickable { showSynopsis = true }
-                                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                                        .padding(horizontal = 8.dp, vertical = 4.dp),
                                 ) {
                                     Text(
                                         text = "简介 ›",
@@ -1389,17 +1377,6 @@ fun PlayerScreen(
                                     overflow = TextOverflow.Ellipsis,
                                 )
                             }
-                            detail?.content?.takeIf { it.isNotBlank() }?.let { content ->
-                                Spacer(Modifier.height(6.dp))
-                                Text(
-                                    text = content,
-                                    color = playerSkin.muted,
-                                    fontSize = 12.sp,
-                                    lineHeight = 17.sp,
-                                    maxLines = 3,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
                         }
                     }
 
@@ -1422,6 +1399,13 @@ fun PlayerScreen(
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 Spacer(Modifier.height(10.dp))
+                                Text(
+                                    text = "简介",
+                                    color = playerSkin.text,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                                Spacer(Modifier.height(6.dp))
                                 Text(
                                     text = detail?.content.orEmpty(),
                                     color = playerSkin.muted,
