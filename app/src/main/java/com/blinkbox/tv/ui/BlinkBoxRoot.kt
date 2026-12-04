@@ -441,7 +441,6 @@ fun BlinkBoxRoot(
                     Screen.ConfigManagement -> ConfigManagementScreen(
                         sources = state.settings.sources,
                         onSave = { sources -> vm.updateConfigSources(sources) },
-                        onLoad = { vm.loadSources(state.settings.sources) },
                         onBack = { pop() },
                         modifier = contentModifier,
                     )

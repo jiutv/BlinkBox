@@ -21,6 +21,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
@@ -30,17 +31,13 @@ import androidx.compose.material.icons.rounded.LiveTv
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Divider
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -64,16 +61,14 @@ private enum class SourceTab(val label: String, val type: String) {
 
 /**
  * 多源配置管理（AVBox 风格）。
- * - 顶部分段 tab：点播 / 直播
+ * - 顶部：返回、标题、+ 号（添加当前分类的源）
+ * - 分段 tab：点播 / 直播，居中显示
  * - 每行一个源：名称 + URL + 开关 + 编辑 + 删除
- * - 右上角 + 号添加新源
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ConfigManagementScreen(
     sources: List<ConfigSource>,
     onSave: (List<ConfigSource>) -> Unit,
-    onLoad: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -86,71 +81,85 @@ fun ConfigManagementScreen(
         .filter { it.type == activeTab.type }
         .sortedBy { it.order }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("配置管理") },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = colors.surface,
-                    titleContentColor = colors.text,
-                ),
-                actions = {
-                    IconButton(onClick = { showAddDialog = true }) {
-                        Icon(Icons.Filled.Add, contentDescription = "添加源", tint = colors.text)
-                    }
-                },
-            )
-        },
-        containerColor = colors.ink,
-        modifier = modifier,
-    ) { pad ->
-        Column(
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .background(colors.ink),
+    ) {
+        // 顶栏：返回 + 标题 + 添加（透明底，不用白条）
+        Row(
             modifier = Modifier
-                .fillMaxSize()
-                .padding(pad),
+                .fillMaxWidth()
+                .padding(start = 4.dp, end = 8.dp, top = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            // 顶部 Tab（AVBox 风格分段）
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                SourceTab.entries.forEach { tab ->
-                    val selected = tab == activeTab
-                    val count = sources.count { it.type == tab.type }
-                    Box(
-                        Modifier
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(if (selected) colors.switchOn else colors.card)
-                            .border(
-                                1.dp,
-                                if (selected) colors.switchOn else colors.line.copy(alpha = 0.12f),
-                                RoundedCornerShape(16.dp),
-                            )
-                            .clickable { activeTab = tab }
-                            .padding(horizontal = 16.dp, vertical = 10.dp),
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = if (tab == SourceTab.API) Icons.Rounded.Movie else Icons.Rounded.LiveTv,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp),
-                                tint = if (selected) Color.White else colors.muted,
-                            )
-                            Spacer(Modifier.width(6.dp))
-                            Text(
-                                tab.label + if (count > 0) " · $count" else "",
-                                color = if (selected) Color.White else colors.text,
-                                fontSize = 14.sp,
-                                fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
-                            )
-                        }
+            IconButton(onClick = onBack) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                    contentDescription = "返回",
+                    tint = colors.text,
+                )
+            }
+            Text(
+                text = "配置管理",
+                color = colors.text,
+                fontSize = 20.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Spacer(Modifier.weight(1f))
+            IconButton(onClick = { showAddDialog = true }) {
+                Icon(
+                    imageVector = Icons.Filled.Add,
+                    contentDescription = "添加${activeTab.label}源",
+                    tint = colors.text,
+                )
+            }
+        }
+
+        // 点播 / 直播：居中一左一右
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            SourceTab.entries.forEach { tab ->
+                val selected = tab == activeTab
+                val count = sources.count { it.type == tab.type }
+                Box(
+                    Modifier
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(if (selected) colors.switchOn else Color.Transparent)
+                        .border(
+                            1.dp,
+                            if (selected) colors.switchOn else colors.line.copy(alpha = 0.18f),
+                            RoundedCornerShape(16.dp),
+                        )
+                        .clickable { activeTab = tab }
+                        .padding(horizontal = 18.dp, vertical = 10.dp),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = if (tab == SourceTab.API) Icons.Rounded.Movie else Icons.Rounded.LiveTv,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                            tint = if (selected) Color.White else colors.muted,
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            tab.label + if (count > 0) " · $count" else "",
+                            color = if (selected) Color.White else colors.text,
+                            fontSize = 14.sp,
+                            fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
+                        )
                     }
                 }
+                if (tab != SourceTab.entries.last()) Spacer(Modifier.width(10.dp))
             }
+        }
 
-            Divider(color = colors.line.copy(alpha = 0.08f))
+        Divider(color = colors.line.copy(alpha = 0.08f))
 
             if (filtered.isEmpty()) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -169,7 +178,11 @@ fun ConfigManagementScreen(
                         )
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            "点右上角 + 添加",
+                            text = if (activeTab == SourceTab.LIVE) {
+                                "点播源配置里自带的直播会自动加载"
+                            } else {
+                                "点右上角 + 添加点播源"
+                            },
                             color = colors.muted.copy(alpha = 0.7f),
                             fontSize = 13.sp,
                         )
@@ -190,19 +203,16 @@ fun ConfigManagementScreen(
                             colors = colors,
                             onToggle = { enabled ->
                                 onSave(sources.map { if (it.id == source.id) it.copy(enabled = enabled) else it })
-                                onLoad()
                             },
                             onEdit = { editing = source },
                             onDelete = {
                                 onSave(sources.filter { it.id != source.id })
-                                onLoad()
                             },
                         )
                     }
                 }
             }
         }
-    }
 
     if (showAddDialog) {
         SourceEditDialog(
@@ -211,7 +221,6 @@ fun ConfigManagementScreen(
             onConfirm = { newSource ->
                 val updated = sources + newSource
                 onSave(updated)
-                onLoad()
                 showAddDialog = false
             },
         )
@@ -224,12 +233,10 @@ fun ConfigManagementScreen(
             onConfirm = { newSource ->
                 val updated = sources.map { if (it.id == src.id) newSource else it }
                 onSave(updated)
-                onLoad()
                 editing = null
             },
             onDelete = {
                 onSave(sources.filter { it.id != src.id })
-                onLoad()
                 editing = null
             },
         )
@@ -318,7 +325,8 @@ private fun SourceEditDialog(
     var name by remember { mutableStateOf(initial.name) }
     var url by remember { mutableStateOf(initial.url) }
     var enabled by remember { mutableStateOf(initial.enabled) }
-    var selectedType by remember { mutableStateOf(initial.type) }
+
+    val typeLabel = if (initial.type == "live") "直播" else "点播"
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -332,7 +340,6 @@ private fun SourceEditDialog(
                         name = name.trim(),
                         url = url.trim(),
                         enabled = enabled,
-                        type = selectedType,
                     ),
                 )
             }) {
@@ -349,34 +356,9 @@ private fun SourceEditDialog(
                 Text("取消", color = colors.muted)
             }
         },
-        title = { Text(if (onDelete != null) "编辑源" else "添加源", color = colors.text) },
+        title = { Text(if (onDelete != null) "编辑${typeLabel}源" else "添加${typeLabel}源", color = colors.text) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                // 类型选择
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("api" to "点播", "live" to "直播").forEach { (type, label) ->
-                        val selected = selectedType == type
-                        Box(
-                            Modifier
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(if (selected) colors.switchOn else colors.card)
-                                .border(
-                                    1.dp,
-                                    if (selected) colors.switchOn else colors.line.copy(alpha = 0.12f),
-                                    RoundedCornerShape(14.dp),
-                                )
-                                .clickable { selectedType = type }
-                                .padding(horizontal = 14.dp, vertical = 8.dp),
-                        ) {
-                            Text(
-                                label,
-                                color = if (selected) Color.White else colors.text,
-                                fontSize = 13.sp,
-                            )
-                        }
-                    }
-                }
-
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },

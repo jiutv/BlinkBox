@@ -279,11 +279,13 @@ class AppViewModel(
         }
     }
 
-    /** 保存多源列表到持久化仓库。 */
+    /** 保存多源列表并立即按新列表重新加载（首页 / 直播一起刷新）。 */
     fun updateConfigSources(sources: List<ConfigSource>) {
         viewModelScope.launch {
             repository.updateConfigSources(sources)
             _ui.update { it.copy(settings = it.settings.copy(sources = sources)) }
+            // 必须用刚保存的列表加载，不能读 UI 里尚未更新的旧 settings
+            loadSources(sources)
         }
     }
 
