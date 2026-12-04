@@ -322,10 +322,44 @@ class AppViewModel(
                     hasRollback = status.hasRollback,
                     liveLoaded = false,
                     message = "已回滚到上一份配置",
+                    configMessage = "已回滚到上一份配置",
                 )
             }
             refreshHome()
             refreshLive(force = true)
+        }
+    }
+
+    /** 导出源列表到用户选择的文件。 */
+    fun exportSources(uri: android.net.Uri) {
+        viewModelScope.launch {
+            val result = runCatching { repository.exportSources(uri) }
+            _ui.update {
+                it.copy(
+                    message = result.fold(
+                        onSuccess = { count -> "已导出 $count 个源" },
+                        onFailure = { error -> "导出失败：${friendly(error)}" },
+                    ),
+                )
+            }
+        }
+    }
+
+    /** 从文件导入源列表，按 URL 去重后追加并立即重新加载。 */
+    fun importSources(uri: android.net.Uri) {
+        viewModelScope.launch {
+            val result = runCatching { repository.importSources(uri) }
+            result.onSuccess { sources ->
+                _ui.update {
+                    it.copy(
+                        settings = it.settings.copy(sources = sources),
+                        message = "已导入 ${sources.size} 个源",
+                    )
+                }
+                loadSources(sources, _ui.value.settings.configLine.takeIf { it.isNotBlank() })
+            }.onFailure { error ->
+                _ui.update { it.copy(message = "导入失败：${friendly(error)}") }
+            }
         }
     }
 
@@ -786,23 +820,27 @@ class AppViewModel(
         viewModelScope.launch { repository.updateSettings { it.copy(playerTheme = mode) } }
     }
 
+    /** 配置页自检：依次测试最多 3 个 Spider 站点，避免依赖当前选中的站点。 */
     fun testCurrentSpiderSite() {
-        val site = _ui.value.currentSite
-        if (site == null || !site.isSpider) {
-            _ui.update { it.copy(message = "当前不是 Spider 站点，请先在顶部切换到 type 3 站点") }
+        val sites = _ui.value.sites.filter { it.isSpider }.take(3)
+        if (sites.isEmpty()) {
+            _ui.update { it.copy(message = "当前配置没有 Spider 站点") }
             return
         }
         viewModelScope.launch {
-            _ui.update { it.copy(message = "正在测试「${site.name}」…") }
-            val result = spiderRepository.home(site)
-            val text = if (result.isSuccess) {
-                val feed = result.getOrThrow()
-                "Spider 测试成功：${feed.sections.size} 个栏目，${feed.sections.sumOf { it.items.size }} 个节目"
-            } else {
-                "Spider 测试失败：${friendly(result.exceptionOrNull())}"
+            _ui.update { it.copy(message = "正在自检 ${sites.size} 个 Spider 站点…") }
+            val lines = sites.map { site ->
+                val result = spiderRepository.home(site)
+                val text = if (result.isSuccess) {
+                    val feed = result.getOrThrow()
+                    "「${site.name}」${feed.sections.size} 栏目 / ${feed.sections.sumOf { it.items.size }} 节目"
+                } else {
+                    "「${site.name}」失败：${friendly(result.exceptionOrNull())}"
+                }
+                Diagnostics.log("spider", "自检：$text")
+                text
             }
-            Diagnostics.log("spider", "${site.name} 自检：$text")
-            _ui.update { it.copy(message = text) }
+            _ui.update { it.copy(message = "Spider 自检：" + lines.joinToString("；")) }
         }
     }
 

@@ -1,5 +1,7 @@
 package com.blinkbox.tv.spider
 
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.app.Service
 import android.content.Context
 import android.content.Intent
@@ -12,6 +14,8 @@ import android.os.Message
 import android.os.Messenger
 import android.os.Process
 import android.util.Log
+import androidx.core.app.NotificationCompat
+import com.blinkbox.tv.R
 import com.github.catvod.crawler.JsLoader
 import com.github.catvod.crawler.Spider
 import com.github.catvod.crawler.SpiderApi
@@ -87,6 +91,32 @@ class SpiderService : Service() {
         BootGuard.start()
         // JS 源的 getProxy()/js2Proxy() 需要本地 HTTP 服务；与 JAR/JS 同进程才能直接回传流
         ProxyServer.start(this, jsLoader)
+        startKeepAlive()
+    }
+
+    /**
+     * :spider 承担 JS/JAR 执行与本地代理，退后台后容易被系统回收。
+     * 以 dataSync 前台服务保活，避免播放/直播代理中途失效。
+     */
+    private fun startKeepAlive() = runCatching {
+        val channelId = "blinkbox_spider"
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val manager = getSystemService(NotificationManager::class.java)
+            manager?.createNotificationChannel(
+                NotificationChannel(channelId, "解析服务", NotificationManager.IMPORTANCE_LOW).apply {
+                    description = "保持 JS/JAR 解析与本地代理可用"
+                    setShowBadge(false)
+                },
+            )
+        }
+        val notification = NotificationCompat.Builder(this, channelId)
+            .setContentTitle("BlinkBox")
+            .setContentText("解析与代理服务运行中")
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setOngoing(true)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .build()
+        startForeground(NOTIFICATION_ID, notification)
     }
 
     override fun onBind(intent: Intent?): IBinder {
@@ -567,6 +597,7 @@ class SpiderService : Service() {
 
     private companion object {
         const val TAG = "BlinkSpider"
+        const val NOTIFICATION_ID = 0x5B1D
         const val MAX_LOADERS = 4
         const val INIT_CLASS = "com.github.catvod.spider.Init"
         const val PROXY_CLASS = "com.github.catvod.spider.Proxy"

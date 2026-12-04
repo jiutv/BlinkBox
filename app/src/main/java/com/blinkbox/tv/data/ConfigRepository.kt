@@ -124,7 +124,8 @@ class ConfigRepository(
             fetchedAt = prefs[Keys.fetchedAt] ?: 0L,
             hasLastGood = !prefs[Keys.current].isNullOrBlank() ||
                 !prefs[Keys.sourcesCache].isNullOrBlank(),
-            hasRollback = !prefs[Keys.previous].isNullOrBlank(),
+            hasRollback = !prefs[Keys.previous].isNullOrBlank() ||
+                !prefs[Keys.sourcesPrevious].isNullOrBlank(),
         )
     }
 
@@ -284,6 +285,30 @@ class ConfigRepository(
 
     suspend fun rollback(): TvBoxConfig? {
         val prefs = store.data.first()
+
+        // 多源回滚：恢复上一份源缓存并重新合并
+        val previousSources = prefs[Keys.sourcesPrevious].orEmpty()
+        if (previousSources.isNotBlank()) {
+            val entries = runCatching {
+                json.decodeFromString(ListSerializer(CachedSource.serializer()), previousSources)
+            }.getOrDefault(emptyList())
+            val configs = entries.mapNotNull { entry ->
+                withContext(Dispatchers.Default) {
+                    runCatching { ConfigParser.parse(entry.raw, entry.url) }.getOrNull()
+                }
+            }
+            if (configs.isNotEmpty()) {
+                store.edit { current ->
+                    current[Keys.sourcesPrevious] = prefs[Keys.sourcesCache].orEmpty()
+                    current[Keys.sourcesCache] = previousSources
+                    current[Keys.fetchedAt] = System.currentTimeMillis()
+                }
+                val merged = mergeConfigs(configs)
+                applyNetwork(merged)
+                return merged
+            }
+        }
+
         val previous = prefs[Keys.previous].orEmpty()
         if (previous.isBlank()) return null
         val current = prefs[Keys.current].orEmpty()
@@ -390,10 +415,15 @@ class ConfigRepository(
         )
         // 合并结果整体缓存：冷启动不再只恢复最后一个源
         store.edit { prefs ->
-            prefs[Keys.sourcesCache] = json.encodeToString(
+            val previousCache = prefs[Keys.sourcesCache].orEmpty()
+            val nextCache = json.encodeToString(
                 ListSerializer(CachedSource.serializer()),
                 cached,
             )
+            if (previousCache.isNotBlank() && previousCache != nextCache) {
+                prefs[Keys.sourcesPrevious] = previousCache
+            }
+            prefs[Keys.sourcesCache] = nextCache
             prefs[Keys.fetchedAt] = System.currentTimeMillis()
             prefs[Keys.sourceUrl] = "multi(${enabled.size})"
         }
@@ -500,5 +530,6 @@ class ConfigRepository(
         val sourceUrl = stringPreferencesKey("config_source_url")
         val fetchedAt = longPreferencesKey("config_fetched_at")
         val sourcesCache = stringPreferencesKey("config_sources_cache")
+        val sourcesPrevious = stringPreferencesKey("config_sources_previous")
     }
 }

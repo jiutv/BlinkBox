@@ -45,6 +45,13 @@ data class ConfigLine(
     val url: String,
 )
 
+/** 源列表导入/导出文件格式。 */
+@Serializable
+data class SourceBundle(
+    val version: Int = 1,
+    val sources: List<ConfigSource> = emptyList(),
+)
+
 data class ParseConfig(
     val name: String,
     val type: Int = 0,

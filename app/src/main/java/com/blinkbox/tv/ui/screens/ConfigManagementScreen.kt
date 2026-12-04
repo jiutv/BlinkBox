@@ -1,5 +1,8 @@
 package com.blinkbox.tv.ui.screens
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -20,11 +23,14 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
@@ -78,7 +84,13 @@ fun ConfigManagementScreen(
     message: String? = null,
     depotLines: List<ConfigLine> = emptyList(),
     activeLineUrl: String? = null,
+    hasRollback: Boolean = false,
+    spiderAvailable: Boolean = false,
     onSelectLine: (String) -> Unit = {},
+    onRollback: () -> Unit = {},
+    onTestSpider: () -> Unit = {},
+    onExportSources: (Uri) -> Unit = {},
+    onImportSources: (Uri) -> Unit = {},
     onRetry: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
@@ -90,6 +102,27 @@ fun ConfigManagementScreen(
     val filtered = sources
         .filter { it.type == activeTab.type }
         .sortedBy { it.order }
+
+    val exportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri -> uri?.let(onExportSources) }
+    val importLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri -> uri?.let(onImportSources) }
+
+    // 仅在同类源之间交换位置，并重排全部 order，避免重复 order 导致顺序不变
+    fun move(source: ConfigSource, delta: Int) {
+        val all = sources.sortedBy { it.order }.toMutableList()
+        val index = all.indexOfFirst { it.id == source.id }
+        if (index < 0) return
+        var target = index + delta
+        while (target in all.indices && all[target].type != source.type) target += delta
+        if (target !in all.indices) return
+        val tmp = all[index]
+        all[index] = all[target]
+        all[target] = tmp
+        onSave(all.mapIndexed { position, item -> item.copy(order = position) })
+    }
 
     Column(
         modifier = modifier
@@ -241,6 +274,34 @@ fun ConfigManagementScreen(
             }
         }
 
+        // 工具：Spider 自检 / 导入导出 / 回滚
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 12.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (spiderAvailable) {
+                TextButton(onClick = onTestSpider) {
+                    Text("Spider 自检", color = colors.switchOn, fontSize = 12.sp)
+                }
+            }
+            TextButton(onClick = { exportLauncher.launch("blinkbox-sources.json") }) {
+                Text("导出源", color = colors.switchOn, fontSize = 12.sp)
+            }
+            TextButton(
+                onClick = { importLauncher.launch(arrayOf("application/json", "text/plain")) },
+            ) {
+                Text("导入源", color = colors.switchOn, fontSize = 12.sp)
+            }
+            if (hasRollback) {
+                TextButton(onClick = onRollback) {
+                    Text("回滚配置", color = colors.switchOn, fontSize = 12.sp)
+                }
+            }
+        }
+
             if (filtered.isEmpty()) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -277,7 +338,7 @@ fun ConfigManagementScreen(
                     ),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    items(filtered, key = { it.id }) { source ->
+                    itemsIndexed(filtered, key = { _, it -> it.id }) { index, source ->
                         SourceRow(
                             source = source,
                             colors = colors,
@@ -285,9 +346,10 @@ fun ConfigManagementScreen(
                                 onSave(sources.map { if (it.id == source.id) it.copy(enabled = enabled) else it })
                             },
                             onEdit = { editing = source },
-                            onDelete = {
-                                onSave(sources.filter { it.id != source.id })
-                            },
+                            canMoveUp = index > 0,
+                            canMoveDown = index < filtered.lastIndex,
+                            onMoveUp = { move(source, -1) },
+                            onMoveDown = { move(source, 1) },
                         )
                     }
                 }
@@ -329,7 +391,10 @@ private fun SourceRow(
     colors: com.blinkbox.tv.ui.theme.BlinkColors,
     onToggle: (Boolean) -> Unit,
     onEdit: () -> Unit,
-    onDelete: () -> Unit,
+    canMoveUp: Boolean,
+    canMoveDown: Boolean,
+    onMoveUp: () -> Unit,
+    onMoveDown: () -> Unit,
 ) {
     val trackColor by animateColorAsState(
         targetValue = if (source.enabled) colors.switchOn else colors.switchOff,
@@ -384,12 +449,24 @@ private fun SourceRow(
 
         Spacer(Modifier.width(8.dp))
 
+        IconButton(onClick = onMoveUp, enabled = canMoveUp, modifier = Modifier.size(30.dp)) {
+            Icon(
+                Icons.Filled.KeyboardArrowUp,
+                contentDescription = "上移",
+                tint = colors.muted.copy(alpha = if (canMoveUp) 0.9f else 0.25f),
+                modifier = Modifier.size(20.dp),
+            )
+        }
+        IconButton(onClick = onMoveDown, enabled = canMoveDown, modifier = Modifier.size(30.dp)) {
+            Icon(
+                Icons.Filled.KeyboardArrowDown,
+                contentDescription = "下移",
+                tint = colors.muted.copy(alpha = if (canMoveDown) 0.9f else 0.25f),
+                modifier = Modifier.size(20.dp),
+            )
+        }
         IconButton(onClick = onEdit, modifier = Modifier.size(36.dp)) {
             Icon(Icons.Rounded.Edit, contentDescription = "编辑", tint = colors.muted, modifier = Modifier.size(18.dp))
-        }
-
-        IconButton(onClick = onDelete, modifier = Modifier.size(36.dp)) {
-            Icon(Icons.Rounded.Delete, contentDescription = "删除", tint = colors.muted, modifier = Modifier.size(18.dp))
         }
     }
 }

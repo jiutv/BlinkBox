@@ -435,7 +435,13 @@ fun BlinkBoxRoot(
                         message = state.configMessage,
                         depotLines = state.config.depotLines,
                         activeLineUrl = state.config.activeLineUrl,
+                        hasRollback = state.hasRollback,
+                        spiderAvailable = state.sites.any { it.isSpider },
                         onSelectLine = { vm.selectConfigLine(it) },
+                        onRollback = { vm.rollbackConfig() },
+                        onTestSpider = { vm.testCurrentSpiderSite() },
+                        onExportSources = { vm.exportSources(it) },
+                        onImportSources = { vm.importSources(it) },
                         onRetry = { vm.reloadSources() },
                         modifier = contentModifier,
                     )

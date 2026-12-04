@@ -1,6 +1,7 @@
 package com.blinkbox.tv.data
 
 import android.content.Context
+import android.net.Uri
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
@@ -13,17 +14,22 @@ import com.blinkbox.tv.model.EpisodeProgress
 import com.blinkbox.tv.model.Favorite
 import com.blinkbox.tv.model.HistoryEntry
 import com.blinkbox.tv.model.MediaItem
+import com.blinkbox.tv.model.SourceBundle
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
+import java.util.UUID
 
 private val Context.dataStore by preferencesDataStore(name = "blinkbox_prefs")
 
 class AppRepository(context: Context) {
 
+    private val context = context.applicationContext
     private val store = context.applicationContext.dataStore
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
@@ -34,6 +40,7 @@ class AppRepository(context: Context) {
         val accentIndex = intPreferencesKey("accent_index")
         val useCustomAccent = booleanPreferencesKey("use_custom_accent")
         val customPrimaryHex = stringPreferencesKey("custom_primary_hex")
+        val customSecondaryHex = stringPreferencesKey("custom_secondary_hex")
         val customHarmony = stringPreferencesKey("custom_harmony")
         val glassStrength = floatPreferencesKey("glass_strength")
         val ambientMotion = intPreferencesKey("ambient_motion")
@@ -72,6 +79,7 @@ class AppRepository(context: Context) {
             accentIndex = prefs[Keys.accentIndex] ?: 0,
             useCustomAccent = prefs[Keys.useCustomAccent] ?: false,
             customPrimaryHex = prefs[Keys.customPrimaryHex],
+            customSecondaryHex = prefs[Keys.customSecondaryHex],
             customHarmony = prefs[Keys.customHarmony] ?: "MONO",
             glassStrength = prefs[Keys.glassStrength] ?: 0.65f,
             ambientMotion = (prefs[Keys.ambientMotion] ?: 1) == 1,
@@ -154,6 +162,12 @@ class AppRepository(context: Context) {
             } else {
                 prefs.remove(Keys.customPrimaryHex)
             }
+            val secondaryHex = next.customSecondaryHex
+            if (secondaryHex != null) {
+                prefs[Keys.customSecondaryHex] = secondaryHex
+            } else {
+                prefs.remove(Keys.customSecondaryHex)
+            }
             prefs[Keys.customHarmony] = next.customHarmony
             prefs[Keys.glassStrength] = next.glassStrength
             prefs[Keys.ambientMotion] = if (next.ambientMotion) 1 else 0
@@ -170,6 +184,33 @@ class AppRepository(context: Context) {
             // 一旦使用多源管理，就停用旧的单仓入口，避免删除全部源后又从旧地址复活
             prefs[Keys.configUrl] = ""
         }
+    }
+
+    suspend fun exportSources(uri: Uri): Int = withContext(Dispatchers.IO) {
+        val sources = currentSettings().sources
+        val text = json.encodeToString(SourceBundle.serializer(), SourceBundle(sources = sources))
+        context.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { it.write(text) }
+            ?: error("无法写入文件")
+        sources.size
+    }
+
+    /** 读取导入文件并与现有源合并，按 URL 去重，返回合并后的列表（已持久化）。 */
+    suspend fun importSources(uri: Uri): List<ConfigSource> = withContext(Dispatchers.IO) {
+        val text = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+            ?: error("无法读取文件")
+        val bundle = json.decodeFromString(SourceBundle.serializer(), text)
+        val existing = currentSettings().sources
+        val urls = existing.map { it.url.trim() }.toMutableSet()
+        var order = existing.size
+        val merged = existing.toMutableList()
+        bundle.sources.forEach { source ->
+            val url = source.url.trim()
+            if (url.isNotBlank() && urls.add(url)) {
+                merged += source.copy(id = UUID.randomUUID().toString(), url = url, order = order++)
+            }
+        }
+        updateConfigSources(merged)
+        merged
     }
 
     suspend fun toggleFavorite(item: MediaItem): Boolean {
