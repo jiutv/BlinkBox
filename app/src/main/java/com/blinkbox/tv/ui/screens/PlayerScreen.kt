@@ -1589,41 +1589,7 @@ fun PlayerScreen(
                         }
                     }
 
-                    // ── 播放列表 ──────────────────────────────────
-                    Spacer(Modifier.height(22.dp))
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = buildString {
-                                append("播放列表  ·  共 ${episodes.size} 集")
-                                if (groups.size > 1) append("  ·  ${groups.size} 线路")
-                                if (episodes.isNotEmpty()) append("  ·  第 ${index + 1} 集")
-                            },
-                            color = playerSkin.text,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.weight(1f),
-                        )
-                        Box(
-                            Modifier
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(playerSkin.surfaceAlt)
-                                .clickable { episodesDescending = !episodesDescending }
-                                .padding(horizontal = 10.dp, vertical = 5.dp),
-                        ) {
-                            Text(
-                                text = if (episodesDescending) "倒序" else "正序",
-                                color = accent.primary,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Medium,
-                            )
-                        }
-                    }
-                    Spacer(Modifier.height(12.dp))
-
-                    // 线路切换
+                    // 线路切换（放在播放列表上方）
                     if (groups.size > 1) {
                         Row(
                             Modifier.fillMaxWidth(),
@@ -1696,6 +1662,40 @@ fun PlayerScreen(
                         }
                         Spacer(Modifier.height(12.dp))
                     }
+
+                    // ── 播放列表 ──────────────────────────────────
+                    Spacer(Modifier.height(22.dp))
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = buildString {
+                                append("播放列表  ·  共 ${episodes.size} 集")
+                                if (groups.size > 1) append("  ·  ${groups.size} 线路")
+                                if (episodes.isNotEmpty()) append("  ·  第 ${index + 1} 集")
+                            },
+                            color = playerSkin.text,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Box(
+                            Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(playerSkin.surfaceAlt)
+                                .clickable { episodesDescending = !episodesDescending }
+                                .padding(horizontal = 10.dp, vertical = 5.dp),
+                        ) {
+                            Text(
+                                text = if (episodesDescending) "倒序" else "正序",
+                                color = accent.primary,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium,
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(12.dp))
 
                     // 剧集（4 列网格，支持正序/倒序）
                     val displayOrder = if (episodesDescending) {
