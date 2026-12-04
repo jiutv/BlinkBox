@@ -1311,14 +1311,17 @@ fun PlayerScreen(
                                 item.area?.takeIf { it.isNotBlank() }?.let { add(it) }
                                 item.score?.takeIf { it.isNotBlank() }?.let { add("★ $it") }
                                 item.remarks?.takeIf { it.isNotBlank() }?.let { add(it) }
-                                add(item.siteName)
                             }.joinToString(" · ")
-                            if (meta.isNotBlank()) {
+                            // 站点名单独放到第二排，避免「影视资源」被从中间截断
+                            val source = item.siteName.takeIf { it.isNotBlank() }
+                            val metaText = listOfNotNull(meta.takeIf { it.isNotBlank() }, source).joinToString("\n")
+                            if (metaText.isNotBlank()) {
                                 Text(
-                                    text = meta,
+                                    text = metaText,
                                     color = playerSkin.muted,
                                     fontSize = 11.sp,
-                                    maxLines = 2,
+                                    lineHeight = 16.sp,
+                                    maxLines = 3,
                                     overflow = TextOverflow.Ellipsis,
                                 )
                             }
