@@ -1326,8 +1326,10 @@ fun PlayerScreen(
                             item.siteName.takeIf { it.isNotBlank() }?.let { source ->
                                 Text(
                                     text = source,
-                                    color = playerSkin.muted,
+                                    // 深色用亮金，浅色用深金，保证两种主题下都清晰
+                                    color = if (playerSkin.dark) Color(0xFFFFD166) else Color(0xFFB7791F),
                                     fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
                                     lineHeight = 16.sp,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
