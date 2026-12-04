@@ -1277,25 +1277,21 @@ fun PlayerScreen(
                         Box(
                             Modifier
                                 .width(88.dp)
-                                .height(126.dp)
+                                .aspectRatio(2f / 3f)
                                 .clip(RoundedCornerShape(12.dp))
                                 .background(playerSkin.surfaceAlt),
                         ) {
-                            if (!item.poster.isNullOrBlank()) {
-                                var failed by remember { mutableStateOf(false) }
-                                if (failed) {
-                                    PosterArt(item.artSeed, Modifier.fillMaxSize(), item.name)
-                                } else {
-                                    AsyncImage(
-                                        model = rememberImageModel(item.poster),
-                                        contentDescription = item.name,
-                                        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-                                        modifier = Modifier.fillMaxSize(),
-                                        onError = { failed = true },
-                                    )
-                                }
-                            } else {
-                                PosterArt(item.artSeed, Modifier.fillMaxSize(), item.name)
+                            var failed by remember(item.poster) { mutableStateOf(false) }
+                            // 先垫一张同种子的渐变海报，图片加载完成前不会只剩一块纯色
+                            PosterArt(item.artSeed, Modifier.fillMaxSize(), item.name)
+                            if (!item.poster.isNullOrBlank() && !failed) {
+                                AsyncImage(
+                                    model = rememberImageModel(item.poster),
+                                    contentDescription = item.name,
+                                    contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize(),
+                                    onError = { failed = true },
+                                )
                             }
                         }
 
@@ -1306,6 +1302,7 @@ fun PlayerScreen(
                                 fontSize = 18.sp,
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
                             )
                             Spacer(Modifier.height(4.dp))
                             val meta = buildList {
@@ -1317,7 +1314,13 @@ fun PlayerScreen(
                                 add(item.siteName)
                             }.joinToString(" · ")
                             if (meta.isNotBlank()) {
-                                Text(text = meta, color = playerSkin.muted, fontSize = 11.sp, maxLines = 2)
+                                Text(
+                                    text = meta,
+                                    color = playerSkin.muted,
+                                    fontSize = 11.sp,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
                             }
                             detail?.content?.takeIf { it.isNotBlank() }?.let { content ->
                                 Spacer(Modifier.height(6.dp))
@@ -1327,6 +1330,7 @@ fun PlayerScreen(
                                     fontSize = 12.sp,
                                     lineHeight = 17.sp,
                                     maxLines = 3,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                             }
                         }

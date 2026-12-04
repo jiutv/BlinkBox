@@ -85,14 +85,11 @@ fun rememberImageModel(raw: String?): Any? {
     return remember(raw) {
         val value = raw?.takeIf { it.isNotBlank() } ?: return@remember null
         val spec = parseImageSpec(value)
-        if (spec.headers.isEmpty()) {
-            spec.url
-        } else {
-            ImageRequest.Builder(context)
-                .data(spec.url)
-                .apply { spec.headers.forEach { (name, header) -> setHeader(name, header) } }
-                .build()
-        }
+        ImageRequest.Builder(context)
+            .data(spec.url)
+            .apply { spec.headers.forEach { (name, header) -> setHeader(name, header) } }
+            .crossfade(200)
+            .build()
     }
 }
 
@@ -108,6 +105,29 @@ fun formatRating(raw: String?): String? {
     val value = Regex("""\d+(?:\.\d+)?""").find(text)?.value?.toFloatOrNull() ?: return null
     if (value <= 0f || value > 10f) return null
     return String.format(java.util.Locale.US, "%.1f", value)
+}
+
+/** 统一海报角标：黑底、10sp、5dp 圆角，评分/备注/失效提示共用。 */
+@Composable
+private fun PosterBadge(
+    text: String,
+    color: Color,
+    modifier: Modifier = Modifier,
+    background: Color = Color.Black.copy(alpha = 0.62f),
+    fontWeight: FontWeight = FontWeight.Medium,
+) {
+    Text(
+        text = text,
+        color = color,
+        fontSize = 10.sp,
+        fontWeight = fontWeight,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = modifier
+            .clip(RoundedCornerShape(5.dp))
+            .background(background)
+            .padding(horizontal = 6.dp, vertical = 2.dp),
+    )
 }
 
 /** 没有海报时按种子生成一张渐变艺术图。 */
@@ -232,47 +252,33 @@ fun MediaCard(
                     ),
             )
             if (!item.remarks.isNullOrBlank()) {
-                Text(
+                PosterBadge(
                     text = item.remarks.orEmpty(),
                     color = Color.White.copy(alpha = 0.94f),
-                    fontSize = 9.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier
                         .align(Alignment.TopStart)
-                        .padding(6.dp)
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(Color.Black.copy(alpha = 0.55f))
-                        .padding(horizontal = 5.dp, vertical = 2.dp),
+                        .padding(6.dp),
                 )
             }
             // 评分角标（参考 AVBox VodCard）：有 0~10 分才显示在右上角
             formatRating(item.score)?.let { rating ->
-                Text(
+                PosterBadge(
                     text = rating,
                     color = Color(0xFFFFD166),
-                    fontSize = 10.sp,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier
                         .align(Alignment.TopEnd)
-                        .padding(6.dp)
-                        .clip(RoundedCornerShape(5.dp))
-                        .background(Color.Black.copy(alpha = 0.62f))
-                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                        .padding(6.dp),
                 )
             }
             if (!badge.isNullOrBlank()) {
-                Text(
+                PosterBadge(
                     text = badge,
                     color = Color(0xFFFF9A9A),
-                    fontSize = 9.sp,
-                    fontWeight = FontWeight.Medium,
+                    background = Color(0xCC3A1414),
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
-                        .padding(6.dp)
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(Color(0xCC3A1414))
-                        .padding(horizontal = 5.dp, vertical = 2.dp),
+                        .padding(6.dp),
                 )
             }
             if (progress != null && progress > 0f) {
@@ -307,6 +313,7 @@ fun MediaCard(
                 color = BlinkTheme.colors.muted,
                 fontSize = 11.sp,
                 maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }
