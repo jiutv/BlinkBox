@@ -1371,24 +1371,45 @@ fun PlayerScreen(
                                     overflow = TextOverflow.Ellipsis,
                                 )
                             }
-                            // 详情按钮放在演员下方右侧，点开查看影片详情
-                            if (!detail?.content.isNullOrBlank()) {
-                                Spacer(Modifier.height(6.dp))
-                                Box(
-                                    Modifier
-                                        .align(Alignment.End)
-                                        .clip(RoundedCornerShape(50))
-                                        .background(playerSkin.surfaceAlt)
-                                        .border(1.dp, playerSkin.line, RoundedCornerShape(50))
-                                        .clickable { showSynopsis = true }
-                                        .padding(horizontal = 10.dp, vertical = 4.dp),
-                                ) {
-                                    Text(
-                                        text = "详情 ›",
-                                        color = playerSkin.text,
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.SemiBold,
+                            // 收藏 │ 详情：收藏与详情入口放在演员下方右侧
+                            Spacer(Modifier.height(6.dp))
+                            Row(
+                                Modifier.align(Alignment.End),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = if (isFavorite) "已收藏" else "收藏",
+                                    color = if (isFavorite) accent.primary else playerSkin.text,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .clickable { onToggleFavorite() }
+                                        .padding(horizontal = 4.dp, vertical = 4.dp),
+                                )
+                                if (!detail?.content.isNullOrBlank()) {
+                                    Box(
+                                        Modifier
+                                            .padding(horizontal = 8.dp)
+                                            .width(1.dp)
+                                            .height(10.dp)
+                                            .background(playerSkin.line),
                                     )
+                                    Box(
+                                        Modifier
+                                            .clip(RoundedCornerShape(50))
+                                            .background(playerSkin.surfaceAlt)
+                                            .border(1.dp, playerSkin.line, RoundedCornerShape(50))
+                                            .clickable { showSynopsis = true }
+                                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                                    ) {
+                                        Text(
+                                            text = "详情 ›",
+                                            color = playerSkin.text,
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -1736,8 +1757,6 @@ fun PlayerScreen(
                 episodeCount = episodes.size,
                 playUrl = playPageUrl,
                 accent = accent.primary,
-                isFavorite = isFavorite,
-                onToggleFavorite = onToggleFavorite,
                 onDismiss = { showSynopsis = false },
             )
         }
@@ -3722,8 +3741,6 @@ private fun PlaybackDetailSheet(
     episodeCount: Int,
     playUrl: String,
     accent: Color,
-    isFavorite: Boolean,
-    onToggleFavorite: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val skin = LocalPlayerSkin.current
@@ -3853,34 +3870,14 @@ private fun PlaybackDetailSheet(
                 }
             }
             val content = detail?.content.orEmpty()
-            Spacer(Modifier.height(14.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = if (isFavorite) "已收藏" else "收藏",
-                    color = if (isFavorite) accent else skin.text,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .clickable(onClick = onToggleFavorite)
-                        .padding(horizontal = 2.dp, vertical = 2.dp),
-                )
-                Spacer(Modifier.width(10.dp))
-                Box(
-                    Modifier
-                        .width(1.dp)
-                        .height(12.dp)
-                        .background(skin.muted.copy(alpha = 0.45f)),
-                )
-                Spacer(Modifier.width(10.dp))
+            if (content.isNotBlank()) {
+                Spacer(Modifier.height(14.dp))
                 Text(
                     text = "详情",
                     color = skin.text,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
                 )
-            }
-            if (content.isNotBlank()) {
                 Spacer(Modifier.height(6.dp))
                 Text(
                     text = content,
