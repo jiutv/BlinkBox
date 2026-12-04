@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.blinkbox.tv.model.ConfigLine
+import com.blinkbox.tv.model.ConfigSource
 import com.blinkbox.tv.model.LiveGroup
 import com.blinkbox.tv.model.ParseConfig
 import com.blinkbox.tv.model.SiteConfig
@@ -14,12 +15,23 @@ import com.blinkbox.tv.model.TvBoxConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.addJsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
 import java.io.File
 import java.net.ConnectException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 
 private val Context.configDataStore by preferencesDataStore(name = "blinkbox_config")
+
+/** 多源加载成功后缓存每个源的原始配置，冷启动时重新合并，避免只恢复最后一个源。 */
+@Serializable
+private data class CachedSource(val url: String, val raw: String)
 
 /**
  * 配置生命周期：归一化 → 请求/读取 → 解码 → 解析 → 校验 → 差异写入 → 保留上一份。
@@ -38,9 +50,17 @@ class ConfigRepository(
 ) {
 
     private val store = context.applicationContext.configDataStore
+    private val json = Json {
+        ignoreUnknownKeys = true
+        encodeDefaults = true
+    }
 
     sealed interface LoadResult {
-        data class Success(val config: TvBoxConfig, val fromCache: Boolean) : LoadResult
+        data class Success(
+            val config: TvBoxConfig,
+            val fromCache: Boolean,
+            val raw: String = "",
+        ) : LoadResult
         data class Failure(val message: String, val keptLastGood: Boolean) : LoadResult
     }
 
@@ -67,6 +87,25 @@ class ConfigRepository(
 
     suspend fun stored(): TvBoxConfig? {
         val prefs = store.data.first()
+
+        // 多源缓存优先：重新解析每个源的原始配置再合并，保证离线启动仍是完整结果
+        val cachedRaw = prefs[Keys.sourcesCache].orEmpty()
+        if (cachedRaw.isNotBlank()) {
+            val entries = runCatching {
+                json.decodeFromString(ListSerializer(CachedSource.serializer()), cachedRaw)
+            }.getOrDefault(emptyList())
+            val configs = entries.mapNotNull { entry ->
+                withContext(Dispatchers.Default) {
+                    runCatching { ConfigParser.parse(entry.raw, entry.url) }.getOrNull()
+                }
+            }
+            if (configs.isNotEmpty()) {
+                val merged = mergeConfigs(configs)
+                applyNetwork(merged)
+                return merged
+            }
+        }
+
         val raw = prefs[Keys.current].orEmpty()
         if (raw.isBlank()) return null
         val source = prefs[Keys.sourceUrl].orEmpty()
@@ -82,12 +121,17 @@ class ConfigRepository(
         return Status(
             sourceUrl = prefs[Keys.sourceUrl].orEmpty(),
             fetchedAt = prefs[Keys.fetchedAt] ?: 0L,
-            hasLastGood = !prefs[Keys.current].isNullOrBlank(),
+            hasLastGood = !prefs[Keys.current].isNullOrBlank() ||
+                !prefs[Keys.sourcesCache].isNullOrBlank(),
             hasRollback = !prefs[Keys.previous].isNullOrBlank(),
         )
     }
 
-    suspend fun load(url: String, preferredLine: String? = null): LoadResult {
+    suspend fun load(
+        url: String,
+        preferredLine: String? = null,
+        persist: Boolean = true,
+    ): LoadResult {
         val target = url.trim()
         if (target.isBlank()) return LoadResult.Failure("配置地址为空", keptLastGood = false)
 
@@ -104,9 +148,11 @@ class ConfigRepository(
             val config = withContext(Dispatchers.Default) {
                 runCatching { ConfigParser.parse(currentRaw, prefs[Keys.sourceUrl]) }.getOrNull()
             } ?: return LoadResult.Failure("缓存配置解析失败", keptLastGood = false)
-            store.edit { it[Keys.fetchedAt] = System.currentTimeMillis() }
+            if (persist) {
+                store.edit { it[Keys.fetchedAt] = System.currentTimeMillis() }
+            }
             applyNetwork(config)
-            return LoadResult.Success(config, fromCache = true)
+            return LoadResult.Success(config, fromCache = true, raw = currentRaw)
         }
 
         val (raw, parsed) = withContext(Dispatchers.Default) {
@@ -150,15 +196,17 @@ class ConfigRepository(
             return LoadResult.Failure("配置中没有可用内容：$reason", keptLastGood = currentRaw.isNotBlank())
         }
 
-        store.edit { prefs ->
-            if (currentRaw.isNotBlank()) prefs[Keys.previous] = currentRaw
-            prefs[Keys.current] = finalRaw
-            prefs[Keys.etag] = finalEtag.orEmpty()
-            prefs[Keys.sourceUrl] = finalUrl
-            prefs[Keys.fetchedAt] = System.currentTimeMillis()
+        if (persist) {
+            store.edit { prefs ->
+                if (currentRaw.isNotBlank()) prefs[Keys.previous] = currentRaw
+                prefs[Keys.current] = finalRaw
+                prefs[Keys.etag] = finalEtag.orEmpty()
+                prefs[Keys.sourceUrl] = finalUrl
+                prefs[Keys.fetchedAt] = System.currentTimeMillis()
+            }
         }
         applyNetwork(config)
-        return LoadResult.Success(config, fromCache = false).also {
+        return LoadResult.Success(config, fromCache = false, raw = finalRaw).also {
             Diagnostics.log(
                 "config",
                 "加载成功 sites=${config.remoteSites.size} lives=${config.lives.size} parses=${config.parses.size}",
@@ -283,41 +331,105 @@ class ConfigRepository(
      * live 源合并 lives 列表；
      * 返回合并后的 TvBoxConfig。任一条源失败不影响其他源继续。
      */
-    suspend fun loadSources(sources: List<com.blinkbox.tv.model.ConfigSource>): LoadResult {
+    suspend fun loadSources(sources: List<ConfigSource>): LoadResult {
         val enabled = sources.filter { it.enabled && it.url.isNotBlank() }
-        if (enabled.isEmpty()) return LoadResult.Failure("没有启用的配置源", keptLastGood = true)
+        if (enabled.isEmpty()) {
+            store.edit { it.remove(Keys.sourcesCache) }
+            return LoadResult.Failure("没有启用的配置源", keptLastGood = true)
+        }
 
         val configs = mutableListOf<TvBoxConfig>()
+        val cached = mutableListOf<CachedSource>()
+        val liveFromSources = mutableListOf<LiveGroup>()
         val warnings = mutableListOf<String>()
 
         for (src in enabled.sortedBy { it.order }) {
-            val loadOne = runCatching { load(src.url) }.getOrNull()
+            val label = src.name.ifBlank { src.url.substringAfterLast('/').ifBlank { src.url } }
+            if (src.type == "live") {
+                loadLiveSource(src, label, cached, liveFromSources, warnings)
+                continue
+            }
+            val loadOne = runCatching { load(src.url, persist = false) }.getOrNull()
             when (loadOne) {
                 is LoadResult.Success -> {
-                    Diagnostics.log("config", "加载源成功：${src.name.ifBlank { src.url.substringAfterLast('/') }}")
+                    Diagnostics.log("config", "加载源成功：$label")
                     configs.add(loadOne.config)
+                    if (loadOne.raw.isNotBlank()) cached.add(CachedSource(src.url, loadOne.raw))
                 }
                 is LoadResult.Failure -> {
-                    Diagnostics.log("config", "加载源失败：${src.name.ifBlank { src.url.substringAfterLast('/') }} - ${loadOne.message}")
-                    warnings.add("源「${src.name.ifBlank { src.url.substringAfterLast('/') }}」加载失败")
+                    Diagnostics.log("config", "加载源失败：$label - ${loadOne.message}")
+                    warnings.add("源「$label」加载失败")
                 }
                 null -> {
-                    warnings.add("源「${src.name.ifBlank { src.url.substringAfterLast('/') }}」加载异常")
+                    warnings.add("源「$label」加载异常")
                 }
             }
         }
 
-        if (configs.isEmpty()) {
-            return LoadResult.Failure("所有配置源都加载失败", keptLastGood = true)
+        if (configs.isEmpty() && liveFromSources.isEmpty()) {
+            val detail = warnings.take(2).joinToString("；").ifBlank { "没有可用内容" }
+            return LoadResult.Failure("所有配置源都加载失败：$detail", keptLastGood = true)
         }
 
-        val merged = mergeConfigs(configs).copy(warnings = warnings)
+        val base = mergeConfigs(configs)
+        val merged = base.copy(
+            lives = (base.lives + liveFromSources)
+                .distinctBy { it.name to it.sourceUrl },
+            warnings = warnings,
+        )
+        // 合并结果整体缓存：冷启动不再只恢复最后一个源
         store.edit { prefs ->
+            prefs[Keys.sourcesCache] = json.encodeToString(
+                ListSerializer(CachedSource.serializer()),
+                cached,
+            )
             prefs[Keys.fetchedAt] = System.currentTimeMillis()
             prefs[Keys.sourceUrl] = "multi(${enabled.size})"
         }
         applyNetwork(merged)
         return LoadResult.Success(merged, fromCache = false)
+    }
+
+    /**
+     * 直播源分流：M3U/TXT 直链交给 LiveRepository 按 url 拉取；
+     * TVBox JSON（含 lives）则解析出 lives 合并进结果。
+     * 不经过 ConfigParser，避免把频道文本当配置解析而整源失败。
+     */
+    private suspend fun loadLiveSource(
+        src: ConfigSource,
+        label: String,
+        cached: MutableList<CachedSource>,
+        liveGroups: MutableList<LiveGroup>,
+        warnings: MutableList<String>,
+    ) {
+        val text = runCatching { api.fetchText(src.url).getOrThrow() }.getOrNull()
+        if (text.isNullOrBlank()) {
+            Diagnostics.log("config", "直播源失败：$label")
+            warnings.add("直播源「$label」加载失败")
+            return
+        }
+        val trimmed = text.trimStart('\uFEFF', ' ', '\t', '\r', '\n')
+        if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
+            val parsed = runCatching { ConfigParser.parse(trimmed, src.url) }.getOrNull()
+            if (parsed != null && parsed.lives.isNotEmpty()) {
+                liveGroups.addAll(parsed.lives)
+                cached.add(CachedSource(src.url, trimmed))
+            } else {
+                warnings.add("直播源「$label」不是有效的 TVBox 直播配置")
+            }
+            return
+        }
+        // 纯 M3U/TXT：保留源地址，同时缓存一份最小 JSON 供冷启动恢复
+        liveGroups.add(LiveGroup(name = label, sourceUrl = src.url))
+        val synthetic = buildJsonObject {
+            putJsonArray("lives") {
+                addJsonObject {
+                    put("name", label)
+                    put("url", src.url)
+                }
+            }
+        }.toString()
+        cached.add(CachedSource(src.url, synthetic))
     }
 
     /** 合并多个 TvBoxConfig。后到的站点/直播按 key 覆盖先到的。 */
@@ -376,5 +488,6 @@ class ConfigRepository(
         val etag = stringPreferencesKey("config_etag")
         val sourceUrl = stringPreferencesKey("config_source_url")
         val fetchedAt = longPreferencesKey("config_fetched_at")
+        val sourcesCache = stringPreferencesKey("config_sources_cache")
     }
 }

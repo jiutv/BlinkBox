@@ -167,6 +167,8 @@ class AppRepository(context: Context) {
     suspend fun updateConfigSources(sources: List<ConfigSource>) {
         store.edit { prefs ->
             prefs[Keys.configSources] = json.encodeToString(ListSerializer(ConfigSource.serializer()), sources)
+            // 一旦使用多源管理，就停用旧的单仓入口，避免删除全部源后又从旧地址复活
+            prefs[Keys.configUrl] = ""
         }
     }
 

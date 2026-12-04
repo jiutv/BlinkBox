@@ -30,6 +30,7 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.LiveTv
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Divider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -70,6 +71,9 @@ fun ConfigManagementScreen(
     sources: List<ConfigSource>,
     onSave: (List<ConfigSource>) -> Unit,
     onBack: () -> Unit,
+    loading: Boolean = false,
+    message: String? = null,
+    onRetry: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val colors = BlinkTheme.colors
@@ -160,6 +164,40 @@ fun ConfigManagementScreen(
         }
 
         Divider(color = colors.line.copy(alpha = 0.08f))
+
+        // 加载状态 / 失败提示：之前只存在 UiState 里，页面完全看不到
+        if (loading || !message.isNullOrBlank()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (loading) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(14.dp),
+                        strokeWidth = 2.dp,
+                        color = colors.switchOn,
+                    )
+                }
+                Text(
+                    text = message ?: "正在加载…",
+                    color = if (!loading && message?.contains("失败") == true) {
+                        Color(0xFFC0392B)
+                    } else {
+                        colors.muted
+                    },
+                    fontSize = 12.sp,
+                    modifier = Modifier.weight(1f),
+                )
+                if (!loading) {
+                    TextButton(onClick = onRetry) {
+                        Text("重新加载", color = colors.switchOn, fontSize = 12.sp)
+                    }
+                }
+            }
+        }
 
             if (filtered.isEmpty()) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {

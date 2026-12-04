@@ -115,8 +115,6 @@ fun BlinkBoxRoot(
     val hazeState = remember { HazeState() }
     // 首页频道状态放在这里：进详情再返回时仍停留在原来的分类频道
     var homeChannel by remember { mutableStateOf<HomeChannel>(HomeChannel.Main) }
-    // 从首页空状态点「去配置」时，进设置页自动展开接口配置卡片
-    var autoExpandConfig by remember { mutableStateOf(false) }
 
     fun push(screen: Screen) {
         stack.add(screen)
@@ -136,7 +134,6 @@ fun BlinkBoxRoot(
     }
 
     fun goTab(tab: NavTab) {
-        autoExpandConfig = false
         stack.clear()
         stack.add(
             when (tab) {
@@ -340,10 +337,7 @@ fun BlinkBoxRoot(
                             vm.selectSite(it)
                         },
                         onRefresh = { vm.refreshHome() },
-                        onOpenConfig = {
-                            goTab(NavTab.Settings)
-                            autoExpandConfig = true
-                        },
+                        onOpenConfig = { push(Screen.ConfigManagement) },
                         hazeState = hazeState,
                         glassStrength = state.settings.glassStrength,
                         modifier = contentModifier,
@@ -414,10 +408,6 @@ fun BlinkBoxRoot(
 
                     Screen.Settings -> SettingsScreen(
                         state = state,
-                        onSaveConfig = { vm.saveConfigUrl(it) },
-                        onSelectConfigLine = { vm.selectConfigLine(it) },
-                        onRollbackConfig = { vm.rollbackConfig() },
-                        onReloadConfig = { vm.loadConfig(state.settings.configUrl) },
                         onSaveWallpaper = { vm.saveWallpaper(it) },
                         onAccent = { vm.setAccent(it) },
                         onCustomAccentPrimary = { vm.setCustomAccentPrimary(it) },
@@ -433,7 +423,6 @@ fun BlinkBoxRoot(
                         onOpenWeb = { push(Screen.WebSandbox(it)) },
                         onExportBackup = { vm.exportBackup(it) },
                         onImportBackup = { vm.importBackup(it) },
-                        expandConfig = autoExpandConfig,
                         onOpenConfigManagement = { push(Screen.ConfigManagement) },
                         modifier = contentModifier,
                     )
@@ -442,6 +431,9 @@ fun BlinkBoxRoot(
                         sources = state.settings.sources,
                         onSave = { sources -> vm.updateConfigSources(sources) },
                         onBack = { pop() },
+                        loading = state.configLoading,
+                        message = state.configMessage,
+                        onRetry = { vm.reloadSources() },
                         modifier = contentModifier,
                     )
 

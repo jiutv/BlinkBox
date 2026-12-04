@@ -94,10 +94,6 @@ import com.blinkbox.tv.ui.theme.toHexString
 @Composable
 fun SettingsScreen(
     state: UiState,
-    onSaveConfig: (String) -> Unit,
-    onSelectConfigLine: (String) -> Unit,
-    onReloadConfig: () -> Unit,
-    onRollbackConfig: () -> Unit,
     onSaveWallpaper: (String) -> Unit,
     onAccent: (Int) -> Unit,
     onCustomAccentPrimary: (String) -> Unit,
@@ -113,7 +109,6 @@ fun SettingsScreen(
     onOpenWeb: (String) -> Unit,
     onExportBackup: (Uri) -> Unit,
     onImportBackup: (Uri) -> Unit,
-    expandConfig: Boolean = false,
     onOpenConfigManagement: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {

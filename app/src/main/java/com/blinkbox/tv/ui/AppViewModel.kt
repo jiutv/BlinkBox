@@ -241,20 +241,29 @@ class AppViewModel(
 
     /** 多源加载：从用户配置的 sources 列表加载并合并。 */
     fun loadSources(sources: List<ConfigSource>) {
-        viewModelScope.launch {
+        // 连续开关源时只保留最后一次加载，避免旧结果后到覆盖新结果
+        sourcesJob?.cancel()
+        sourcesJob = viewModelScope.launch {
             _ui.update { it.copy(configLoading = true, configMessage = "正在加载 ${sources.count { it.enabled }} 个源…") }
             when (val result = configRepository.loadSources(sources)) {
                 is ConfigRepository.LoadResult.Success -> {
                     val sites = result.config.playableSites()
                     val status = configRepository.status()
                     val warning = result.config.warnings.take(2).joinToString("；")
+                    val liveCount = result.config.lives.size
+                    val summary = buildString {
+                        append("加载成功")
+                        if (sites.isNotEmpty()) append(" · ${sites.size} 个站点")
+                        if (liveCount > 0) append(" · $liveCount 个直播分组")
+                        if (sites.isEmpty() && liveCount == 0) append(" · 没有可用内容")
+                    }
                     _ui.update {
                         it.copy(
                             config = result.config,
                             sites = sites,
                             currentSiteKey = sites.firstOrNull()?.key.orEmpty(),
                             configLoading = false,
-                            configMessage = "多源加载成功 · ${sites.size} 个可用站点" + (if (warning.isBlank()) "" else " · $warning"),
+                            configMessage = summary + (if (warning.isBlank()) "" else " · $warning"),
                             lastGoodAt = status.fetchedAt,
                             hasRollback = status.hasRollback,
                             liveLoaded = false,
@@ -287,6 +296,11 @@ class AppViewModel(
             // 必须用刚保存的列表加载，不能读 UI 里尚未更新的旧 settings
             loadSources(sources)
         }
+    }
+
+    /** 失败后按当前已保存的源重试。 */
+    fun reloadSources() {
+        loadSources(_ui.value.settings.sources)
     }
 
     fun rollbackConfig() {
@@ -388,16 +402,25 @@ class AppViewModel(
         }
     }
 
+    private var liveJob: Job? = null
+    private var sourcesJob: Job? = null
+
     fun refreshLive(force: Boolean = false) {
         val state = _ui.value
-        if (state.liveLoading) return
+        if (state.liveLoading) {
+            if (!force) return
+            // 配置切换后必须用新配置重刷：取消上一轮，避免 liveLoading 挡住新配置
+            liveJob?.cancel()
+        }
         if (!force && state.liveLoaded) return
         val groups = state.config.lives
         if (groups.isEmpty()) {
-            _ui.update { it.copy(liveGroups = emptyList(), liveLoaded = true, liveError = null) }
+            _ui.update {
+                it.copy(liveGroups = emptyList(), liveLoading = false, liveLoaded = true, liveError = null)
+            }
             return
         }
-        viewModelScope.launch {
+        liveJob = viewModelScope.launch {
             _ui.update { it.copy(liveLoading = true, liveError = null) }
             liveRepository.load(groups)
                 .onSuccess { bundle ->
