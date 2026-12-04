@@ -1,18 +1,30 @@
 # BlinkBox
 
-一个原生 Android 影视聚合客户端：支持 TVBox 标准配置接口、点播/直播、JS/JAR 蜘蛛、网页嗅探与 m3u8 去广。
+一个原生 Android 影视聚合客户端：支持 TVBox 标准配置接口、多源配置管理、点播/直播、JS/JAR 蜘蛛、网页嗅探与 m3u8 去广。
 
 > 本项目不提供、不内置任何音视频内容，所有内容均来自你自行配置的第三方接口。仅供学习与技术交流使用。
 
 ## 功能
 
-### 配置与站源
-- 支持 TVBox 标准 JSON 配置（`type` 0 / 1 / 4），可添加多条配置线路并一键切换、回滚
+### 配置与源管理
+- **多源配置管理**：点播源 / 直播源分开管理，每个源可单独启用、编辑、删除、新增
+- 多源自动合并：所有启用的点播源合并站点、解析、规则与 hosts；直播源合并频道分组，同 key 后者覆盖前者
+- 兼容 TVBox 标准 JSON 配置（`sites` / `lives` / `parses` / `flags` / `spider` 等）
+- 旧版单仓 `configUrl` 会自动迁移为第一个点播源，升级无感
+- 加载失败保留上一份可用配置，支持一键回滚
 - 首页推荐、分类、详情、搜索、播放全链路走配置接口
 - JS 蜘蛛：QuickJS 引擎，内置 `cat.js`、`cheerio`、`crypto-js` 等常用库
 - JAR 蜘蛛：运行在独立 `:spider` 进程，带看门狗与超时保护，崩溃不影响主进程
 - 网页源：WebView 嗅探（拦截 m3u8/mp4 请求）+ 可配置嗅探规则
 - 站源健康度记录，连续失败会提示切换片源
+
+### 主题与界面
+- **全局主题**：自动 / 浅色 / 深色，主页、分类、搜索、直播、记录、设置等所有页面统一跟随
+- 浅色为 AVBox 风格「云金暖棕」：米棕底 + 暖白卡片 + 深棕文字，深色为同色系暖黑
+- 支持自定义壁纸，浅色下自动叠加可读性蒙层，文字不会被壁纸淹没
+- 12 套预设强调色 + 自定义色相 / 同色 / 类似色 / 互补色 / 三角色
+- 毛玻璃面板、环境动效可调
+- 手机 / 平板自适应
 
 ### 点播
 - 分类浏览，支持接口下发的多维筛选（地区 / 年份 / 类型等），选择后自动重载
@@ -27,17 +39,13 @@
 - 频道级 `ua` / `header`，兼容 M3U 的 `http-user-agent`、`http-referrer`
 
 ### 播放器
-- Media3 / ExoPlayer，支持 HLS、多音轨、字幕选择、倍速、画面比例
-- 画中画、后台播放
+- Media3 / ExoPlayer，支持 HLS / DASH / RTSP / RTMP、多音轨、字幕选择、倍速、画面比例
+- FFmpeg 软解扩展，兼容更多编码格式
+- 手势控制（亮度 / 音量 / 进度）、画中画、后台播放
 - OkHttp 数据源，支持自定义 Header 与 `MOBILE_UA` / `PC_UA` 占位符解析
 
 ### 去广
 - m3u8 净化：本地 HTTP 代理重写播放列表，按规则剔除广告分片，播放器无感知
-
-### 界面
-- Jetpack Compose + Material3，深色影院风格
-- 毛玻璃面板、动态主题色、环境动效可调
-- 手机 / 平板自适应
 
 ## 下载安装
 
@@ -45,14 +53,14 @@
 
 - 最低系统：Android 6.0（API 23）
 - 目标系统：Android 15（API 35）
+- 编译版本：compileSdk 36
 
-首次启动后进入「设置」填写配置接口地址，例如：
+首次启动后进入「设置 → 配置管理」，点右上角 `+` 添加配置源：
 
-```
-https://example.com/tvbox/config.json
-```
+- **点播源**：TVBox 标准 JSON 地址，例如 `https://example.com/tvbox/config.json`
+- **直播源**：M3U / TXT 频道地址，或包含 `lives` 字段的配置
 
-保存后会自动拉取站点、分类与直播列表。
+可以添加多个源并分别开关，保存后自动加载并合并所有已启用的源。
 
 ## 配置说明
 
@@ -66,12 +74,22 @@ https://example.com/tvbox/config.json
 | `flags` | 播放器、广告规则等标记 |
 | `wallpaper` | 启动背景 |
 | `spider` | JAR 蜘蛛地址 |
+| `hosts` / `doh` | 域名映射与 DoH 解析 |
+| `ads` / `rules` | m3u8 去广与嗅探规则 |
 
 分类接口返回的 `filters` 会自动渲染为筛选条；筛选值按 TVBox 约定通过 `f`（type 0/1）或 `ext`（type 4）回传。
 
+### 多源合并规则
+
+- 仅加载标记为「启用」且 URL 非空的源，按添加顺序加载
+- 点播源：`sites` 按站点 key、`parses` 按名称合并，后加载的覆盖先加载的同 key
+- 直播源：`lives` 按分组名合并
+- `hosts` / `ads` / `rules` / `doh` / `proxy` 取并集，`headers` 后加载的覆盖先加载的
+- 单个源失败只会跳过该源，不影响其他源；全部失败时保留上一份可用配置
+
 ## 自行构建
 
-环境要求：JDK 17、Android SDK 35。
+环境要求：JDK 17、Android SDK 36。
 
 ```bash
 # Debug
@@ -91,34 +109,40 @@ KEY_PASSWORD=****** \
 
 ## 持续集成
 
-推送到 `main` 后 GitHub Actions 会自动：
+推送到 `main` 后 GitHub Actions（`.github/workflows/release.yml`）会自动：
 
-1. 用 JDK 17 + Android SDK 35 构建签名 APK
-2. 按 `1.0.9 → 1.1.0` 规则递增版本号并打 tag
+1. 用 JDK 17 构建签名 Release APK
+2. 按三位独立 0–9 进位规则递增版本号并打 tag（`1.0.9 → 1.1.0`，`1.9.9 → 2.0.0`）
 3. 创建 GitHub Release 并上传 APK
+
+也可以在 Actions 页面手动 `Run workflow`，通过 `versionName` / `versionCode` 输入框指定版本。
 
 ## 技术栈
 
 - Kotlin + Jetpack Compose + Material3
-- Media3 / ExoPlayer（HLS、OkHttp DataSource）
+- Media3 / ExoPlayer（HLS、DASH、RTSP、RTMP、FFmpeg 解码）
 - OkHttp + DNS over HTTPS
 - QuickJS（JS 蜘蛛）、Jsoup
 - NanoHTTPD（本地 m3u8 代理）
 - kotlinx.serialization、DataStore
-- Coil（图片加载）
+- Coil（图片加载）、Haze（毛玻璃）
 
 ## 目录结构
 
 ```
 app/src/main/java/com/blinkbox/tv/
-├── data/      # 配置解析、TVBox API、直播、播放地址解析、m3u8 净化
-├── model/     # 数据模型
+├── data/      # 配置解析与多源合并、TVBox API、直播、播放地址解析、m3u8 净化
+├── model/     # 数据模型（AppSettings / ConfigSource / 媒体条目等）
 ├── spider/    # JS / JAR 蜘蛛，独立 :spider 进程
 └── ui/        # Compose 界面与 ViewModel
+    ├── screens/   # 主页、分类、搜索、直播、记录、设置、配置管理、播放页
+    ├── components/ # 顶栏、媒体卡片、毛玻璃背景等
+    └── theme/     # 全局浅色/深色色板与强调色
 ```
 
 ## 已知限制
 
+- 暂未接入 TMDB 元数据，只提供点播与直播
 - Python 源（Chaquopy）暂未支持
 - 直播回看（catchup）仅解析字段，尚未提供节目单选择入口
 - 配置暂不支持定时静默刷新
