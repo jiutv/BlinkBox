@@ -253,6 +253,12 @@ fun PlayerScreen(
     onRetryDetail: () -> Unit,
     onSwitchSource: (MediaItem, String?, Int, Long) -> Unit,
     onError: () -> Unit,
+    /** 线路全部失败时请求自动换源：集名、集序号、当前进度。 */
+    onAutoSwitchSource: (String?, Int, Long) -> Unit = { _, _, _ -> },
+    /** 所有线路和片源都失败（由 ViewModel 判定）。 */
+    autoSourceExhausted: Boolean = false,
+    /** 用户手动重试时清空自动换源的尝试记录。 */
+    onResetAutoFailover: () -> Unit = {},
     onResolve: suspend (Episode) -> Result<PlaybackSource>,
     onProgress: (Episode, Long, Long) -> Unit,
 ) {
@@ -277,6 +283,14 @@ fun PlayerScreen(
     var resolving by remember { mutableStateOf(false) }
     var retryCount by remember { mutableIntStateOf(0) }
     var errorReported by remember { mutableStateOf(false) }
+    // 自动换线：本片已试过的线路，避免反复回到同一条；手动切集时清空
+    val triedGroups = remember(item.siteKey, item.id, episodes) { mutableSetOf<String>() }
+    // 换线/换源过程中的轻提示（替代错误弹窗）
+    var failoverHint by remember { mutableStateOf<String?>(null) }
+    // 已经发起过换源请求，避免同一次失败重复触发
+    var autoSourceRequested by remember { mutableStateOf(false) }
+    // 本次 index 变化是否由自动换线引起
+    var lineSwitchInProgress by remember { mutableStateOf(false) }
     var pendingStartMs by remember { mutableStateOf(startPositionMs) }
     // 切换解码方式前的播放进度，播放器重建后从这里接着播
     var pendingDecoderResumeMs by remember { mutableLongStateOf(0L) }
@@ -427,6 +441,59 @@ fun PlayerScreen(
         ?.filter { it.type == C.TRACK_TYPE_AUDIO && it.isSupported }
         .orEmpty()
 
+    // 按线路（group）分组的剧集，换线时用来找同名/同序号的集
+    val episodesByGroup = remember(episodes) { episodes.groupBy { it.group } }
+
+    fun indexInCurrentGroup(episode: Episode): Int {
+        val list = episodesByGroup[episode.group].orEmpty()
+        return list.indexOfFirst { it.name == episode.name }.takeIf { it >= 0 }
+            ?: list.indexOfFirst { it.url == episode.url }.coerceAtLeast(0)
+    }
+
+    /**
+     * 播放失败自动切下一条线路：优先匹配同名集，其次按同序号，换线后保持当前进度。
+     * 没有可用线路时返回 false，由调用方继续走自动换源。
+     */
+    fun switchToNextLine(position: Long): Boolean {
+        val episode = episodes.getOrNull(index) ?: return false
+        if (groups.size <= 1) return false
+        triedGroups.add(episode.group)
+        val start = groups.indexOf(episode.group) + 1
+        if (start <= 0) return false
+        val posInGroup = indexInCurrentGroup(episode)
+        for (i in start until groups.size) {
+            val group = groups[i]
+            if (group in triedGroups) continue
+            val list = episodesByGroup[group].orEmpty()
+            if (list.isEmpty()) continue
+            val target = list.firstOrNull { it.name == episode.name }
+                ?: list.getOrNull(posInGroup)
+                ?: continue
+            val targetIndex = episodes.indexOf(target)
+            if (targetIndex < 0 || targetIndex == index) continue
+            triedGroups.add(group)
+            failoverHint = "线路播放失败，已自动切换到「$group」"
+            error = null
+            pendingStartMs = position
+            lineSwitchInProgress = true
+            groupIndex = i
+            index = targetIndex
+            return true
+        }
+        return false
+    }
+
+    /** 线路用尽：请求换源，并保持当前集与进度。 */
+    fun requestSourceFailover(position: Long) {
+        if (isLive || autoSourceRequested) return
+        autoSourceRequested = true
+        error = null
+        failoverHint = "线路已全部失败，正在自动换源…"
+        val episode = episodes.getOrNull(index)
+        val posInGroup = if (episode != null) indexInCurrentGroup(episode) else 0
+        onAutoSwitchSource(episode?.name, posInGroup, position)
+    }
+
     // 退到后台（Home 键 / 切走 App）时暂停播放，回到前台再恢复；画中画不会触发 onStop，不受影响
     val lifecycleOwner = LocalLifecycleOwner.current
     var resumeOnForeground by remember { mutableStateOf(false) }
@@ -573,6 +640,13 @@ fun PlayerScreen(
             resolving = false
             result.onSuccess { source -> startSource(source, positionMs) }
                 .onFailure { failure ->
+                    // 解析不出地址同样算这条线路失败：自动换线，线路用尽再换源
+                    if (!isLive) {
+                        failoverHint = "解析播放地址失败，正在自动切换线路…"
+                        if (switchToNextLine(positionMs)) return@onFailure
+                        requestSourceFailover(positionMs)
+                        return@onFailure
+                    }
                     error = "播放地址解析失败：${failure.message ?: "未知错误"}"
                     if (!errorReported) {
                         errorReported = true
@@ -584,6 +658,13 @@ fun PlayerScreen(
 
     LaunchedEffect(index, episodes) {
         val episode = episodes.getOrNull(index) ?: return@LaunchedEffect
+        // 手动切集/自动连播时重置自动换线的尝试记录；自动换线引起的变化保持记录
+        if (lineSwitchInProgress) {
+            lineSwitchInProgress = false
+        } else {
+            triedGroups.clear()
+            failoverHint = null
+        }
         // 切集前先记下上一集的最新位置
         if (playbackStarted) captureCurrentProgress()
         // 首次进入沿用导航传入的起点；切集时恢复该集上次看到的位置（已看完则从头播）
@@ -646,19 +727,29 @@ fun PlayerScreen(
         val listener = object : Player.Listener {
             override fun onPlayerError(err: PlaybackException) {
                 val episode = episodes.getOrNull(index)
+                val position = player.currentPosition.coerceAtLeast(0L)
+                // 1) 同一地址静默重试一次，不弹窗
                 if (episode != null && retryCount < 1) {
                     retryCount += 1
-                    error = "播放失败，正在自动重试…"
+                    failoverHint = "播放失败，正在自动重试…"
                     scope.launch {
                         delay(1200)
-                        playEpisode(episode, player.currentPosition.coerceAtLeast(0L))
+                        playEpisode(episode, position)
                     }
-                } else {
-                    error = "播放失败：${err.errorCodeName}"
-                    if (!errorReported) {
-                        errorReported = true
-                        onError()
-                    }
+                    return
+                }
+                // 2) 自动切下一条线路，仍不弹窗
+                if (switchToNextLine(position)) return
+                // 3) 线路用尽：自动换源
+                if (!isLive && episode != null) {
+                    requestSourceFailover(position)
+                    return
+                }
+                // 直播/无剧集可换时保留错误提示
+                error = "播放失败：${err.errorCodeName}"
+                if (!errorReported) {
+                    errorReported = true
+                    onError()
                 }
             }
 
@@ -746,6 +837,37 @@ fun PlayerScreen(
     }
 
     val currentEpisode = episodes.getOrNull(index)
+
+    // 换线/换源的轻提示自动消失，不打断播放
+    LaunchedEffect(failoverHint) {
+        if (failoverHint != null) {
+            delay(2600)
+            failoverHint = null
+        }
+    }
+
+    // 详情拉取失败或没有可播剧集：直接换源，同样不弹窗
+    LaunchedEffect(pageError, episodes, detail) {
+        if (!isLive && !autoSourceRequested && episodes.isEmpty() &&
+            (pageError != null || detail != null)
+        ) {
+            autoSourceRequested = true
+            failoverHint = "当前片源不可用，正在自动换源…"
+            onAutoSwitchSource(null, initialIndex, startPositionMs)
+        }
+    }
+
+    // 所有线路和片源都失败时，才展示错误层（只留重试/手动换源）
+    LaunchedEffect(autoSourceExhausted) {
+        if (autoSourceExhausted) {
+            failoverHint = null
+            error = "已尝试全部线路和片源，仍无法播放"
+            if (!errorReported) {
+                errorReported = true
+                onError()
+            }
+        }
+    }
     // 展示用的完整播放链接：相对地址补全成可在浏览器打开的 http(s) 地址
     val playPageUrl = remember(currentEpisode?.url, siteBaseUrl) {
         currentEpisode?.url?.let { absolutePlayUrl(it, siteBaseUrl) }.orEmpty()
@@ -1850,7 +1972,14 @@ fun PlayerScreen(
                     onScreenLock = { screenLocked = it },
                     onSleepTimer = { sleepTimerMin = it },
                     onPip = { context.findActivity()?.enterPipSafely() },
-                    onRetry = { currentEpisode?.let { playEpisode(it, 0L) } },
+                    onRetry = {
+                        // 手动重试：清空自动换线/换源的尝试记录，从当前集重新开始
+                        onResetAutoFailover()
+                        triedGroups.clear()
+                        autoSourceRequested = false
+                        error = null
+                        currentEpisode?.let { playEpisode(it, 0L) }
+                    },
                     onFullscreen = { toggleFullscreen() },
                     onToggleOsd = { showOsd = !showOsd },
                     onDismiss = { settingsOpen = false },
@@ -1872,25 +2001,54 @@ fun PlayerScreen(
             )
         }
 
-        // 播放错误覆盖层（此前只写进 state，界面上看不到）
+        // 自动换线/换源的轻提示：只提示，不再用弹窗要求重试
+        failoverHint?.let { hint ->
+            Box(
+                Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = 72.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(Color.Black.copy(alpha = 0.66f))
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
+            ) {
+                Text(
+                    text = hint,
+                    color = Color.White,
+                    fontSize = 12.sp,
+                    maxLines = 2,
+                    textAlign = TextAlign.Center,
+                )
+            }
+        }
+
+        // 播放错误覆盖层：只有线路和片源都试完才出现
         error?.let { message ->
             PlaybackErrorOverlay(
                 message = message,
                 accent = accent.primary,
-                onRetry = { currentEpisode?.let { playEpisode(it, 0L) } },
+                onRetry = {
+                    onResetAutoFailover()
+                    triedGroups.clear()
+                    autoSourceRequested = false
+                    currentEpisode?.let { playEpisode(it, 0L) }
+                },
                 onSwitchSource = if (!isLive) onFindSources else null,
                 onDismiss = { error = null },
             )
         }
 
-        // 详情加载失败
-        if (error == null) {
+        // 详情加载失败：自动换源期间只给轻提示，最终失败才展示
+        if (error == null && autoSourceExhausted) {
             pageError?.let { message ->
                 if (episodes.isEmpty()) {
                     PlaybackErrorOverlay(
                         message = message,
                         accent = accent.primary,
-                        onRetry = onRetryDetail,
+                        onRetry = {
+                            onResetAutoFailover()
+                            autoSourceRequested = false
+                            onRetryDetail()
+                        },
                         onSwitchSource = null,
                         onDismiss = {},
                     )
@@ -1898,14 +2056,18 @@ fun PlayerScreen(
             }
         }
 
-        // 详情已加载却没有可播放剧集：给提示，避免一直黑屏
-        if (error == null && pageError == null && !isLive && detail != null &&
+        // 详情已加载却没有可播放剧集：自动换源期间不打扰用户
+        if (error == null && autoSourceExhausted && pageError == null && !isLive && detail != null &&
             episodes.isEmpty() && !sourcesOpen
         ) {
             PlaybackErrorOverlay(
-                message = "这个片源没有可播放的剧集，可以点「换源」换一个片源",
+                message = "这个片源没有可播放的剧集，已尝试全部片源",
                 accent = accent.primary,
-                onRetry = onRetryDetail,
+                onRetry = {
+                    onResetAutoFailover()
+                    autoSourceRequested = false
+                    onRetryDetail()
+                },
                 onSwitchSource = {
                     sourcesOpen = true
                     onFindSources()

@@ -53,6 +53,16 @@ data class ResumeTarget(
     val token: Long,
 )
 
+/** 播放失败自动换源：由播放页请求，Root 收到后替换当前播放页。 */
+data class AutoSwitchTarget(
+    val item: MediaItem,
+    /** 新源里按集名定位同一集，匹配不到再按序号。 */
+    val episodeName: String?,
+    val episodeIndex: Int,
+    val positionMs: Long,
+    val token: Long,
+)
+
 private data class UserData(
     val settings: AppSettings,
     val favorites: List<Favorite>,
@@ -87,6 +97,10 @@ data class UiState(
     val favorites: List<Favorite> = emptyList(),
     val history: List<HistoryEntry> = emptyList(),
     val resume: ResumeTarget? = null,
+    /** 自动换源目标：非空时 Root 替换当前播放页。 */
+    val autoSwitch: AutoSwitchTarget? = null,
+    /** 所有线路和片源都试过仍失败，播放页据此展示最终重试入口。 */
+    val autoSourceExhausted: Boolean = false,
     val message: String? = null,
 ) {
     val currentSite: SiteConfig?
@@ -120,6 +134,9 @@ class AppViewModel(
     private var detailJob: Job? = null
 
     private val recordedPlay = mutableSetOf<String>()
+    // 自动换源时已尝试过的站点，避免在同一批失败片源之间来回跳
+    private val autoSourceTried = mutableSetOf<String>()
+    private var autoSwitchJob: Job? = null
 
     init {
         viewModelScope.launch {
@@ -623,6 +640,58 @@ class AppViewModel(
             )
             _ui.update { it.copy(sourceSearching = false, sourceCandidates = candidates) }
         }
+    }
+
+    /**
+     * 当前片源的所有线路都播不了时调用：跨站搜索同名影片，按顺序自动切到下一个没试过的源。
+     * 全部源都试过仍失败时只置 [UiState.autoSourceExhausted]，不再重复搜索。
+     */
+    fun autoSwitchSource(current: MediaItem, episodeName: String?, episodeIndex: Int, positionMs: Long) {
+        if (current.siteKey == LiveSourceKey || current.siteKey == WebSandboxSiteKey) return
+        if (autoSwitchJob?.isActive == true) return
+        autoSourceTried.add(current.siteKey)
+        autoSwitchJob = viewModelScope.launch {
+            _ui.update { it.copy(autoSourceExhausted = false) }
+            val title = _ui.value.detail?.item?.name?.takeIf { it.isNotBlank() } ?: current.name
+            val candidates = searchRepository.candidates(
+                sites = _ui.value.sites,
+                title = title,
+                excludeKey = current.siteKey,
+            )
+            val next = candidates
+                .firstOrNull { candidate ->
+                    !candidate.id.startsWith("msearch:", ignoreCase = true) &&
+                        candidate.siteKey !in autoSourceTried
+                }
+                ?.also { autoSourceTried.add(it.siteKey) }
+            if (next == null) {
+                _ui.update { it.copy(autoSourceExhausted = true) }
+                return@launch
+            }
+            _ui.update {
+                it.copy(
+                    autoSwitch = AutoSwitchTarget(
+                        item = next,
+                        episodeName = episodeName,
+                        episodeIndex = episodeIndex,
+                        positionMs = positionMs,
+                        token = System.currentTimeMillis(),
+                    ),
+                )
+            }
+        }
+    }
+
+    fun consumeAutoSwitch() {
+        _ui.update { it.copy(autoSwitch = null) }
+    }
+
+    /** 用户重新选片/手动换源/手动重试时清空自动换源的尝试记录。 */
+    fun resetAutoFailover() {
+        autoSwitchJob?.cancel()
+        autoSwitchJob = null
+        autoSourceTried.clear()
+        _ui.update { it.copy(autoSwitch = null, autoSourceExhausted = false) }
     }
 
     fun resumeHistory(entry: HistoryEntry) {

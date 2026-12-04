@@ -155,6 +155,7 @@ fun BlinkBoxRoot(
         }
         // 进播放页前暂停后台搜索，把 :spider 车道让给详情/播放请求；返回搜索页时自动续搜
         searchVm.pauseSearch()
+        vm.resetAutoFailover()
         push(
             Screen.Player(
                 item = item,
@@ -171,7 +172,14 @@ fun BlinkBoxRoot(
      * 播放页内换源：替换当前播放页而不是再压一层，并保留当前集与播放进度。
      * 避免返回时又回到旧源重新起播。
      */
-    fun switchPlayerSource(item: MediaItem, episodeName: String?, episodeIndex: Int, positionMs: Long) {
+    fun switchPlayerSource(
+        item: MediaItem,
+        episodeName: String?,
+        episodeIndex: Int,
+        positionMs: Long,
+        auto: Boolean = false,
+    ) {
+        if (!auto) vm.resetAutoFailover()
         val top = stack.lastOrNull()
         if (top is Screen.Player) {
             stack[stack.lastIndex] = Screen.Player(
@@ -236,6 +244,19 @@ fun BlinkBoxRoot(
         vm.consumeResume()
     }
 
+    // 播放页自动换源：替换当前播放页，保持同一集与播放进度
+    LaunchedEffect(state.autoSwitch?.token) {
+        val target = state.autoSwitch ?: return@LaunchedEffect
+        vm.consumeAutoSwitch()
+        switchPlayerSource(
+            item = target.item,
+            episodeName = target.episodeName,
+            episodeIndex = target.episodeIndex,
+            positionMs = target.positionMs,
+            auto = true,
+        )
+    }
+
     // 详情加载完成后更新当前播放页（不额外 push，避免点开后还要等一层）
     LaunchedEffect(state.detailToken) {
         val detail = state.detail ?: return@LaunchedEffect
@@ -290,6 +311,13 @@ fun BlinkBoxRoot(
                     switchPlayerSource(candidate, episodeName, episodeIndex, positionMs)
                 },
                 onError = { vm.recordPlayError(current.item.siteKey) },
+                onAutoSwitchSource = { episodeName, episodeIndex, positionMs ->
+                    vm.autoSwitchSource(current.item, episodeName, episodeIndex, positionMs)
+                },
+                autoSourceExhausted = state.autoSourceExhausted,
+                onResetAutoFailover = {
+                    vm.resetAutoFailover()
+                },
                 onResolve = { episode -> vm.resolvePlayback(current.item.siteKey, episode) },
                 onProgress = { episode, position, duration ->
                     vm.recordPlayback(current.item, episode.name, position, duration)
