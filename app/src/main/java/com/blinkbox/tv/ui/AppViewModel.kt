@@ -19,6 +19,7 @@ import com.blinkbox.tv.data.SiteHealthStore
 import com.blinkbox.tv.data.TvBoxApi
 import com.blinkbox.tv.model.AppSettings
 import com.blinkbox.tv.model.CategoryPage
+import com.blinkbox.tv.model.ConfigSource
 import com.blinkbox.tv.model.Episode
 import com.blinkbox.tv.model.EpgProgram
 import com.blinkbox.tv.model.Favorite
@@ -140,11 +141,11 @@ class AppViewModel(
                 }
             }
         }
-        viewModelScope.launch {
+            viewModelScope.launch {
             val settings = repository.currentSettings()
             DohResolver.setEnabled(settings.dohEnabled)
             val status = configRepository.status()
-            val stored = if (settings.configUrl.isNotBlank()) configRepository.stored() else null
+            val stored = if (settings.sources.any { it.enabled && it.url.isNotBlank() } || settings.configUrl.isNotBlank()) configRepository.stored() else null
             val config = stored ?: TvBoxConfig()
             val sites = config.playableSites()
             _ui.update {
@@ -157,10 +158,10 @@ class AppViewModel(
                     hasRollback = status.hasRollback,
                 )
             }
-            if (settings.configUrl.isNotBlank()) {
-                loadConfig(settings.configUrl, settings.configLine)
-            } else {
-                refreshHome()
+            when {
+                settings.sources.any { it.enabled && it.url.isNotBlank() } -> loadSources(settings.sources)
+                settings.configUrl.isNotBlank() -> loadConfig(settings.configUrl, settings.configLine)
+                else -> refreshHome()
             }
         }
     }
@@ -232,6 +233,46 @@ class AppViewModel(
                     }
                     // 断网冷启动：配置拉取失败时仍尝试用本地缓存的站点加载首页，
                     // 失败会给出可见的“重试”入口，而不是停在空白首页
+                    refreshHome()
+                }
+            }
+        }
+    }
+
+    /** 多源加载：从用户配置的 sources 列表加载并合并。 */
+    fun loadSources(sources: List<ConfigSource>) {
+        viewModelScope.launch {
+            _ui.update { it.copy(configLoading = true, configMessage = "正在加载 ${sources.count { it.enabled }} 个源…") }
+            when (val result = configRepository.loadSources(sources)) {
+                is ConfigRepository.LoadResult.Success -> {
+                    val sites = result.config.playableSites()
+                    val status = configRepository.status()
+                    val warning = result.config.warnings.take(2).joinToString("；")
+                    _ui.update {
+                        it.copy(
+                            config = result.config,
+                            sites = sites,
+                            currentSiteKey = sites.firstOrNull()?.key.orEmpty(),
+                            configLoading = false,
+                            configMessage = "多源加载成功 · ${sites.size} 个可用站点" + (if (warning.isBlank()) "" else " · $warning"),
+                            lastGoodAt = status.fetchedAt,
+                            hasRollback = status.hasRollback,
+                            liveLoaded = false,
+                        )
+                    }
+                    refreshHome()
+                    refreshLive(force = true)
+                }
+                is ConfigRepository.LoadResult.Failure -> {
+                    val status = configRepository.status()
+                    _ui.update {
+                        it.copy(
+                            configLoading = false,
+                            configMessage = result.message + if (result.keptLastGood) "，已保留上一份配置" else "",
+                            lastGoodAt = status.fetchedAt,
+                            hasRollback = status.hasRollback,
+                        )
+                    }
                     refreshHome()
                 }
             }

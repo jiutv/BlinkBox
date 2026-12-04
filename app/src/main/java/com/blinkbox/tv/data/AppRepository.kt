@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.blinkbox.tv.model.AppSettings
+import com.blinkbox.tv.model.ConfigSource
 import com.blinkbox.tv.model.EpisodeProgress
 import com.blinkbox.tv.model.Favorite
 import com.blinkbox.tv.model.HistoryEntry
@@ -45,12 +46,28 @@ class AppRepository(context: Context) {
         val liveFavorites = stringPreferencesKey("live_favorites")
         val searchHistory = stringPreferencesKey("search_history")
         val searchSources = stringPreferencesKey("search_sources")
+        val configSources = stringPreferencesKey("config_sources")
     }
 
     val settings: Flow<AppSettings> = store.data.map { prefs ->
+        val rawSources = decode(prefs[Keys.configSources], ListSerializer(ConfigSource.serializer())) ?: emptyList()
+        // 向后迁移：如果 configSources 还没有但老 configUrl 存在，把它转成第一个点播源
+        val sources = when {
+            rawSources.isNotEmpty() -> rawSources
+            prefs[Keys.configUrl].isNotBlank() -> listOf(
+                ConfigSource(
+                    name = prefs[Keys.configUrl].orEmpty().substringAfterLast('/').ifBlank { "默认源" },
+                    url = prefs[Keys.configUrl].orEmpty(),
+                    type = "api",
+                    enabled = true,
+                ),
+            )
+            else -> emptyList()
+        }
         AppSettings(
             configUrl = prefs[Keys.configUrl].orEmpty(),
             configLine = prefs[Keys.configLine].orEmpty(),
+            sources = sources,
             wallpaper = prefs[Keys.wallpaper].orEmpty(),
             accentIndex = prefs[Keys.accentIndex] ?: 0,
             useCustomAccent = prefs[Keys.useCustomAccent] ?: false,
@@ -127,6 +144,7 @@ class AppRepository(context: Context) {
         store.edit { prefs ->
             prefs[Keys.configUrl] = next.configUrl
             prefs[Keys.configLine] = next.configLine
+            prefs[Keys.configSources] = encode(next.sources, ListSerializer(ConfigSource.serializer()))
             prefs[Keys.wallpaper] = next.wallpaper
             prefs[Keys.accentIndex] = next.accentIndex
             prefs[Keys.useCustomAccent] = next.useCustomAccent
@@ -143,6 +161,12 @@ class AppRepository(context: Context) {
             prefs[Keys.filterAds] = next.filterAds
             prefs[Keys.playerKernel] = next.playerKernel
             prefs[Keys.playerTheme] = next.playerTheme
+        }
+    }
+
+    suspend fun updateConfigSources(sources: List<ConfigSource>) {
+        store.edit { prefs ->
+            prefs[Keys.configSources] = encode(sources, ListSerializer(ConfigSource.serializer()))
         }
     }
 

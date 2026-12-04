@@ -7,6 +7,9 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.blinkbox.tv.model.ConfigLine
+import com.blinkbox.tv.model.LiveGroup
+import com.blinkbox.tv.model.ParseConfig
+import com.blinkbox.tv.model.SiteConfig
 import com.blinkbox.tv.model.TvBoxConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -273,6 +276,95 @@ class ConfigRepository(
             ?.take(160)
             ?.takeIf { it.isNotBlank() }
             ?: "格式错误"
+
+    /**
+     * 多源加载：按 type 分组，分别加载后合并。
+     * api 源合并 sites/parses/rules/hosts/doh/ads，后到的覆盖先到的同 key；
+     * live 源合并 lives 列表；
+     * 返回合并后的 TvBoxConfig。任一条源失败不影响其他源继续。
+     */
+    suspend fun loadSources(sources: List<com.blinkbox.tv.model.ConfigSource>): LoadResult {
+        val enabled = sources.filter { it.enabled && it.url.isNotBlank() }
+        if (enabled.isEmpty()) return LoadResult.Failure("没有启用的配置源", keptLastGood = true)
+
+        val configs = mutableListOf<TvBoxConfig>()
+        val warnings = mutableListOf<String>()
+
+        for (src in enabled.sortedBy { it.order }) {
+            val loadOne = runCatching { load(src.url) }.getOrNull()
+            when (loadOne) {
+                is LoadResult.Success -> {
+                    Diagnostics.log("config", "加载源成功：${src.name.ifBlank { src.url.substringAfterLast('/') }}")
+                    configs.add(loadOne.config)
+                }
+                is LoadResult.Failure -> {
+                    Diagnostics.log("config", "加载源失败：${src.name.ifBlank { src.url.substringAfterLast('/') }} - ${loadOne.message}")
+                    warnings.add("源「${src.name.ifBlank { src.url.substringAfterLast('/') }}」加载失败")
+                }
+                null -> {
+                    warnings.add("源「${src.name.ifBlank { src.url.substringAfterLast('/') }}」加载异常")
+                }
+            }
+        }
+
+        if (configs.isEmpty()) {
+            return LoadResult.Failure("所有配置源都加载失败", keptLastGood = true)
+        }
+
+        val merged = mergeConfigs(configs).copy(warnings = warnings)
+        store.edit { prefs ->
+            prefs[Keys.fetchedAt] = System.currentTimeMillis()
+            prefs[Keys.sourceUrl] = "multi(${enabled.size})"
+        }
+        applyNetwork(merged)
+        return LoadResult.Success(merged, fromCache = false)
+    }
+
+    /** 合并多个 TvBoxConfig。后到的站点/直播按 key 覆盖先到的。 */
+    private fun mergeConfigs(list: List<TvBoxConfig>): TvBoxConfig {
+        val spider = list.firstNotNullOfOrNull { it.spider }
+        val wallpaper = list.firstNotNullOfOrNull { it.wallpaper }
+        val logo = list.firstNotNullOfOrNull { it.logo }
+        val notice = list.firstNotNullOfOrNull { it.notice }
+        val sites = linkedMapOf<String, SiteConfig>()
+        val lives = linkedMapOf<String, LiveGroup>()
+        val parses = linkedMapOf<String, ParseConfig>()
+        val hosts = linkedSetOf<String>()
+        val ads = linkedSetOf<String>()
+        val rules = linkedSetOf<String>()
+        val doh = linkedSetOf<String>()
+        val proxy = linkedSetOf<String>()
+        val headers = mutableMapOf<String, String>()
+        val flags = linkedSetOf<String>()
+        for (c in list) {
+            c.sites.forEach { sites[it.key] = it }
+            c.lives.forEach { lives[it.name] = it }
+            c.parses.forEach { parses[it.name] = it }
+            hosts.addAll(c.hosts)
+            ads.addAll(c.ads)
+            rules.addAll(c.rules)
+            doh.addAll(c.doh)
+            proxy.addAll(c.proxy)
+            headers.putAll(c.headers)
+            flags.addAll(c.flags)
+        }
+        return TvBoxConfig(
+            spider = spider,
+            wallpaper = wallpaper,
+            logo = logo,
+            notice = notice,
+            sites = sites.values.toList(),
+            lives = lives.values.toList(),
+            parses = parses.values.toList(),
+            flags = flags.toList(),
+            hosts = hosts.toList(),
+            ads = ads.toList(),
+            rules = rules.toList(),
+            doh = doh.toList(),
+            proxy = proxy.toList(),
+            headers = headers,
+        )
+    }
 
     private companion object {
         const val MAX_DEPOT_LINES = 24

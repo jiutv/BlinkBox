@@ -40,22 +40,29 @@ data class BlinkColors(
     val muted: Color,
     /** 叠在页面底色上的微高光 */
     val overlay: Color,
-    /** 卡片 / 输入框底色（浅色主题为实心暖白，和播放页一致） */
+    /** 卡片 / 输入框底色 */
     val card: Color,
     /** 分隔线 / 卡片描边 */
     val line: Color,
+    /** 开关选中色（AVBox 风格的暖棕 / 深色的暖橙） */
+    val switchOn: Color,
+    /** 开关关闭轨道色 */
+    val switchOff: Color,
     val isDark: Boolean,
 )
 
+/** AVBox 风格暖棕浅色：比之前更深、更暖，文字对比度拉满。 */
 val LightBlinkColors = BlinkColors(
-    ink = Color(0xFFF7EEE5),
-    deep = Color(0xFFEFE0D2),
-    surface = Color(0xFFFFF9F3),
-    text = Color(0xFF3B2C24),
+    ink = Color(0xFFF2E4D4),
+    deep = Color(0xFFE5D2BE),
+    surface = Color(0xFFFFFBF3),
+    text = Color(0xFF3D2A1F),
     muted = Color(0xFF8B7465),
-    overlay = Color(0xFFFFF9F3),
-    card = Color(0xFFFFF9F3),
-    line = Color(0xFF3B2C24),
+    overlay = Color(0xFFFFFBF3),
+    card = Color(0xFFFFFBF3),
+    line = Color(0xFF3D2A1F),
+    switchOn = Color(0xFF8B6339),
+    switchOff = Color(0xFFE6D9CA),
     isDark = false,
 )
 
@@ -68,6 +75,8 @@ val DarkBlinkColors = BlinkColors(
     overlay = Color.White,
     card = Color(0x0DFFFFFF),
     line = Color.White,
+    switchOn = BlinkOrange,
+    switchOff = Color(0x22FFFFFF),
     isDark = true,
 )
 
@@ -207,9 +216,9 @@ private val darkScheme = darkColorScheme(
 )
 
 private val lightScheme = lightColorScheme(
-    primary = Color(0xFF8A5A3B),
-    onPrimary = Color(0xFFFFF8F0),
-    secondary = Color(0xFFB4552E),
+    primary = Color(0xFF8B6339),
+    onPrimary = Color(0xFFFFFBF3),
+    secondary = Color(0xFFB87E4A),
     background = LightBlinkColors.ink,
     onBackground = LightBlinkColors.text,
     surface = LightBlinkColors.surface,

@@ -275,10 +275,28 @@ data class HistoryEntry(
     )
 }
 
+/**
+ * 多源配置条目（对齐 AVBox 的 source entry 模型）。
+ * 用户可以增删、开关、排序、分类（点播 / 直播）。
+ */
+@Serializable
+data class ConfigSource(
+    val id: String = java.util.UUID.randomUUID().toString(),
+    val name: String = "",
+    val url: String = "",
+    /** "api" = 点播源, "live" = 直播源 */
+    val type: String = "api",
+    val enabled: Boolean = true,
+    val order: Int = 0,
+)
+
 @Serializable
 data class AppSettings(
+    /** 向后兼容：首次升级后会把它迁移到 sources[0] 并清空 */
     val configUrl: String = "",
     val configLine: String = "",
+    /** 多源配置列表，取代 configUrl 成为主入口 */
+    val sources: List<ConfigSource> = emptyList(),
     val wallpaper: String = "",
     val accentIndex: Int = 0,
     // ── 自定义主题色（Level 2/3） ──
@@ -292,6 +310,6 @@ data class AppSettings(
     val filterAds: Boolean = true,
     /** 播放内核：EXO_FFMPEG / EXO_DEFAULT / EXO_HARDWARE / EXO_SOFTWARE */
     val playerKernel: String = "EXO_FFMPEG",
-    /** 播放页主题：AUTO / LIGHT / DARK */
+    /** 全局主题：AUTO / LIGHT / DARK */
     val playerTheme: String = "LIGHT",
 )
