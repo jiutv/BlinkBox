@@ -330,9 +330,8 @@ class TvBoxApi(
         val episodes = mutableListOf<Episode>()
         video.select("dl dd").forEachIndexed { index, dd ->
             // 真实线路名优先取 <dt> 文本，其次取 flag；都没有才用序号兜底
-            val lineName = dd.parent()?.selectFirst("dt")?.text()?.trim()
-                ?.takeIf { it.isNotBlank() }
-            val group = lineName ?: dd.attr("flag").ifBlank { "线路${index + 1}" }
+            val group = dd.lineNameOrNull()
+                ?: dd.attr("flag").ifBlank { "线路${index + 1}" }
             groups += group
             dd.text().split("#").forEach { entry ->
                 val parts = entry.split("$")
@@ -689,4 +688,26 @@ class TvBoxApi(
         const val USER_AGENT = "BlinkBox/1.1 (Android TV)"
         const val EXT_CACHE_MS = 6 * 60 * 60 * 1000L
     }
+}
+
+/**
+ * 解析 XML 详情里的线路名：
+ * 1. 同一 dl 内、当前 dd 前面最近的 dt；
+ * 2. dl 外面紧邻的 dt（部分源的结构）；
+ * 3. 父级只有一个 dt 时才用它，避免多线路被第一个 dt 覆盖。
+ */
+private fun Element.lineNameOrNull(): String? {
+    var node = previousElementSibling()
+    while (node != null) {
+        if (node.tagName().equals("dt", true)) {
+            node.text().trim().takeIf { it.isNotBlank() }?.let { return it }
+        }
+        node = node.previousElementSibling()
+    }
+    parent()?.previousElementSibling()
+        ?.takeIf { it.tagName().equals("dt", true) }
+        ?.text()?.trim()?.takeIf { it.isNotBlank() }
+        ?.let { return it }
+    val siblings = parent()?.select("dt").orEmpty()
+    return siblings.singleOrNull()?.text()?.trim()?.takeIf { it.isNotBlank() }
 }
