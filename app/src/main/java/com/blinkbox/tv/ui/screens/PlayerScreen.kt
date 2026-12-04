@@ -1297,20 +1297,33 @@ fun PlayerScreen(
                             }
                             // 封面右下角「简介」入口，点开查看完整简介
                             if (!detail?.content.isNullOrBlank()) {
+                                // 底部渐变压暗，避免按钮被海报上的文字盖住
+                                Box(
+                                    Modifier
+                                        .align(Alignment.BottomCenter)
+                                        .fillMaxWidth()
+                                        .height(40.dp)
+                                        .background(
+                                            Brush.verticalGradient(
+                                                listOf(Color.Transparent, Color.Black.copy(alpha = 0.6f)),
+                                            ),
+                                        ),
+                                )
                                 Box(
                                     Modifier
                                         .align(Alignment.BottomEnd)
-                                        .padding(4.dp)
-                                        .clip(RoundedCornerShape(6.dp))
-                                        .background(Color.Black.copy(alpha = 0.66f))
+                                        .padding(6.dp)
+                                        .clip(RoundedCornerShape(50))
+                                        .background(Color.Black.copy(alpha = 0.8f))
+                                        .border(1.dp, Color.White.copy(alpha = 0.4f), RoundedCornerShape(50))
                                         .clickable { showSynopsis = true }
-                                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                                        .padding(horizontal = 10.dp, vertical = 5.dp),
                                 ) {
                                     Text(
-                                        text = "简介",
+                                        text = "简介 ›",
                                         color = Color.White,
-                                        fontSize = 9.sp,
-                                        fontWeight = FontWeight.Medium,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.SemiBold,
                                     )
                                 }
                             }
