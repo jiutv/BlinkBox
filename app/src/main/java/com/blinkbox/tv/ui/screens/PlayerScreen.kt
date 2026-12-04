@@ -1371,30 +1371,43 @@ fun PlayerScreen(
                                     overflow = TextOverflow.Ellipsis,
                                 )
                             }
-                            // 收藏 │ 详情：收藏与详情入口放在演员下方右侧
+                            // 收藏 / 详情：两个入口样式保持一致
                             Spacer(Modifier.height(6.dp))
                             Row(
                                 Modifier.align(Alignment.End),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Text(
-                                    text = if (isFavorite) "已收藏" else "收藏",
-                                    color = if (isFavorite) accent.primary else playerSkin.text,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(6.dp))
+                                Box(
+                                    Modifier
+                                        .clip(RoundedCornerShape(50))
+                                        .background(
+                                            if (isFavorite) {
+                                                accent.primary.copy(alpha = 0.12f)
+                                            } else {
+                                                playerSkin.surfaceAlt
+                                            },
+                                        )
+                                        .border(
+                                            1.dp,
+                                            if (isFavorite) {
+                                                accent.primary.copy(alpha = 0.5f)
+                                            } else {
+                                                playerSkin.line
+                                            },
+                                            RoundedCornerShape(50),
+                                        )
                                         .clickable { onToggleFavorite() }
-                                        .padding(horizontal = 4.dp, vertical = 4.dp),
-                                )
-                                if (!detail?.content.isNullOrBlank()) {
-                                    Box(
-                                        Modifier
-                                            .padding(horizontal = 8.dp)
-                                            .width(1.dp)
-                                            .height(10.dp)
-                                            .background(playerSkin.line),
+                                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                                ) {
+                                    Text(
+                                        text = if (isFavorite) "已收藏" else "收藏",
+                                        color = if (isFavorite) accent.primary else playerSkin.text,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.SemiBold,
                                     )
+                                }
+                                if (!detail?.content.isNullOrBlank()) {
                                     Box(
                                         Modifier
                                             .clip(RoundedCornerShape(50))
@@ -1612,6 +1625,40 @@ fun PlayerScreen(
 
                     // 线路切换
                     if (groups.size > 1) {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "线路",
+                                color = playerSkin.text,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Row(
+                                Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable { jumpToGroup((groupIndex + 1) % groups.size) }
+                                    .padding(horizontal = 6.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = "快捷换线",
+                                    color = accent.primary,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Medium,
+                                )
+                                Spacer(Modifier.width(4.dp))
+                                Icon(
+                                    imageVector = Icons.Rounded.SwapHoriz,
+                                    contentDescription = null,
+                                    tint = accent.primary,
+                                    modifier = Modifier.size(14.dp),
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(8.dp))
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             itemsIndexed(groups) { gIdx, name ->
                                 val selected = gIdx == groupIndex
@@ -1629,10 +1676,10 @@ fun PlayerScreen(
                                             },
                                         )
                                         .then(
-                                            if (focused) {
-                                                Modifier.border(1.4.dp, accent.primary.copy(alpha = 0.9f), shape)
+                                            if (focused || selected) {
+                                                Modifier.border(1.2.dp, accent.primary.copy(alpha = 0.9f), shape)
                                             } else {
-                                                Modifier
+                                                Modifier.border(1.dp, playerSkin.line, shape)
                                             },
                                         )
                                         .onFocusChanged { focused = it.isFocused }
