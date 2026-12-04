@@ -169,8 +169,15 @@ class AppViewModel(
     }
 
     fun selectSite(key: String) {
-        if (_ui.value.sites.none { it.key == key }) return
-        _ui.update { it.copy(currentSiteKey = key) }
+        val state = _ui.value
+        if (state.sites.none { it.key == key }) return
+        // 切换站点时不要继续展示上一个站点的内容：有缓存用缓存，没有就先清空
+        _ui.update {
+            it.copy(
+                currentSiteKey = key,
+                home = homeCache[key] ?: UiState.EMPTY_FEED,
+            )
+        }
         refreshHome()
     }
 

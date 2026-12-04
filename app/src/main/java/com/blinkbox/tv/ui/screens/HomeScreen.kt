@@ -28,6 +28,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
@@ -112,6 +113,8 @@ fun HomeScreen(
     val accent = LocalAccent.current
     // typeId -> 分页状态，切回主页再进分类时保留数据和滚动位置
     val pagers = remember { HashMap<String, CategoryPager>() }
+    // 主页滚动位置跟着 HomeScreen 生命周期保存，切分类再返回不会跳回顶部
+    val homeListState = rememberLazyListState()
 
     // ── 完全未配置接口：用专门的空状态替代 Hero 占位 + 报错文字 ──
     val configMissing = state.sites.isEmpty() && state.settings.configUrl.isBlank()
@@ -164,6 +167,7 @@ fun HomeScreen(
         )
     } else {
     LazyColumn(
+        state = homeListState,
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(bottom = 96.dp),
     ) {
@@ -523,13 +527,12 @@ private fun HeroBanner(
     val pagerState = rememberPagerState(pageCount = { (if (items.isEmpty()) 1 else items.size).coerceAtLeast(1) })
     val currentPage = pagerState.currentPage
 
-    // 自动轮播：每 4 秒切下一张，用户滑动时暂停
+    // 自动轮播：每 4 秒切下一张，用户滑动时跳过本轮
     LaunchedEffect(pagerState, items.size) {
         if (items.size <= 1) return@LaunchedEffect
-        var lastScroll = 0L
         while (true) {
             delay(4000)
-            if (pagerState.isScrollInProgress) { lastScroll = System.currentTimeMillis(); continue }
+            if (pagerState.isScrollInProgress) continue
             val next = (pagerState.currentPage + 1) % items.size
             pagerState.animateScrollToPage(next, animationSpec = tween(600))
         }
@@ -585,6 +588,8 @@ private fun HeroBanner(
                 } else if (item.poster.isNullOrBlank() || posterFailed) {
                     PosterArt(seed = item.artSeed, modifier = Modifier.fillMaxSize(), label = item.name)
                 } else {
+                    // 加载中/失败先垫一张同种子的渐变海报，避免 Hero 出现空白闪烁
+                    PosterArt(seed = item.artSeed, modifier = Modifier.fillMaxSize(), label = item.name)
                     AsyncImage(
                         model = rememberImageModel(item.poster),
                         contentDescription = item.name,
