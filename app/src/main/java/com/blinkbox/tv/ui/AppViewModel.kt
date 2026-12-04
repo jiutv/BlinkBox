@@ -279,6 +279,14 @@ class AppViewModel(
         }
     }
 
+    /** 保存多源列表到持久化仓库。 */
+    fun updateConfigSources(sources: List<ConfigSource>) {
+        viewModelScope.launch {
+            repository.updateConfigSources(sources)
+            _ui.update { it.copy(settings = it.settings.copy(sources = sources)) }
+        }
+    }
+
     fun rollbackConfig() {
         viewModelScope.launch {
             val config = configRepository.rollback()

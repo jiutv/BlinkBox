@@ -46,6 +46,7 @@ import com.blinkbox.tv.ui.components.AmbientBackground
 import com.blinkbox.tv.ui.components.BottomBar
 import com.blinkbox.tv.ui.components.NavTab
 import com.blinkbox.tv.ui.components.glass
+import com.blinkbox.tv.ui.screens.ConfigManagementScreen
 import com.blinkbox.tv.ui.screens.HomeChannel
 import com.blinkbox.tv.ui.screens.HomeScreen
 import com.blinkbox.tv.ui.screens.LibraryScreen
@@ -65,6 +66,7 @@ sealed interface Screen {
     data object Live : Screen
     data object Library : Screen
     data object Settings : Screen
+    data object ConfigManagement : Screen
     data class WebSandbox(val url: String) : Screen
     data class Player(
         val item: MediaItem,
@@ -432,6 +434,15 @@ fun BlinkBoxRoot(
                         onExportBackup = { vm.exportBackup(it) },
                         onImportBackup = { vm.importBackup(it) },
                         expandConfig = autoExpandConfig,
+                        onOpenConfigManagement = { push(Screen.ConfigManagement) },
+                        modifier = contentModifier,
+                    )
+
+                    Screen.ConfigManagement -> ConfigManagementScreen(
+                        sources = state.settings.sources,
+                        onSave = { sources -> vm.updateConfigSources(sources) },
+                        onLoad = { vm.loadSources(state.settings.sources) },
+                        onBack = { pop() },
                         modifier = contentModifier,
                     )
 
@@ -467,6 +478,7 @@ fun BlinkBoxRoot(
             Screen.Live -> NavTab.Live
             Screen.Library -> NavTab.Library
             Screen.Settings -> NavTab.Settings
+            Screen.ConfigManagement -> NavTab.Settings
             else -> null
         }
         if (currentTab != null) {

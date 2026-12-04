@@ -114,12 +114,12 @@ fun SettingsScreen(
     onExportBackup: (Uri) -> Unit,
     onImportBackup: (Uri) -> Unit,
     expandConfig: Boolean = false,
+    onOpenConfigManagement: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val accent = LocalAccent.current
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
-    var configUrl by remember(state.settings.configUrl) { mutableStateOf(state.settings.configUrl) }
     var wallpaper by remember(state.settings.wallpaper) { mutableStateOf(state.settings.wallpaper) }
     var sandboxUrl by remember { mutableStateOf("") }
     val exportLauncher = rememberLauncherForActivityResult(
@@ -180,80 +180,44 @@ fun SettingsScreen(
 
         Spacer(Modifier.height(12.dp))
 
-        // ── 接口配置 ──────────────────────────────────────
-        SettingCardExpandable(
-            icon = Icons.Rounded.Cloud,
-            iconTint = Color(0xFF60A5FA),
-            title = "接口配置",
-            subtitle = buildString {
-                append(if (configUrl.isBlank()) "尚未配置" else configUrl.substringAfterLast('/').ifBlank { configUrl })
-                if (state.hasRollback) append("  ·  可回滚")
-            },
-            initiallyExpanded = expandConfig,
+        // ── 接口配置（多源管理，AVBox 风格） ──────────────────────────────
+        val totalApi = state.settings.sources.count { it.type == "api" && it.enabled }
+        val totalLive = state.settings.sources.count { it.type == "live" && it.enabled }
+        val sourceSummary = when {
+            totalApi > 0 && totalLive > 0 -> "$totalApi 点播 · $totalLive 直播"
+            totalApi > 0 -> "$totalApi 点播源"
+            totalLive > 0 -> "$totalLive 直播源"
+            else -> "尚未配置"
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(20.dp))
+                .background(BlinkTheme.colors.card)
+                .border(1.dp, BlinkTheme.colors.line.copy(alpha = 0.08f), RoundedCornerShape(20.dp))
+                .clickable { onOpenConfigManagement() }
+                .padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            InputRow(
-                value = configUrl,
-                placeholder = "https://example.com/tvbox.json",
-                onChange = { configUrl = it },
-            )
-            Spacer(Modifier.height(12.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                PrimaryButton(text = "保存并加载") { onSaveConfig(configUrl) }
-                GhostButton(text = "重新加载") { onReloadConfig() }
+            Box(
+                Modifier
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Color(0xFF60A5FA).copy(alpha = 0.12f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Rounded.Cloud, contentDescription = null, tint = Color(0xFF60A5FA))
             }
-            Spacer(Modifier.height(10.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                GhostButton(text = "清空配置") {
-                    configUrl = ""
-                    onSaveConfig("")
-                }
-                if (state.hasRollback) {
-                    GhostButton(text = "回滚上一份") { onRollbackConfig() }
-                }
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Text("配置管理", color = BlinkTheme.colors.text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                Spacer(Modifier.height(2.dp))
+                Text(sourceSummary, color = BlinkTheme.colors.muted, fontSize = 12.sp)
             }
-            if (state.configLoading) {
-                Text("正在加载配置…", color = BlinkTheme.colors.muted, fontSize = 11.sp, modifier = Modifier.padding(top = 10.dp))
-            }
-            if (!state.configMessage.isNullOrBlank()) {
-                Text(
-                    text = state.configMessage.orEmpty(),
-                    color = BlinkTheme.colors.muted,
-                    fontSize = 11.sp,
-                    modifier = Modifier.padding(top = 10.dp),
-                )
-            }
-            if (state.lastGoodAt > 0L) {
-                Text(
-                    text = "上次成功：${formatTime(state.lastGoodAt)}",
-                    color = BlinkTheme.colors.muted,
-                    fontSize = 11.sp,
-                    modifier = Modifier.padding(top = 4.dp),
-                )
-            }
-            if (state.config.depotLines.size > 1) {
-                Text(
-                    text = "配置线路",
-                    color = BlinkTheme.colors.muted,
-                    fontSize = 11.sp,
-                    modifier = Modifier.padding(top = 12.dp),
-                )
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 6.dp)
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    state.config.depotLines.forEach { line ->
-                        ChoiceChip(
-                            text = line.name.take(16),
-                            selected = line.url == state.config.activeLineUrl,
-                            onClick = { onSelectConfigLine(line.url) },
-                        )
-                    }
-                }
-            }
-            Spacer(Modifier.height(12.dp))
+            Icon(Icons.Rounded.ArrowForwardIos, contentDescription = null, tint = BlinkTheme.colors.muted.copy(alpha = 0.6f))
+        }
+
+        Spacer(Modifier.height(12.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
