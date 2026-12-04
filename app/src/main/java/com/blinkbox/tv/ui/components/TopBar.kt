@@ -21,8 +21,10 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bolt
@@ -86,6 +88,8 @@ fun HomeTopBar(
     val contentColor = if (overHero) Color.White else BlinkTheme.colors.text
     val mutedColor = if (overHero) Color.White.copy(alpha = 0.72f) else BlinkTheme.colors.muted
     var menuOpen by remember { mutableStateOf(false) }
+    // 弹窗关闭后仍保留网格滚动位置，下次打开接着看
+    val siteGridState = rememberLazyGridState()
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -154,6 +158,7 @@ fun HomeTopBar(
                 SitePickerDialog(
                     sites = sites,
                     currentKey = currentKey,
+                    gridState = siteGridState,
                     onSelect = { key ->
                         menuOpen = false
                         onSelectSite(key)
@@ -214,13 +219,17 @@ fun HomeTopBar(
 private fun SitePickerDialog(
     sites: List<SiteConfig>,
     currentKey: String,
+    gridState: LazyGridState,
     onSelect: (String) -> Unit,
     onRefresh: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val accent = LocalAccent.current
     val colors = BlinkTheme.colors
-    val maxGridHeight = (LocalConfiguration.current.screenHeightDp * 0.46f).dp
+    val screenHeightDp = LocalConfiguration.current.screenHeightDp
+    val maxGridHeight = (screenHeightDp * 0.46f).dp
+    // 弹窗整体最大高度，避免小屏被系统栏挤压
+    val maxDialogHeight = (screenHeightDp * 0.86f).dp
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
@@ -241,6 +250,7 @@ private fun SitePickerDialog(
                 modifier = Modifier
                     .align(Alignment.Center)
                     .fillMaxWidth()
+                    .heightIn(max = maxDialogHeight)
                     .padding(horizontal = 24.dp)
                     .clip(RoundedCornerShape(24.dp))
                     .background(colors.surface)
@@ -273,41 +283,49 @@ private fun SitePickerDialog(
                         Text(text = "暂无可用站点", color = colors.muted, fontSize = 13.sp)
                     }
                 } else {
-                    LazyVerticalGrid(
-                        columns = GridCells.Fixed(2),
-                        modifier = Modifier.fillMaxWidth().heightIn(max = maxGridHeight),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        items(sites, key = { it.key }) { site ->
-                            val selected = site.key == currentKey
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(48.dp)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(
-                                        if (selected) accent.primary.copy(alpha = 0.12f) else colors.card,
+                    // 网格整体限宽并居中，站点卡片宽度稳定在 112~176dp
+                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        LazyVerticalGrid(
+                            state = gridState,
+                            columns = GridCells.Fixed(2),
+                            modifier = Modifier
+                                .widthIn(min = 240.dp, max = 360.dp)
+                                .fillMaxWidth()
+                                .heightIn(max = maxGridHeight),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            items(sites, key = { it.key }) { site ->
+                                val selected = site.key == currentKey
+                                Box(
+                                    modifier = Modifier
+                                        .widthIn(min = 112.dp, max = 176.dp)
+                                        .fillMaxWidth()
+                                        .height(48.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(
+                                            if (selected) accent.primary.copy(alpha = 0.12f) else colors.card,
+                                        )
+                                        .border(
+                                            1.dp,
+                                            if (selected) accent.primary.copy(alpha = 0.45f)
+                                            else colors.line.copy(alpha = 0.10f),
+                                            RoundedCornerShape(12.dp),
+                                        )
+                                        .clickable { onSelect(site.key) }
+                                        .padding(horizontal = 10.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        text = site.name,
+                                        color = if (selected) accent.primary else colors.text,
+                                        fontSize = 13.sp,
+                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                        textAlign = TextAlign.Center,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
                                     )
-                                    .border(
-                                        1.dp,
-                                        if (selected) accent.primary.copy(alpha = 0.45f)
-                                        else colors.line.copy(alpha = 0.10f),
-                                        RoundedCornerShape(12.dp),
-                                    )
-                                    .clickable { onSelect(site.key) }
-                                    .padding(horizontal = 10.dp),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(
-                                    text = site.name,
-                                    color = if (selected) accent.primary else colors.text,
-                                    fontSize = 13.sp,
-                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                    textAlign = TextAlign.Center,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
+                                }
                             }
                         }
                     }
@@ -322,13 +340,13 @@ private fun SitePickerDialog(
                     BlinkButton(
                         text = "取消",
                         onClick = onDismiss,
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(1f).height(48.dp),
                         style = BlinkButtonStyle.Ghost,
                     )
                     BlinkButton(
                         text = "刷新首页",
                         onClick = onRefresh,
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(1f).height(48.dp),
                         style = BlinkButtonStyle.Primary,
                     )
                 }
