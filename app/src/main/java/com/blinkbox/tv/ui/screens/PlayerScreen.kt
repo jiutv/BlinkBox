@@ -1589,8 +1589,8 @@ fun PlayerScreen(
                         }
                     }
 
-                    // 线路切换（放在播放列表上方）
-                    if (groups.size > 1) {
+                    // 线路切换（放在播放列表上方，即使只有一条线路也显示）
+                    if (groups.isNotEmpty()) {
                         Row(
                             Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
@@ -1602,26 +1602,28 @@ fun PlayerScreen(
                                 fontWeight = FontWeight.SemiBold,
                                 modifier = Modifier.weight(1f),
                             )
-                            Row(
-                                Modifier
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .clickable { jumpToGroup((groupIndex + 1) % groups.size) }
-                                    .padding(horizontal = 6.dp, vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    text = "快捷换线",
-                                    color = accent.primary,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Medium,
-                                )
-                                Spacer(Modifier.width(4.dp))
-                                Icon(
-                                    imageVector = Icons.Rounded.SwapHoriz,
-                                    contentDescription = null,
-                                    tint = accent.primary,
-                                    modifier = Modifier.size(14.dp),
-                                )
+                            if (groups.size > 1) {
+                                Row(
+                                    Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .clickable { jumpToGroup((groupIndex + 1) % groups.size) }
+                                        .padding(horizontal = 6.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = "快捷换线",
+                                        color = accent.primary,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Medium,
+                                    )
+                                    Spacer(Modifier.width(4.dp))
+                                    Icon(
+                                        imageVector = Icons.Rounded.SwapHoriz,
+                                        contentDescription = null,
+                                        tint = accent.primary,
+                                        modifier = Modifier.size(14.dp),
+                                    )
+                                }
                             }
                         }
                         Spacer(Modifier.height(8.dp))
@@ -1653,7 +1655,7 @@ fun PlayerScreen(
                                         .padding(horizontal = 12.dp, vertical = 6.dp),
                                 ) {
                                     Text(
-                                        text = name,
+                                        text = name.ifBlank { "默认线路" },
                                         color = if (selected) accent.primary else playerSkin.muted,
                                         fontSize = 12.sp,
                                     )
