@@ -135,6 +135,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -1264,6 +1265,7 @@ fun PlayerScreen(
                         .padding(horizontal = 16.dp, vertical = 14.dp),
                 ) {
                     // 信息卡
+                    var showSynopsis by remember(item.id) { mutableStateOf(false) }
                     Row(
                         Modifier
                             .fillMaxWidth()
@@ -1292,6 +1294,25 @@ fun PlayerScreen(
                                     modifier = Modifier.fillMaxSize(),
                                     onError = { failed = true },
                                 )
+                            }
+                            // 封面右下角「简介」入口，点开查看完整简介
+                            if (!detail?.content.isNullOrBlank()) {
+                                Box(
+                                    Modifier
+                                        .align(Alignment.BottomEnd)
+                                        .padding(4.dp)
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(Color.Black.copy(alpha = 0.66f))
+                                        .clickable { showSynopsis = true }
+                                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                                ) {
+                                    Text(
+                                        text = "简介",
+                                        color = Color.White,
+                                        fontSize = 9.sp,
+                                        fontWeight = FontWeight.Medium,
+                                    )
+                                }
                             }
                         }
 
@@ -1365,6 +1386,54 @@ fun PlayerScreen(
                                     maxLines = 3,
                                     overflow = TextOverflow.Ellipsis,
                                 )
+                            }
+                        }
+                    }
+
+                    if (showSynopsis) {
+                        Dialog(onDismissRequest = { showSynopsis = false }) {
+                            Column(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(20.dp))
+                                    .background(playerSkin.surface)
+                                    .border(1.dp, playerSkin.line, RoundedCornerShape(20.dp))
+                                    .padding(20.dp),
+                            ) {
+                                Text(
+                                    text = item.name,
+                                    color = playerSkin.text,
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Spacer(Modifier.height(10.dp))
+                                Text(
+                                    text = detail?.content.orEmpty(),
+                                    color = playerSkin.muted,
+                                    fontSize = 13.sp,
+                                    lineHeight = 20.sp,
+                                    modifier = Modifier
+                                        .heightIn(max = 240.dp)
+                                        .verticalScroll(rememberScrollState()),
+                                )
+                                Spacer(Modifier.height(16.dp))
+                                Box(
+                                    Modifier
+                                        .align(Alignment.End)
+                                        .clip(RoundedCornerShape(50))
+                                        .background(playerSkin.surfaceAlt)
+                                        .clickable { showSynopsis = false }
+                                        .padding(horizontal = 18.dp, vertical = 8.dp),
+                                ) {
+                                    Text(
+                                        text = "关闭",
+                                        color = playerSkin.text,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Medium,
+                                    )
+                                }
                             }
                         }
                     }
