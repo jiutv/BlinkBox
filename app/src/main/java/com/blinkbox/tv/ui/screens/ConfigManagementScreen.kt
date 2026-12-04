@@ -218,27 +218,24 @@ fun ConfigManagementScreen(
                 ) {
                     depotLines.forEach { line ->
                         val selected = line.url == activeLineUrl
-                        FilterChip(
-                            selected = selected,
-                            onClick = { onSelectLine(line.url) },
-                            label = {
-                                Text(
-                                    text = line.name.take(18),
-                                    fontSize = 12.sp,
-                                    color = if (selected) Color.White else colors.text,
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(18.dp))
+                                .background(if (selected) colors.switchOn else colors.card)
+                                .border(
+                                    1.dp,
+                                    if (selected) colors.switchOn else colors.line.copy(alpha = 0.12f),
+                                    RoundedCornerShape(18.dp),
                                 )
-                            },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = colors.switchOn,
-                                containerColor = colors.card,
-                            ),
-                            border = FilterChipDefaults.filterChipBorder(
-                                selected = selected,
-                                enabled = true,
-                                selectedBorderColor = colors.switchOn,
-                                unselectedBorderColor = colors.line.copy(alpha = 0.12f),
-                            ),
-                        )
+                                .clickable { onSelectLine(line.url) }
+                                .padding(horizontal = 14.dp, vertical = 7.dp),
+                        ) {
+                            Text(
+                                text = line.name.take(18),
+                                fontSize = 12.sp,
+                                color = if (selected) Color.White else colors.text,
+                            )
+                        }
                     }
                 }
             }
