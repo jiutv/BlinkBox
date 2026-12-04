@@ -329,7 +329,10 @@ class TvBoxApi(
         val groups = mutableListOf<String>()
         val episodes = mutableListOf<Episode>()
         video.select("dl dd").forEachIndexed { index, dd ->
-            val group = dd.attr("flag").ifBlank { "线路${index + 1}" }
+            // 真实线路名优先取 <dt> 文本，其次取 flag；都没有才用序号兜底
+            val lineName = dd.parent()?.selectFirst("dt")?.text()?.trim()
+                ?.takeIf { it.isNotBlank() }
+            val group = lineName ?: dd.attr("flag").ifBlank { "线路${index + 1}" }
             groups += group
             dd.text().split("#").forEach { entry ->
                 val parts = entry.split("$")
