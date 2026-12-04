@@ -3,6 +3,8 @@ package com.blinkbox.tv.ui.screens
 import android.app.Activity
 import android.app.PictureInPictureParams
 import android.content.BroadcastReceiver
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
@@ -126,7 +128,9 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
@@ -739,6 +743,7 @@ fun PlayerScreen(
     }
 
     val currentEpisode = episodes.getOrNull(index)
+    val clipboard = LocalClipboardManager.current
     val accent = remember(playerSkin) {
         AccentPalette(
             name = if (playerSkin.dark) "云金 · 深" else "云金 · 浅",
@@ -1416,6 +1421,63 @@ fun PlayerScreen(
                                         .heightIn(max = 240.dp)
                                         .verticalScroll(rememberScrollState()),
                                 )
+                                // 简介下方展示当前播放链接，并提供一键复制
+                                val playUrl = currentEpisode?.url.orEmpty()
+                                if (playUrl.isNotBlank()) {
+                                    var copied by remember(playUrl) { mutableStateOf(false) }
+                                    LaunchedEffect(copied) {
+                                        if (copied) {
+                                            delay(1600)
+                                            copied = false
+                                        }
+                                    }
+                                    Spacer(Modifier.height(14.dp))
+                                    Text(
+                                        text = "播放链接",
+                                        color = playerSkin.text,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                    Spacer(Modifier.height(6.dp))
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(
+                                            text = playUrl,
+                                            color = playerSkin.muted,
+                                            fontSize = 11.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        Spacer(Modifier.width(8.dp))
+                                        Box(
+                                            Modifier
+                                                .clip(RoundedCornerShape(50))
+                                                .background(
+                                                    if (copied) {
+                                                        accent.primary.copy(alpha = 0.18f)
+                                                    } else {
+                                                        playerSkin.surfaceAlt
+                                                    },
+                                                )
+                                                .border(1.dp, playerSkin.line, RoundedCornerShape(50))
+                                                .clickable {
+                                                    clipboard.setText(AnnotatedString(playUrl))
+                                                    // 系统剪贴板兜底，部分 TV 设备上 Compose 剪贴板不生效
+                                                    val sys = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                                    sys?.setPrimaryClip(ClipData.newPlainText("播放链接", playUrl))
+                                                    copied = true
+                                                }
+                                                .padding(horizontal = 12.dp, vertical = 5.dp),
+                                        ) {
+                                            Text(
+                                                text = if (copied) "已复制" else "复制",
+                                                color = playerSkin.text,
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Medium,
+                                            )
+                                        }
+                                    }
+                                }
                                 Spacer(Modifier.height(16.dp))
                                 Box(
                                     Modifier
