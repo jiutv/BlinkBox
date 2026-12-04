@@ -139,7 +139,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.compose.ui.window.Dialog
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -354,6 +353,8 @@ fun PlayerScreen(
         }
     }
     var settingsOpen by remember { mutableStateOf(false) }
+    // 详情面板（展示在播放器下方区域内）
+    var showSynopsis by remember(item.id) { mutableStateOf(false) }
     // 设置面板退场动画期间保持挂载
     var settingsMounted by remember { mutableStateOf(false) }
     LaunchedEffect(settingsOpen) {
@@ -743,7 +744,6 @@ fun PlayerScreen(
     }
 
     val currentEpisode = episodes.getOrNull(index)
-    val clipboard = LocalClipboardManager.current
     val accent = remember(playerSkin) {
         AccentPalette(
             name = if (playerSkin.dark) "云金 · 深" else "云金 · 浅",
@@ -810,6 +810,9 @@ fun PlayerScreen(
 
     // 设置面板打开时，返回键先关面板
     BackHandler(enabled = settingsOpen) { settingsOpen = false }
+
+    // 详情面板打开时，返回键先关面板
+    BackHandler(enabled = showSynopsis) { showSynopsis = false }
 
     // 全屏 → 返回键先收控制栏；控制栏已收起时退回竖屏播放详情页
     BackHandler(enabled = fullscreen && !screenLocked && !settingsOpen && !episodesOpen && !sourcesOpen) {
@@ -1270,7 +1273,6 @@ fun PlayerScreen(
                         .padding(horizontal = 16.dp, vertical = 14.dp),
                 ) {
                     // 信息卡
-                    var showSynopsis by remember(item.id) { mutableStateOf(false) }
                     Row(
                         Modifier
                             .fillMaxWidth()
@@ -1380,147 +1382,6 @@ fun PlayerScreen(
                                         color = playerSkin.text,
                                         fontSize = 10.sp,
                                         fontWeight = FontWeight.SemiBold,
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    if (showSynopsis) {
-                        Dialog(onDismissRequest = { showSynopsis = false }) {
-                            Column(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(20.dp))
-                                    .background(playerSkin.surface)
-                                    .border(1.dp, playerSkin.line, RoundedCornerShape(20.dp))
-                                    .padding(20.dp),
-                            ) {
-                                Text(
-                                    text = item.name,
-                                    color = playerSkin.text,
-                                    fontSize = 16.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                Spacer(Modifier.height(10.dp))
-                                Column(
-                                    Modifier
-                                        .heightIn(max = 420.dp)
-                                        .verticalScroll(rememberScrollState()),
-                                ) {
-                                    // 影片信息：把抓取到的字段都列出来
-                                    val infoRows = buildList {
-                                        item.typeName?.takeIf { it.isNotBlank() }?.let { add("类型" to it) }
-                                        item.year?.takeIf { it.isNotBlank() }?.let { add("年份" to it) }
-                                        item.area?.takeIf { it.isNotBlank() }?.let { add("地区" to it) }
-                                        item.score?.takeIf { it.isNotBlank() }?.let { add("评分" to "★ $it") }
-                                        item.remarks?.takeIf { it.isNotBlank() }?.let { add("备注" to it) }
-                                        item.siteName.takeIf { it.isNotBlank() }?.let { add("站点" to it) }
-                                        detail?.director?.trim()?.takeIf { it.isNotBlank() }?.let { add("导演" to it) }
-                                        detail?.actors?.trim()?.takeIf { it.isNotBlank() }?.let { add("演员" to it) }
-                                        val groupCount = detail?.playGroups?.size ?: 0
-                                        if (groupCount > 0) add("线路" to "$groupCount 条")
-                                        if (episodes.isNotEmpty()) add("集数" to "${episodes.size} 集")
-                                    }
-                                    infoRows.forEach { (label, value) ->
-                                        Text(
-                                            text = "$label：$value",
-                                            color = playerSkin.muted,
-                                            fontSize = 12.sp,
-                                            lineHeight = 18.sp,
-                                        )
-                                    }
-                                    // 播放链接放在详情正文上方，长链接单行省略
-                                    val playUrl = currentEpisode?.url.orEmpty()
-                                    if (playUrl.isNotBlank()) {
-                                        var copied by remember(playUrl) { mutableStateOf(false) }
-                                        LaunchedEffect(copied) {
-                                            if (copied) {
-                                                delay(1600)
-                                                copied = false
-                                            }
-                                        }
-                                        Spacer(Modifier.height(12.dp))
-                                        Text(
-                                            text = "播放链接",
-                                            color = playerSkin.text,
-                                            fontSize = 13.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                        )
-                                        Spacer(Modifier.height(6.dp))
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Text(
-                                                text = playUrl,
-                                                color = playerSkin.muted,
-                                                fontSize = 11.sp,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                                modifier = Modifier.weight(1f),
-                                            )
-                                            Spacer(Modifier.width(8.dp))
-                                            Box(
-                                                Modifier
-                                                    .clip(RoundedCornerShape(50))
-                                                    .background(
-                                                        if (copied) {
-                                                            accent.primary.copy(alpha = 0.18f)
-                                                        } else {
-                                                            playerSkin.surfaceAlt
-                                                        },
-                                                    )
-                                                    .border(1.dp, playerSkin.line, RoundedCornerShape(50))
-                                                    .clickable {
-                                                        clipboard.setText(AnnotatedString(playUrl))
-                                                        // 系统剪贴板兜底，部分 TV 设备上 Compose 剪贴板不生效
-                                                        val sys = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                                                        sys?.setPrimaryClip(ClipData.newPlainText("播放链接", playUrl))
-                                                        copied = true
-                                                    }
-                                                    .padding(horizontal = 12.dp, vertical = 5.dp),
-                                            ) {
-                                                Text(
-                                                    text = if (copied) "已复制" else "复制",
-                                                    color = playerSkin.text,
-                                                    fontSize = 11.sp,
-                                                    fontWeight = FontWeight.Medium,
-                                                )
-                                            }
-                                        }
-                                    }
-                                    // 详情正文
-                                    if (!detail?.content.isNullOrBlank()) {
-                                        Spacer(Modifier.height(12.dp))
-                                        Text(
-                                            text = "详情",
-                                            color = playerSkin.text,
-                                            fontSize = 13.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                        )
-                                        Spacer(Modifier.height(6.dp))
-                                        Text(
-                                            text = detail?.content.orEmpty(),
-                                            color = playerSkin.muted,
-                                            fontSize = 13.sp,
-                                            lineHeight = 20.sp,
-                                        )
-                                    }
-                                }
-                                Spacer(Modifier.height(16.dp))
-                                Box(
-                                    Modifier
-                                        .align(Alignment.End)
-                                        .clip(RoundedCornerShape(50))
-                                        .background(playerSkin.surfaceAlt)
-                                        .clickable { showSynopsis = false }
-                                        .padding(horizontal = 18.dp, vertical = 8.dp),
-                                ) {
-                                    Text(
-                                        text = "关闭",
-                                        color = playerSkin.text,
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.Medium,
                                     )
                                 }
                             }
@@ -1861,6 +1722,23 @@ fun PlayerScreen(
                     }
                 }
             }
+
+        // 详情面板：与设置面板同样的弹出方式，但只在播放器下方区域展开
+        AnimatedVisibility(
+            visible = showSynopsis,
+            enter = fadeIn(tween(180)) + slideInVertically(tween(220)) { it / 3 },
+            exit = fadeOut(tween(160)) + slideOutVertically(tween(200)) { it / 3 },
+        ) {
+            PlaybackDetailSheet(
+                modifier = Modifier.padding(top = videoAreaHeight),
+                item = item,
+                detail = detail,
+                episodeCount = episodes.size,
+                playUrl = currentEpisode?.url.orEmpty(),
+                accent = accent.primary,
+                onDismiss = { showSynopsis = false },
+            )
+        }
 
         if (settingsMounted) {
             AnimatedVisibility(
@@ -3803,5 +3681,181 @@ private fun Activity.enterPipSafely() {
                 .setAspectRatio(Rational(16, 9))
                 .build(),
         )
+    }
+}
+
+/**
+ * 播放页详情面板：沿用设置面板的弹出方式，只在播放器下方区域内展示。
+ */
+@Composable
+private fun PlaybackDetailSheet(
+    modifier: Modifier = Modifier,
+    item: MediaItem,
+    detail: MediaDetail?,
+    episodeCount: Int,
+    playUrl: String,
+    accent: Color,
+    onDismiss: () -> Unit,
+) {
+    val skin = LocalPlayerSkin.current
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+    // 复制后短暂显示「已复制」
+    var copied by remember(playUrl) { mutableStateOf(false) }
+    LaunchedEffect(copied) {
+        if (copied) {
+            delay(1600)
+            copied = false
+        }
+    }
+    val scrimInteraction = remember { MutableInteractionSource() }
+    val contentInteraction = remember { MutableInteractionSource() }
+
+    Box(
+        modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.5f))
+            .clickable(interactionSource = scrimInteraction, indication = null, onClick = onDismiss),
+        contentAlignment = Alignment.BottomCenter,
+    ) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
+                .background(skin.overlaySurface)
+                .clickable(interactionSource = contentInteraction, indication = null) {}
+                .verticalScroll(rememberScrollState())
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp, vertical = 14.dp),
+        ) {
+            Box(
+                Modifier
+                    .align(Alignment.CenterHorizontally)
+                    .width(36.dp)
+                    .height(4.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(skin.muted.copy(alpha = 0.3f)),
+            )
+            Spacer(Modifier.height(14.dp))
+            Row(verticalAlignment = Alignment.Top) {
+                Box(
+                    Modifier
+                        .width(92.dp)
+                        .aspectRatio(2f / 3f)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(skin.surfaceAlt),
+                ) {
+                    var failed by remember(item.poster) { mutableStateOf(false) }
+                    PosterArt(item.artSeed, Modifier.fillMaxSize(), item.name)
+                    if (!item.poster.isNullOrBlank() && !failed) {
+                        AsyncImage(
+                            model = rememberImageModel(item.poster),
+                            contentDescription = item.name,
+                            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize(),
+                            onError = { failed = true },
+                        )
+                    }
+                }
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = item.name,
+                        color = skin.text,
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    val infoRows = buildList {
+                        item.year?.takeIf { it.isNotBlank() }?.let { add("年份" to it) }
+                        item.area?.takeIf { it.isNotBlank() }?.let { add("地区" to it) }
+                        item.typeName?.takeIf { it.isNotBlank() }?.let { add("类型" to it) }
+                        item.score?.takeIf { it.isNotBlank() }?.let { add("评分" to "★ $it") }
+                        item.remarks?.takeIf { it.isNotBlank() }?.let { add("备注" to it) }
+                        detail?.director?.trim()?.takeIf { it.isNotBlank() }?.let { add("导演" to it) }
+                        detail?.actors?.trim()?.takeIf { it.isNotBlank() }?.let { add("演员" to it) }
+                        if (episodeCount > 0) add("集数" to "$episodeCount 集")
+                    }
+                    infoRows.forEach { (label, value) ->
+                        Text(
+                            text = "$label：$value",
+                            color = skin.muted,
+                            fontSize = 12.sp,
+                            lineHeight = 18.sp,
+                        )
+                    }
+                }
+            }
+            if (playUrl.isNotBlank()) {
+                Spacer(Modifier.height(14.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = "链接：$playUrl",
+                        color = skin.muted,
+                        fontSize = 11.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Box(
+                        Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(if (copied) accent.copy(alpha = 0.18f) else skin.surfaceAlt)
+                            .border(1.dp, skin.line, RoundedCornerShape(50))
+                            .clickable {
+                                clipboard.setText(AnnotatedString(playUrl))
+                                // 系统剪贴板兜底，部分 TV 设备上 Compose 剪贴板不生效
+                                val sys = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                sys?.setPrimaryClip(ClipData.newPlainText("播放链接", playUrl))
+                                copied = true
+                            }
+                            .padding(horizontal = 12.dp, vertical = 5.dp),
+                    ) {
+                        Text(
+                            text = if (copied) "已复制" else "复制",
+                            color = skin.text,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
+                    }
+                }
+            }
+            val content = detail?.content.orEmpty()
+            if (content.isNotBlank()) {
+                Spacer(Modifier.height(14.dp))
+                Text(
+                    text = "详情",
+                    color = skin.text,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = content,
+                    color = skin.muted,
+                    fontSize = 13.sp,
+                    lineHeight = 20.sp,
+                )
+            }
+            Spacer(Modifier.height(18.dp))
+            Box(
+                Modifier
+                    .align(Alignment.End)
+                    .clip(RoundedCornerShape(50))
+                    .background(skin.surfaceAlt)
+                    .clickable(onClick = onDismiss)
+                    .padding(horizontal = 18.dp, vertical = 8.dp),
+            ) {
+                Text(
+                    text = "关闭",
+                    color = skin.text,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                )
+            }
+        }
     }
 }
