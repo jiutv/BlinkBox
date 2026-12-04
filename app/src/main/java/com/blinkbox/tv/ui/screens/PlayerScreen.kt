@@ -1312,16 +1312,44 @@ fun PlayerScreen(
                                 item.score?.takeIf { it.isNotBlank() }?.let { add("★ $it") }
                                 item.remarks?.takeIf { it.isNotBlank() }?.let { add(it) }
                             }.joinToString(" · ")
-                            // 站点名单独放到第二排，避免「影视资源」被从中间截断
-                            val source = item.siteName.takeIf { it.isNotBlank() }
-                            val metaText = listOfNotNull(meta.takeIf { it.isNotBlank() }, source).joinToString("\n")
-                            if (metaText.isNotBlank()) {
+                            if (meta.isNotBlank()) {
                                 Text(
-                                    text = metaText,
+                                    text = meta,
                                     color = playerSkin.muted,
                                     fontSize = 11.sp,
                                     lineHeight = 16.sp,
-                                    maxLines = 3,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            // 站点名、导演、演员各占一排
+                            item.siteName.takeIf { it.isNotBlank() }?.let { source ->
+                                Text(
+                                    text = source,
+                                    color = playerSkin.muted,
+                                    fontSize = 11.sp,
+                                    lineHeight = 16.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            detail?.director?.trim()?.takeIf { it.isNotBlank() }?.let { director ->
+                                Text(
+                                    text = "导演：$director",
+                                    color = playerSkin.muted,
+                                    fontSize = 11.sp,
+                                    lineHeight = 16.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            detail?.actors?.trim()?.takeIf { it.isNotBlank() }?.let { actors ->
+                                Text(
+                                    text = "演员：$actors",
+                                    color = playerSkin.muted,
+                                    fontSize = 11.sp,
+                                    lineHeight = 16.sp,
+                                    maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
                             }
