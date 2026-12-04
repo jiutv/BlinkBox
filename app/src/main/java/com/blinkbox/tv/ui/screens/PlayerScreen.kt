@@ -1628,8 +1628,14 @@ fun PlayerScreen(
                         }
                         Spacer(Modifier.height(8.dp))
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            itemsIndexed(groups) { gIdx, name ->
+                            itemsIndexed(groups) { gIdx, _ ->
                                 val selected = gIdx == groupIndex
+                                // 线路统一按序号展示，避免把分类名（如「国产剧」）当成线路名
+                                val label = if (groups.size <= 1) {
+                                    "默认线路"
+                                } else {
+                                    "线路${groupNumberLabel(gIdx + 1)}"
+                                }
                                 var focused by remember { mutableStateOf(false) }
                                 val shape = RoundedCornerShape(14.dp)
                                 Box(
@@ -1655,7 +1661,7 @@ fun PlayerScreen(
                                         .padding(horizontal = 12.dp, vertical = 6.dp),
                                 ) {
                                     Text(
-                                        text = name.ifBlank { "默认线路" },
+                                        text = label,
                                         color = if (selected) accent.primary else playerSkin.muted,
                                         fontSize = 12.sp,
                                     )
@@ -3752,6 +3758,14 @@ private fun Activity.enterPipSafely() {
                 .build(),
         )
     }
+}
+
+/**
+ * 线路序号转中文，超出十用阿拉伯数字。
+ */
+private fun groupNumberLabel(number: Int): String {
+    val numerals = listOf("一", "二", "三", "四", "五", "六", "七", "八", "九", "十")
+    return numerals.getOrNull(number - 1) ?: number.toString()
 }
 
 /**

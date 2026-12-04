@@ -295,7 +295,8 @@ class TvBoxApi(
             val groups = mutableListOf<String>()
             val episodes = mutableListOf<Episode>()
             playUrl.forEachIndexed { index, block ->
-                val group = playFrom.getOrNull(index) ?: "线路${index + 1}"
+                val group = playFrom.getOrNull(index)?.takeIf { it.isNotBlank() }
+                    ?: "线路${index + 1}"
                 groups += group
                 block.split("#").forEach { entry ->
                     val parts = entry.split("$")
@@ -328,8 +329,7 @@ class TvBoxApi(
         val groups = mutableListOf<String>()
         val episodes = mutableListOf<Episode>()
         video.select("dl dd").forEachIndexed { index, dd ->
-            val group = dd.attr("flag").ifBlank { dd.attr("type") }
-                .ifBlank { "线路${index + 1}" }
+            val group = dd.attr("flag").ifBlank { "线路${index + 1}" }
             groups += group
             dd.text().split("#").forEach { entry ->
                 val parts = entry.split("$")
