@@ -147,6 +147,8 @@ data class Episode(
     val name: String,
     val url: String,
     val group: String,
+    /** 该线路专属请求头（直播回看等派生地址需要沿用频道的 UA / Referer）。 */
+    val headers: Map<String, String> = emptyMap(),
 )
 
 data class MediaDetail(
@@ -200,6 +202,8 @@ data class LiveGroup(
     val spiderApi: String? = null,
     val spiderExt: String? = null,
     val spiderJar: String? = null,
+    /** 分组级回看配置：频道未单独配置时作为缺省。 */
+    val catchup: String? = null,
 )
 
 data class EpgProgram(

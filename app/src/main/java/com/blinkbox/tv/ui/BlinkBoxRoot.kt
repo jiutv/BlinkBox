@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.blinkbox.tv.data.AppRepository
 import com.blinkbox.tv.data.BackupRepository
+import com.blinkbox.tv.data.CatchupResolver
 import com.blinkbox.tv.data.ConfigRepository
 import com.blinkbox.tv.data.LiveRepository
 import com.blinkbox.tv.data.PlaybackResolver
@@ -391,6 +392,33 @@ fun BlinkBoxRoot(
                                     index = 0,
                                 ),
                             )
+                        },
+                        onPlayCatchup = { group, channel, program ->
+                            val catchupUrl = CatchupResolver.buildUrl(channel, group, program)
+                            if (catchupUrl != null) {
+                                val headers = buildMap {
+                                    group.ua?.takeIf { it.isNotBlank() }?.let { put("User-Agent", it) }
+                                    putAll(group.headers)
+                                    channel.ua?.takeIf { it.isNotBlank() }?.let { put("User-Agent", it) }
+                                    putAll(channel.headers)
+                                }
+                                push(
+                                    Screen.Player(
+                                        item = MediaItem(
+                                            id = "live-catchup-${channel.name}",
+                                            name = "${channel.name} · ${program.title}",
+                                            siteKey = "live",
+                                            siteName = "直播回看",
+                                            remarks = channel.group,
+                                            artSeed = channel.artSeed,
+                                        ),
+                                        episodes = listOf(
+                                            Episode(program.title, catchupUrl, channel.group, headers),
+                                        ),
+                                        index = 0,
+                                    ),
+                                )
+                            }
                         },
                         modifier = contentModifier,
                     )

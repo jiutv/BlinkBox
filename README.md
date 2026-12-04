@@ -37,6 +37,7 @@
 - 频道收藏、分组浏览、当前/下一节目展示
 - 多线路频道（`urls` 数组）在播放页直接切换线路
 - 频道级 `ua` / `header`，兼容 M3U 的 `http-user-agent`、`http-referrer`
+- 节目单入口点播：正在播节目回到直播，已结束节目按 catchup 规则回看（`catchup-source` 模板、`{source,type,replace,regex}` 配置、`/PLTV/` playseek 回退）
 
 ### 播放器
 - Media3 / ExoPlayer，支持 HLS / DASH / RTSP / RTMP、多音轨、字幕选择、倍速、画面比例
@@ -144,7 +145,6 @@ app/src/main/java/com/blinkbox/tv/
 
 - 暂未接入 TMDB 元数据，只提供点播与直播
 - Python 源（Chaquopy）暂未支持
-- 直播回看（catchup）仅解析字段，尚未提供节目单选择入口
 - 配置暂不支持定时静默刷新
 
 ## 免责声明

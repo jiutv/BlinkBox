@@ -704,6 +704,8 @@ class AppViewModel(
             headers.putAll(group?.headers.orEmpty())
             channel?.ua?.takeIf { it.isNotBlank() }?.let { headers["User-Agent"] = it }
             headers.putAll(channel?.headers.orEmpty())
+            // 回看等派生地址找不到原频道时，沿用调用方带入的频道头
+            headers.putAll(episode.headers)
             return Result.success(
                 PlaybackSource(episode.url, UserAgents.resolveHeaders(ConfigHeaders.merged(headers))),
             )

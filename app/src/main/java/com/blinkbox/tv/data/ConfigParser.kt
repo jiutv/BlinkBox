@@ -263,16 +263,17 @@ object ConfigParser {
             val spiderApi = obj.string("api")?.let { resolveUrl(sourceUrl, it) }
             val spiderJar = obj.string("jar")?.let { resolveUrl(sourceUrl, it) } ?: globalSpider
             val spiderExt = obj.raw("ext", "extend")
+            val catchup = obj.raw("catchup")
             val channels = obj.array("channels")
                 ?.mapNotNull { it.asChannel(name) }
                 .orEmpty()
 
             if (channels.isNotEmpty()) {
-                LiveGroup(name, channels, epg, liveUrl, ua, headers, spiderApi, spiderExt, spiderJar)
+                LiveGroup(name, channels, epg, liveUrl, ua, headers, spiderApi, spiderExt, spiderJar, catchup)
             } else if (!liveUrl.isNullOrBlank()) {
                 val playlist = liveUrl.endsWith(".m3u", true) || liveUrl.endsWith(".txt", true)
                 if (playlist || liveUrl.contains("genre", true)) {
-                    LiveGroup(name, emptyList(), epg, liveUrl, ua, headers, spiderApi, spiderExt, spiderJar)
+                    LiveGroup(name, emptyList(), epg, liveUrl, ua, headers, spiderApi, spiderExt, spiderJar, catchup)
                 } else {
                     LiveGroup(
                         name = name,
@@ -283,11 +284,13 @@ object ConfigParser {
                                 logo = obj.string("logo", "icon"),
                                 group = name,
                                 artSeed = name.hashCode().and(0x7fffffff) % 97,
+                                catchup = obj.raw("catchup-source") ?: catchup,
                             ),
                         ),
                         epg = epg,
                         ua = ua,
                         headers = headers,
+                        catchup = catchup,
                     )
                 }
             } else if (!spiderApi.isNullOrBlank()) {
@@ -300,6 +303,7 @@ object ConfigParser {
                     spiderApi = spiderApi,
                     spiderExt = spiderExt,
                     spiderJar = spiderJar,
+                    catchup = catchup,
                 )
             } else {
                 skipped++
@@ -447,7 +451,7 @@ object ConfigParser {
             artSeed = name.hashCode().and(0x7fffffff) % 97,
             tvgId = obj.string("tvg-id", "tvgId"),
             tvgName = obj.string("tvg-name", "tvgName"),
-            catchup = obj.string("catchup", "catchup-source"),
+            catchup = obj.raw("catchup-source") ?: obj.raw("catchup"),
         )
     }
 

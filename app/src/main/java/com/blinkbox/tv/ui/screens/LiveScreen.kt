@@ -18,10 +18,12 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -40,6 +42,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import com.blinkbox.tv.data.CatchupResolver
 import com.blinkbox.tv.model.EpgProgram
 import com.blinkbox.tv.model.LiveChannel
 import com.blinkbox.tv.model.LiveGroup
@@ -62,9 +66,11 @@ fun LiveScreen(
     onRetry: () -> Unit,
     onToggleFavorite: (LiveChannel) -> Unit,
     onPlay: (LiveChannel) -> Unit,
+    onPlayCatchup: (LiveGroup, LiveChannel, EpgProgram) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var showFavorites by remember { mutableStateOf(false) }
+    var epgTarget by remember { mutableStateOf<Pair<LiveGroup, LiveChannel>?>(null) }
     var now by remember { mutableStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
         while (true) {
@@ -146,12 +152,31 @@ fun LiveScreen(
                             favorite = key in favorites,
                             onToggleFavorite = { onToggleFavorite(channel) },
                             onClick = { onPlay(channel) },
+                            onShowEpg = { epgTarget = group to channel },
                         )
                     }
                 }
             }
         }
         item { Spacer(Modifier.height(20.dp)) }
+    }
+
+    epgTarget?.let { (group, channel) ->
+        EpgDialog(
+            group = group,
+            channel = channel,
+            programs = programs[channelKey(channel)].orEmpty(),
+            now = now,
+            onDismiss = { epgTarget = null },
+            onPlayLive = {
+                epgTarget = null
+                onPlay(channel)
+            },
+            onPlayCatchup = { program ->
+                epgTarget = null
+                onPlayCatchup(group, channel, program)
+            },
+        )
     }
 }
 
@@ -196,6 +221,7 @@ private fun ChannelCard(
     favorite: Boolean,
     onToggleFavorite: () -> Unit,
     onClick: () -> Unit,
+    onShowEpg: () -> Unit,
 ) {
     val accent = LocalAccent.current
     val interaction = remember { MutableInteractionSource() }
@@ -263,6 +289,18 @@ private fun ChannelCard(
                     Text("LIVE", color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Bold)
                 }
             }
+            // 节目单入口：卡片点击仍是直接看直播
+            Box(
+                Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(6.dp)
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(Color.Black.copy(alpha = 0.45f))
+                    .clickable(onClick = onShowEpg)
+                    .padding(horizontal = 6.dp, vertical = 2.dp),
+            ) {
+                Text("节目单", color = Color.White, fontSize = 9.sp)
+            }
         }
         Spacer(Modifier.height(8.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -313,6 +351,138 @@ private fun ChannelCard(
                 modifier = Modifier.padding(top = 2.dp),
             )
         }
+    }
+}
+
+@Composable
+private fun EpgDialog(
+    group: LiveGroup,
+    channel: LiveChannel,
+    programs: List<EpgProgram>,
+    now: Long,
+    onDismiss: () -> Unit,
+    onPlayLive: () -> Unit,
+    onPlayCatchup: (EpgProgram) -> Unit,
+) {
+    val colors = BlinkTheme.colors
+    val canCatchup = remember(channel, group) { CatchupResolver.canCatchup(channel, group) }
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(20.dp))
+                .background(colors.card)
+                .padding(16.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = channel.name,
+                        color = colors.text,
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = SimpleDateFormat("MM-dd", Locale.getDefault()).format(Date(now)) + " 节目单",
+                        color = colors.muted,
+                        fontSize = 11.sp,
+                    )
+                }
+                Text(
+                    text = "关闭",
+                    color = colors.muted,
+                    fontSize = 12.sp,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable(onClick = onDismiss)
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                )
+            }
+            Spacer(Modifier.height(10.dp))
+            if (programs.isEmpty()) {
+                Box(Modifier.fillMaxWidth().height(96.dp), contentAlignment = Alignment.Center) {
+                    Text("暂无节目单", color = colors.muted, fontSize = 13.sp)
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier.heightIn(max = 360.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    items(programs) { program ->
+                        EpgRow(
+                            program = program,
+                            now = now,
+                            canCatchup = canCatchup,
+                            onPlayLive = onPlayLive,
+                            onPlayCatchup = { onPlayCatchup(program) },
+                        )
+                    }
+                }
+            }
+            if (!canCatchup) {
+                Text(
+                    text = "当前频道未配置回看，仅可观看直播",
+                    color = colors.muted,
+                    fontSize = 10.sp,
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun EpgRow(
+    program: EpgProgram,
+    now: Long,
+    canCatchup: Boolean,
+    onPlayLive: () -> Unit,
+    onPlayCatchup: () -> Unit,
+) {
+    val colors = BlinkTheme.colors
+    val accent = LocalAccent.current
+    val isLive = program.isLive(now)
+    val isPast = now >= program.endMs
+    val enabled = isLive || (isPast && canCatchup)
+    val label = when {
+        isLive -> "直播中"
+        isPast -> if (canCatchup) "回看" else "已结束"
+        else -> "未开始"
+    }
+    val labelColor = when {
+        isLive -> Color(0xFFFF5C7A)
+        isPast && canCatchup -> accent.primary
+        else -> colors.muted
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (isLive) accent.primary.copy(alpha = 0.12f) else Color.Transparent)
+            .clickable(enabled = enabled) {
+                if (isLive) onPlayLive() else onPlayCatchup()
+            }
+            .padding(horizontal = 10.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = "${formatClock(program.startMs)}-${formatClock(program.endMs)}",
+            color = if (enabled) colors.text.copy(alpha = 0.85f) else colors.muted,
+            fontSize = 11.sp,
+            modifier = Modifier.width(88.dp),
+        )
+        Text(
+            text = program.title,
+            color = if (enabled) colors.text else colors.muted,
+            fontSize = 13.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(text = label, color = labelColor, fontSize = 11.sp)
     }
 }
 

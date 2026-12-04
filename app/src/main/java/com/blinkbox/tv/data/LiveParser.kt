@@ -100,7 +100,7 @@ object LiveParser {
                     artSeed = name.hashCode().and(0x7fffffff) % 97,
                     tvgId = channel.text("tvg-id", "tvgId"),
                     tvgName = channel.text("tvg-name", "tvgName"),
-                    catchup = channel.text("catchup"),
+                    catchup = channel.catchup(),
                     urls = urls,
                     ua = channel.text("ua"),
                     headers = channel.headers(),
@@ -140,6 +140,15 @@ object LiveParser {
         return emptyList()
     }
 
+    /** 频道级回看配置：`catchup` 可能是字符串，也可能是 `{source,type,replace,regex}` 对象。 */
+    private fun JsonObject.catchup(): String? {
+        val value = this["catchup-source"] ?: this["catchup"] ?: return null
+        return when (value) {
+            is JsonPrimitive -> value.content.takeIf { it.isNotBlank() }
+            else -> value.toString()
+        }
+    }
+
     /** 频道级 header，支持对象或 JSON 字符串。 */
     private fun JsonObject.headers(): Map<String, String> {
         val value = this["header"] ?: this["headers"] ?: return emptyMap()
@@ -172,7 +181,7 @@ object LiveParser {
             group = attribute(line, "group-title"),
             tvgId = attribute(line, "tvg-id"),
             tvgName = attribute(line, "tvg-name"),
-            catchup = attribute(line, "catchup") ?: attribute(line, "catchup-source"),
+            catchup = catchupOf(line),
             ua = attribute(line, "http-user-agent"),
             headers = if (referer != null) mapOf("Referer" to referer) else emptyMap(),
         )
@@ -203,6 +212,18 @@ object LiveParser {
             url.startsWith("//") ||
             url.startsWith("rtp://", true) ||
             url.startsWith("udp://", true)
+
+    /**
+     * `catchup` 在部分 M3U 里只是模式标记（append/shift），真正地址在 `catchup-source`。
+     * 优先取 `catchup-source`，其余情况只在 `catchup` 看起来像地址模板时才使用。
+     */
+    private fun catchupOf(line: String): String? {
+        attribute(line, "catchup-source")?.let { return it }
+        val value = attribute(line, "catchup") ?: return null
+        return value.takeIf {
+            it.contains("://") || it.contains('{') || it.contains('?') || it.contains('/')
+        }
+    }
 
     private fun attribute(line: String, key: String): String? {
         val token = "$key=\""
