@@ -28,16 +28,11 @@ import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.LiveTv
 import androidx.compose.material.icons.rounded.Movie
-import androidx.compose.material.icons.rounded.OpenInNew
-import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Divider
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
@@ -114,7 +109,7 @@ fun ConfigManagementScreen(
                 .fillMaxSize()
                 .padding(pad),
         ) {
-            // 顶部 Tab
+            // 顶部 Tab（AVBox 风格分段）
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -124,35 +119,34 @@ fun ConfigManagementScreen(
                 SourceTab.entries.forEach { tab ->
                     val selected = tab == activeTab
                     val count = sources.count { it.type == tab.type }
-                    FilterChip(
-                        selected = selected,
-                        onClick = { activeTab = tab },
-                        label = {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    imageVector = if (tab == SourceTab.API) Icons.Rounded.Movie else Icons.Rounded.LiveTv,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                                Spacer(Modifier.width(6.dp))
-                                Text(tab.label + if (count > 0) " · $count" else "")
-                            }
-                        },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = colors.switchOn,
-                            selectedLabelColor = Color.White,
-                            selectedLeadingIconColor = Color.White,
-                            containerColor = colors.card,
-                            labelColor = colors.text,
-                            leadingIconColor = colors.muted,
-                        ),
-                        border = FilterChipDefaults.filterChipBorder(
-                            selected = selected,
-                            enabled = true,
-                            selectedBorderColor = colors.switchOn,
-                            unselectedBorderColor = colors.line.copy(alpha = 0.12f),
-                        ),
-                    )
+                    Box(
+                        Modifier
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(if (selected) colors.switchOn else colors.card)
+                            .border(
+                                1.dp,
+                                if (selected) colors.switchOn else colors.line.copy(alpha = 0.12f),
+                                RoundedCornerShape(16.dp),
+                            )
+                            .clickable { activeTab = tab }
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = if (tab == SourceTab.API) Icons.Rounded.Movie else Icons.Rounded.LiveTv,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                                tint = if (selected) Color.White else colors.muted,
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                tab.label + if (count > 0) " · $count" else "",
+                                color = if (selected) Color.White else colors.text,
+                                fontSize = 14.sp,
+                                fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
+                            )
+                        }
+                    }
                 }
             }
 
@@ -358,26 +352,28 @@ private fun SourceEditDialog(
         title = { Text(if (onDelete != null) "编辑源" else "添加源", color = colors.text) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                // 类型
+                // 类型选择
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf("api" to "点播", "live" to "直播").forEach { (type, label) ->
                         val selected = selectedType == type
-                        FilterChip(
-                            selected = selected,
-                            onClick = { selectedType = type },
-                            label = { Text(label) },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = colors.switchOn,
-                                selectedLabelColor = Color.White,
-                                containerColor = colors.card,
-                                labelColor = colors.text,
-                            ),
-                            border = FilterChipDefaults.filterChipBorder(
-                                selected = selected,
-                                selectedBorderColor = colors.switchOn,
-                                unselectedBorderColor = colors.line.copy(alpha = 0.12f),
-                            ),
-                        )
+                        Box(
+                            Modifier
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(if (selected) colors.switchOn else colors.card)
+                                .border(
+                                    1.dp,
+                                    if (selected) colors.switchOn else colors.line.copy(alpha = 0.12f),
+                                    RoundedCornerShape(14.dp),
+                                )
+                                .clickable { selectedType = type }
+                                .padding(horizontal = 14.dp, vertical = 8.dp),
+                        ) {
+                            Text(
+                                label,
+                                color = if (selected) Color.White else colors.text,
+                                fontSize = 13.sp,
+                            )
+                        }
                     }
                 }
 
