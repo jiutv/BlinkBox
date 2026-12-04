@@ -218,25 +218,24 @@ fun SettingsScreen(
         }
 
         Spacer(Modifier.height(12.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("DoH 加密解析", color = BlinkTheme.colors.text, fontSize = 12.sp)
-                    Text(
-                        text = "使用配置中的 doh 服务器解析域名",
-                        color = BlinkTheme.colors.muted,
-                        fontSize = 10.sp,
-                        modifier = Modifier.padding(top = 2.dp),
-                    )
-                }
-                ChoiceChip(
-                    text = if (state.settings.dohEnabled) "已开启" else "已关闭",
-                    selected = state.settings.dohEnabled,
-                    onClick = { onDoh(!state.settings.dohEnabled) },
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text("DoH 加密解析", color = BlinkTheme.colors.text, fontSize = 12.sp)
+                Text(
+                    text = "使用配置中的 doh 服务器解析域名",
+                    color = BlinkTheme.colors.muted,
+                    fontSize = 10.sp,
+                    modifier = Modifier.padding(top = 2.dp),
                 )
             }
+            ChoiceChip(
+                text = if (state.settings.dohEnabled) "已开启" else "已关闭",
+                selected = state.settings.dohEnabled,
+                onClick = { onDoh(!state.settings.dohEnabled) },
+            )
         }
 
         Spacer(Modifier.height(8.dp))
