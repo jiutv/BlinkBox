@@ -1295,26 +1295,6 @@ fun PlayerScreen(
                                     onError = { failed = true },
                                 )
                             }
-                            // 封面右上角「简介」入口，点开查看完整简介
-                            if (!detail?.content.isNullOrBlank()) {
-                                Box(
-                                    Modifier
-                                        .align(Alignment.TopEnd)
-                                        .padding(5.dp)
-                                        .clip(RoundedCornerShape(50))
-                                        .background(Color.Black.copy(alpha = 0.72f))
-                                        .border(1.dp, Color.White.copy(alpha = 0.4f), RoundedCornerShape(50))
-                                        .clickable { showSynopsis = true }
-                                        .padding(horizontal = 8.dp, vertical = 4.dp),
-                                ) {
-                                    Text(
-                                        text = "简介 ›",
-                                        color = Color.White,
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                    )
-                                }
-                            }
                         }
 
                         Column(Modifier.weight(1f)) {
@@ -1373,9 +1353,30 @@ fun PlayerScreen(
                                     color = playerSkin.muted,
                                     fontSize = 11.sp,
                                     lineHeight = 16.sp,
-                                    maxLines = 1,
+                                    // 两排展示，尽量把所有演员都列出来
+                                    maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
                                 )
+                            }
+                            // 简介按钮放在演员下方右侧，点开查看完整简介
+                            if (!detail?.content.isNullOrBlank()) {
+                                Spacer(Modifier.height(6.dp))
+                                Box(
+                                    Modifier
+                                        .align(Alignment.End)
+                                        .clip(RoundedCornerShape(50))
+                                        .background(playerSkin.surfaceAlt)
+                                        .border(1.dp, playerSkin.line, RoundedCornerShape(50))
+                                        .clickable { showSynopsis = true }
+                                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                                ) {
+                                    Text(
+                                        text = "简介 ›",
+                                        color = playerSkin.text,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                }
                             }
                         }
                     }
