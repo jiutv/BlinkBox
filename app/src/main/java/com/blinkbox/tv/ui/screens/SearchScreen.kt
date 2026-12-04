@@ -77,6 +77,7 @@ import com.blinkbox.tv.model.SiteConfig
 import com.blinkbox.tv.model.SourcePhase
 import com.blinkbox.tv.ui.SearchUiState
 import com.blinkbox.tv.ui.SearchViewMode
+import com.blinkbox.tv.ui.components.BlinkChip
 import com.blinkbox.tv.ui.components.MediaCard
 import com.blinkbox.tv.ui.theme.BlinkTheme
 import com.blinkbox.tv.ui.theme.LocalAccent
@@ -820,36 +821,12 @@ private fun SourceFilterChip(
     selected: Boolean,
     onClick: () -> Unit,
 ) {
-    val accent = LocalAccent.current
-    Row(
-        Modifier
-            .clip(RoundedCornerShape(15.dp))
-            .background(if (selected) accent.primary.copy(alpha = 0.12f) else BlinkTheme.colors.card)
-            .border(
-                1.dp,
-                if (selected) accent.primary.copy(alpha = 0.65f) else BlinkTheme.colors.line.copy(alpha = 0.10f),
-                RoundedCornerShape(15.dp),
-            )
-            .combinedClickable(
-                indication = null,
-                interactionSource = remember { MutableInteractionSource() },
-                onClick = onClick,
-            )
-            .padding(horizontal = 12.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = text,
-            color = if (selected) accent.primary else BlinkTheme.colors.text.copy(alpha = 0.8f),
-            fontSize = 12.sp,
-        )
-        Spacer(Modifier.width(5.dp))
-        Text(
-            text = count.toString(),
-            color = if (selected) accent.primary.copy(alpha = 0.8f) else BlinkTheme.colors.muted,
-            fontSize = 10.sp,
-        )
-    }
+    BlinkChip(
+        text = text,
+        selected = selected,
+        onClick = onClick,
+        trailingText = count.toString(),
+    )
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -894,33 +871,7 @@ private fun SourceToggleChip(
     selected: Boolean,
     onClick: () -> Unit,
 ) {
-    val accent = LocalAccent.current
-    Box(
-        Modifier
-            .clip(RoundedCornerShape(15.dp))
-            .background(
-                if (selected) accent.primary.copy(alpha = 0.14f) else BlinkTheme.colors.card,
-            )
-            .border(
-                1.dp,
-                if (selected) accent.primary.copy(alpha = 0.55f) else BlinkTheme.colors.line.copy(alpha = 0.10f),
-                RoundedCornerShape(15.dp),
-            )
-            .combinedClickable(
-                indication = null,
-                interactionSource = remember { MutableInteractionSource() },
-                onClick = onClick,
-            )
-            .padding(horizontal = 12.dp, vertical = 6.dp),
-    ) {
-        Text(
-            text = text,
-            color = if (selected) accent.primary else BlinkTheme.colors.muted,
-            fontSize = 12.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
+    BlinkChip(text = text, selected = selected, onClick = onClick)
 }
 
 private val TITLE_PUNCTUATION = Regex("[\\s\\p{Punct}·，。！？：；、“”‘’（）【】《》]+")

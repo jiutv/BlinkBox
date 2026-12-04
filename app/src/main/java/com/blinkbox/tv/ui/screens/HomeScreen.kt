@@ -68,6 +68,9 @@ import com.blinkbox.tv.model.Category
 import com.blinkbox.tv.model.CategoryPage
 import com.blinkbox.tv.model.MediaItem
 import com.blinkbox.tv.ui.UiState
+import com.blinkbox.tv.ui.components.BlinkButton
+import com.blinkbox.tv.ui.components.BlinkButtonStyle
+import com.blinkbox.tv.ui.components.BlinkChip
 import com.blinkbox.tv.ui.components.HomeTopBar
 import com.blinkbox.tv.ui.components.MediaCard
 import com.blinkbox.tv.ui.components.PosterArt
@@ -717,79 +720,26 @@ private fun CategoryChip(
     filled: Boolean = false,
     onClick: () -> Unit,
 ) {
-    val accent = LocalAccent.current
-    // AVBox 风格：全圆角胶囊，浅色半透明底，不再整颗实心高亮
-    val highlighted = filled || selected
-    val bg = if (highlighted) {
-        accent.primary.copy(alpha = 0.10f)
-    } else {
-        Color.White.copy(alpha = 0.07f)
-    }
-    Box(
-        Modifier
-            .clip(RoundedCornerShape(16.dp))
-            .background(bg)
-            .border(
-                1.dp,
-                if (highlighted) accent.primary.copy(alpha = 0.45f) else Color.White.copy(alpha = 0.06f),
-                RoundedCornerShape(16.dp),
-            )
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 6.dp),
-    ) {
-        Text(
-            text = text,
-            color = if (highlighted) accent.primary else BlinkTheme.colors.text.copy(alpha = 0.82f),
-            fontSize = 12.sp,
-            fontWeight = if (highlighted) FontWeight.SemiBold else FontWeight.Medium,
-        )
-    }
-}
-
-@Composable
-private fun HeroButton(text: String, filled: Boolean, onClick: () -> Unit) {
-    val accent = LocalAccent.current
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.95f else 1f,
-        animationSpec = tween(140), label = "heroBtn",
-    )
-    Box(
-        Modifier
-            .scale(scale)
-            .clip(RoundedCornerShape(24.dp))
-            .background(
-                when {
-                    filled -> accent.primary
-                    pressed -> Color.White.copy(alpha = 0.22f)
-                    else -> Color.White.copy(alpha = 0.12f)
-                },
-            )
-            .then(
-                if (filled && pressed) {
-                    Modifier.border(1.5.dp, accent.primary.copy(alpha = 0.6f), RoundedCornerShape(24.dp))
-                } else Modifier
-            )
-            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
-            .padding(horizontal = 22.dp, vertical = 11.dp),
-    ) {
-        Text(
-            text = text,
-            color = if (filled) Color(0xFF1B0E05) else BlinkTheme.colors.text,
-            fontSize = 14.sp,
-            fontWeight = FontWeight.SemiBold,
-        )
-    }
+    BlinkChip(text = text, selected = selected || filled, onClick = onClick)
 }
 
 @Composable
 fun PrimaryButton(text: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    HeroButton(text = text, filled = true, onClick = onClick)
+    BlinkButton(
+        text = text,
+        onClick = onClick,
+        modifier = modifier,
+        style = BlinkButtonStyle.Primary,
+    )
 }
 
 @Composable
 fun GhostButton(text: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    HeroButton(text = text, filled = false, onClick = onClick)
+    BlinkButton(
+        text = text,
+        onClick = onClick,
+        modifier = modifier,
+        style = BlinkButtonStyle.Ghost,
+    )
 }
 

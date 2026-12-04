@@ -54,6 +54,7 @@ import androidx.compose.ui.unit.sp
 import com.blinkbox.tv.model.CategoryPage
 import com.blinkbox.tv.model.FilterGroup
 import com.blinkbox.tv.model.MediaItem
+import com.blinkbox.tv.ui.components.BlinkChip
 import com.blinkbox.tv.ui.components.MediaCard
 import com.blinkbox.tv.ui.theme.BlinkTheme
 import com.blinkbox.tv.ui.theme.LocalAccent
@@ -385,27 +386,5 @@ private fun CategoryFilterSheet(
 
 @Composable
 private fun FilterChip(text: String, active: Boolean, onClick: () -> Unit) {
-    val accent = LocalAccent.current
-    Box(
-        Modifier
-            .clip(RoundedCornerShape(16.dp))
-            .background(
-                if (active) accent.primary.copy(alpha = 0.12f) else BlinkTheme.colors.card,
-            )
-            .border(
-                1.dp,
-                if (active) accent.primary.copy(alpha = 0.55f) else BlinkTheme.colors.line.copy(alpha = 0.10f),
-                RoundedCornerShape(16.dp),
-            )
-            .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 7.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = text,
-            color = if (active) accent.primary else BlinkTheme.colors.text.copy(alpha = 0.78f),
-            fontSize = 12.sp,
-            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
-        )
-    }
+    BlinkChip(text = text, selected = active, onClick = onClick)
 }

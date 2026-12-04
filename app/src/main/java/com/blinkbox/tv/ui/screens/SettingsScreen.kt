@@ -80,6 +80,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.blinkbox.tv.ui.UiState
+import com.blinkbox.tv.ui.components.BlinkChip
 import com.blinkbox.tv.ui.theme.AccentPalettes
 import com.blinkbox.tv.ui.theme.BlinkTheme
 import com.blinkbox.tv.ui.theme.Harmony
@@ -903,23 +904,7 @@ private fun HueSlider(
 // ── 选择 chip ──────────────────────────────────────
 @Composable
 private fun ChoiceChip(text: String, selected: Boolean, onClick: () -> Unit) {
-    val accent = LocalAccent.current
-    Box(
-        Modifier
-            .clip(RoundedCornerShape(14.dp))
-            .background(
-                if (selected) accent.primary.copy(alpha = 0.22f) else BlinkTheme.colors.card,
-            )
-            .border(
-                1.dp,
-                if (selected) accent.primary else BlinkTheme.colors.line.copy(alpha = 0.1f),
-                RoundedCornerShape(14.dp),
-            )
-            .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 7.dp),
-    ) {
-        Text(text, color = if (selected) accent.primary else BlinkTheme.colors.muted, fontSize = 12.sp)
-    }
+    BlinkChip(text = text, selected = selected, onClick = onClick)
 }
 
 // ── 等宽胶囊（毛玻璃强度左右胶囊） ──────────────────────────────────────

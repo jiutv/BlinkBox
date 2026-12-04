@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.sp
 import com.blinkbox.tv.model.EpgProgram
 import com.blinkbox.tv.model.LiveChannel
 import com.blinkbox.tv.model.LiveGroup
+import com.blinkbox.tv.ui.components.BlinkChip
 import com.blinkbox.tv.ui.components.SectionHeader
 import com.blinkbox.tv.ui.theme.BlinkTheme
 import com.blinkbox.tv.ui.theme.LocalAccent
@@ -157,35 +158,7 @@ fun LiveScreen(
 
 @Composable
 private fun LiveFilterChip(text: String, selected: Boolean, onClick: () -> Unit) {
-    val accent = LocalAccent.current
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.94f else 1f,
-        animationSpec = tween(140), label = "liveF",
-    )
-    Box(
-        modifier = Modifier
-            .scale(scale)
-            .clip(RoundedCornerShape(18.dp))
-            // ✅ 修了 bug：selected || false → selected
-            .background(if (selected) accent.primary.copy(alpha = 0.22f) else BlinkTheme.colors.card)
-            .border(
-                1.dp,
-                if (selected) accent.primary.copy(alpha = 0.65f) else BlinkTheme.colors.line.copy(alpha = 0.1f),
-                RoundedCornerShape(18.dp),
-            )
-            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = text,
-            color = if (selected) accent.primary else BlinkTheme.colors.muted,
-            fontSize = 12.sp,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-        )
-    }
+    BlinkChip(text = text, selected = selected, onClick = onClick)
 }
 
 @Composable
