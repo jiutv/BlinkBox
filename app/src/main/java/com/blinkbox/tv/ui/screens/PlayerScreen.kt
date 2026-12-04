@@ -231,6 +231,8 @@ fun PlayerScreen(
     item: MediaItem,
     detail: MediaDetail?,
     detailError: String? = null,
+    /** 站点接口地址，用来把相对播放地址补全成可在浏览器打开的完整链接 */
+    siteBaseUrl: String? = null,
     isFavorite: Boolean,
     sourceCandidates: List<MediaItem>,
     sourceSearching: Boolean,
@@ -744,6 +746,10 @@ fun PlayerScreen(
     }
 
     val currentEpisode = episodes.getOrNull(index)
+    // 展示用的完整播放链接：相对地址补全成可在浏览器打开的 http(s) 地址
+    val playPageUrl = remember(currentEpisode?.url, siteBaseUrl) {
+        currentEpisode?.url?.let { absolutePlayUrl(it, siteBaseUrl) }.orEmpty()
+    }
     val accent = remember(playerSkin) {
         AccentPalette(
             name = if (playerSkin.dark) "云金 · 深" else "云金 · 浅",
@@ -1461,12 +1467,6 @@ fun PlayerScreen(
                         horizontalArrangement = Arrangement.SpaceEvenly,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        FocusAction(
-                            icon = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                            label = if (isFavorite) "已收藏" else "收藏",
-                            active = isFavorite,
-                            onClick = onToggleFavorite,
-                        )
                         if (!isLive) {
                             FocusAction(
                                 icon = Icons.Rounded.SwapHoriz,
@@ -1734,8 +1734,10 @@ fun PlayerScreen(
                 item = item,
                 detail = detail,
                 episodeCount = episodes.size,
-                playUrl = currentEpisode?.url.orEmpty(),
+                playUrl = playPageUrl,
                 accent = accent.primary,
+                isFavorite = isFavorite,
+                onToggleFavorite = onToggleFavorite,
                 onDismiss = { showSynopsis = false },
             )
         }
@@ -3685,6 +3687,31 @@ private fun Activity.enterPipSafely() {
 }
 
 /**
+ * 把站点返回的相对播放地址补全为完整 http(s) 地址，方便复制到浏览器打开。
+ */
+private fun absolutePlayUrl(url: String, siteApi: String?): String {
+    if (url.startsWith("http://", true) || url.startsWith("https://", true)) return url
+    if (url.startsWith("//")) return "https:$url"
+    val origin = siteApi
+        ?.trim()
+        ?.takeIf { it.startsWith("http://", true) || it.startsWith("https://", true) }
+        ?.let {
+            runCatching {
+                val uri = java.net.URI(it)
+                val scheme = uri.scheme ?: return@runCatching null
+                val authority = uri.authority ?: return@runCatching null
+                "$scheme://$authority"
+            }.getOrNull()
+        }
+        .orEmpty()
+    return when {
+        url.startsWith("/") && origin.isNotBlank() -> origin + url
+        origin.isNotBlank() -> "$origin/$url"
+        else -> url
+    }
+}
+
+/**
  * 播放页详情面板：沿用设置面板的弹出方式，只在播放器下方区域内展示。
  */
 @Composable
@@ -3695,6 +3722,8 @@ private fun PlaybackDetailSheet(
     episodeCount: Int,
     playUrl: String,
     accent: Color,
+    isFavorite: Boolean,
+    onToggleFavorite: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val skin = LocalPlayerSkin.current
@@ -3824,14 +3853,34 @@ private fun PlaybackDetailSheet(
                 }
             }
             val content = detail?.content.orEmpty()
-            if (content.isNotBlank()) {
-                Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(14.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = if (isFavorite) "已收藏" else "收藏",
+                    color = if (isFavorite) accent else skin.text,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .clickable(onClick = onToggleFavorite)
+                        .padding(horizontal = 2.dp, vertical = 2.dp),
+                )
+                Spacer(Modifier.width(10.dp))
+                Box(
+                    Modifier
+                        .width(1.dp)
+                        .height(12.dp)
+                        .background(skin.muted.copy(alpha = 0.45f)),
+                )
+                Spacer(Modifier.width(10.dp))
                 Text(
                     text = "详情",
                     color = skin.text,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
                 )
+            }
+            if (content.isNotBlank()) {
                 Spacer(Modifier.height(6.dp))
                 Text(
                     text = content,

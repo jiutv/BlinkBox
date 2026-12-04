@@ -265,6 +265,7 @@ fun BlinkBoxRoot(
                     it.item.siteKey == current.item.siteKey && it.item.id == current.item.id
                 },
                 detailError = state.detailError,
+                siteBaseUrl = state.sites.firstOrNull { it.key == current.item.siteKey }?.api,
                 isFavorite = state.favorites.any {
                     it.siteKey == detailItem.siteKey && it.id == detailItem.id
                 },
