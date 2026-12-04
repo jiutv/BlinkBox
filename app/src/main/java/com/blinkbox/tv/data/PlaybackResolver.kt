@@ -9,6 +9,9 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 
@@ -33,16 +36,17 @@ class PlaybackResolver(
     ): Result<PlaybackSource> {
         val result = resolveSource(episode, site, parses)
         val source = result.getOrNull() ?: return result
+        val withGlobal = source.copy(headers = ConfigHeaders.merged(source.headers))
         val purified = if (filterAds) {
             try {
-                M3u8Purify.wrap(api, spider, source)
+                M3u8Purify.wrap(api, spider, withGlobal)
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
             } catch (ignored: Throwable) {
-                source
+                withGlobal
             }
         } else {
-            source
+            withGlobal
         }
         return Result.success(purified)
     }
@@ -71,10 +75,11 @@ class PlaybackResolver(
             }
         }
         val raw = episode.url.trim()
-        val proxied = raw.startsWith("proxy://")
-        val direct = com.github.catvod.Proxy.normalize(raw)
+        val (playUrl, pushHeaders) = extractPush(raw, site?.headers.orEmpty())
+        val proxied = playUrl.startsWith("proxy://")
+        val direct = com.github.catvod.Proxy.normalize(playUrl)
         if (direct.isBlank()) return Result.failure(IllegalArgumentException("播放地址为空"))
-        val baseHeaders = site?.headers.orEmpty()
+        val baseHeaders = ConfigHeaders.merged(pushHeaders)
         if (proxied || looksDirect(direct)) {
             return Result.success(PlaybackSource(direct, baseHeaders))
         }
@@ -162,6 +167,40 @@ class PlaybackResolver(
 
     private fun matchesFlag(parse: ParseConfig, flag: String): Boolean =
         parse.flags.isEmpty() || (flag.isNotBlank() && parse.flags.any { it.equals(flag, true) })
+
+    /**
+     * TVBox 的推送链接：`push://<真实地址>`；
+     * 部分配置还会把请求头编码在 `@Headers=<urlencoded json>@` 里。
+     */
+    private fun extractPush(
+        raw: String,
+        base: Map<String, String>,
+    ): Pair<String, Map<String, String>> {
+        var url = raw
+        val headers = LinkedHashMap(base)
+        val marker = "@Headers="
+        val start = url.indexOf(marker)
+        if (start >= 0) {
+            val valueStart = start + marker.length
+            val end = url.indexOf('@', valueStart)
+            if (end > valueStart) {
+                val text = runCatching {
+                    java.net.URLDecoder.decode(url.substring(valueStart, end), "UTF-8")
+                }.getOrNull()
+                runCatching {
+                    Json.parseToJsonElement(text.orEmpty()).jsonObject
+                }.getOrNull()?.forEach { (name, value) ->
+                    val content = (value as? JsonPrimitive)?.content
+                    if (name.isNotBlank() && !content.isNullOrBlank()) headers[name] = content
+                }
+                url = url.substring(0, start) + url.substring(end + 1)
+            }
+        }
+        if (url.startsWith("push://", ignoreCase = true)) {
+            url = url.substring("push://".length)
+        }
+        return url to headers
+    }
 
     private fun webParseUrl(parse: ParseConfig, videoUrl: String): String {
         val encoded = java.net.URLEncoder.encode(videoUrl, "UTF-8")

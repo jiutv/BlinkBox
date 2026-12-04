@@ -5,6 +5,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -52,6 +54,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.blinkbox.tv.model.ConfigLine
 import com.blinkbox.tv.model.ConfigSource
 import com.blinkbox.tv.ui.theme.BlinkTheme
 
@@ -73,6 +76,9 @@ fun ConfigManagementScreen(
     onBack: () -> Unit,
     loading: Boolean = false,
     message: String? = null,
+    depotLines: List<ConfigLine> = emptyList(),
+    activeLineUrl: String? = null,
+    onSelectLine: (String) -> Unit = {},
     onRetry: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
@@ -194,6 +200,45 @@ fun ConfigManagementScreen(
                 if (!loading) {
                     TextButton(onClick = onRetry) {
                         Text("重新加载", color = colors.switchOn, fontSize = 12.sp)
+                    }
+                }
+            }
+        }
+
+        // 配置仓库线路：一个地址内部有多条线路时，允许手动切换
+        if (depotLines.size > 1) {
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+                Text("配置线路", color = colors.muted, fontSize = 11.sp)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(top = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    depotLines.forEach { line ->
+                        val selected = line.url == activeLineUrl
+                        FilterChip(
+                            selected = selected,
+                            onClick = { onSelectLine(line.url) },
+                            label = {
+                                Text(
+                                    text = line.name.take(18),
+                                    fontSize = 12.sp,
+                                    color = if (selected) Color.White else colors.text,
+                                )
+                            },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = colors.switchOn,
+                                containerColor = colors.card,
+                            ),
+                            border = FilterChipDefaults.filterChipBorder(
+                                selected = selected,
+                                enabled = true,
+                                selectedBorderColor = colors.switchOn,
+                                unselectedBorderColor = colors.line.copy(alpha = 0.12f),
+                            ),
+                        )
                     }
                 }
             }

@@ -7,6 +7,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.blinkbox.tv.data.AppRepository
 import com.blinkbox.tv.data.BackupRepository
+import com.blinkbox.tv.data.ConfigHeaders
 import com.blinkbox.tv.data.ConfigRepository
 import com.blinkbox.tv.data.Diagnostics
 import com.blinkbox.tv.data.UserAgents
@@ -159,7 +160,8 @@ class AppViewModel(
                 )
             }
             when {
-                settings.sources.any { it.enabled && it.url.isNotBlank() } -> loadSources(settings.sources)
+                settings.sources.any { it.enabled && it.url.isNotBlank() } ->
+                    loadSources(settings.sources, settings.configLine.takeIf { it.isNotBlank() })
                 settings.configUrl.isNotBlank() -> loadConfig(settings.configUrl, settings.configLine)
                 else -> refreshHome()
             }
@@ -240,12 +242,12 @@ class AppViewModel(
     }
 
     /** 多源加载：从用户配置的 sources 列表加载并合并。 */
-    fun loadSources(sources: List<ConfigSource>) {
+    fun loadSources(sources: List<ConfigSource>, preferredLine: String? = null) {
         // 连续开关源时只保留最后一次加载，避免旧结果后到覆盖新结果
         sourcesJob?.cancel()
         sourcesJob = viewModelScope.launch {
             _ui.update { it.copy(configLoading = true, configMessage = "正在加载 ${sources.count { it.enabled }} 个源…") }
-            when (val result = configRepository.loadSources(sources)) {
+            when (val result = configRepository.loadSources(sources, preferredLine)) {
                 is ConfigRepository.LoadResult.Success -> {
                     val sites = result.config.playableSites()
                     val status = configRepository.status()
@@ -294,7 +296,7 @@ class AppViewModel(
             repository.updateConfigSources(sources)
             _ui.update { it.copy(settings = it.settings.copy(sources = sources)) }
             // 必须用刚保存的列表加载，不能读 UI 里尚未更新的旧 settings
-            loadSources(sources)
+            loadSources(sources, _ui.value.settings.configLine.takeIf { it.isNotBlank() })
         }
     }
 
@@ -669,7 +671,7 @@ class AppViewModel(
             channel?.ua?.takeIf { it.isNotBlank() }?.let { headers["User-Agent"] = it }
             headers.putAll(channel?.headers.orEmpty())
             return Result.success(
-                PlaybackSource(episode.url, UserAgents.resolveHeaders(headers)),
+                PlaybackSource(episode.url, UserAgents.resolveHeaders(ConfigHeaders.merged(headers))),
             )
         }
         if (siteKey == WebSandboxSiteKey) {
@@ -708,11 +710,16 @@ class AppViewModel(
 
     /** 切换配置仓库中的线路，配置地址保持不变。 */
     fun selectConfigLine(lineUrl: String) {
-        val target = _ui.value.settings.configUrl
-        if (target.isBlank()) return
         viewModelScope.launch {
             repository.updateSettings { it.copy(configLine = lineUrl) }
-            loadConfig(target, lineUrl)
+            val sources = _ui.value.settings.sources
+            _ui.update { it.copy(settings = it.settings.copy(configLine = lineUrl)) }
+            if (sources.isNotEmpty()) {
+                loadSources(sources, preferredLine = lineUrl)
+            } else {
+                val target = _ui.value.settings.configUrl
+                if (target.isNotBlank()) loadConfig(target, lineUrl)
+            }
         }
     }
 

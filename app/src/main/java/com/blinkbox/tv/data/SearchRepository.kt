@@ -86,9 +86,9 @@ class SearchRepository(
                     val result = withTimeoutOrNull(SITE_TIMEOUT_MS) {
                         gate.withPermit {
                             if (site.isSpider) {
-                                spider.search(site, target, quick)
+                                spider.search(site, target, quick || site.quickSearch)
                             } else {
-                                api.search(site, target, quick)
+                                api.search(site, target, quick || site.quickSearch)
                             }
                         }
                     }

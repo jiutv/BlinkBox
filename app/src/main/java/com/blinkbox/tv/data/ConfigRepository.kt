@@ -10,6 +10,7 @@ import com.blinkbox.tv.model.ConfigLine
 import com.blinkbox.tv.model.ConfigSource
 import com.blinkbox.tv.model.LiveGroup
 import com.blinkbox.tv.model.ParseConfig
+import com.blinkbox.tv.model.ProxyRule
 import com.blinkbox.tv.model.SiteConfig
 import com.blinkbox.tv.model.TvBoxConfig
 import kotlinx.coroutines.Dispatchers
@@ -302,6 +303,8 @@ class ConfigRepository(
     }
 
     private fun applyNetwork(config: TvBoxConfig) {
+        ConfigHeaders.update(config.headers)
+        ProxyRules.update(config.proxy)
         HostMapper.update(config.hosts)
         DohResolver.updateServers(config.doh)
         VideoParseRuler.update(config.rules)
@@ -331,7 +334,10 @@ class ConfigRepository(
      * live 源合并 lives 列表；
      * 返回合并后的 TvBoxConfig。任一条源失败不影响其他源继续。
      */
-    suspend fun loadSources(sources: List<ConfigSource>): LoadResult {
+    suspend fun loadSources(
+        sources: List<ConfigSource>,
+        preferredLine: String? = null,
+    ): LoadResult {
         val enabled = sources.filter { it.enabled && it.url.isNotBlank() }
         if (enabled.isEmpty()) {
             store.edit { it.remove(Keys.sourcesCache) }
@@ -349,7 +355,9 @@ class ConfigRepository(
                 loadLiveSource(src, label, cached, liveFromSources, warnings)
                 continue
             }
-            val loadOne = runCatching { load(src.url, persist = false) }.getOrNull()
+            val loadOne = runCatching {
+                load(src.url, preferredLine = preferredLine, persist = false)
+            }.getOrNull()
             when (loadOne) {
                 is LoadResult.Success -> {
                     Diagnostics.log("config", "加载源成功：$label")
@@ -372,9 +380,12 @@ class ConfigRepository(
         }
 
         val base = mergeConfigs(configs)
+        val depot = configs.firstOrNull { it.depotLines.isNotEmpty() }
         val merged = base.copy(
             lives = (base.lives + liveFromSources)
                 .distinctBy { it.name to it.sourceUrl },
+            depotLines = depot?.depotLines.orEmpty(),
+            activeLineUrl = depot?.activeLineUrl,
             warnings = warnings,
         )
         // 合并结果整体缓存：冷启动不再只恢复最后一个源
@@ -445,7 +456,7 @@ class ConfigRepository(
         val ads = linkedSetOf<String>()
         val rules = linkedSetOf<String>()
         val doh = linkedSetOf<String>()
-        val proxy = linkedSetOf<String>()
+        val proxy = linkedMapOf<String, ProxyRule>()
         val headers = mutableMapOf<String, String>()
         val flags = linkedSetOf<String>()
         for (c in list) {
@@ -456,7 +467,7 @@ class ConfigRepository(
             ads.addAll(c.ads)
             rules.addAll(c.rules)
             doh.addAll(c.doh)
-            proxy.addAll(c.proxy)
+            c.proxy.forEach { proxy["${it.name}|${it.hosts}|${it.urls}"] = it }
             headers.putAll(c.headers)
             flags.addAll(c.flags)
         }
@@ -473,7 +484,7 @@ class ConfigRepository(
             ads = ads.toList(),
             rules = rules.toList(),
             doh = doh.toList(),
-            proxy = proxy.toList(),
+            proxy = proxy.values.toList(),
             headers = headers,
         )
     }

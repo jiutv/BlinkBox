@@ -18,6 +18,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -31,6 +32,10 @@ import okhttp3.Callback
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
+import org.jsoup.Jsoup
+import org.jsoup.nodes.Document
+import org.jsoup.nodes.Element
+import org.jsoup.parser.Parser
 import java.io.File
 import java.io.IOException
 import java.net.URLEncoder
@@ -45,6 +50,8 @@ import java.util.concurrent.TimeUnit
 class TvBoxApi(
     private val client: OkHttpClient = OkHttpClient.Builder()
         .dns(DohResolver)
+        .proxySelector(ProxyRules.selector)
+        .proxyAuthenticator(ProxyRules.authenticator)
         .connectTimeout(12, TimeUnit.SECONDS)
         .readTimeout(15, TimeUnit.SECONDS)
         .followRedirects(true)
@@ -99,9 +106,36 @@ class TvBoxApi(
             val ext = siteExtend(site) ?: error("type 4 站点缺少 ext 配置")
             return@runResult homeFromExt(site, ext)
         }
-        val raw = get(apiUrl(site, "ac=home"), site.headers)
-        val root = json.parseToJsonElement(raw).jsonObject
-        buildHome(site, root)
+        // type 0 是 TVBox 的 XML 接口：首页用 ac=list；其余类型仍是 JSON
+        val raw = if (site.type == 0) {
+            runCatching { getFor(site, apiUrl(site, "ac=list")) }
+                .getOrElse { getFor(site, apiUrl(site, "ac=home")) }
+        } else {
+            getFor(site, apiUrl(site, "ac=home"))
+        }
+        if (site.type == 0 && !looksLikeJson(raw)) {
+            homeFromXml(site, raw)
+        } else {
+            buildHome(site, json.parseToJsonElement(raw).jsonObject)
+        }
+    }
+
+    private fun homeFromXml(site: SiteConfig, raw: String): HomeFeed {
+        val doc = parseXml(raw)
+        val categories = doc.select("class ty").mapNotNull { element ->
+            val id = element.attr("id").takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            Category(id, element.text().ifBlank { id })
+        }
+        val items = doc.select("list video").mapNotNull { xmlItem(site, it) }
+        val sections = items.groupBy { it.typeName ?: "推荐" }
+            .map { (title, list) -> FeedSection(title, list) }
+        return HomeFeed(
+            siteKey = site.key,
+            siteName = site.name,
+            categories = categories,
+            sections = sections,
+            banner = items.firstOrNull(),
+        )
     }
 
     private fun homeFromExt(site: SiteConfig, ext: String): HomeFeed {
@@ -154,6 +188,17 @@ class TvBoxApi(
                 fetchCategoryPage(site, typeId, query)
             }
         }
+        if (site.type == 0) {
+            return runResult {
+                val query = "ac=videolist&t=${URLEncoder.encode(typeId, "UTF-8")}&pg=$page"
+                val raw = getFor(site, apiUrl(site, query))
+                if (looksLikeJson(raw)) {
+                    categoryFromJson(site, raw, typeId)
+                } else {
+                    categoryFromXml(site, raw)
+                }
+            }
+        }
         val filterQuery = if (extJson.isEmpty()) {
             ""
         } else {
@@ -181,13 +226,26 @@ class TvBoxApi(
         typeId: String,
         query: String,
     ): CategoryPage {
-        val raw = get(apiUrl(site, query), site.headers)
+        val raw = getFor(site, apiUrl(site, query))
+        return categoryFromJson(site, raw, typeId)
+    }
+
+    private fun categoryFromJson(site: SiteConfig, raw: String, typeId: String): CategoryPage {
         val root = json.parseToJsonElement(raw).jsonObject
         val items = root.array("list").orEmpty().mapNotNull { it.toItem(site) }
         // TVBox 接口通常返回 pagecount / total，用于判断是否还有下一页
         val pageCount = root.str("pagecount")?.toIntOrNull()?.coerceAtLeast(0) ?: 0
         val total = root.str("total")?.toIntOrNull()?.coerceAtLeast(0) ?: 0
         return CategoryPage(items, parseFilters(root, typeId), pageCount, total)
+    }
+
+    private fun categoryFromXml(site: SiteConfig, raw: String): CategoryPage {
+        val doc = parseXml(raw)
+        val items = doc.select("list video").mapNotNull { xmlItem(site, it) }
+        val list = doc.selectFirst("list")
+        val pageCount = list?.attr("pagecount")?.toIntOrNull()?.coerceAtLeast(0) ?: 0
+        val total = list?.attr("recordcount")?.toIntOrNull()?.coerceAtLeast(0) ?: 0
+        return CategoryPage(items, emptyList(), pageCount, total)
     }
 
     private fun parseFilters(root: JsonObject, typeId: String): List<FilterGroup> {
@@ -216,42 +274,85 @@ class TvBoxApi(
 
     suspend fun detail(site: SiteConfig, id: String): Result<MediaDetail> = runResult {
         val query = buildString {
-            append("ac=detail&ids=").append(URLEncoder.encode(id, "UTF-8"))
+            append(if (site.type == 0) "ac=videolist&ids=" else "ac=detail&ids=")
+                .append(URLEncoder.encode(id, "UTF-8"))
             if (site.type == 4) {
                 siteExtend(site)?.takeIf { it.isNotBlank() }?.let {
                     append("&extend=").append(URLEncoder.encode(it, "UTF-8"))
                 }
             }
         }
-        val raw = get(apiUrl(site, query), site.headers)
-        val root = json.parseToJsonElement(raw).jsonObject
-        val obj = root.array("list").orEmpty().firstOrNull() as? JsonObject
+        val raw = getFor(site, apiUrl(site, query))
+        if (site.type == 0 && !looksLikeJson(raw)) {
+            detailFromXml(site, raw)
+        } else {
+            val root = json.parseToJsonElement(raw).jsonObject
+            val obj = root.array("list").orEmpty().firstOrNull() as? JsonObject
+                ?: error("详情为空")
+            val item = obj.toItem(site) ?: error("详情缺少片名或 ID")
+            val playFrom = obj.str("vod_play_from")?.split("$$$").orEmpty()
+            val playUrl = obj.str("vod_play_url")?.split("$$$").orEmpty()
+            val groups = mutableListOf<String>()
+            val episodes = mutableListOf<Episode>()
+            playUrl.forEachIndexed { index, block ->
+                val group = playFrom.getOrNull(index) ?: "线路${index + 1}"
+                groups += group
+                block.split("#").forEach { entry ->
+                    val parts = entry.split("$")
+                    if (parts.size >= 2 && parts[1].isNotBlank()) {
+                        episodes += Episode(
+                            parts[0].ifBlank { "第${episodes.size + 1}集" },
+                            parts[1],
+                            group,
+                        )
+                    }
+                }
+            }
+            if (episodes.isEmpty()) error("该内容没有可播放线路")
+            MediaDetail(
+                item = item,
+                content = obj.str("vod_content")?.replace(Regex("<[^>]+>"), ""),
+                director = obj.str("vod_director"),
+                actors = obj.str("vod_actor"),
+                playGroups = groups.distinct(),
+                episodes = episodes,
+            )
+        }
+    }
+
+    private fun detailFromXml(site: SiteConfig, raw: String): MediaDetail {
+        val doc = parseXml(raw)
+        val video = doc.selectFirst("list video") ?: doc.selectFirst("video")
             ?: error("详情为空")
-        val item = obj.toItem(site) ?: error("详情缺少片名或 ID")
-        val playFrom = obj.str("vod_play_from")?.split("$$$").orEmpty()
-        val playUrl = obj.str("vod_play_url")?.split("$$$").orEmpty()
+        val item = xmlItem(site, video) ?: error("详情缺少片名或 ID")
         val groups = mutableListOf<String>()
         val episodes = mutableListOf<Episode>()
-        playUrl.forEachIndexed { index, block ->
-            val group = playFrom.getOrNull(index) ?: "线路${index + 1}"
+        video.select("dl dd").forEachIndexed { index, dd ->
+            val group = dd.attr("flag").ifBlank { dd.attr("type") }
+                .ifBlank { "线路${index + 1}" }
             groups += group
-            block.split("#").forEach { entry ->
+            dd.text().split("#").forEach { entry ->
                 val parts = entry.split("$")
-                if (parts.size >= 2 && parts[1].isNotBlank()) {
-                    episodes += Episode(
+                when {
+                    parts.size >= 2 && parts[1].isNotBlank() -> episodes += Episode(
                         parts[0].ifBlank { "第${episodes.size + 1}集" },
-                        parts[1],
+                        parts[1].trim(),
+                        group,
+                    )
+                    entry.trim().startsWith("http") -> episodes += Episode(
+                        "第${episodes.size + 1}集",
+                        entry.trim(),
                         group,
                     )
                 }
             }
         }
         if (episodes.isEmpty()) error("该内容没有可播放线路")
-        MediaDetail(
+        return MediaDetail(
             item = item,
-            content = obj.str("vod_content")?.replace(Regex("<[^>]+>"), ""),
-            director = obj.str("vod_director"),
-            actors = obj.str("vod_actor"),
+            content = video.selectFirst("des")?.text()?.replace(Regex("<[^>]+>"), ""),
+            director = video.selectFirst("director")?.text()?.takeIf { it.isNotBlank() },
+            actors = video.selectFirst("actor")?.text()?.takeIf { it.isNotBlank() },
             playGroups = groups.distinct(),
             episodes = episodes,
         )
@@ -263,6 +364,13 @@ class TvBoxApi(
         quick: Boolean = false,
     ): Result<List<MediaItem>> = runResult {
         val encoded = URLEncoder.encode(keyword, "UTF-8")
+        if (site.type == 0) {
+            val raw = getFor(site, apiUrl(site, "wd=$encoded"))
+            if (!looksLikeJson(raw)) {
+                return@runResult parseXml(raw).select("list video")
+                    .mapNotNull { xmlItem(site, it) }
+            }
+        }
         val query = if (site.type == 4) {
             buildString {
                 append("wd=").append(encoded).append("&ac=detail&quick=").append(quick)
@@ -271,11 +379,23 @@ class TvBoxApi(
                 }
             }
         } else {
-            "ac=video&wd=$encoded&quick=$quick"
+            "wd=$encoded&ac=detail&quick=$quick"
         }
-        val raw = get(apiUrl(site, query), site.headers)
-        val root = json.parseToJsonElement(raw).jsonObject
-        root.array("list").orEmpty().mapNotNull { it.toItem(site) }
+        val raw = getFor(site, apiUrl(site, query))
+        val items = runCatching {
+            json.parseToJsonElement(raw).jsonObject.array("list").orEmpty()
+                .mapNotNull { it.toItem(site) }
+        }.getOrDefault(emptyList())
+        if (items.isNotEmpty() || site.type == 4) items else {
+            // 少数 type 1 站点仍用旧参数 ac=video，失败时兼容一次
+            val fallback = runCatching {
+                getFor(site, apiUrl(site, "ac=video&wd=$encoded&quick=$quick"))
+            }.getOrNull().orEmpty()
+            runCatching {
+                json.parseToJsonElement(fallback).jsonObject.array("list").orEmpty()
+                    .mapNotNull { it.toItem(site) }
+            }.getOrDefault(emptyList())
+        }
     }
 
     suspend fun fetchText(url: String, headers: Map<String, String> = emptyMap()): Result<String> =
@@ -358,6 +478,47 @@ class TvBoxApi(
         else -> url
     }
 
+    /** TVBox type 0 的 XML 接口。 */
+    private fun parseXml(raw: String): Document =
+        Jsoup.parse(raw, "", Parser.xmlParser())
+
+    private fun looksLikeJson(raw: String): Boolean {
+        val text = raw.trimStart('\uFEFF', ' ', '\t', '\r', '\n')
+        return text.startsWith("{") || text.startsWith("[")
+    }
+
+    private fun xmlItem(site: SiteConfig, element: Element): MediaItem? {
+        val id = element.selectFirst("id")?.text()?.trim().orEmpty()
+        if (id.isBlank()) return null
+        val name = element.selectFirst("title")?.text()?.trim().orEmpty().ifBlank { id }
+        return MediaItem(
+            id = id,
+            name = name,
+            siteKey = site.key,
+            siteName = site.name,
+            poster = element.selectFirst("pic")?.text()?.trim()?.takeIf { it.isNotBlank() },
+            remarks = element.selectFirst("note")?.text()?.trim()?.takeIf { it.isNotBlank() }
+                ?: element.selectFirst("state")?.text()?.trim()?.takeIf { it.isNotBlank() },
+            year = element.selectFirst("year")?.text()?.trim()?.takeIf { it.isNotBlank() },
+            area = element.selectFirst("area")?.text()?.trim()?.takeIf { it.isNotBlank() },
+            typeName = element.selectFirst("type")?.text()?.trim()?.takeIf { it.isNotBlank() },
+            score = element.selectFirst("score")?.text()?.trim()?.takeIf { it.isNotBlank() }
+                ?: element.selectFirst("rating")?.text()?.trim()?.takeIf { it.isNotBlank() },
+            artSeed = name.hashCode().and(0x7fffffff) % 97,
+        )
+    }
+
+    /** 站点级超时（TVBox `timeout` 单位：秒），0 表示用全局超时。 */
+    private suspend fun getFor(site: SiteConfig, url: String): String {
+        val seconds = site.timeout
+        if (seconds <= 0) return get(url, site.headers)
+        return try {
+            withTimeout(seconds * 1000L) { get(url, site.headers) }
+        } catch (error: kotlinx.coroutines.TimeoutCancellationException) {
+            throw java.io.IOException("请求超时（${seconds}s）")
+        }
+    }
+
     /**
      * type 4 站点的 ext：可能是内联 JSON，也可能是 URL（本地/远程）指向的 JSON。
      * 远程内容做 6 小时内存缓存，避免每次分类/详情都重复拉取。
@@ -372,7 +533,7 @@ class TvBoxApi(
             if (now - time < EXT_CACHE_MS) return value
         }
         val text = when {
-            source.startsWith("http", ignoreCase = true) -> get(source, site.headers)
+            source.startsWith("http", ignoreCase = true) -> getFor(site, source)
             source.startsWith("file://") -> withContext(Dispatchers.IO) {
                 val path = runCatching { java.net.URI(source).path }.getOrNull()
                     ?: source.removePrefix("file://")
@@ -380,7 +541,7 @@ class TvBoxApi(
             }
 
             source.startsWith("/") -> withContext(Dispatchers.IO) { File(source).readText() }
-            else -> get(source, site.headers)
+            else -> getFor(site, source)
         }
         if (text.isNotBlank()) extCache[source] = now to text
         return text
@@ -408,7 +569,8 @@ class TvBoxApi(
             val builder = Request.Builder()
                 .url(url)
                 .header("User-Agent", USER_AGENT)
-            headers.forEach { (name, value) ->
+            // 配置级全局 header 打底，站点/解析器的 header 覆盖同名项
+            ConfigHeaders.merged(headers).forEach { (name, value) ->
                 val resolved = if (name.equals("User-Agent", ignoreCase = true)) {
                     UserAgents.resolve(value) ?: value
                 } else {

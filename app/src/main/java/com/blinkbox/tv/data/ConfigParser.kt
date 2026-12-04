@@ -4,6 +4,7 @@ import com.blinkbox.tv.model.ConfigLine
 import com.blinkbox.tv.model.LiveChannel
 import com.blinkbox.tv.model.LiveGroup
 import com.blinkbox.tv.model.ParseConfig
+import com.blinkbox.tv.model.ProxyRule
 import com.blinkbox.tv.model.SiteConfig
 import com.blinkbox.tv.model.TvBoxConfig
 import kotlinx.serialization.json.Json
@@ -80,7 +81,7 @@ object ConfigParser {
                 }
             }.orEmpty(),
             doh = root.dohList(),
-            proxy = root.stringList("proxy"),
+            proxy = root.proxyRules(),
             headers = root.headers("headers", "header"),
             warnings = warnings,
             sourceUrl = sourceUrl,
@@ -389,6 +390,32 @@ object ConfigParser {
             }
         }.filter { it.startsWith("http://") || it.startsWith("https://") }
             .distinct()
+    }
+
+    /** `proxy` 标准格式是 `{name, hosts, urls}` 对象数组，也兼容纯 URL 字符串。 */
+    private fun JsonObject.proxyRules(): List<ProxyRule> {
+        val array = element("proxy") as? JsonArray ?: return emptyList()
+        return array.mapNotNull { element ->
+            when (element) {
+                is JsonObject -> {
+                    val hosts = element.array("hosts")?.mapNotNull {
+                        (it as? JsonPrimitive)?.content?.takeIf { text -> text.isNotBlank() }
+                    }.orEmpty()
+                    val urls = element.array("urls")?.mapNotNull {
+                        (it as? JsonPrimitive)?.content?.takeIf { text -> text.isNotBlank() }
+                    }.orEmpty()
+                    if (hosts.isEmpty() && urls.isEmpty()) {
+                        null
+                    } else {
+                        ProxyRule(element.string("name").orEmpty(), hosts, urls)
+                    }
+                }
+                is JsonPrimitive -> element.content.trim().takeIf { it.isNotBlank() }?.let { url ->
+                    ProxyRule(name = "", hosts = listOf("*"), urls = listOf(url))
+                }
+                else -> null
+            }
+        }
     }
 
     private fun JsonObject.headers(vararg keys: String): Map<String, String> {

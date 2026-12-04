@@ -433,6 +433,9 @@ fun BlinkBoxRoot(
                         onBack = { pop() },
                         loading = state.configLoading,
                         message = state.configMessage,
+                        depotLines = state.config.depotLines,
+                        activeLineUrl = state.config.activeLineUrl,
+                        onSelectLine = { vm.selectConfigLine(it) },
                         onRetry = { vm.reloadSources() },
                         modifier = contentModifier,
                     )

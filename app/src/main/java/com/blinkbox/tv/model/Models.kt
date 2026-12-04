@@ -54,6 +54,13 @@ data class ParseConfig(
     val flags: List<String> = emptyList(),
 )
 
+/** 配置级代理规则：按目标域名匹配，走 HTTP / SOCKS 代理。 */
+data class ProxyRule(
+    val name: String = "",
+    val hosts: List<String> = emptyList(),
+    val urls: List<String> = emptyList(),
+)
+
 data class TvBoxConfig(
     val spider: String? = null,
     val wallpaper: String? = null,
@@ -67,7 +74,7 @@ data class TvBoxConfig(
     val ads: List<String> = emptyList(),
     val rules: List<String> = emptyList(),
     val doh: List<String> = emptyList(),
-    val proxy: List<String> = emptyList(),
+    val proxy: List<ProxyRule> = emptyList(),
     val headers: Map<String, String> = emptyMap(),
     val depotLines: List<ConfigLine> = emptyList(),
     val activeLineUrl: String? = null,
@@ -81,7 +88,7 @@ data class TvBoxConfig(
     /** 所有可用站点：type 0/1 Web API + type 3 Spider JAR。Spider 永远开启，无需开关。 */
     fun playableSites(): List<SiteConfig> {
         val usable = sites.filter { site ->
-            site.api.isNotBlank() && (site.isWebApi || site.isSpider)
+            !site.hide && site.api.isNotBlank() && (site.isWebApi || site.isSpider)
         }
         return usable.map { site ->
             if (site.isSpider && !site.isJsSource && site.jar.isNullOrBlank()) site.copy(jar = spider) else site

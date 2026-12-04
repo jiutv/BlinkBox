@@ -12,6 +12,8 @@ object PlaybackHttp {
     val client: OkHttpClient by lazy {
         OkHttpClient.Builder()
             .dns(DohResolver)
+            .proxySelector(ProxyRules.selector)
+            .proxyAuthenticator(ProxyRules.authenticator)
             .connectTimeout(12, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)
             .followRedirects(true)
