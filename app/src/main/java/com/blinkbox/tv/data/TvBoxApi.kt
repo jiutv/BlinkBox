@@ -329,9 +329,11 @@ class TvBoxApi(
         val groups = mutableListOf<String>()
         val episodes = mutableListOf<Episode>()
         video.select("dl dd").forEachIndexed { index, dd ->
-            // 真实线路名优先取 <dt> 文本，其次取 flag；都没有才用序号兜底
-            val group = dd.lineNameOrNull()
-                ?: dd.attr("flag").ifBlank { "线路${index + 1}" }
+            // 与 TVBox 保持一致：线路名取 dd 的 flag（JSON 源则是 vod_play_from），
+            // flag 缺失时才退到 dt 文本，最后才用序号兜底
+            val group = dd.attr("flag").trim().takeIf { it.isNotBlank() }
+                ?: dd.lineNameOrNull()
+                ?: "线路${index + 1}"
             groups += group
             dd.text().split("#").forEach { entry ->
                 val parts = entry.split("$")
