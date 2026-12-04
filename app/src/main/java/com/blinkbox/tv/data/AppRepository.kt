@@ -54,7 +54,7 @@ class AppRepository(context: Context) {
         // 向后迁移：如果 configSources 还没有但老 configUrl 存在，把它转成第一个点播源
         val sources = when {
             rawSources.isNotEmpty() -> rawSources
-            prefs[Keys.configUrl].isNotBlank() -> listOf(
+            prefs[Keys.configUrl]?.isNotBlank() == true -> listOf(
                 ConfigSource(
                     name = prefs[Keys.configUrl].orEmpty().substringAfterLast('/').ifBlank { "默认源" },
                     url = prefs[Keys.configUrl].orEmpty(),
@@ -144,7 +144,7 @@ class AppRepository(context: Context) {
         store.edit { prefs ->
             prefs[Keys.configUrl] = next.configUrl
             prefs[Keys.configLine] = next.configLine
-            prefs[Keys.configSources] = encode(next.sources, ListSerializer(ConfigSource.serializer()))
+            prefs[Keys.configSources] = json.encodeToString(ListSerializer(ConfigSource.serializer()), next.sources)
             prefs[Keys.wallpaper] = next.wallpaper
             prefs[Keys.accentIndex] = next.accentIndex
             prefs[Keys.useCustomAccent] = next.useCustomAccent
@@ -166,7 +166,7 @@ class AppRepository(context: Context) {
 
     suspend fun updateConfigSources(sources: List<ConfigSource>) {
         store.edit { prefs ->
-            prefs[Keys.configSources] = encode(sources, ListSerializer(ConfigSource.serializer()))
+            prefs[Keys.configSources] = json.encodeToString(ListSerializer(ConfigSource.serializer()), sources)
         }
     }
 
