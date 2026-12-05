@@ -171,13 +171,16 @@ import com.blinkbox.tv.model.HistoryEntry
 import com.blinkbox.tv.model.MediaDetail
 import com.blinkbox.tv.model.MediaItem
 import com.blinkbox.tv.model.PlaybackSource
+import com.blinkbox.tv.model.PlaybackTimeshift
 import com.blinkbox.tv.ui.theme.AccentPalette
 import com.blinkbox.tv.ui.theme.BlinkTheme
 import com.blinkbox.tv.ui.components.PosterArt
 import com.blinkbox.tv.ui.components.rememberImageModel
 import coil.compose.AsyncImage
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -310,6 +313,13 @@ fun PlayerScreen(
     var audioIndex by remember { mutableIntStateOf(0) }
     var currentTracks by remember { mutableStateOf<Tracks?>(null) }
     var preloaded by remember { mutableStateOf<Pair<String, PlaybackSource>?>(null) }
+    // 时移回看：timeshift 模板 + 原始播放源 + 回看锚点（0 表示停在直播边缘）
+    var timeshiftConfig by remember { mutableStateOf<PlaybackTimeshift?>(null) }
+    var timeshiftOrigin by remember { mutableStateOf<PlaybackSource?>(null) }
+    var timeshiftAnchorMs by remember { mutableLongStateOf(0L) }
+    var timeshiftNowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var timeshiftSeeking by remember { mutableStateOf(false) }
+    var timeshiftToken by remember { mutableIntStateOf(0) }
     var resizeMode by remember { mutableIntStateOf(RESIZE_MODE_FIT) }
     // 播放信息 OSD（分辨率/解码/倍速/进度/片源）
     var showOsd by remember { mutableStateOf(false) }
@@ -549,6 +559,12 @@ fun PlayerScreen(
     }
 
     fun startSource(source: PlaybackSource, positionMs: Long) {
+        // 只在新片源自带 timeshift 时更新回看模板；时移重播返回的地址不含 timeshift，沿用原模板
+        source.timeshift?.takeIf { it.isValid(System.currentTimeMillis()) }?.let { config ->
+            timeshiftConfig = config
+            timeshiftOrigin = source
+            timeshiftNowMs = System.currentTimeMillis()
+        }
         val dataSource = OkHttpDataSource.Factory(PlaybackHttp.client)
             .setDefaultRequestProperties(com.blinkbox.tv.data.UserAgents.resolveHeaders(source.headers))
         val itemBuilder = ExoMediaItem.Builder().setUri(source.url)
@@ -579,6 +595,86 @@ fun PlayerScreen(
         // 后台时只准备好不发声，回前台再继续
         player.playWhenReady = !appInBackground
         player.setPlaybackSpeed(speed)
+    }
+
+    /** 请求 timeshift 模板在某个时间点的真实地址；接口可能直接返回播放列表。 */
+    suspend fun resolveTimeshiftSource(
+        config: PlaybackTimeshift,
+        epochMs: Long,
+        headers: Map<String, String>,
+    ): Result<PlaybackSource> = withContext(Dispatchers.IO) {
+        runCatching {
+            val templateUrl = config.urlAt(epochMs)
+            val builder = okhttp3.Request.Builder().url(templateUrl)
+            headers.forEach { (key, value) -> runCatching { builder.header(key, value) } }
+            PlaybackHttp.client.newCall(builder.build()).execute().use { response ->
+                if (!response.isSuccessful) error("时移接口 HTTP ${response.code}")
+                val body = response.body?.string().orEmpty().trimStart('\uFEFF')
+                if (!body.startsWith("{")) {
+                    // 直接返回播放列表：模板地址本身即可播放
+                    return@use PlaybackSource(
+                        templateUrl,
+                        com.blinkbox.tv.data.UserAgents.resolveHeaders(
+                            com.blinkbox.tv.data.ConfigHeaders.merged(headers),
+                        ),
+                    )
+                }
+                val json = org.json.JSONObject(body)
+                val msg = json.optString("msg")
+                if (msg.isNotBlank()) error(msg)
+                val real = json.optString("url").ifBlank { json.optString("playUrl") }
+                if (real.isBlank()) error("时移接口缺少播放地址")
+                val merged = LinkedHashMap(headers)
+                json.optJSONObject("header")?.let { header ->
+                    header.keys().forEach { key -> merged[key] = header.optString(key) }
+                }
+                PlaybackSource(
+                    com.github.catvod.Proxy.normalize(real),
+                    com.blinkbox.tv.data.UserAgents.resolveHeaders(
+                        com.blinkbox.tv.data.ConfigHeaders.merged(merged),
+                    ),
+                )
+            }
+        }
+    }
+
+    fun returnToLive() {
+        val origin = timeshiftOrigin ?: return
+        timeshiftToken += 1
+        timeshiftSeeking = false
+        timeshiftAnchorMs = 0L
+        failoverHint = "已回到直播"
+        startSource(origin, 0L)
+    }
+
+    fun seekTimeshift(virtualMs: Long) {
+        val config = timeshiftConfig ?: return
+        if (timeshiftSeeking) return
+        val now = System.currentTimeMillis()
+        val windowStart = config.startAt(now)
+        val duration = (now - windowStart).coerceAtLeast(0L)
+        val target = virtualMs.coerceIn(0L, duration)
+        // 拖到接近直播边缘直接回到直播
+        if (duration - target <= 10_000L) {
+            returnToLive()
+            return
+        }
+        val epoch = windowStart + target
+        val origin = timeshiftOrigin ?: return
+        val token = ++timeshiftToken
+        timeshiftSeeking = true
+        scope.launch {
+            val result = resolveTimeshiftSource(config, epoch, origin.headers)
+            if (token != timeshiftToken) return@launch
+            timeshiftSeeking = false
+            result.onSuccess { source ->
+                timeshiftAnchorMs = epoch
+                startSource(source, 0L)
+                failoverHint = "时移回看 ${formatTime(target.toInt())}"
+            }.onFailure { failure ->
+                failoverHint = "时移播放失败：${failure.message ?: "未知错误"}"
+            }
+        }
     }
 
     fun captureCurrentProgress() {
@@ -642,6 +738,12 @@ fun PlayerScreen(
         captureCurrentProgress()
         lastPlayedEpisode = episode
         error = null
+        // 新一集重新判定时移；旧的回看锚点与进行中的时移请求全部作废
+        timeshiftConfig = null
+        timeshiftOrigin = null
+        timeshiftAnchorMs = 0L
+        timeshiftSeeking = false
+        timeshiftToken += 1
         val token = ++resolveToken
         // 切集立刻停掉上一集，避免解析新地址期间旧集的声音还在继续
         player.stop()
@@ -886,6 +988,31 @@ fun PlayerScreen(
     // ── 播放器状态（自定义控制栏用） ─────────────────────
     var playPosition by remember { mutableIntStateOf(0) }
     var playDuration by remember { mutableIntStateOf(0) }
+
+    // 时移窗口每秒推进一次：窗口右端永远是“现在”
+    LaunchedEffect(timeshiftConfig) {
+        while (timeshiftConfig != null) {
+            timeshiftNowMs = System.currentTimeMillis()
+            delay(1000)
+        }
+    }
+    val tsWindowStart = timeshiftConfig?.startAt(timeshiftNowMs) ?: 0L
+    val tsDurationMs = if (timeshiftConfig != null) {
+        (timeshiftNowMs - tsWindowStart).coerceAtLeast(0L)
+    } else {
+        0L
+    }
+    val tsActive = timeshiftConfig != null && tsDurationMs > 0L
+    val tsAtLive = timeshiftAnchorMs <= 0L
+    // 回看时：锚点到窗口起点的偏移 + 播放器内部进度 = 虚拟时间轴位置
+    val tsPositionMs = when {
+        !tsActive -> 0L
+        tsAtLive -> tsDurationMs
+        else -> ((timeshiftAnchorMs - tsWindowStart) + playPosition)
+            .coerceIn(0L, tsDurationMs)
+    }
+    // 时移可用时，控制栏按可拖动进度条渲染；停在直播边缘仍显示 LIVE
+    val barLive = isLive && (!tsActive || tsAtLive)
 
     // 每 250ms 轮询一次播放状态
     LaunchedEffect(player) {
@@ -1210,37 +1337,47 @@ fun PlayerScreen(
                     modifier = Modifier.align(Alignment.BottomCenter),
                 ) {
                     PlayerControlBar(
-                        positionMs = playPosition,
-                        durationMs = playDuration,
-                        bufferedMs = playBuffered,
+                        positionMs = if (tsActive) tsPositionMs.toInt() else playPosition,
+                        durationMs = if (tsActive) tsDurationMs.toInt() else playDuration,
+                        bufferedMs = if (tsActive) tsDurationMs.toInt() else playBuffered,
                         netSpeedBps = bitrateEstimate,
                         isFullscreen = true,
                         onUserInteraction = { touchControls() },
                         isPlaying = playIsPlaying,
                         accent = accent.primary,
-                        isLive = isLive,
+                        isLive = barLive,
                         speed = speed,
                         subtitlesOn = subtitles,
                         hasPrev = index > 0,
                         hasNext = index < episodes.lastIndex,
-                        onSeek = { markInteractive(); player.seekTo(it.toLong()) },
+                        onSeek = {
+                            markInteractive()
+                            if (tsActive) seekTimeshift(it.toLong()) else player.seekTo(it.toLong())
+                        },
                         onPlayPause = {
                             markInteractive()
                             if (player.isPlaying) player.pause() else player.play()
                         },
                         onSeekBack10 = {
                             markInteractive()
-                            val target = (player.currentPosition - 10000L).coerceAtLeast(0L)
-                            player.seekTo(target)
+                            if (tsActive) {
+                                seekTimeshift(tsPositionMs - 10000L)
+                            } else {
+                                player.seekTo((player.currentPosition - 10000L).coerceAtLeast(0L))
+                            }
                         },
                         onSeekForward10 = {
                             markInteractive()
-                            val target = player.currentPosition + 10000L
-                            if (playDuration > 0) {
-                                target.coerceAtMost(playDuration.toLong())
+                            if (tsActive) {
+                                seekTimeshift(tsPositionMs + 10000L)
                             } else {
-                                target
-                            }.let { player.seekTo(it) }
+                                val target = player.currentPosition + 10000L
+                                if (playDuration > 0) {
+                                    target.coerceAtMost(playDuration.toLong())
+                                } else {
+                                    target
+                                }.let { player.seekTo(it) }
+                            }
                         },
                         onPrev = { markInteractive(); if (index > 0) index -= 1 },
                         onNext = { markInteractive(); if (index < episodes.lastIndex) index += 1 },
@@ -1403,34 +1540,44 @@ fun PlayerScreen(
                         modifier = Modifier.align(Alignment.BottomCenter),
                     ) {
                         PlayerControlBar(
-                            positionMs = playPosition,
-                            durationMs = playDuration,
-                            bufferedMs = playBuffered,
+                            positionMs = if (tsActive) tsPositionMs.toInt() else playPosition,
+                            durationMs = if (tsActive) tsDurationMs.toInt() else playDuration,
+                            bufferedMs = if (tsActive) tsDurationMs.toInt() else playBuffered,
                             netSpeedBps = 0L,
                             isPlaying = playIsPlaying,
                             accent = accent.primary,
-                            isLive = isLive,
+                            isLive = barLive,
                             speed = speed,
                             subtitlesOn = subtitles,
                             hasPrev = index > 0,
                             hasNext = index < episodes.lastIndex,
                             onUserInteraction = { touchControls() },
-                            onSeek = { touchControls(); player.seekTo(it.toLong()) },
+                            onSeek = {
+                                touchControls()
+                                if (tsActive) seekTimeshift(it.toLong()) else player.seekTo(it.toLong())
+                            },
                             onPlayPause = {
                                 touchControls()
                                 if (player.isPlaying) player.pause() else player.play()
                             },
                             onSeekBack10 = {
-                                val target = (player.currentPosition - 10000L).coerceAtLeast(0L)
-                                player.seekTo(target)
+                                if (tsActive) {
+                                    seekTimeshift(tsPositionMs - 10000L)
+                                } else {
+                                    player.seekTo((player.currentPosition - 10000L).coerceAtLeast(0L))
+                                }
                             },
                             onSeekForward10 = {
-                                val target = player.currentPosition + 10000L
-                                if (playDuration > 0) {
-                                    target.coerceAtMost(playDuration.toLong())
+                                if (tsActive) {
+                                    seekTimeshift(tsPositionMs + 10000L)
                                 } else {
-                                    target
-                                }.let { player.seekTo(it) }
+                                    val target = player.currentPosition + 10000L
+                                    if (playDuration > 0) {
+                                        target.coerceAtMost(playDuration.toLong())
+                                    } else {
+                                        target
+                                    }.let { player.seekTo(it) }
+                                }
                             },
                             onPrev = { if (index > 0) index -= 1 },
                             onNext = { if (index < episodes.lastIndex) index += 1 },
@@ -2954,7 +3101,7 @@ private fun PlayerControlBar(
                         .fillMaxWidth()
                         .height(20.dp)
                         .pointerInput(durationMs, isLive) {
-                            if (isLive || durationMs <= 0) return@pointerInput
+                            if (durationMs <= 0) return@pointerInput
                             var touchWidth = 1f
                             detectDragGestures(
                                 onDragStart = { offset ->
@@ -2977,7 +3124,7 @@ private fun PlayerControlBar(
                             )
                         }
                         .pointerInput(durationMs, isLive) {
-                            if (isLive || durationMs <= 0) return@pointerInput
+                            if (durationMs <= 0) return@pointerInput
                             detectTapGestures { offset ->
                                 onUserInteraction()
                                 val ratio = (offset.x / size.width).coerceIn(0f, 1f)
@@ -3164,7 +3311,7 @@ private fun FullscreenControlBar(
                         .fillMaxWidth()
                         .height(20.dp)
                         .pointerInput(durationMs, isLive) {
-                            if (isLive || durationMs <= 0) return@pointerInput
+                            if (durationMs <= 0) return@pointerInput
                             var touchWidth = 1f
                             detectDragGestures(
                                 onDragStart = { offset ->
@@ -3187,7 +3334,7 @@ private fun FullscreenControlBar(
                             )
                         }
                         .pointerInput(durationMs, isLive) {
-                            if (isLive || durationMs <= 0) return@pointerInput
+                            if (durationMs <= 0) return@pointerInput
                             detectTapGestures { offset ->
                                 onUserInteraction()
                                 val ratio = (offset.x / size.width).coerceIn(0f, 1f)
