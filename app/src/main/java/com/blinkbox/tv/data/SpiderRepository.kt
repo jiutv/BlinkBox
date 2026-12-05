@@ -102,8 +102,12 @@ class SpiderRepository(
         }
     }
 
-    suspend fun player(site: SiteConfig, episode: Episode): Result<PlaybackSource> {
-        val vip = buildJsonArray { }.toString()
+    suspend fun player(
+        site: SiteConfig,
+        episode: Episode,
+        flags: List<String> = emptyList(),
+    ): Result<PlaybackSource> {
+        val vip = buildJsonArray { flags.forEach { add(JsonPrimitive(it)) } }.toString()
         val raw = call(site, SpiderProtocol.ACTION_PLAYER) {
             putString(SpiderProtocol.KEY_FLAG, episode.group)
             putString(SpiderProtocol.KEY_URL, episode.url)
@@ -234,7 +238,12 @@ class SpiderRepository(
     }
 
     private fun parseFilters(root: JsonObject, typeId: String): List<FilterGroup> {
-        val element = root["filters"] ?: return emptyList()
+        // 标准 TVBox 把 filters 挂在 class[].filters；少数源用根级 filters 映射。
+        val element = root["filters"] ?: root.array("class").orEmpty()
+            .filterIsInstance<JsonObject>()
+            .firstOrNull { it.str("type_id") == typeId }
+            ?.get("filters")
+            ?: return emptyList()
         val groups = when (element) {
             is JsonArray -> element
             is JsonObject -> when (val entry = element[typeId]) {

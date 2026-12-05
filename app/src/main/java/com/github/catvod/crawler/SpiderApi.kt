@@ -5,8 +5,14 @@ import com.blinkbox.tv.spider.js.AppContextHolder
 import com.github.catvod.Proxy
 import com.github.catvod.net.OkHttp
 import com.google.gson.JsonArray
+import com.google.gson.JsonElement
 import com.google.gson.JsonObject
+import com.google.gson.JsonParser
+import com.google.gson.JsonPrimitive
+import okhttp3.FormBody
 import okhttp3.Request
+import okhttp3.RequestBody
+import okhttp3.RequestBody.Companion.toRequestBody
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -36,33 +42,33 @@ open class SpiderApi {
 
     /** 并发请求，返回响应体组成的 JSON 数组；与 AVBox 行为一致。 */
     open fun multiReq(array: JsonArray?): String {
-        if (array == null || array.size() == 0) return "[]"
+        if (array == null || array.size() == 0) return ""
         val tasks = array.mapNotNull { element ->
             (element as? JsonObject)?.let { obj ->
-                val url = obj.get("url")?.asString.orEmpty()
-                val headers = obj.get("headers")
-                    ?.takeIf { it.isJsonObject }
-                    ?.asJsonObject
-                if (url.isBlank()) null else url to headers
+                val url = obj.get("url")?.takeIf { it.isJsonPrimitive }?.asString.orEmpty()
+                if (url.isBlank()) null else obj
             }
         }
-        if (tasks.isEmpty()) return "[]"
+        if (tasks.isEmpty()) return ""
         val result = JsonArray()
         val latch = CountDownLatch(tasks.size)
-        val pool = Executors.newFixedThreadPool(minOf(tasks.size, 4))
-        tasks.forEach { (url, headers) ->
+        val pool = Executors.newFixedThreadPool(minOf(tasks.size, 6))
+        tasks.forEach { obj ->
             pool.execute {
                 try {
-                    val builder = Request.Builder().url(url).get()
-                    headers?.entrySet()?.forEach { entry ->
+                    val url = obj.get("url")?.asString.orEmpty()
+                    val method = obj.get("method")?.takeIf { it.isJsonPrimitive }?.asString.orEmpty()
+                    val builder = Request.Builder().url(url)
+                    obj.get("headers")?.takeIf { it.isJsonObject }?.asJsonObject?.entrySet()?.forEach { entry ->
                         runCatching { builder.header(entry.key, entry.value.asString) }
                     }
+                    if (method.equals("POST", ignoreCase = true)) builder.post(body(obj))
                     OkHttp.client().newCall(builder.build()).execute().use { response ->
-                        val body = response.body?.string().orEmpty()
-                        synchronized(result) { result.add(body) }
+                        val text = response.body?.string().orEmpty()
+                        synchronized(result) { result.add(toResult(text)) }
                     }
                 } catch (ignored: Throwable) {
-                    synchronized(result) { result.add("") }
+                    synchronized(result) { result.add(JsonPrimitive("")) }
                 } finally {
                     latch.countDown()
                 }
@@ -71,6 +77,29 @@ open class SpiderApi {
         runCatching { latch.await(10, TimeUnit.SECONDS) }
         pool.shutdownNow()
         return result.toString()
+    }
+
+    private fun toResult(text: String): JsonElement {
+        val trim = text.trim()
+        if (trim.startsWith("{") || trim.startsWith("[")) {
+            return runCatching { JsonParser.parseString(trim) }.getOrElse { JsonPrimitive(text) }
+        }
+        return JsonPrimitive(text)
+    }
+
+    private fun body(obj: JsonObject): RequestBody {
+        val data = obj.get("data")
+        if (data == null || data.isJsonNull) return "".toRequestBody(null)
+        val postType = obj.get("postType")?.takeIf { it.isJsonPrimitive }?.asString.orEmpty()
+        if (postType.equals("form", ignoreCase = true) && data.isJsonObject) {
+            val builder = FormBody.Builder()
+            data.asJsonObject.entrySet().forEach { (key, value) ->
+                builder.add(key, if (value.isJsonPrimitive) value.asJsonPrimitive.asString else value.toString())
+            }
+            return builder.build()
+        }
+        val text = if (data.isJsonPrimitive) data.asJsonPrimitive.asString else data.toString()
+        return text.toRequestBody(null)
     }
 
     /** 旧签名保留，避免老 JAR 出现 NoSuchMethodError。 */

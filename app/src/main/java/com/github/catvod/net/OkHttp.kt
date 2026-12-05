@@ -1,16 +1,24 @@
 package com.github.catvod.net
 
 import okhttp3.Call
+import okhttp3.FormBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.util.concurrent.TimeUnit
 
 /**
  * JAR 常用的网络入口兼容层。
- * 只提供 GET/POST 字符串与 Call 创建，复杂请求仍可直接使用 OkHttp。
+ *
+ * 方法签名尽量对齐 AVBox / FongMi 的 `com.github.catvod.net.OkHttp`，
+ * 避免 JAR 在运行期因 `NoSuchMethodError` 直接失败。
  */
 object OkHttp {
+
+    private val TIMEOUT: Long = TimeUnit.SECONDS.toMillis(30)
+
+    private const val USER_AGENT = "Mozilla/5.0 (Linux; Android 13) BlinkBox/Spider"
 
     private val client: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
@@ -22,8 +30,41 @@ object OkHttp {
         .dns(com.blinkbox.tv.data.DohResolver)
         .build()
 
+    private val noRedirectClient: OkHttpClient by lazy {
+        client.newBuilder()
+            .followRedirects(false)
+            .followSslRedirects(false)
+            .build()
+    }
+
     @JvmStatic
     fun client(): OkHttpClient = client
+
+    @JvmStatic
+    fun player(): OkHttpClient = client
+
+    @JvmStatic
+    fun client(timeout: Long): OkHttpClient = client.newBuilder()
+        .connectTimeout(timeout, TimeUnit.MILLISECONDS)
+        .readTimeout(timeout, TimeUnit.MILLISECONDS)
+        .writeTimeout(timeout, TimeUnit.MILLISECONDS)
+        .build()
+
+    @JvmStatic
+    fun client(redirect: Boolean, timeout: Long): OkHttpClient =
+        if (redirect) client(timeout) else noRedirect(timeout)
+
+    @JvmStatic
+    fun noRedirect(): OkHttpClient = noRedirect(TIMEOUT)
+
+    @JvmStatic
+    fun noRedirect(timeout: Long): OkHttpClient = noRedirectClient.newBuilder()
+        .connectTimeout(timeout, TimeUnit.MILLISECONDS)
+        .readTimeout(timeout, TimeUnit.MILLISECONDS)
+        .writeTimeout(timeout, TimeUnit.MILLISECONDS)
+        .followRedirects(false)
+        .followSslRedirects(false)
+        .build()
 
     @JvmStatic
     fun dns(): okhttp3.Dns = com.blinkbox.tv.data.DohResolver
@@ -32,7 +73,52 @@ object OkHttp {
     fun newCall(request: Request): Call = client.newCall(request)
 
     @JvmStatic
-    fun string(url: String): String = string(url, emptyMap(), null)
+    fun newCall(url: String): Call =
+        client.newCall(Request.Builder().url(url).build())
+
+    @JvmStatic
+    fun newCall(url: String, tag: String?): Call =
+        client.newCall(Request.Builder().url(url).tag(tag).build())
+
+    @JvmStatic
+    fun newCall(client: OkHttpClient, url: String): Call =
+        client.newCall(Request.Builder().url(url).build())
+
+    @JvmStatic
+    fun newCall(client: OkHttpClient, url: String, tag: String?): Call =
+        client.newCall(Request.Builder().url(url).tag(tag).build())
+
+    @JvmStatic
+    fun newCall(url: String, headers: Map<String, String>?): Call {
+        val builder = Request.Builder().url(url)
+        headers?.forEach { (key, value) -> builder.header(key, value) }
+        return client.newCall(builder.build())
+    }
+
+    @JvmStatic
+    fun newCall(url: String, headers: Map<String, String>?, body: RequestBody): Call {
+        val builder = Request.Builder().url(url).post(body)
+        headers?.forEach { (key, value) -> builder.header(key, value) }
+        return client.newCall(builder.build())
+    }
+
+    @JvmStatic
+    fun newCall(url: String, body: RequestBody, tag: String?): Call =
+        client.newCall(Request.Builder().url(url).post(body).tag(tag).build())
+
+    @JvmStatic
+    fun newCall(client: OkHttpClient, url: String, body: RequestBody): Call =
+        client.newCall(Request.Builder().url(url).post(body).build())
+
+    @JvmStatic
+    fun string(url: String): String = string(url, null, null)
+
+    @JvmStatic
+    fun string(url: String, timeout: Long): String = runCatching {
+        client(timeout).newCall(Request.Builder().url(url).build()).execute().use { response ->
+            if (response.isSuccessful) response.body?.string().orEmpty() else ""
+        }
+    }.getOrDefault("")
 
     @JvmStatic
     fun string(url: String, headers: Map<String, String>?): String =
@@ -43,7 +129,7 @@ object OkHttp {
         url: String,
         headers: Map<String, String>?,
         params: Map<String, String>?,
-    ): String {
+    ): String = runCatching {
         val target = if (params.isNullOrEmpty()) {
             url
         } else {
@@ -52,29 +138,57 @@ object OkHttp {
                 "${java.net.URLEncoder.encode(key, "UTF-8")}=${java.net.URLEncoder.encode(value, "UTF-8")}"
             }
         }
-        val builder = Request.Builder()
-            .url(target)
-            .header("User-Agent", "Mozilla/5.0 (Linux; Android 13) BlinkBox/Spider")
+        val builder = Request.Builder().url(target).header("User-Agent", USER_AGENT)
         headers?.forEach { (key, value) -> builder.header(key, value) }
         client.newCall(builder.build()).execute().use { response ->
-            check(response.isSuccessful) { "HTTP ${response.code}" }
-            return response.body?.string().orEmpty()
+            if (response.isSuccessful) response.body?.string().orEmpty() else ""
         }
-    }
+    }.getOrDefault("")
 
     @JvmStatic
     fun get(url: String): String = string(url)
 
     @JvmStatic
-    fun post(url: String, body: String?, headers: Map<String, String>?): String {
+    fun post(url: String, body: String?): String = post(url, body, null)
+
+    @JvmStatic
+    fun post(url: String, body: String?, headers: Map<String, String>?): String = runCatching {
         val builder = Request.Builder()
             .url(url)
             .post((body ?: "").toRequestBody())
-            .header("User-Agent", "Mozilla/5.0 (Linux; Android 13) BlinkBox/Spider")
+            .header("User-Agent", USER_AGENT)
         headers?.forEach { (key, value) -> builder.header(key, value) }
         client.newCall(builder.build()).execute().use { response ->
-            check(response.isSuccessful) { "HTTP ${response.code}" }
-            return response.body?.string().orEmpty()
+            if (response.isSuccessful) response.body?.string().orEmpty() else ""
         }
+    }.getOrDefault("")
+
+    @JvmStatic
+    fun cancel(tag: String?) = cancel(client, tag)
+
+    @JvmStatic
+    fun cancel(client: OkHttpClient?, tag: String?) {
+        if (client == null || tag == null) return
+        for (call in client.dispatcher.queuedCalls()) {
+            if (call.request().tag() == tag) call.cancel()
+        }
+        for (call in client.dispatcher.runningCalls()) {
+            if (call.request().tag() == tag) call.cancel()
+        }
+    }
+
+    @JvmStatic
+    fun cancelAll() = cancelAll(client)
+
+    @JvmStatic
+    fun cancelAll(client: OkHttpClient?) {
+        client?.dispatcher?.cancelAll()
+    }
+
+    @JvmStatic
+    fun toBody(params: Map<String, String>?): FormBody {
+        val body = FormBody.Builder()
+        params?.forEach { (key, value) -> body.add(key, value) }
+        return body.build()
     }
 }

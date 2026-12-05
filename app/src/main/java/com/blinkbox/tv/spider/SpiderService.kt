@@ -216,6 +216,11 @@ class SpiderService : Service() {
 
     private fun execute(data: Bundle, sha: String): String {
         DohResolver.setEnabled(data.getBoolean(SpiderProtocol.KEY_DOH, false))
+        data.getString(SpiderProtocol.KEY_DOH_SERVERS)
+            ?.split('\n')
+            ?.map { it.trim() }
+            ?.filter { it.isNotEmpty() }
+            ?.let { DohResolver.updateServers(it) }
         val action = data.getString(SpiderProtocol.KEY_ACTION).orEmpty()
         if (action == SpiderProtocol.ACTION_PING) return "pong"
         if (action == SpiderProtocol.ACTION_PUT_M3U8) {
@@ -341,10 +346,20 @@ class SpiderService : Service() {
         siteKey: String,
     ): Spider {
         val key = "${sha.ifBlank { file.absolutePath }}|$api|$extend|$siteKey"
-        synchronized(spiders) { spiders[key]?.let { return it.spider } }
+        synchronized(spiders) {
+            spiders[key]?.let {
+                JarProxyBridge.setRecent(sha.ifBlank { file.absolutePath })
+                return it.spider
+            }
+        }
         val lock = instanceLocks.getOrPut(key) { Any() }
         synchronized(lock) {
-            synchronized(spiders) { spiders[key]?.let { return it.spider } }
+            synchronized(spiders) {
+                spiders[key]?.let {
+                    JarProxyBridge.setRecent(sha.ifBlank { file.absolutePath })
+                    return it.spider
+                }
+            }
             val entry = loadSpider(file, sha, api, extend, siteKey)
             synchronized(spiders) { spiders[key] = entry }
             return entry.spider
@@ -574,33 +589,38 @@ class SpiderService : Service() {
     }
 
     private fun findSpiderClasses(jar: File, api: String, loader: DexClassLoader): List<Class<*>> {
-        val found = linkedMapOf<String, Class<*>>()
+        val hinted = linkedMapOf<String, Class<*>>()
         classHints(api).forEach { name ->
-            runCatching { Class.forName(name, false, loader) }.getOrNull()?.let { found[it.name] = it }
+            runCatching { Class.forName(name, false, loader) }.getOrNull()?.let { hinted[it.name] = it }
         }
-        if (found.isEmpty()) {
-            val optimized = File(codeCacheDir, "enum-${jar.name.hashCode()}.dex")
-            if (optimized.exists()) optimized.delete()
-            runCatching {
-                val dex = DexFile.loadDex(jar.absolutePath, optimized.absolutePath, 0)
-                try {
-                    val entries = dex.entries()
-                    while (entries.hasMoreElements()) {
-                        val name = entries.nextElement()
-                        runCatching { Class.forName(name, false, loader) }.getOrNull()?.let { found[it.name] = it }
-                    }
-                } finally {
-                    dex.close()
+        val direct = hinted.values.filter(::isSpiderClass)
+        if (direct.isNotEmpty()) return direct
+
+        // 提示类名没命中 Spider 时再枚举整个 JAR。
+        // DexFile.entries() 返回 `com/foo/Bar`，必须转成点号后才能 Class.forName。
+        val found = linkedMapOf<String, Class<*>>()
+        val optimized = File(codeCacheDir, "enum-${jar.name.hashCode()}.dex")
+        if (optimized.exists()) optimized.delete()
+        runCatching {
+            val dex = DexFile.loadDex(jar.absolutePath, optimized.absolutePath, 0)
+            try {
+                val entries = dex.entries()
+                while (entries.hasMoreElements()) {
+                    val name = entries.nextElement().replace('/', '.')
+                    runCatching { Class.forName(name, false, loader) }.getOrNull()?.let { found[it.name] = it }
                 }
-            }.onFailure { Log.w(TAG, "枚举 JAR 失败：${it.readable()}") }
-        }
-        return found.values.filter { clazz ->
-            Spider::class.java.isAssignableFrom(clazz) &&
-                !clazz.isInterface &&
-                !Modifier.isAbstract(clazz.modifiers) &&
-                Modifier.isPublic(clazz.modifiers)
-        }
+            } finally {
+                dex.close()
+            }
+        }.onFailure { Log.w(TAG, "枚举 JAR 失败：${it.readable()}") }
+        return found.values.filter(::isSpiderClass)
     }
+
+    private fun isSpiderClass(clazz: Class<*>): Boolean =
+        Spider::class.java.isAssignableFrom(clazz) &&
+            !clazz.isInterface &&
+            !Modifier.isAbstract(clazz.modifiers) &&
+            Modifier.isPublic(clazz.modifiers)
 
     private fun classHints(api: String): List<String> = buildList {
         val trimmed = api.trim()
@@ -703,7 +723,7 @@ class SpiderService : Service() {
     private companion object {
         const val TAG = "BlinkSpider"
         const val NOTIFICATION_ID = 0x5B1D
-        const val MAX_LOADERS = 4
+        const val MAX_LOADERS = 12
         const val INIT_CLASS = "com.github.catvod.spider.Init"
         const val PROXY_CLASS = "com.github.catvod.spider.Proxy"
         const val DEFAULT_DEADLINE_MS = 25_000L

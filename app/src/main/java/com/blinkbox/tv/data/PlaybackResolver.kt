@@ -32,9 +32,10 @@ class PlaybackResolver(
         episode: Episode,
         site: SiteConfig?,
         parses: List<ParseConfig>,
+        flags: List<String> = emptyList(),
         filterAds: Boolean = true,
     ): Result<PlaybackSource> {
-        val result = resolveSource(episode, site, parses)
+        val result = resolveSource(episode, site, parses, flags)
         val source = result.getOrNull() ?: return result
         val withGlobal = source.copy(headers = ConfigHeaders.merged(source.headers))
         val purified = if (filterAds) {
@@ -55,11 +56,12 @@ class PlaybackResolver(
         episode: Episode,
         site: SiteConfig?,
         parses: List<ParseConfig>,
+        flags: List<String>,
     ): Result<PlaybackSource> {
         var lastError: Throwable? = null
 
         if (site?.isSpider == true) {
-            val spiderResult = spider.player(site, episode)
+            val spiderResult = spider.player(site, episode, flags)
             if (spiderResult.isSuccess) return spiderResult
             val error = spiderResult.exceptionOrNull()
             if (error is WebParseRequired) {

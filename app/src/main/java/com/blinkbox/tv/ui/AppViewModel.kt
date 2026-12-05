@@ -940,6 +940,7 @@ class AppViewModel(
         val site = _ui.value.sites.firstOrNull { it.key == siteKey }
         return playbackResolver.resolve(
             episode, site, _ui.value.config.parses,
+            flags = _ui.value.config.flags,
             filterAds = _ui.value.settings.filterAds,
         )
     }

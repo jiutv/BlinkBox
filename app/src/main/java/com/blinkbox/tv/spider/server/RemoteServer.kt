@@ -117,33 +117,36 @@ class RemoteServer(
     }
 
     private fun isProxyRequest(fileName: String, params: Map<String, String>?): Boolean {
-        if (params == null) return false
-        if (!params.containsKey("do") && !params.containsKey("go")) return false
-        return fileName == "/proxy" || fileName == "/"
+        if (fileName != "/proxy" && fileName != "/") return false
+        // JAR 的代理地址可能只有 siteKey/url，没有 do；FongMi 对 /proxy 全量转发
+        return params != null && params.isNotEmpty()
     }
 
     private fun handleProxy(session: NanoHTTPD.IHTTPSession): NanoHTTPD.Response {
         val params = HashMap<String, String>(session.headers)
         session.parms?.let { params.putAll(it) }
+
+        // JAR 内的 com.github.catvod.spider.Proxy 优先：HxqAmns 等壳站靠它
+        // 处理 do=ck（端口探测）和加密播放代理。do=js/py 仍交给脚本引擎。
+        val jarFirst = params["do"] != "js" && params["do"] != "py" && !params.containsKey("go")
+        if (jarFirst) {
+            val jarProxy = JarProxyBridge.proxyInvoke(params)
+            if (jarProxy != null) return getProxy(jarProxy, params["url"])
+        }
+        if (params["do"] == "ck") {
+            return getProxy(
+                arrayOf<Any?>(200, "text/plain; charset=utf-8", ByteArrayInputStream("ok".toByteArray())),
+                params["url"],
+            )
+        }
         if (params.containsKey("do")) {
-            // JAR 内的 com.github.catvod.spider.Proxy 优先：HxqAmns 等壳站靠它
-            // 处理 do=ck（端口探测）和加密播放代理。do=js 仍交给 JS 源。
-            if (params["do"] != "js") {
-                val jarProxy = JarProxyBridge.proxyInvoke(params)
-                if (jarProxy != null) return getProxy(jarProxy, params["url"])
-            }
-            if (params["do"] == "ck") {
-                return getProxy(
-                    arrayOf<Any?>(200, "text/plain; charset=utf-8", ByteArrayInputStream("ok".toByteArray())),
-                    params["url"],
-                )
-            }
             return getProxy(jsLoader.proxyInvoke(params), params["url"])
         }
         if (params.containsKey("go")) {
             return getProxy(StreamProxy.proxy(params), params["url"])
         }
-        return getProxy(null, null)
+        // 只有 siteKey/url 的 JAR 代理，再给一次机会
+        return getProxy(JarProxyBridge.proxyInvoke(params), params["url"])
     }
 
     private fun handleCache(

@@ -466,8 +466,9 @@ object ConfigParser {
             return target
         }
         if (!target.startsWith("./") && !target.startsWith("../")) return target
-        val origin = base?.takeIf { it.startsWith("http://") || it.startsWith("https://") }
-            ?: return target
+        val origin = base?.takeIf {
+            it.startsWith("http://") || it.startsWith("https://") || it.startsWith("file://")
+        } ?: return target
         return runCatching { URI(origin).resolve(target).toString() }.getOrDefault(target)
     }
 }
