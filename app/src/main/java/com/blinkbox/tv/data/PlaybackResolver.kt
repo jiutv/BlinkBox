@@ -114,9 +114,11 @@ class PlaybackResolver(
         val extParsers = parses.filter { it.url.isNotBlank() && it.type == 2 }
         val mixParsers = parses.filter { it.url.isNotBlank() && it.type == 3 }
         val webParsers = parses.filter { it.url.isNotBlank() && it.type == 0 }
+        // type 4：超级解析，自身不直接解析，而是把上面所有通道按 flag 并联
+        val superParsers = parses.filter { it.url.isNotBlank() && it.type == 4 }
         val jarSite = site?.takeIf { it.isSpider && !it.isJsSource }
         if (jsonParsers.isEmpty() && extParsers.isEmpty() &&
-            mixParsers.isEmpty() && webParsers.isEmpty()
+            mixParsers.isEmpty() && webParsers.isEmpty() && superParsers.isEmpty()
         ) {
             return Result.failure(
                 lastError ?: IllegalStateException(
@@ -125,32 +127,32 @@ class PlaybackResolver(
             )
         }
 
-        val attempts = ArrayList<suspend () -> Result<PlaybackSource>>(
-            jsonParsers.size + extParsers.size + mixParsers.size + 1,
-        )
-        for (parse in jsonParsers) {
-            attempts += {
-                val merged = parse.copy(headers = baseHeaders + parse.headers)
-                val result = api.resolveParse(merged, direct)
-                val error = result.exceptionOrNull()
-                if (error is WebParseRequired) {
-                    // 解析接口返回 {"parse":1,"url":...}，这条线路继续用 WebView 嗅探
-                    WebParse.resolve(
-                        direct,
-                        listOf(error.url),
-                        baseHeaders + error.headers,
-                        error.userAgent,
-                    )
-                } else {
-                    result
-                }
+        suspend fun httpParse(parse: ParseConfig): Result<PlaybackSource> {
+            val merged = parse.copy(headers = baseHeaders + parse.headers)
+            val result = api.resolveParse(merged, direct)
+            val error = result.exceptionOrNull()
+            return if (error is WebParseRequired) {
+                // 解析接口返回 {"parse":1,"url":...}，这条线路继续用 WebView 嗅探
+                WebParse.resolve(
+                    direct,
+                    listOf(error.url),
+                    baseHeaders + error.headers,
+                    error.userAgent,
+                )
+            } else {
+                result
             }
+        }
+
+        val channels = ArrayList<ParseChannel>()
+        for (parse in jsonParsers) {
+            channels += ParseChannel(parse.flags) { httpParse(parse) }
         }
         if (jarSite != null && extParsers.isNotEmpty()) {
             // type 2：JAR 内 com.github.catvod.parser.Json<key>
             val jxs = parses.filter { it.type == 1 }.associate { it.name to extUrl(it) }
             for (parse in extParsers) {
-                attempts += {
+                channels += ParseChannel(parse.flags) {
                     spider.jsonExt(jarSite, parse.url, jxs, direct)
                         .mapCatching { parseJarResult(it, baseHeaders) }
                 }
@@ -160,7 +162,7 @@ class PlaybackResolver(
             // type 3：JAR 内 com.github.catvod.parser.Mix<key>
             val jxs = parses.associate { it.name to mixMap(it) }
             for (parse in mixParsers) {
-                attempts += {
+                channels += ParseChannel(parse.flags) {
                     spider.jsonExtMix(
                         jarSite,
                         episode.group,
@@ -174,9 +176,38 @@ class PlaybackResolver(
         }
         if (webParsers.isNotEmpty()) {
             // 多个网页接口聚合到同一个隐藏 WebView 的 iframe 里并发加载
-            val selected = webParsers.filter { matchesFlag(it, episode.group) }.ifEmpty { webParsers }
-            val pages = selected.map { webParseUrl(it, direct) }
-            attempts += { WebParse.resolve(direct, pages, baseHeaders) }
+            channels += ParseChannel(emptyList()) {
+                val selected = webParsers.filter { matchesFlag(it, episode.group) }.ifEmpty { webParsers }
+                WebParse.resolve(direct, selected.map { webParseUrl(it, direct) }, baseHeaders)
+            }
+        }
+
+        val attempts = ArrayList<suspend () -> Result<PlaybackSource>>(
+            channels.size + superParsers.size,
+        )
+        if (superParsers.isNotEmpty()) {
+            // 超级解析：每个 type 4 入口都扇出到全部通道，按自己的 flag 优先筛选
+            for (superParse in superParsers) {
+                attempts += {
+                    val preferred = channels.filter { channel ->
+                        channel.flags.isEmpty() || superParse.flags.isEmpty() ||
+                            channel.flags.any { flag ->
+                                superParse.flags.any { it.equals(flag, true) }
+                            }
+                    }
+                    val selected = preferred.ifEmpty { channels }
+                    if (selected.isNotEmpty()) {
+                        race(selected.map { it.run })
+                    } else if (superParse.url.isNotBlank()) {
+                        // 配置里只给了 type 4，没有其它通道时，把它本身当作 JSON 解析接口
+                        httpParse(superParse)
+                    } else {
+                        Result.failure(IllegalStateException("SuperParse 缺少可用的解析通道"))
+                    }
+                }
+            }
+        } else {
+            channels.forEach { channel -> attempts += channel.run }
         }
         return race(attempts)
     }
@@ -341,3 +372,9 @@ class PlaybackResolver(
             url.startsWith("rtp://")
     }
 }
+
+/** 一条解析通道：flag 用于 SuperParse 按线路筛选，run 是真正执行的解析动作。 */
+private class ParseChannel(
+    val flags: List<String>,
+    val run: suspend () -> Result<PlaybackSource>,
+)
