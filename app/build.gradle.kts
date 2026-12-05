@@ -104,6 +104,8 @@ dependencies {
     implementation(libs.nanohttpd)
     // JAR 兼容层：OkHttp 的 ArrayMap 重载需要该类型参与方法签名
     implementation("androidx.collection:collection:1.4.5")
+    // Spider.dialog() 的 qrcode 字段需要本地生成二维码位图
+    implementation("com.google.zxing:core:3.5.3")
 
     debugImplementation(libs.androidx.compose.ui.tooling)
 }

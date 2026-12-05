@@ -1,5 +1,7 @@
 package com.blinkbox.tv.ui
 
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -9,16 +11,30 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
+import android.graphics.Bitmap
+import coil.compose.AsyncImage
 import com.blinkbox.tv.spider.SpiderClient
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.qrcode.QRCodeWriter
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -258,10 +274,24 @@ object SpiderDialogHost : SpiderClient.DialogListener {
                 val choices = ArrayList<Pair<String, String>>()
                 item.optJSONArray("options")?.let { optionsArray ->
                     for (i in 0 until optionsArray.length()) {
-                        val option = optionsArray.optJSONObject(i) ?: continue
-                        val value = option.optString("value")
-                        if (value.isBlank()) continue
-                        choices += value to option.optString("label", value)
+                        when (val raw = optionsArray.opt(i)) {
+                            is JSONObject -> {
+                                val value = raw.optString("value").ifBlank { raw.optString("name") }
+                                if (value.isBlank()) continue
+                                val label = raw.optString("label").ifBlank {
+                                    raw.optString("name").ifBlank { value }
+                                }
+                                choices += value to label
+                            }
+                            null, JSONObject.NULL -> Unit
+                            else -> {
+                                val text = raw.toString()
+                                val value = text.substringBefore("|").trim()
+                                if (value.isBlank()) continue
+                                val label = text.substringAfter("|", text).trim()
+                                choices += value to label
+                            }
+                        }
                     }
                 }
                 val initial = when (val raw = item.opt("value")) {
@@ -336,22 +366,7 @@ fun SpiderDialogLayer() {
                 current.fields.forEach { field ->
                     val enabled = SpiderDialogHost.enabledFields[field.name] != false &&
                         !SpiderDialogHost.busy
-                    OutlinedTextField(
-                        value = SpiderDialogHost.values[field.name].orEmpty(),
-                        onValueChange = { SpiderDialogHost.setValue(field.name, it) },
-                        label = { Text(field.label) },
-                        enabled = enabled,
-                        singleLine = field.type != "textarea",
-                        isError = SpiderDialogHost.errors[field.name] != null,
-                        supportingText = if (SpiderDialogHost.errors[field.name] != null) {
-                            { Text(SpiderDialogHost.errors[field.name].orEmpty()) }
-                        } else {
-                            null
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 8.dp),
-                    )
+                    DialogField(field, enabled)
                 }
             }
         },
@@ -369,5 +384,156 @@ fun SpiderDialogLayer() {
                 }
             }
         },
+    )
+}
+
+@Composable
+private fun DialogField(field: SpiderDialogHost.Field, enabled: Boolean) {
+    val value = SpiderDialogHost.values[field.name].orEmpty()
+    when (field.type.lowercase()) {
+        "qrcode", "qr" -> QrCodeImage(value)
+        "image" -> RemoteImage(value)
+        "select" -> SelectField(field, value, enabled)
+        "multiselect" -> MultiSelectField(field, value, enabled)
+        else -> {
+            val error = SpiderDialogHost.errors[field.name]
+            OutlinedTextField(
+                value = value,
+                onValueChange = { SpiderDialogHost.setValue(field.name, it) },
+                label = { Text(field.label) },
+                enabled = enabled,
+                singleLine = field.type != "textarea",
+                isError = error != null,
+                supportingText = if (error == null) null else ({ Text(error) }),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 8.dp),
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SelectField(field: SpiderDialogHost.Field, value: String, enabled: Boolean) {
+    var expanded by remember { mutableStateOf(false) }
+    val label = field.options.firstOrNull { it.first == value }?.second ?: value
+    val error = SpiderDialogHost.errors[field.name]
+    ExposedDropdownMenuBox(
+        expanded = expanded,
+        onExpandedChange = { if (enabled) expanded = !expanded },
+    ) {
+        OutlinedTextField(
+            value = label,
+            onValueChange = {},
+            readOnly = true,
+            enabled = enabled,
+            label = { Text(field.label) },
+            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
+            isError = error != null,
+            supportingText = if (error == null) null else ({ Text(error) }),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 8.dp)
+                .menuAnchor(),
+        )
+        ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            field.options.forEach { (optionValue, optionLabel) ->
+                DropdownMenuItem(
+                    text = { Text(optionLabel) },
+                    onClick = {
+                        SpiderDialogHost.setValue(field.name, optionValue)
+                        expanded = false
+                    },
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun MultiSelectField(field: SpiderDialogHost.Field, value: String, enabled: Boolean) {
+    val selected = remember(value) {
+        value.split(',').map { it.trim() }.filter { it.isNotBlank() }.toSet()
+    }
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(top = 8.dp),
+    ) {
+        Text(field.label, style = MaterialTheme.typography.bodyMedium)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(top = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            field.options.forEach { (optionValue, optionLabel) ->
+                val checked = optionValue in selected
+                FilterChip(
+                    selected = checked,
+                    onClick = {
+                        val next = if (checked) selected - optionValue else selected + optionValue
+                        SpiderDialogHost.setValue(field.name, next.joinToString(","))
+                    },
+                    label = { Text(optionLabel) },
+                    enabled = enabled,
+                )
+            }
+        }
+        SpiderDialogHost.errors[field.name]?.let { error ->
+            Text(
+                error,
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+    }
+}
+
+@Composable
+private fun QrCodeImage(content: String) {
+    if (content.isBlank()) return
+    val bitmap = remember(content) {
+        runCatching {
+            val matrix = QRCodeWriter().encode(content, BarcodeFormat.QR_CODE, 512, 512)
+            val width = matrix.width
+            val height = matrix.height
+            val pixels = IntArray(width * height)
+            for (y in 0 until height) {
+                for (x in 0 until width) {
+                    pixels[y * width + x] =
+                        if (matrix.get(x, y)) 0xFF000000.toInt() else 0xFFFFFFFF.toInt()
+                }
+            }
+            Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).apply {
+                setPixels(pixels, 0, width, 0, 0, width, height)
+            }
+        }.getOrNull()
+    } ?: return
+    Image(
+        bitmap = bitmap.asImageBitmap(),
+        contentDescription = "二维码",
+        contentScale = ContentScale.Fit,
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(220.dp)
+            .padding(vertical = 8.dp),
+    )
+}
+
+@Composable
+private fun RemoteImage(url: String) {
+    if (url.isBlank()) return
+    AsyncImage(
+        model = url,
+        contentDescription = "图片",
+        contentScale = ContentScale.Fit,
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(220.dp)
+            .padding(vertical = 8.dp),
     )
 }
