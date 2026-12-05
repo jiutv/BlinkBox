@@ -11,8 +11,11 @@ import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import okio.ByteString
 import okio.ByteString.Companion.toByteString
+import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.IOException
+import java.io.InputStream
+import java.nio.ByteBuffer
 import java.nio.charset.Charset
 import java.util.concurrent.Callable
 import java.util.concurrent.CompletableFuture
@@ -205,30 +208,13 @@ class Net @JvmOverloads constructor(
     fun request(url: String, options: NetOptions): Result {
         if (closed) return Result.failure(IllegalStateException("Network owner closed"))
         return try {
-            val method = options.getMethod()
-            val target = appendParams(url, options.getParams())
-            val builder = Request.Builder().url(target)
-            options.getHeader().forEach { (key, value) ->
-                runCatching { builder.header(key, value) }
-            }
-            val withCookies = options.isCookie()
-            if (withCookies) {
-                val saved = cookies?.getCookie(target) ?: localCookies[host(target)]
-                if (!saved.isNullOrEmpty()) builder.header("Cookie", saved)
-            }
+            val request = buildRequest(url, options)
             val timeout = when {
                 options.getCallTimeout() > 0 -> options.getCallTimeout()
                 else -> options.getTimeout()
             }
-            val client = OkHttp.client(timeout.toLong())
-            val body = options.message()
-            if (method.equals("post", ignoreCase = true)) {
-                builder.post((body ?: "").toRequestBody(null))
-            } else {
-                builder.get()
-            }
-            client.newCall(builder.build()).execute().use { response ->
-                if (withCookies) storeCookies(target, response)
+            OkHttp.client(timeout.toLong()).newCall(request).execute().use { response ->
+                if (options.isCookie()) storeCookies(request.url.toString(), response)
                 Result.success(
                     response.code,
                     headerMap(response),
@@ -241,6 +227,25 @@ class Net @JvmOverloads constructor(
         }
     }
 
+    private fun buildRequest(url: String, options: NetOptions): Request {
+        val target = appendParams(url, options.getParams())
+        val builder = Request.Builder().url(target)
+        options.getHeader().forEach { (key, value) ->
+            runCatching { builder.header(key, value) }
+        }
+        if (options.isCookie()) {
+            val saved = cookies?.getCookie(target) ?: localCookies[host(target)]
+            if (!saved.isNullOrEmpty()) builder.header("Cookie", saved)
+        }
+        val body = options.message()
+        if (options.getMethod().equals("post", ignoreCase = true)) {
+            builder.post((body ?: "").toRequestBody(null))
+        } else {
+            builder.get()
+        }
+        return builder.build()
+    }
+
     fun requestAsync(url: String, options: NetOptions): CompletableFuture<Result> =
         CompletableFuture.supplyAsync({ request(url, options) }, executor)
 
@@ -251,6 +256,54 @@ class Net @JvmOverloads constructor(
             )
         }
     }
+
+    fun webSocket(url: String, options: NetOptions, complete: Consumer<Result>) {
+        socketAsync(url, options).whenComplete { result, error ->
+            complete.accept(
+                result ?: Result.failure(error ?: IllegalStateException("WebSocket failed")),
+            )
+        }
+    }
+
+    fun socketAsync(url: String, options: NetOptions): CompletableFuture<Result> =
+        CompletableFuture.supplyAsync({ socket(url, options) }, executor)
+
+    fun connect(url: String, json: String?, listener: NetSocket.Listener?): NetSocket {
+        if (listener == null) throw IllegalArgumentException("WebSocket requires a listener")
+        val options = NetOptions.from(json)
+        if (options.getTimeout() <= 0) {
+            throw IllegalArgumentException("WebSocket requires a connect deadline")
+        }
+        val builder = Request.Builder().url(url)
+        options.getHeader().forEach { (key, value) ->
+            runCatching { builder.header(key, value) }
+        }
+        val client = OkHttp.client().newBuilder()
+            .pingInterval(options.getPing().toLong(), TimeUnit.MILLISECONDS)
+            .build()
+        val socket = NetSocket(url, options, listener)
+        socket.start(client, builder.build())
+        return socket
+    }
+
+    fun requestStreamAsync(
+        url: String,
+        options: NetOptions,
+    ): CompletableFuture<StreamResult> = CompletableFuture.supplyAsync({
+        if (closed) throw IllegalStateException("Network owner closed")
+        val timeout = when {
+            options.getCallTimeout() > 0 -> options.getCallTimeout()
+            else -> options.getTimeout()
+        }
+        val call = OkHttp.client(timeout.toLong()).newCall(buildRequest(url, options))
+        val response = call.execute()
+        if (!response.isSuccessful) {
+            val code = response.code
+            response.close()
+            throw IOException("HTTP $code")
+        }
+        StreamResult(call, response)
+    }, executor)
 
     // ---- batch ----
 
@@ -376,6 +429,9 @@ class Net @JvmOverloads constructor(
         if (closed) throw IllegalStateException("Network owner closed")
     }
 
+    private fun <T> failedFuture(error: Throwable): CompletableFuture<T> =
+        CompletableFuture<T>().apply { completeExceptionally(error) }
+
     private fun text(url: String, options: NetOptions): String {
         val result = request(url, options)
         result.error?.let { throw IllegalStateException(it) }
@@ -482,6 +538,50 @@ class Net @JvmOverloads constructor(
 
     private fun host(url: String): String =
         runCatching { url.toHttpUrlOrNull()?.host }.getOrNull().orEmpty()
+
+    inner class StreamResult internal constructor(
+        private val call: okhttp3.Call,
+        private val response: Response,
+    ) : InputStream() {
+
+        @JvmField
+        val code: Int = response.code
+
+        @JvmField
+        val headers: Map<String, Any> = headerMap(response)
+
+        @JvmField
+        val contentType: String = response.header("Content-Type") ?: "application/octet-stream"
+
+        private val input: InputStream =
+            response.body?.byteStream() ?: ByteArrayInputStream(ByteArray(0))
+
+        private val finished = java.util.concurrent.atomic.AtomicBoolean(false)
+
+        override fun read(): Int = input.read()
+
+        override fun read(b: ByteArray, off: Int, len: Int): Int = input.read(b, off, len)
+
+        fun readAsync(bytes: ByteBuffer): CompletableFuture<Int> {
+            if (bytes.isReadOnly || !bytes.hasRemaining() || bytes.remaining() > 1024 * 1024) {
+                return failedFuture(
+                    IllegalArgumentException("Read requires a writable range of 1..1048576 bytes"),
+                )
+            }
+            return CompletableFuture.supplyAsync({
+                val buffer = ByteArray(bytes.remaining())
+                val read = input.read(buffer)
+                if (read > 0) bytes.put(buffer, 0, read)
+                read
+            }, executor)
+        }
+
+        override fun close() {
+            if (!finished.compareAndSet(false, true)) return
+            runCatching { response.close() }
+            runCatching { call.cancel() }
+        }
+    }
 
     class Result internal constructor(
         @JvmField val code: Any,
