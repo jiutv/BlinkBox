@@ -125,6 +125,10 @@ class SpiderClient(private val context: Context) {
                     putLong(SpiderProtocol.KEY_DEADLINE_MS, deadlineMs(timeoutMs))
                     // :spider 是独立进程，DoH 开关不会自动同步过去
                     putBoolean(SpiderProtocol.KEY_DOH, com.blinkbox.tv.data.DohResolver.isEnabled())
+                    putString(
+                        SpiderProtocol.KEY_DOH_SERVERS,
+                        com.blinkbox.tv.data.DohResolver.configuredServers().joinToString("\n"),
+                    )
                     configure()
                 }
                 val target = Messenger(service)

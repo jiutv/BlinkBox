@@ -5,6 +5,7 @@ enum class JarSource {
     REMOTE,
     LOCAL,
     ASSET,
+    IMG,
 }
 
 /**

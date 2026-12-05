@@ -1,6 +1,7 @@
 package com.blinkbox.tv.data
 
 import android.content.Context
+import android.util.Base64
 import com.blinkbox.tv.model.JarHandle
 import com.blinkbox.tv.model.JarSource
 import com.blinkbox.tv.model.JarSpec
@@ -43,20 +44,32 @@ class JarStore(
                 JarSource.LOCAL -> local(spec)
                 JarSource.ASSET -> asset(spec)
                 JarSource.REMOTE -> remote(spec)
+                JarSource.IMG -> imgRemote(spec)
             }
         }
     }
 
     private fun local(spec: JarSpec): JarHandle {
-        val file = File(spec.location.removePrefix("file://"))
+        val file = File(localPath(spec.location))
         if (!file.isFile || file.length() <= 0L) {
             throw JarStoreError.Missing("本地 JAR 不存在：${file.name}")
         }
         return file.toHandle()
     }
 
+    private fun localPath(location: String): String = when {
+        location.startsWith("file://") -> location.removePrefix("file://")
+        location.startsWith("file:/") -> location.removePrefix("file:/")
+            .let { if (it.startsWith("/")) it else "/$it" }
+        else -> location
+    }
+
     private fun asset(spec: JarSpec): JarHandle {
-        val name = spec.location.substringAfter("://").trim('/')
+        val name = spec.location
+            .removePrefix("assets://")
+            .removePrefix("asset://")
+            .removePrefix("assets/")
+            .trim('/')
         if (name.isBlank()) throw JarStoreError.Missing("JAR 资源名为空")
         val target = File(dir, "asset-${digest(name).take(20)}.jar")
         if (!target.isFile || target.length() <= 0L) {
@@ -127,6 +140,79 @@ class JarStore(
                 throw error
             }
         }
+    }
+
+    /**
+     * `img+` 形式：URL 返回的是一段文本/图片，正文里以 `xxxxxxxx**` 为分隔，
+     * 后半段是 Base64 编码的 JAR。与 AVBox `getImgJar` 保持一致。
+     */
+    private suspend fun imgRemote(spec: JarSpec): JarHandle {
+        val blocked = blockedUntil[spec.raw] ?: 0L
+        if (clock() < blocked) {
+            throw JarStoreError.Network("JAR 最近一次下载失败，请稍后重试")
+        }
+        return locks.getOrPut(spec.raw) { Mutex() }.withLock {
+            try {
+                imgRemoteLocked(spec)
+            } catch (error: Throwable) {
+                if (error is JarStoreError.Http) {
+                    blockedUntil[spec.raw] = clock() + NEGATIVE_TTL_MS
+                }
+                throw error
+            }
+        }
+    }
+
+    private fun imgRemoteLocked(spec: JarSpec): JarHandle {
+        val target = File(dir, "spider-${digest(spec.location).take(20)}.jar")
+        val expected = spec.md5 ?: spec.md5Url?.let { fetchMd5Url(it) }
+        val meta = readMeta(target)
+        if (target.isFile && target.length() > 0L) {
+            val fresh = expected != null && md5Of(target).equals(expected, true) ||
+                expected == null && meta.present && clock() - meta.fetchedAt < TTL_MS
+            if (fresh) return target.toHandle(meta)
+        }
+
+        val request = Request.Builder()
+            .url(spec.location)
+            .header("User-Agent", USER_AGENT)
+            .build()
+        val text = client.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) {
+                throw JarStoreError.Http(response.code, displayUrl(spec.location))
+            }
+            String(response.body?.bytes() ?: throw JarStoreError.Empty(), Charsets.UTF_8)
+        }
+        val marker = Regex("[A-Za-z0-9]{8}\\*\\*").find(text)
+            ?: throw JarStoreError.Unsupported("img+ JAR 内容缺少分隔标记")
+        val payload = text.substring(marker.range.last + 1).trim()
+        if (payload.isEmpty()) throw JarStoreError.Empty()
+        val bytes = runCatching { Base64.decode(payload, Base64.DEFAULT) }
+            .getOrElse { throw JarStoreError.Unsupported("img+ JAR Base64 解码失败") }
+        if (bytes.isEmpty()) throw JarStoreError.Empty()
+        if (expected != null && !md5Of(bytes).equals(expected, true)) {
+            throw JarStoreError.Checksum("img+ JAR 校验失败")
+        }
+
+        val temp = File(dir, "${target.name}.part-${System.nanoTime()}")
+        try {
+            temp.outputStream().use { it.write(bytes) }
+            replace(temp, target)
+            writeMeta(
+                target,
+                Meta(
+                    url = spec.location,
+                    md5 = expected.orEmpty(),
+                    sha256 = sha256Of(target),
+                    size = target.length(),
+                    fetchedAt = clock(),
+                    present = true,
+                ),
+            )
+        } finally {
+            if (temp.exists()) temp.delete()
+        }
+        return target.toHandle(readMeta(target))
     }
 
     private fun download(spec: JarSpec, target: File, meta: Meta, expectedMd5: String?) {
@@ -278,6 +364,9 @@ class JarStore(
 
     private fun md5Of(file: File): String = file.inputStream().use { it.hex("MD5") }
 
+    private fun md5Of(bytes: ByteArray): String =
+        MessageDigest.getInstance("MD5").digest(bytes).toHex()
+
     private fun InputStream.hex(algorithm: String): String {
         val digest = MessageDigest.getInstance(algorithm)
         val buffer = ByteArray(BUFFER_SIZE)
@@ -325,7 +414,7 @@ class JarStore(
     )
 
     private companion object {
-        const val MAX_BYTES = 30L * 1024 * 1024
+        const val MAX_BYTES = 64L * 1024 * 1024
         const val BUFFER_SIZE = 64 * 1024
         const val TTL_MS = 7L * 24 * 60 * 60 * 1000
         const val NEGATIVE_TTL_MS = 5L * 60 * 1000
