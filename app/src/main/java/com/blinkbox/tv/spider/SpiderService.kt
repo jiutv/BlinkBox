@@ -24,6 +24,7 @@ import com.github.catvod.crawler.SpiderDebug
 import com.github.catvod.crawler.SpiderNull
 import com.github.catvod.crawler.js.JsSpider
 import com.github.catvod.net.Net
+import com.github.catvod.utils.Dialog
 import com.github.catvod.utils.Local
 import com.blinkbox.tv.spider.server.ProxyServer
 import com.blinkbox.tv.spider.server.RemoteServer
@@ -32,15 +33,19 @@ import com.google.gson.JsonParser
 import com.google.gson.reflect.TypeToken
 import dalvik.system.DexClassLoader
 import dalvik.system.DexFile
+import org.json.JSONObject
 import java.io.File
 import java.lang.reflect.Modifier
 import java.util.Collections
 import java.util.LinkedHashMap
+import java.util.UUID
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
+import java.util.function.Function
 import java.util.zip.ZipFile
 
 /**
@@ -72,6 +77,15 @@ class SpiderService : Service() {
     private val jsLoader = JsLoader()
     private val watchdog = Handler(Looper.getMainLooper())
 
+    private data class PendingDialog(
+        val replyTo: Messenger,
+        val future: CompletableFuture<String?>,
+        val callback: Function<JSONObject, CompletableFuture<String>>?,
+    )
+
+    private val pendingDialogs = ConcurrentHashMap<String, PendingDialog>()
+    private val dialogReplyTo = ThreadLocal<Messenger?>()
+
     private val looperHandler = Handler(Looper.getMainLooper()) { message ->
         when (message.what) {
             SpiderProtocol.MSG_CALL -> {
@@ -81,6 +95,20 @@ class SpiderService : Service() {
 
             SpiderProtocol.MSG_CANCEL -> {
                 message.data?.getString(SpiderProtocol.KEY_ID)?.let { cancelled.add(it) }
+                true
+            }
+
+            SpiderProtocol.MSG_DIALOG_UPDATE -> {
+                handleDialogUpdate(message)
+                true
+            }
+
+            SpiderProtocol.MSG_DIALOG_FINISH -> {
+                val data = message.data ?: return@Handler true
+                val dialogId = data.getString(SpiderProtocol.KEY_DIALOG_ID) ?: return@Handler true
+                pendingDialogs[dialogId]?.future?.complete(
+                    data.getString(SpiderProtocol.KEY_EVENT),
+                )
                 true
             }
 
@@ -96,6 +124,7 @@ class SpiderService : Service() {
         //    每次 System.load 都会触发 UnsatisfiedLinkError 并让整个 Spider 类初始化失败。
         runCatching { cleanStaleNativeArtifacts(cacheDir) }
         BootGuard.start()
+        installDialogBridge()
         // JS 源的 getProxy()/js2Proxy() 需要本地 HTTP 服务；与 JAR/JS 同进程才能直接回传流
         ProxyServer.start(this, jsLoader)
         startKeepAlive()
@@ -134,6 +163,8 @@ class SpiderService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
 
     override fun onDestroy() {
+        pendingDialogs.values.forEach { runCatching { it.future.cancel(true) } }
+        pendingDialogs.clear()
         ProxyServer.stop()
         BootGuard.stop()
         val entries = synchronized(spiders) {
@@ -149,8 +180,95 @@ class SpiderService : Service() {
         super.onDestroy()
     }
 
-    private fun handle(message: Message) {
+    /**
+     * JAR 调用 `spider.dialog(...)` 时，把请求转发到主进程；
+     * 主进程的 UI 再通过 MSG_DIALOG_UPDATE/FINISH 回到这里驱动 JAR 回调。
+     */
+    private fun installDialogBridge() {
+        Dialog.handler = object : Dialog.Handler {
+            override fun show(
+                options: JSONObject,
+                callback: Function<JSONObject, CompletableFuture<String>>?,
+            ): CompletableFuture<String?> {
+                val replyTo = dialogReplyTo.get()
+                    ?: throw IllegalStateException("Dialog 只能在 JAR 调用线程中使用")
+                val dialogId = UUID.randomUUID().toString()
+                val future = CompletableFuture<String?>()
+                pendingDialogs[dialogId] = PendingDialog(replyTo, future, callback)
+                val payload = Bundle().apply {
+                    putString(SpiderProtocol.KEY_DIALOG_ID, dialogId)
+                    putString(SpiderProtocol.KEY_OPTIONS, options.toString())
+                    putBoolean(SpiderProtocol.KEY_DIALOG_CALLBACK, callback != null)
+                }
+                try {
+                    replyTo.send(
+                        Message.obtain(null, SpiderProtocol.MSG_DIALOG_SHOW).apply {
+                            data = payload
+                        },
+                    )
+                } catch (error: Exception) {
+                    pendingDialogs.remove(dialogId)
+                    future.completeExceptionally(error)
+                }
+                future.whenComplete { _, _ ->
+                    pendingDialogs.remove(dialogId)
+                    if (future.isCancelled) {
+                        runCatching {
+                            val close = Bundle().apply {
+                                putString(SpiderProtocol.KEY_DIALOG_ID, dialogId)
+                            }
+                            replyTo.send(
+                                Message.obtain(null, SpiderProtocol.MSG_DIALOG_CLOSE).apply {
+                                    data = close
+                                },
+                            )
+                        }
+                    }
+                }
+                return future
+            }
+        }
+    }
+
+    private fun handleDialogUpdate(message: Message) {
         val data = message.data ?: return
+        val dialogId = data.getString(SpiderProtocol.KEY_DIALOG_ID) ?: return
+        val pending = pendingDialogs[dialogId] ?: return
+        val event = data.getString(SpiderProtocol.KEY_EVENT).orEmpty()
+        val patched = CompletableFuture<String?>()
+        val callback = pending.callback
+        if (callback == null) {
+            patched.complete(null)
+        } else {
+            runCatching { callback.apply(JSONObject(event)) }
+                .onSuccess { result ->
+                    result.whenComplete { value, error ->
+                        if (error != null) {
+                            patched.completeExceptionally(error)
+                        } else {
+                            patched.complete(value)
+                        }
+                    }
+                }
+                .onFailure { patched.completeExceptionally(it) }
+        }
+        patched.whenComplete { value, error ->
+            val reply = Bundle().apply {
+                putString(SpiderProtocol.KEY_DIALOG_ID, dialogId)
+                putString(SpiderProtocol.KEY_PATCH, value)
+                putString(SpiderProtocol.KEY_ERROR, error?.readable())
+            }
+            runCatching {
+                pending.replyTo.send(
+                    Message.obtain(null, SpiderProtocol.MSG_DIALOG_RESULT).apply {
+                        this.data = reply
+                    },
+                )
+            }
+        }
+    }
+
+    private fun handle(message: Message) {        val data = message.data ?: return
         val replyTo = message.replyTo ?: return
         val id = data.getString(SpiderProtocol.KEY_ID).orEmpty()
         val deadline = data.getLong(SpiderProtocol.KEY_DEADLINE_MS)
@@ -174,10 +292,17 @@ class SpiderService : Service() {
             if (cancelled.remove(id)) return@execute
 
             // 看门狗从真正开始执行时计时，排队时间不算超时
-            val watchdogTask = Runnable {
-                Log.e(TAG, "Spider 调用超过 ${deadline}ms，结束 :spider 进程")
-                if (sha.isNotBlank()) BootGuard.markDisabled(sha, "Watchdog ${deadline}ms 超时")
-                Process.killProcess(Process.myPid())
+            val watchdogTask = object : Runnable {
+                override fun run() {
+                    // 对话框打开期间等待用户输入，不能按普通超时处理
+                    if (pendingDialogs.isNotEmpty()) {
+                        watchdog.postDelayed(this, 5_000L)
+                        return
+                    }
+                    Log.e(TAG, "Spider 调用超过 ${deadline}ms，结束 :spider 进程")
+                    if (sha.isNotBlank()) BootGuard.markDisabled(sha, "Watchdog ${deadline}ms 超时")
+                    Process.killProcess(Process.myPid())
+                }
             }
             if (!utility) {
                 watchdog.postDelayed(
@@ -186,7 +311,14 @@ class SpiderService : Service() {
                 )
             }
             try {
-                val result = runCatching { execute(data, sha) }
+                val result = runCatching {
+                    dialogReplyTo.set(replyTo)
+                    try {
+                        execute(data, sha)
+                    } finally {
+                        dialogReplyTo.remove()
+                    }
+                }
                 val reply = Bundle().apply {
                     putString(SpiderProtocol.KEY_ID, id)
                     putBoolean(SpiderProtocol.KEY_OK, result.isSuccess)

@@ -6,10 +6,14 @@ import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import com.blinkbox.tv.data.WebParse
+import com.blinkbox.tv.spider.SpiderClient
 import com.blinkbox.tv.ui.BlinkBoxRoot
+import com.blinkbox.tv.ui.SpiderDialogHost
+import com.blinkbox.tv.ui.SpiderDialogLayer
 import com.blinkbox.tv.ui.theme.BlinkBoxTheme
 
 class MainActivity : ComponentActivity() {
@@ -28,26 +32,33 @@ class MainActivity : ComponentActivity() {
 
         val app = application as BlinkBoxApp
         WebParse.attach(this)
+        SpiderClient.dialogListener = SpiderDialogHost
         setContent {
             val settings by app.repository.settings.collectAsState(initial = com.blinkbox.tv.model.AppSettings())
             BlinkBoxTheme(settings = settings) {
-                BlinkBoxRoot(
-                    repository = app.repository,
-                    api = app.api,
-                    searchRepository = app.searchRepository,
-                    configRepository = app.configRepository,
-                    health = app.healthStore,
-                    liveRepository = app.liveRepository,
-                    playbackResolver = app.playbackResolver,
-                    backupRepository = app.backupRepository,
-                    spiderRepository = app.spiderRepository,
-                )
+                Box {
+                    BlinkBoxRoot(
+                        repository = app.repository,
+                        api = app.api,
+                        searchRepository = app.searchRepository,
+                        configRepository = app.configRepository,
+                        health = app.healthStore,
+                        liveRepository = app.liveRepository,
+                        playbackResolver = app.playbackResolver,
+                        backupRepository = app.backupRepository,
+                        spiderRepository = app.spiderRepository,
+                    )
+                    SpiderDialogLayer()
+                }
             }
         }
     }
 
     override fun onDestroy() {
         WebParse.detach(this)
+        if (SpiderClient.dialogListener === SpiderDialogHost) {
+            SpiderClient.dialogListener = null
+        }
         super.onDestroy()
     }
 }

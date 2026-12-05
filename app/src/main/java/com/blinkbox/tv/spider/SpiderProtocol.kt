@@ -13,6 +13,21 @@ object SpiderProtocol {
     /** 主进程超时/离开页面后取消尚未执行的调用。 */
     const val MSG_CANCEL = 3
 
+    /** :spider -> 主进程：JAR 请求显示对话框。 */
+    const val MSG_DIALOG_SHOW = 5
+
+    /** 主进程 -> :spider：用户操作事件，交给 JAR 的 callback。 */
+    const val MSG_DIALOG_UPDATE = 6
+
+    /** :spider -> 主进程：JAR callback 返回的界面补丁。 */
+    const val MSG_DIALOG_RESULT = 7
+
+    /** 主进程 -> :spider：对话框关闭，携带最终事件 JSON（可为空）。 */
+    const val MSG_DIALOG_FINISH = 8
+
+    /** :spider -> 主进程：JAR 主动关闭对话框。 */
+    const val MSG_DIALOG_CLOSE = 9
+
     const val KEY_ID = "id"
     const val KEY_PROTOCOL = "protocol"
     const val KEY_ACTION = "action"
@@ -44,6 +59,11 @@ object SpiderProtocol {
     const val KEY_OK = "ok"
     const val KEY_DATA = "data"
     const val KEY_ERROR = "error"
+    const val KEY_DIALOG_ID = "dialog_id"
+    const val KEY_OPTIONS = "dialog_options"
+    const val KEY_EVENT = "dialog_event"
+    const val KEY_PATCH = "dialog_patch"
+    const val KEY_DIALOG_CALLBACK = "dialog_callback"
 
     const val ACTION_PING = "ping"
     const val ACTION_HOME = "home"
