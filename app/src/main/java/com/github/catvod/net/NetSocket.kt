@@ -86,7 +86,7 @@ class NetSocket internal constructor(
     private fun scheduleTimeout(token: Int, delayNs: Long) {
         deadline?.cancel(false)
         deadline = SCHEDULER.schedule({
-            client?.dispatcher?.executorService()?.execute { timeout(token) }
+            client?.dispatcher?.executorService?.execute { timeout(token) }
         }, delayNs, TimeUnit.NANOSECONDS)
     }
 
@@ -252,7 +252,7 @@ class NetSocket internal constructor(
         runCatching { previous?.cancel() }
         val delay = retryDelayMs
         retry = SCHEDULER.schedule({
-            client?.dispatcher?.executorService()?.execute { reconnect() }
+            client?.dispatcher?.executorService?.execute { reconnect() }
         }, delay, TimeUnit.MILLISECONDS)
         retryDelayMs = minOf(retryDelayMs * 2, MAX_RETRY_DELAY_MS)
         events.add(Event("retry", null, code, reason, error))
