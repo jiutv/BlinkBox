@@ -37,7 +37,7 @@ class Auth {
             if (!sameOrigin(source, response)) return null
             val expected = authorization(headers)
             if (expected != null) {
-                return if (expected.regionMatches(true, 0, "Basic ", 0, 6) && expected == authorization) {
+                return if (expected.regionMatches(0, "Basic ", 0, 6, ignoreCase = true) && expected == authorization) {
                     Context(response, expected, null, null)
                 } else {
                     null
@@ -65,7 +65,7 @@ class Auth {
             if (basic(userInfo) == authorization) {
                 return Context(response, authorization, null, null)
             }
-            if (authorization == null || !authorization.regionMatches(true, 0, "Digest ", 0, 7)) {
+            if (authorization == null || !authorization.regionMatches(0, "Digest ", 0, 7, ignoreCase = true)) {
                 return null
             }
             val username = parseDigest(authorization.substring(7))["username"] ?: return null
