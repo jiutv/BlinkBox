@@ -1,8 +1,13 @@
 package com.github.catvod.crawler
 
+import android.app.Activity
 import android.content.Context
-import com.blinkbox.tv.data.DohResolver
+import android.net.Uri
+import com.github.catvod.Proxy
+import com.github.catvod.net.Net
 import com.github.catvod.net.OkHttp
+import com.github.catvod.utils.Js
+import com.github.catvod.utils.Local
 import okhttp3.Dns
 import okhttp3.OkHttpClient
 import org.json.JSONObject
@@ -13,11 +18,23 @@ import java.util.HashMap
  *
  * 这里只声明标准方法签名，不包含任何站点实现；JAR/JS 中的子类通过同名类覆盖这些方法。
  * 运行在 :spider 独立进程，主进程不直接加载 JAR。
+ *
+ * 字段布局与 FongMi catvod 的 Spider 对齐：net/local/js 由宿主在 init 前注入，
+ * getActivity()/proxyUrl()/close() 保证新版 JAR 不出现 NoSuchMethodError。
  */
-open class Spider {
+open class Spider : AutoCloseable {
 
     @JvmField
     var siteKey: String? = null
+
+    @JvmField
+    var net: Net? = null
+
+    @JvmField
+    var local: Local? = null
+
+    @JvmField
+    val js: Js = Js()
 
     open fun init(context: Context?) {
         mContext = context
@@ -69,6 +86,28 @@ open class Spider {
 
     open fun destroy() {}
 
+    /** :spider 进程里没有 Activity，返回 null 仅为满足新版 JAR 的方法签名。 */
+    open fun getActivity(): Activity? = null
+
+    open fun proxyUrl(): String = proxyUrl(emptyMap())
+
+    open fun proxyUrl(params: Map<String, String>?): String = proxyUrl(params, true)
+
+    open fun proxyUrl(params: Map<String, String>?, localAddress: Boolean): String {
+        val builder = Uri.parse(Proxy.getUrl(localAddress)).buildUpon()
+        builder.appendQueryParameter("do", "jar")
+        builder.appendQueryParameter("siteKey", siteKey.orEmpty())
+        params?.forEach { (key, value) ->
+            if (key != "do" && key != "siteKey") builder.appendQueryParameter(key, value)
+        }
+        return builder.build().toString()
+    }
+
+    override fun close() {
+        runCatching { js.close() }
+        runCatching { net?.close() }
+    }
+
     companion object {
 
         @JvmField
@@ -78,7 +117,7 @@ open class Spider {
         protected var mContext: Context? = null
 
         @JvmStatic
-        fun safeDns(): Dns = DohResolver
+        fun safeDns(): Dns = OkHttp.dns()
 
         @JvmStatic
         fun client(): OkHttpClient = OkHttp.client()

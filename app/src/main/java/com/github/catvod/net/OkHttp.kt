@@ -20,6 +20,8 @@ object OkHttp {
 
     private const val USER_AGENT = "Mozilla/5.0 (Linux; Android 13) BlinkBox/Spider"
 
+    private val okDns = OkDns()
+
     private val client: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
@@ -27,7 +29,7 @@ object OkHttp {
         .retryOnConnectionFailure(true)
         // JAR/壳内置的下载逻辑会直接复用 Spider.client()。
         // 这里必须挂上和主程序一致的 DoH，否则部分被污染/屏蔽的域名在 JAR 里解析不到。
-        .dns(com.blinkbox.tv.data.DohResolver)
+        .dns(okDns)
         .build()
 
     private val noRedirectClient: OkHttpClient by lazy {
@@ -36,6 +38,9 @@ object OkHttp {
             .followSslRedirects(false)
             .build()
     }
+
+    @JvmStatic
+    fun get(): OkHttp = this
 
     @JvmStatic
     fun client(): OkHttpClient = client
@@ -67,7 +72,7 @@ object OkHttp {
         .build()
 
     @JvmStatic
-    fun dns(): okhttp3.Dns = com.blinkbox.tv.data.DohResolver
+    fun dns(): OkDns = okDns
 
     @JvmStatic
     fun newCall(request: Request): Call = client.newCall(request)

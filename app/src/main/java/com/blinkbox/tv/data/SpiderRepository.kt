@@ -127,10 +127,18 @@ class SpiderRepository(
             PlaybackSource(
                 url = url,
                 headers = headers,
-                kind = if (looksDirect(url)) PlaybackKind.Direct else PlaybackKind.Parsed,
+                kind = if (looksDirect(url) || spiderSaysVideo(site, url)) {
+                    PlaybackKind.Direct
+                } else {
+                    PlaybackKind.Parsed
+                },
             )
         }
     }
+
+    /** 对齐 AVBox：只有 JAR 声明 manualVideoCheck 时才调用 isVideoFormat 判定直链。 */
+    private suspend fun spiderSaysVideo(site: SiteConfig, url: String): Boolean =
+        manualVideoCheck(site) && isVideoFormat(site, url)
 
     /** 把净化后的 m3u8 交给 :spider 进程的 /proxyM3u8 槽位，返回槽位 key。 */
     suspend fun putM3u8(content: String): Result<String> =
@@ -154,6 +162,51 @@ class SpiderRepository(
         return call(site, SpiderProtocol.ACTION_LIVE) {
             putString(SpiderProtocol.KEY_URL, "")
         }
+    }
+
+    /** 站点自定义 action 列表/动作入口。 */
+    suspend fun action(site: SiteConfig, actionValue: String): Result<String> =
+        call(site, SpiderProtocol.ACTION_ACTION) {
+            putString(SpiderProtocol.KEY_ACTION_VALUE, actionValue)
+        }
+
+    /** JAR 自带的播放地址嗅探判定。 */
+    suspend fun isVideoFormat(site: SiteConfig, url: String): Boolean =
+        call(site, SpiderProtocol.ACTION_IS_VIDEO) {
+            putString(SpiderProtocol.KEY_URL, url)
+        }.mapCatching { it.trim().toBoolean() }.getOrDefault(false)
+
+    suspend fun manualVideoCheck(site: SiteConfig): Boolean =
+        call(site, SpiderProtocol.ACTION_MANUAL_VIDEO_CHECK)
+            .mapCatching { it.trim().toBoolean() }
+            .getOrDefault(false)
+
+    /** 配置 jxs 的 JSON 解析器，对应 JAR 内 `com.github.catvod.parser.Json<key>`。 */
+    suspend fun jsonExt(
+        site: SiteConfig,
+        key: String,
+        jxs: Map<String, String>,
+        url: String,
+    ): Result<String> = call(site, SpiderProtocol.ACTION_JSON_EXT) {
+        putString(SpiderProtocol.KEY_PARSER_KEY, key)
+        putString(SpiderProtocol.KEY_JXS, org.json.JSONObject(jxs).toString())
+        putString(SpiderProtocol.KEY_URL, url)
+    }
+
+    /** 配置 jx 的混合解析器，对应 JAR 内 `com.github.catvod.parser.Mix<key>`。 */
+    suspend fun jsonExtMix(
+        site: SiteConfig,
+        flag: String,
+        key: String,
+        name: String,
+        jxs: Map<String, Map<String, String>>,
+        url: String,
+    ): Result<String> = call(site, SpiderProtocol.ACTION_JSON_EXT_MIX) {
+        putString(SpiderProtocol.KEY_PARSER_KEY, key)
+        putString(SpiderProtocol.KEY_MIX_FLAG, flag)
+        putString(SpiderProtocol.KEY_NAME, name)
+        putString(SpiderProtocol.KEY_JXS, org.json.JSONObject(jxs).toString())
+        putString(SpiderProtocol.KEY_URL, url)
     }
 
     private suspend fun call(

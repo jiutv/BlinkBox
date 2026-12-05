@@ -32,6 +32,11 @@ object SpiderProtocol {
     const val KEY_FLAG = "flag"
     const val KEY_URL = "url"
     const val KEY_VIP_FLAGS = "vip_flags"
+    const val KEY_ACTION_VALUE = "action_value"
+    const val KEY_PARSER_KEY = "parser_key"
+    const val KEY_JXS = "jxs"
+    const val KEY_NAME = "name"
+    const val KEY_MIX_FLAG = "mix_flag"
     const val KEY_EXTEND_MAP = "extend_map"
     const val KEY_DOH = "doh"
     const val KEY_DOH_SERVERS = "doh_servers"
@@ -48,6 +53,11 @@ object SpiderProtocol {
     const val ACTION_SEARCH = "search"
     const val ACTION_PLAYER = "player"
     const val ACTION_LIVE = "live"
+    const val ACTION_ACTION = "action"
+    const val ACTION_IS_VIDEO = "is_video"
+    const val ACTION_MANUAL_VIDEO_CHECK = "manual_video_check"
+    const val ACTION_JSON_EXT = "json_ext"
+    const val ACTION_JSON_EXT_MIX = "json_ext_mix"
 
     /** 把净化后的 m3u8 存入 :spider 进程的代理服务，返回槽位 key。 */
     const val ACTION_PUT_M3U8 = "put_m3u8"

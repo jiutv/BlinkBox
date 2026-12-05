@@ -23,15 +23,19 @@ import com.github.catvod.crawler.SpiderApi
 import com.github.catvod.crawler.SpiderDebug
 import com.github.catvod.crawler.SpiderNull
 import com.github.catvod.crawler.js.JsSpider
+import com.github.catvod.net.Net
+import com.github.catvod.utils.Local
 import com.blinkbox.tv.spider.server.ProxyServer
 import com.blinkbox.tv.spider.server.RemoteServer
 import com.google.gson.Gson
+import com.google.gson.JsonParser
 import com.google.gson.reflect.TypeToken
 import dalvik.system.DexClassLoader
 import dalvik.system.DexFile
 import java.io.File
 import java.lang.reflect.Modifier
 import java.util.Collections
+import java.util.LinkedHashMap
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.LinkedBlockingQueue
@@ -327,7 +331,96 @@ class SpiderService : Service() {
 
         SpiderProtocol.ACTION_LIVE -> spider.liveContent(data.getString(SpiderProtocol.KEY_URL))
 
+        SpiderProtocol.ACTION_ACTION ->
+            spider.action(data.getString(SpiderProtocol.KEY_ACTION_VALUE).orEmpty()).orEmpty()
+
+        SpiderProtocol.ACTION_IS_VIDEO ->
+            spider.isVideoFormat(data.getString(SpiderProtocol.KEY_URL)).toString()
+
+        SpiderProtocol.ACTION_MANUAL_VIDEO_CHECK -> spider.manualVideoCheck().toString()
+
+        SpiderProtocol.ACTION_JSON_EXT -> jsonExt(spider, data)
+
+        SpiderProtocol.ACTION_JSON_EXT_MIX -> jsonExtMix(spider, data)
+
         else -> throw IllegalArgumentException("未知动作：$action")
+    }
+
+    /**
+     * 配置里的 jxs / jx 解析器：从当前 JAR 的 ClassLoader 加载
+     * `com.github.catvod.parser.Json<key>` 并调用静态 parse。
+     */
+    private fun jsonExt(spider: Spider, data: Bundle): String {
+        val key = data.getString(SpiderProtocol.KEY_PARSER_KEY).orEmpty()
+        if (key.isBlank()) return ""
+        val jxs = parseStringMap(data.getString(SpiderProtocol.KEY_JXS))
+        val url = data.getString(SpiderProtocol.KEY_URL).orEmpty()
+        return runCatching {
+            val clazz = spider.javaClass.classLoader
+                ?.loadClass("com.github.catvod.parser.Json$key")
+                ?: return ""
+            val method = clazz.getMethod(
+                "parse",
+                LinkedHashMap::class.java,
+                String::class.java,
+            )
+            method.invoke(null, jxs, url)?.toString().orEmpty()
+        }.onFailure {
+            Log.w(TAG, "jsonExt($key) 调用失败：${it.readable()}")
+        }.getOrDefault("")
+    }
+
+    /** 同 jsonExt，对应 `com.github.catvod.parser.Mix<key>`。 */
+    private fun jsonExtMix(spider: Spider, data: Bundle): String {
+        val key = data.getString(SpiderProtocol.KEY_PARSER_KEY).orEmpty()
+        if (key.isBlank()) return ""
+        val name = data.getString(SpiderProtocol.KEY_NAME).orEmpty()
+        val flag = data.getString(SpiderProtocol.KEY_MIX_FLAG).orEmpty()
+        val jxs = parseMixMap(data.getString(SpiderProtocol.KEY_JXS))
+        val url = data.getString(SpiderProtocol.KEY_URL).orEmpty()
+        return runCatching {
+            val clazz = spider.javaClass.classLoader
+                ?.loadClass("com.github.catvod.parser.Mix$key")
+                ?: return ""
+            val method = clazz.getMethod(
+                "parse",
+                LinkedHashMap::class.java,
+                String::class.java,
+                String::class.java,
+                String::class.java,
+            )
+            method.invoke(null, jxs, name, flag, url)?.toString().orEmpty()
+        }.onFailure {
+            Log.w(TAG, "jsonExtMix($key) 调用失败：${it.readable()}")
+        }.getOrDefault("")
+    }
+
+    private fun parseStringMap(raw: String?): LinkedHashMap<String, String> {
+        val map = LinkedHashMap<String, String>()
+        if (raw.isNullOrBlank()) return map
+        runCatching {
+            JsonParser.parseString(raw).asJsonObject.entrySet().forEach { (key, value) ->
+                map[key] = if (value.isJsonPrimitive) value.asString else value.toString()
+            }
+        }
+        return map
+    }
+
+    private fun parseMixMap(raw: String?): LinkedHashMap<String, HashMap<String, String>> {
+        val map = LinkedHashMap<String, HashMap<String, String>>()
+        if (raw.isNullOrBlank()) return map
+        runCatching {
+            JsonParser.parseString(raw).asJsonObject.entrySet().forEach { (key, value) ->
+                val item = HashMap<String, String>()
+                if (value.isJsonObject) {
+                    value.asJsonObject.entrySet().forEach { (name, text) ->
+                        item[name] = if (text.isJsonPrimitive) text.asString else text.toString()
+                    }
+                }
+                map[key] = item
+            }
+        }
+        return map
     }.orEmpty()
 
     private fun isJsApi(api: String): Boolean {
@@ -477,6 +570,9 @@ class SpiderService : Service() {
 
         try {
             spider.siteKey = siteKey
+            // 与 FongMi 对齐：init 前注入 net/local，JAR 才能在 init 里直接使用
+            spider.net = Net()
+            spider.local = Local(siteKey.ifBlank { api })
             JarProxyBridge.bindSite(siteKey, key)
             JarProxyBridge.setRecent(key)
             // AVBox 顺序：先 initApi 再 init；initApi 失败不阻断 init（老 JAR 未必实现）
