@@ -14,8 +14,12 @@ object OkHttp {
 
     private val client: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(20, TimeUnit.SECONDS)
+        .readTimeout(30, TimeUnit.SECONDS)
         .followRedirects(true)
+        .retryOnConnectionFailure(true)
+        // JAR/壳内置的下载逻辑会直接复用 Spider.client()。
+        // 这里必须挂上和主程序一致的 DoH，否则部分被污染/屏蔽的域名在 JAR 里解析不到。
+        .dns(com.blinkbox.tv.data.DohResolver)
         .build()
 
     @JvmStatic

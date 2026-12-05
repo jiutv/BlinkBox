@@ -16,9 +16,11 @@ import android.os.Process
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import com.blinkbox.tv.R
+import com.blinkbox.tv.data.DohResolver
 import com.github.catvod.crawler.JsLoader
 import com.github.catvod.crawler.Spider
 import com.github.catvod.crawler.SpiderApi
+import com.github.catvod.crawler.SpiderDebug
 import com.github.catvod.crawler.SpiderNull
 import com.github.catvod.crawler.js.JsSpider
 import com.blinkbox.tv.spider.server.ProxyServer
@@ -213,6 +215,7 @@ class SpiderService : Service() {
         }
 
     private fun execute(data: Bundle, sha: String): String {
+        DohResolver.setEnabled(data.getBoolean(SpiderProtocol.KEY_DOH, false))
         val action = data.getString(SpiderProtocol.KEY_ACTION).orEmpty()
         if (action == SpiderProtocol.ACTION_PING) return "pong"
         if (action == SpiderProtocol.ACTION_PUT_M3U8) {
@@ -459,10 +462,36 @@ class SpiderService : Service() {
 
         try {
             spider.siteKey = siteKey
+            JarProxyBridge.bindSite(siteKey, key)
+            JarProxyBridge.setRecent(key)
             // AVBox 顺序：先 initApi 再 init；initApi 失败不阻断 init（老 JAR 未必实现）
             runCatching { spider.initApi(spiderApi) }
                 .onFailure { Log.w(TAG, "initApi 跳过：${it.readable()}") }
-            spider.init(applicationContext, extend)
+            val initStarted = System.currentTimeMillis()
+            val initLogs = mutableListOf<String>()
+            val previousSink = SpiderDebug.sink
+            SpiderDebug.sink = { line -> synchronized(initLogs) { initLogs += line } }
+            try {
+                spider.init(applicationContext, extend)
+            } finally {
+                SpiderDebug.sink = previousSink
+            }
+            // 有些壳会自己吞掉初始化异常（只打一行日志然后返回空内容）。
+            // Android 14+ 上最常见的是动态加载的 dex 可写被系统拒绝：
+            // 把本次 init 新写出的 dex/apk/jar 设为只读，再给壳一次机会。
+            val swallowedFailure = synchronized(initLogs) {
+                initLogs.any { line ->
+                    line.contains("初始化失败") || line.contains("init 失败", ignoreCase = true) ||
+                        line.contains("Init.init 失败")
+                }
+            }
+            if (swallowedFailure && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                val changed = markDynamicCodeReadOnly(cacheDir, initStarted - 1_000L)
+                if (changed > 0) {
+                    Log.i(TAG, "检测到动态加载失败，已把 $changed 个 dex/apk 设为只读，重试 init")
+                    runCatching { spider.init(applicationContext, extend) }
+                }
+            }
         } catch (throwable: Throwable) {
             val chain = throwable.readable()
             Log.w(TAG, "Spider init 失败", throwable)
@@ -489,7 +518,21 @@ class SpiderService : Service() {
         BootGuard.beginInit(sha.ifBlank { jar.absolutePath })
         runCatching { invokeInit(loader) }
         BootGuard.endInit(sha.ifBlank { jar.absolutePath })
-        invokeProxy(loader)
+        runCatching { injectProxyPort(loader) }
+        registerProxy(loader, key)
+    }
+
+    /**
+     * 把本地代理端口注入 JAR 的 com.github.catvod.Proxy。
+     * 部分 JAR 走的是自己的 Proxy.getUrl()，不注入就会拼出 127.0.0.1:-1。
+     */
+    private fun injectProxyPort(loader: DexClassLoader) {
+        runCatching {
+            val clazz = loader.loadClass("com.github.catvod.Proxy")
+            clazz.getMethod("set", Int::class.javaPrimitiveType).invoke(null, com.github.catvod.Proxy.getPort())
+        }.onFailure {
+            if (it !is ClassNotFoundException) Log.w(TAG, "Proxy 端口注入跳过：${it.readable()}")
+        }
     }
 
     private fun invokeInit(loader: DexClassLoader) {
@@ -516,16 +559,16 @@ class SpiderService : Service() {
         }
     }
 
-    private fun invokeProxy(loader: DexClassLoader) {
+    private fun registerProxy(loader: DexClassLoader, key: String) {
         runCatching {
-            val clazz = Class.forName(PROXY_CLASS, true, loader)
-            val params = HashMap<String, String>()
+            // 只注册静态方法，不要用空参数去调用：JAR 的 Proxy.proxy 对空 do 会直接 NPE
+            val clazz = Class.forName(PROXY_CLASS, false, loader)
             val method = runCatching { clazz.getMethod("proxy", Map::class.java) }
                 .getOrElse { clazz.getMethod("proxy", HashMap::class.java) }
-            method.invoke(null, params)
+            JarProxyBridge.register(key, method)
         }.onFailure { error ->
             if (error !is ClassNotFoundException) {
-                Log.w(TAG, "Proxy 初始化跳过：${error.readable()}")
+                Log.w(TAG, "Proxy 注册跳过：${error.readable()}")
             }
         }
     }
@@ -596,6 +639,38 @@ class SpiderService : Service() {
     // ─── 残留清理 ──────────────────────────────
 
     /**
+     * Android 14+ 不允许 DexClassLoader 加载可写的 dex/apk。
+     * 壳类源通常自己下载并解压 classes.dex，宿主只能事后把它设为只读再重试 init。
+     */
+    private fun markDynamicCodeReadOnly(root: File, since: Long): Int {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return 0
+        var changed = 0
+        val queue = ArrayDeque<Pair<File, Int>>()
+        queue.add(root to 0)
+        while (queue.isNotEmpty()) {
+            val (dir, depth) = queue.removeLast()
+            if (depth > 4) continue
+            val children = dir.listFiles() ?: continue
+            for (child in children) {
+                if (child.isDirectory) {
+                    queue.add(child to depth + 1)
+                    continue
+                }
+                val name = child.name.lowercase()
+                if (!name.endsWith(".dex") && !name.endsWith(".apk") &&
+                    !name.endsWith(".jar") && !name.endsWith(".zip")
+                ) {
+                    continue
+                }
+                if (child.lastModified() < since) continue
+                if (!child.canWrite()) continue
+                if (runCatching { child.setReadOnly() }.getOrDefault(false)) changed++
+            }
+        }
+        return changed
+    }
+
+    /**
      * 清理 cacheDir 中 ReLinker / 第三方 JAR 解压的残留 native so。
      *
      * 这些文件通常是隐藏的（`.` 开头）、无扩展名、大小 4KB+，
@@ -613,6 +688,8 @@ class SpiderService : Service() {
                 if (!name.startsWith('.')) return@forEach
                 if (name.endsWith(".jar") || name.endsWith(".dex") || name.endsWith(".tmp")) return@forEach
                 if (file.length() < 4_096) return@forEach  // 太小的不是 so
+                // 刚解压出来的 native 可能正被壳使用，避免并发加载时误删
+                if (System.currentTimeMillis() - file.lastModified() < 5 * 60_000L) return@forEach
                 if (file.delete()) deleted.add(name)
             }
         }
