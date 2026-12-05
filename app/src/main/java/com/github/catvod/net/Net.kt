@@ -281,7 +281,7 @@ class Net @JvmOverloads constructor(
         val client = OkHttp.client().newBuilder()
             .pingInterval(options.getPing().toLong(), TimeUnit.MILLISECONDS)
             .build()
-        val socket = NetSocket(url, options, listener)
+        val socket = NetSocket(url, options, listener) { response -> storeCookies(url, response) }
         socket.start(client, builder.build())
         return socket
     }
