@@ -6,12 +6,14 @@ import android.net.Uri
 import com.github.catvod.Proxy
 import com.github.catvod.net.Net
 import com.github.catvod.net.OkHttp
+import com.github.catvod.utils.Dialog
 import com.github.catvod.utils.Js
 import com.github.catvod.utils.Local
 import okhttp3.Dns
 import okhttp3.OkHttpClient
 import org.json.JSONObject
 import java.util.HashMap
+import java.util.function.Consumer
 
 /**
  * CatVod Spider 兼容基类。
@@ -35,6 +37,28 @@ open class Spider : AutoCloseable {
 
     @JvmField
     val js: Js = Js()
+
+    private val dialogHelper = Dialog()
+
+    @Throws(Exception::class)
+    open fun dialog(options: JSONObject?): JSONObject? = dialog(options, null)
+
+    @Throws(Exception::class)
+    open fun dialog(options: JSONObject?, callback: Dialog.Callback?): JSONObject? =
+        dialogHelper.show(options, callback)
+
+    fun closeDialog() {
+        dialogHelper.close()
+    }
+
+    open fun danmakuUrl(id: String?): String = danmakuUrl(siteKey, id)
+
+    /**
+     * 实时弹幕连接。默认不支持，JAR 可覆盖返回自己的 AutoCloseable。
+     */
+    open fun danmaku(id: String?, emit: Consumer<JSONObject>?): AutoCloseable {
+        throw UnsupportedOperationException("Spider does not support live danmaku")
+    }
 
     open fun init(context: Context?) {
         mContext = context
@@ -104,6 +128,7 @@ open class Spider : AutoCloseable {
     }
 
     override fun close() {
+        runCatching { closeDialog() }
         runCatching { js.close() }
         runCatching { net?.close() }
     }
@@ -121,5 +146,18 @@ open class Spider : AutoCloseable {
 
         @JvmStatic
         fun client(): OkHttpClient = OkHttp.client()
+
+        @JvmStatic
+        fun danmakuUrl(siteKey: String?, id: String?): String {
+            if (siteKey.isNullOrEmpty() || id.isNullOrEmpty()) {
+                throw IllegalArgumentException("Danmaku requires a site key and ID")
+            }
+            return Uri.Builder()
+                .scheme("spider")
+                .authority(siteKey)
+                .appendPath(id)
+                .build()
+                .toString()
+        }
     }
 }
