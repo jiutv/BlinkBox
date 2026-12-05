@@ -177,7 +177,7 @@ class SpiderRepository(
         }.mapCatching { it.trim().toBoolean() }.getOrDefault(false)
 
     suspend fun manualVideoCheck(site: SiteConfig): Boolean =
-        call(site, SpiderProtocol.ACTION_MANUAL_VIDEO_CHECK)
+        call(site, SpiderProtocol.ACTION_MANUAL_VIDEO_CHECK) {}
             .mapCatching { it.trim().toBoolean() }
             .getOrDefault(false)
 

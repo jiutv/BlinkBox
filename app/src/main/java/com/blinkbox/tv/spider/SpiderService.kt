@@ -301,8 +301,9 @@ class SpiderService : Service() {
     }
 
     private fun dispatch(spider: Spider, action: String, data: Bundle): String = when (action) {
-        SpiderProtocol.ACTION_HOME -> spider.homeContent(data.getBoolean(SpiderProtocol.KEY_FILTER))
-        SpiderProtocol.ACTION_HOME_VOD -> spider.homeVideoContent()
+        SpiderProtocol.ACTION_HOME ->
+            spider.homeContent(data.getBoolean(SpiderProtocol.KEY_FILTER)).orEmpty()
+        SpiderProtocol.ACTION_HOME_VOD -> spider.homeVideoContent().orEmpty()
         SpiderProtocol.ACTION_CATEGORY -> {
             val extendMap = parseMap(data.getString(SpiderProtocol.KEY_EXTEND_MAP))
             spider.categoryContent(
@@ -310,26 +311,26 @@ class SpiderService : Service() {
                 data.getString(SpiderProtocol.KEY_PAGE).orEmpty(),
                 data.getBoolean(SpiderProtocol.KEY_FILTER),
                 extendMap,
-            )
+            ).orEmpty()
         }
 
         SpiderProtocol.ACTION_DETAIL -> {
             val ids = parseList(data.getString(SpiderProtocol.KEY_IDS))
-            spider.detailContent(ids)
+            spider.detailContent(ids).orEmpty()
         }
 
         SpiderProtocol.ACTION_SEARCH -> spider.searchContent(
             data.getString(SpiderProtocol.KEY_KEYWORD),
             data.getBoolean(SpiderProtocol.KEY_QUICK),
-        )
+        ).orEmpty()
 
         SpiderProtocol.ACTION_PLAYER -> spider.playerContent(
             data.getString(SpiderProtocol.KEY_FLAG),
             data.getString(SpiderProtocol.KEY_URL).orEmpty(),
             parseList(data.getString(SpiderProtocol.KEY_VIP_FLAGS)),
-        )
+        ).orEmpty()
 
-        SpiderProtocol.ACTION_LIVE -> spider.liveContent(data.getString(SpiderProtocol.KEY_URL))
+        SpiderProtocol.ACTION_LIVE -> spider.liveContent(data.getString(SpiderProtocol.KEY_URL)).orEmpty()
 
         SpiderProtocol.ACTION_ACTION ->
             spider.action(data.getString(SpiderProtocol.KEY_ACTION_VALUE).orEmpty()).orEmpty()
@@ -421,7 +422,7 @@ class SpiderService : Service() {
             }
         }
         return map
-    }.orEmpty()
+    }
 
     private fun isJsApi(api: String): Boolean {
         val normalized = api.trim().lowercase()
