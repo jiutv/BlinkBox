@@ -323,6 +323,7 @@ fun BlinkBoxRoot(
                     vm.autoSwitchSource(current.item, episodeName, episodeIndex, positionMs)
                 },
                 autoSourceExhausted = state.autoSourceExhausted,
+                autoSwitchEnabled = state.settings.autoSwitchSource,
                 onResetAutoFailover = { vm.resetAutoFailover() },
             )
         }
@@ -449,6 +450,7 @@ fun BlinkBoxRoot(
                         onFilterAds = { vm.setFilterAds(it) },
                         onPlayerKernel = { vm.setPlayerKernel(it) },
                         onPlayerTheme = { vm.setPlayerTheme(it) },
+                        onAutoSwitchSource = { vm.setAutoSwitchSource(it) },
                         diagnostics = diagnostics,
                         onClearDiagnostics = { vm.clearDiagnostics() },
                         onOpenWeb = { push(Screen.WebSandbox(it)) },

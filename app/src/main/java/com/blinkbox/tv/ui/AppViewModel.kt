@@ -896,6 +896,10 @@ class AppViewModel(
         viewModelScope.launch { repository.updateSettings { it.copy(playerTheme = mode) } }
     }
 
+    fun setAutoSwitchSource(enabled: Boolean) {
+        viewModelScope.launch { repository.updateSettings { it.copy(autoSwitchSource = enabled) } }
+    }
+
     /** 配置页自检：依次测试最多 3 个 Spider 站点，避免依赖当前选中的站点。 */
     fun testCurrentSpiderSite() {
         val sites = _ui.value.sites.filter { it.isSpider }.take(3)

@@ -53,6 +53,7 @@ import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayCircle
+import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -105,6 +106,7 @@ fun SettingsScreen(
     onFilterAds: (Boolean) -> Unit,
     onPlayerKernel: (String) -> Unit,
     onPlayerTheme: (String) -> Unit,
+    onAutoSwitchSource: (Boolean) -> Unit,
     diagnostics: List<String>,
     onClearDiagnostics: () -> Unit,
     onOpenWeb: (String) -> Unit,
@@ -389,6 +391,25 @@ fun SettingsScreen(
                         }
                     }
                 }
+            }
+        }
+
+        Spacer(Modifier.height(8.dp))
+
+        // ── 自动换源 ──────────────────────────────────────
+        SettingCardExpandable(
+            icon = Icons.Rounded.SwapHoriz,
+            iconTint = Color(0xFFF472B6),
+            title = "自动换源",
+            subtitle = if (state.settings.autoSwitchSource) {
+                "播放失败时自动切换线路和片源"
+            } else {
+                "已关闭，失败时仅提示重试"
+            },
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                ChoiceChip("开启", state.settings.autoSwitchSource) { onAutoSwitchSource(true) }
+                ChoiceChip("关闭", !state.settings.autoSwitchSource) { onAutoSwitchSource(false) }
             }
         }
 

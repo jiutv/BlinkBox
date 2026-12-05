@@ -259,6 +259,8 @@ fun PlayerScreen(
     onAutoSwitchSource: (String?, Int, Long) -> Unit = { _, _, _ -> },
     /** 已尝试全部线路和片源，由 ViewModel 回传。 */
     autoSourceExhausted: Boolean = false,
+    /** 设置里的「自动换源」开关：关闭后失败只提示重试。 */
+    autoSwitchEnabled: Boolean = true,
     /** 手动重试/换源时清空自动换源记录。 */
     onResetAutoFailover: () -> Unit = {},
 ) {
@@ -630,9 +632,9 @@ fun PlayerScreen(
             resolving = false
             result.onSuccess { source -> startSource(source, positionMs) }
                 .onFailure { failure ->
-                    if (!isLive && switchToNextLine(positionMs)) {
+                    if (autoSwitchEnabled && !isLive && switchToNextLine(positionMs)) {
                         // 已自动切到下一条线路
-                    } else if (!isLive) {
+                    } else if (autoSwitchEnabled && !isLive) {
                         requestSourceFailover(positionMs)
                     } else {
                         error = "播放地址解析失败：${failure.message ?: "未知错误"}"
@@ -723,8 +725,8 @@ fun PlayerScreen(
     }
 
     // 片源本身不可用（详情失败/没有剧集）：不等用户点重试，直接自动换源
-    LaunchedEffect(pageError, episodes, detail) {
-        if (isLive || autoSourceRequested) return@LaunchedEffect
+    LaunchedEffect(pageError, episodes, detail, autoSwitchEnabled) {
+        if (isLive || !autoSwitchEnabled || autoSourceRequested) return@LaunchedEffect
         val sourceFailed = pageError != null || (detail != null && episodes.isEmpty())
         if (!sourceFailed) return@LaunchedEffect
         autoSourceRequested = true
@@ -757,9 +759,9 @@ fun PlayerScreen(
                         delay(1200)
                         playEpisode(episode, position)
                     }
-                } else if (episode != null && !isLive && switchToNextLine(position)) {
+                } else if (autoSwitchEnabled && episode != null && !isLive && switchToNextLine(position)) {
                     // 第二层：自动切下一条线路
-                } else if (episode != null && !isLive) {
+                } else if (autoSwitchEnabled && episode != null && !isLive) {
                     // 第三层：线路用尽，自动跨站换源
                     requestSourceFailover(position)
                 } else {
@@ -2032,8 +2034,8 @@ fun PlayerScreen(
             )
         }
 
-        // 详情加载失败：自动换源全部失败后才提示
-        if (error == null && autoSourceExhausted) {
+        // 详情加载失败：自动换源全部失败或已关闭自动换源时才提示
+        if (error == null && (autoSourceExhausted || !autoSwitchEnabled)) {
             pageError?.let { message ->
                 if (episodes.isEmpty()) {
                     PlaybackErrorOverlay(
@@ -2050,8 +2052,8 @@ fun PlayerScreen(
             }
         }
 
-        // 详情已加载却没有可播放剧集：自动换源也失败后才提示
-        if (error == null && autoSourceExhausted && pageError == null && !isLive &&
+        // 详情已加载却没有可播放剧集：自动换源也失败或已关闭时才提示
+        if (error == null && (autoSourceExhausted || !autoSwitchEnabled) && pageError == null && !isLive &&
             detail != null && episodes.isEmpty() && !sourcesOpen
         ) {
             PlaybackErrorOverlay(

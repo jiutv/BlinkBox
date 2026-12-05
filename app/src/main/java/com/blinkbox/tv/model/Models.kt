@@ -326,4 +326,6 @@ data class AppSettings(
     val playerKernel: String = "EXO_FFMPEG",
     /** 全局主题：AUTO / LIGHT / DARK */
     val playerTheme: String = "LIGHT",
+    /** 播放失败时自动切换线路/片源 */
+    val autoSwitchSource: Boolean = true,
 )
