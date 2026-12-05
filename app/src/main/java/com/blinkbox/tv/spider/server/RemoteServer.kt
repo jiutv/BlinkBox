@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.Environment
 import android.util.Log
 
+import com.blinkbox.tv.spider.JarProxyBridge
 import com.blinkbox.tv.spider.js.AppLog
 import com.github.catvod.Proxy
 import com.github.catvod.crawler.JsLoader
@@ -13,6 +14,7 @@ import fi.iki.elonen.NanoHTTPD
 import org.json.JSONArray
 import org.json.JSONObject
 
+import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.FileInputStream
 import java.io.IOException
@@ -124,6 +126,18 @@ class RemoteServer(
         val params = HashMap<String, String>(session.headers)
         session.parms?.let { params.putAll(it) }
         if (params.containsKey("do")) {
+            // JAR 内的 com.github.catvod.spider.Proxy 优先：HxqAmns 等壳站靠它
+            // 处理 do=ck（端口探测）和加密播放代理。do=js 仍交给 JS 源。
+            if (params["do"] != "js") {
+                val jarProxy = JarProxyBridge.proxyInvoke(params)
+                if (jarProxy != null) return getProxy(jarProxy, params["url"])
+            }
+            if (params["do"] == "ck") {
+                return getProxy(
+                    arrayOf<Any?>(200, "text/plain; charset=utf-8", ByteArrayInputStream("ok".toByteArray())),
+                    params["url"],
+                )
+            }
             return getProxy(jsLoader.proxyInvoke(params), params["url"])
         }
         if (params.containsKey("go")) {

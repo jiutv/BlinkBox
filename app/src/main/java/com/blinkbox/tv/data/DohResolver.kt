@@ -34,6 +34,9 @@ object DohResolver : Dns {
         enabled = value
     }
 
+    /** 主进程把设置透传给 :spider 进程时使用。 */
+    fun isEnabled(): Boolean = enabled
+
     fun updateServers(configured: List<String>) {
         servers = configured
             .map { it.trim() }

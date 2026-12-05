@@ -33,6 +33,7 @@ object SpiderProtocol {
     const val KEY_URL = "url"
     const val KEY_VIP_FLAGS = "vip_flags"
     const val KEY_EXTEND_MAP = "extend_map"
+    const val KEY_DOH = "doh"
     const val KEY_M3U8_CONTENT = "m3u8_content"
     const val KEY_OK = "ok"
     const val KEY_DATA = "data"
