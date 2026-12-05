@@ -14,6 +14,8 @@ import com.blinkbox.tv.model.MediaItem
 import com.blinkbox.tv.model.PlaybackKind
 import com.blinkbox.tv.model.PlaybackSource
 import com.blinkbox.tv.model.SiteConfig
+import com.blinkbox.tv.model.toPlaybackDrm
+import com.blinkbox.tv.model.toPlaybackTimeshift
 import com.blinkbox.tv.spider.SpiderClient
 import com.blinkbox.tv.spider.SpiderProtocol
 import kotlinx.serialization.json.Json
@@ -143,6 +145,8 @@ class SpiderRepository(
                 } else {
                     PlaybackKind.Parsed
                 },
+                drm = obj.toPlaybackDrm(),
+                timeshift = obj.toPlaybackTimeshift(),
             )
         }
     }

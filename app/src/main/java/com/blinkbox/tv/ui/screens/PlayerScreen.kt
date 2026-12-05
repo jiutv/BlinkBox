@@ -551,8 +551,29 @@ fun PlayerScreen(
     fun startSource(source: PlaybackSource, positionMs: Long) {
         val dataSource = OkHttpDataSource.Factory(PlaybackHttp.client)
             .setDefaultRequestProperties(com.blinkbox.tv.data.UserAgents.resolveHeaders(source.headers))
+        val itemBuilder = ExoMediaItem.Builder().setUri(source.url)
+        source.drm?.let { drm ->
+            val scheme = when {
+                drm.type.contains("playready", true) -> C.PLAYREADY_UUID
+                drm.type.contains("widevine", true) -> C.WIDEVINE_UUID
+                drm.type.contains("clearkey", true) -> C.CLEARKEY_UUID
+                drm.key.trimStart().startsWith("{") && drm.key.contains("\"keys\"", true) ->
+                    C.CLEARKEY_UUID
+                else -> null
+            }
+            if (scheme != null) {
+                itemBuilder.setDrmConfiguration(
+                    ExoMediaItem.DrmConfiguration.Builder(scheme)
+                        .setLicenseUri(drm.key.takeIf { it.isNotBlank() })
+                        .setLicenseRequestHeaders(drm.header)
+                        .setMultiSession(scheme != C.CLEARKEY_UUID)
+                        .setForceDefaultLicenseUri(drm.forceKey)
+                        .build(),
+                )
+            }
+        }
         val mediaSource = DefaultMediaSourceFactory(dataSource)
-            .createMediaSource(ExoMediaItem.fromUri(source.url))
+            .createMediaSource(itemBuilder.build())
         player.setMediaSource(mediaSource, positionMs.coerceAtLeast(0L))
         player.prepare()
         // 后台时只准备好不发声，回前台再继续

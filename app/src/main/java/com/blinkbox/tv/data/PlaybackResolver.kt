@@ -5,6 +5,8 @@ import com.blinkbox.tv.model.ParseConfig
 import com.blinkbox.tv.model.PlaybackKind
 import com.blinkbox.tv.model.PlaybackSource
 import com.blinkbox.tv.model.SiteConfig
+import com.blinkbox.tv.model.toPlaybackDrm
+import com.blinkbox.tv.model.toPlaybackTimeshift
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.coroutineScope
@@ -335,7 +337,13 @@ class PlaybackResolver(
         if (parse == 1) {
             return WebParse.resolve(fixed, listOf(fixed), headers).getOrThrow()
         }
-        return PlaybackSource(fixed, headers, PlaybackKind.Parsed)
+        return PlaybackSource(
+            url = fixed,
+            headers = headers,
+            kind = PlaybackKind.Parsed,
+            drm = root.toPlaybackDrm(),
+            timeshift = root.toPlaybackTimeshift(),
+        )
     }
 
     private fun JsonObject.jarUrl(): String? {
