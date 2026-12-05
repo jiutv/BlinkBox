@@ -2,6 +2,7 @@ package com.blinkbox.tv.data
 
 import com.blinkbox.tv.model.Episode
 import com.blinkbox.tv.model.ParseConfig
+import com.blinkbox.tv.model.PlaybackKind
 import com.blinkbox.tv.model.PlaybackSource
 import com.blinkbox.tv.model.SiteConfig
 import kotlinx.coroutines.CancellationException
@@ -10,8 +11,11 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
+import android.util.Base64
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 
@@ -78,7 +82,7 @@ class PlaybackResolver(
             if (error is SuperParseRequired) {
                 // JAR 的 webParse()：把配置里的网页解析接口聚合成一个 iframe 页面
                 val webParsers = parses.filter {
-                    it.url.isNotBlank() && (it.type == 0 || it.type == 3)
+                    it.url.isNotBlank() && it.type == 0
                 }
                 val selected = error.flag?.takeIf { it.isNotBlank() }
                     ?.let { flag ->
@@ -105,14 +109,15 @@ class PlaybackResolver(
             return Result.success(PlaybackSource(direct, baseHeaders))
         }
 
-        // 并行竞速：所有 JSON 解析接口 + 网页解析聚合页同时开跑，谁先拿到播放地址谁赢
-        val jsonParsers = parses.filter {
-            it.url.isNotBlank() && (it.type == 1 || it.type == 2)
-        }
-        val webParsers = parses.filter {
-            it.url.isNotBlank() && (it.type == 0 || it.type == 3)
-        }
-        if (jsonParsers.isEmpty() && webParsers.isEmpty()) {
+        // 并行竞速：JSON 解析、JAR jsonExt/jsonMix、网页解析聚合页同时开跑，谁先拿到播放地址谁赢
+        val jsonParsers = parses.filter { it.url.isNotBlank() && it.type == 1 }
+        val extParsers = parses.filter { it.url.isNotBlank() && it.type == 2 }
+        val mixParsers = parses.filter { it.url.isNotBlank() && it.type == 3 }
+        val webParsers = parses.filter { it.url.isNotBlank() && it.type == 0 }
+        val jarSite = site?.takeIf { it.isSpider && !it.isJsSource }
+        if (jsonParsers.isEmpty() && extParsers.isEmpty() &&
+            mixParsers.isEmpty() && webParsers.isEmpty()
+        ) {
             return Result.failure(
                 lastError ?: IllegalStateException(
                     if (parses.isEmpty()) "该配置没有提供解析接口" else "解析接口均不可用",
@@ -120,7 +125,9 @@ class PlaybackResolver(
             )
         }
 
-        val attempts = ArrayList<suspend () -> Result<PlaybackSource>>(jsonParsers.size + 1)
+        val attempts = ArrayList<suspend () -> Result<PlaybackSource>>(
+            jsonParsers.size + extParsers.size + mixParsers.size + 1,
+        )
         for (parse in jsonParsers) {
             attempts += {
                 val merged = parse.copy(headers = baseHeaders + parse.headers)
@@ -136,6 +143,32 @@ class PlaybackResolver(
                     )
                 } else {
                     result
+                }
+            }
+        }
+        if (jarSite != null && extParsers.isNotEmpty()) {
+            // type 2：JAR 内 com.github.catvod.parser.Json<key>
+            val jxs = parses.filter { it.type == 1 }.associate { it.name to extUrl(it) }
+            for (parse in extParsers) {
+                attempts += {
+                    spider.jsonExt(jarSite, parse.url, jxs, direct)
+                        .mapCatching { parseJarResult(it, baseHeaders) }
+                }
+            }
+        }
+        if (jarSite != null && mixParsers.isNotEmpty()) {
+            // type 3：JAR 内 com.github.catvod.parser.Mix<key>
+            val jxs = parses.associate { it.name to mixMap(it) }
+            for (parse in mixParsers) {
+                attempts += {
+                    spider.jsonExtMix(
+                        jarSite,
+                        episode.group,
+                        parse.url,
+                        parse.name,
+                        jxs,
+                        direct,
+                    ).mapCatching { parseJarResult(it, baseHeaders) }
                 }
             }
         }
@@ -229,6 +262,68 @@ class PlaybackResolver(
             parse.url.replace("{url}", encoded)
         } else {
             parse.url + encoded
+        }
+    }
+
+    /**
+     * FongMi Parse.extUrl()：type 1 的 ext 以 `cat_ext=<base64url>` 注入到 query。
+     */
+    private fun extUrl(parse: ParseConfig): String {
+        val ext = parse.ext?.takeIf { it.isNotBlank() && it != "{}" && it != "null" }
+            ?: return parse.url
+        val index = parse.url.indexOf('?')
+        if (index < 0) return parse.url
+        val encoded = Base64.encodeToString(
+            ext.toByteArray(Charsets.UTF_8),
+            Base64.URL_SAFE or Base64.NO_WRAP,
+        )
+        return parse.url.substring(0, index + 1) + "cat_ext=" + encoded +
+            "&" + parse.url.substring(index + 1)
+    }
+
+    /** FongMi Parse.mixMap()：解析接口的 type/ext/url 描述。 */
+    private fun mixMap(parse: ParseConfig): Map<String, String> = linkedMapOf(
+        "type" to parse.type.toString(),
+        "ext" to (parse.ext ?: "{}"),
+        "url" to parse.url,
+    )
+
+    /** 把 JAR jsonExt/jsonMix 返回的 JSON 转成播放源。 */
+    private suspend fun parseJarResult(
+        raw: String,
+        baseHeaders: Map<String, String>,
+    ): PlaybackSource {
+        if (raw.isBlank()) error("JAR 解析接口返回为空")
+        val element = Json.parseToJsonElement(raw)
+        val root = (element as? JsonArray)?.firstOrNull() as? JsonObject
+            ?: element.jsonObject
+        val headers = baseHeaders + root.jarHeaders()
+        val url = root.jarUrl() ?: error("JAR 解析接口缺少播放地址")
+        val fixed = if (url.startsWith("//")) "https:$url" else url
+        val parse = (root["parse"] as? JsonPrimitive)?.content?.trim()?.toIntOrNull() ?: 0
+        if (parse == 1) {
+            return WebParse.resolve(fixed, listOf(fixed), headers).getOrThrow()
+        }
+        return PlaybackSource(fixed, headers, PlaybackKind.Parsed)
+    }
+
+    private fun JsonObject.jarUrl(): String? {
+        val direct = (this["url"] as? JsonPrimitive)?.content?.trim()
+        if (!direct.isNullOrBlank() && direct != "null") return direct
+        return ((this["data"] as? JsonObject)?.get("url") as? JsonPrimitive)
+            ?.content?.trim()?.takeIf { it.isNotBlank() }
+    }
+
+    private fun JsonObject.jarHeaders(): Map<String, String> {
+        val obj = (this["header"] ?: this["headers"]) as? JsonObject ?: return emptyMap()
+        return buildMap {
+            obj.forEach { (name, value) ->
+                val text = (value as? JsonPrimitive)?.content ?: return@forEach
+                if (name.isBlank() || text.isBlank()) return@forEach
+                if (name.contains('\n') || name.contains('\r')) return@forEach
+                if (text.contains('\n') || text.contains('\r')) return@forEach
+                put(name, text)
+            }
         }
     }
 

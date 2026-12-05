@@ -357,9 +357,7 @@ class SpiderService : Service() {
         val jxs = parseStringMap(data.getString(SpiderProtocol.KEY_JXS))
         val url = data.getString(SpiderProtocol.KEY_URL).orEmpty()
         return runCatching {
-            val clazz = spider.javaClass.classLoader
-                ?.loadClass("com.github.catvod.parser.Json$key")
-                ?: return ""
+            val clazz = loadParserClass(spider, "com.github.catvod.parser.Json$key")
             val method = clazz.getMethod(
                 "parse",
                 LinkedHashMap::class.java,
@@ -380,9 +378,7 @@ class SpiderService : Service() {
         val jxs = parseMixMap(data.getString(SpiderProtocol.KEY_JXS))
         val url = data.getString(SpiderProtocol.KEY_URL).orEmpty()
         return runCatching {
-            val clazz = spider.javaClass.classLoader
-                ?.loadClass("com.github.catvod.parser.Mix$key")
-                ?: return ""
+            val clazz = loadParserClass(spider, "com.github.catvod.parser.Mix$key")
             val method = clazz.getMethod(
                 "parse",
                 LinkedHashMap::class.java,
@@ -394,6 +390,27 @@ class SpiderService : Service() {
         }.onFailure {
             Log.w(TAG, "jsonExtMix($key) 调用失败：${it.readable()}")
         }.getOrDefault("")
+    }
+
+    /**
+     * 解析器类可能不在当前站点的 JAR 里（AVBox 会先查 recent 再查主 JAR）。
+     * 这里先查当前 Spider 的 ClassLoader，再遍历所有已加载的 JAR。
+     */
+    private fun loadParserClass(spider: Spider, name: String): Class<*> {
+        val own = spider.javaClass.classLoader
+        if (own != null) {
+            try {
+                return own.loadClass(name)
+            } catch (_: ClassNotFoundException) {
+            }
+        }
+        for (loader in synchronized(loaders) { loaders.values.toList() }) {
+            try {
+                return loader.loadClass(name)
+            } catch (_: ClassNotFoundException) {
+            }
+        }
+        throw ClassNotFoundException(name)
     }
 
     private fun parseStringMap(raw: String?): LinkedHashMap<String, String> {
