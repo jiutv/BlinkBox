@@ -198,7 +198,7 @@ class SpiderRepository(
                 SpiderProtocol.isIncompatibleMessage(msg) -> {
                     Diagnostics.log(
                         "spider",
-                        "${site.name} JAR 本次加载失败（不做永久熔断，会自动重试）：${msg.take(100)}",
+                        "${site.name} JAR 本次加载失败（不做永久熔断，会自动重试）：${msg.take(400)}",
                     )
                 }
                 else -> {
