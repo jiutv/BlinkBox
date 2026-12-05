@@ -50,7 +50,8 @@ class SpiderService : Service() {
     // 每个 Spider 实例一把创建锁：首次加载互不阻塞
     private val instanceLocks = ConcurrentHashMap<String, Any>()
     // 连续失败熔断：某个 JAR 因 native/架构问题失败一次后永久跳过，不再尝试
-    private val incompatibleJars = Collections.newSetFromMap(ConcurrentHashMap<String, Boolean>())
+    // 加载失败的 JAR 短暂冷却（不做永久熔断）：冷却结束后会自动重试
+    private val loadFailures = ConcurrentHashMap<String, Long>()
     private val cancelled = Collections.newSetFromMap(ConcurrentHashMap<String, Boolean>())
     private val gson = Gson()
     private val spiders = mutableMapOf<String, SpiderEntry>()
@@ -259,9 +260,11 @@ class SpiderService : Service() {
             )
         }
         val jarFingerprint = sha.ifBlank { jarPath }
-        if (incompatibleJars.contains(jarFingerprint)) {
+        val retryAt = loadFailures[jarFingerprint]
+        if (retryAt != null && retryAt > System.currentTimeMillis()) {
+            // 只做短暂冷却，不永久熔断；到点自动重试
             throw IllegalStateException(
-                "JAR 架构不兼容（进程内已熔断），跳过本次调用：${jarPath.substringAfterLast('/')}"
+                "JAR 暂时不可用，稍后自动重试：${jarPath.substringAfterLast('/')}"
             )
         }
         if (jarPath.isBlank()) throw IllegalStateException("缺少 JAR 地址")
@@ -272,7 +275,8 @@ class SpiderService : Service() {
 
         // loadSpider 不在 BootGuard 监测内 — 大 JAR 首次加载（DexClassLoader + DexFile 枚举）2~3s 是正常的
         // 按实例 key 加创建锁：不同 JAR/站点的首次加载可以并行，不再串行在全局锁上
-        val spider = obtainSpider(file, sha, api, extend)
+        val siteKey = data.getString(SpiderProtocol.KEY_SITE_KEY).orEmpty()
+        val spider = obtainSpider(file, sha, api, extend, siteKey)
 
         // BootGuard 只包真正的 Spider API 调用
         BootGuard.beforeCall(sha)
@@ -325,19 +329,31 @@ class SpiderService : Service() {
     }
 
     /** 取（必要时创建）Spider 实例；创建按实例 key 加锁，互不阻塞其他站点。 */
-    private fun obtainSpider(file: File, sha: String, api: String, extend: String): Spider {
-        val key = "${sha.ifBlank { file.absolutePath }}|$api|$extend"
+    private fun obtainSpider(
+        file: File,
+        sha: String,
+        api: String,
+        extend: String,
+        siteKey: String,
+    ): Spider {
+        val key = "${sha.ifBlank { file.absolutePath }}|$api|$extend|$siteKey"
         synchronized(spiders) { spiders[key]?.let { return it.spider } }
         val lock = instanceLocks.getOrPut(key) { Any() }
         synchronized(lock) {
             synchronized(spiders) { spiders[key]?.let { return it.spider } }
-            val entry = loadSpider(file, sha, api, extend)
+            val entry = loadSpider(file, sha, api, extend, siteKey)
             synchronized(spiders) { spiders[key] = entry }
             return entry.spider
         }
     }
 
-    private fun loadSpider(jar: File, sha: String, api: String, extend: String): SpiderEntry {
+    private fun loadSpider(
+        jar: File,
+        sha: String,
+        api: String,
+        extend: String,
+        siteKey: String,
+    ): SpiderEntry {
         val key = sha.ifBlank { jar.absolutePath }
         if (jar.canWrite()) {
             runCatching { jar.setReadOnly() }
@@ -366,7 +382,7 @@ class SpiderService : Service() {
             val msg =
                 "JAR 文件头无效（$suffix，size=${jar.length()}，header=${header?.joinToString("") { "%02x".format(it) }}），可能 URL 被污染成了图片/HTML，拒绝加载：${jar.name}"
             Log.w(TAG, msg)
-            markIncompatible(sha)
+            markLoadFailure(sha, jar)
             throw IllegalStateException(msg)
         }
 
@@ -376,7 +392,7 @@ class SpiderService : Service() {
                 val msg =
                     "JAR 不是有效的 ZIP/Dex 文件（可能下载不完整或被损坏），拒绝加载：${jar.name} size=${jar.length()}"
                 Log.w(TAG, msg)
-                markIncompatible(sha)
+                markLoadFailure(sha, jar)
                 throw IllegalStateException(msg)
             }
         }
@@ -404,7 +420,7 @@ class SpiderService : Service() {
             // （可能是纯工具库、或者真的架构不兼容导致类加载全炸）
             val msg = "JAR 中没有找到 Spider 子类（可能 JAR 损坏或 native so 不兼容导致类初始化全炸）"
             Log.w(TAG, msg)
-            markIncompatible(sha)
+            markLoadFailure(sha, jar)
             throw IllegalStateException(msg)
         }
 
@@ -413,46 +429,49 @@ class SpiderService : Service() {
             ?: classes.firstOrNull { simple.isNotBlank() && it.simpleName.contains(simple, true) }
             ?: classes.first()
 
-        // ── newInstance → init 可能因 native so 不兼容而炸（AVBox 风格：catch + 熔断） ──
-        // 在 arm64 真机上，ReLinker 解压 arm64 so → System.load 成功 → 正常跑。
-        // 在 x86_64 模拟器上，ReLinker 解压 arm64 so → dlopen 必炸 → 触发静态初始化失败 →
-        // 我们 catch 后标记熔断并上报清晰错误。这是架构硬限制，不是 bug。
+        // ── newInstance → init ──
+        // 与 AVBox / FongMi 对齐：任何异常只做短暂冷却，绝不永久熔断，
+        // 避免一次依赖缺失、网络抖动或 initApi 版本差异就把整个 JAR 拉黑。
         val spider: Spider = try {
             val instance = target.getDeclaredConstructor().newInstance()
             instance as Spider
         } catch (linkage: LinkageError) {
             val chain = linkage.readable()
-            Log.w(TAG, "JAR newInstance 失败（native 不兼容或类缺失）：$chain")
-            markIncompatible(sha)
+            Log.w(TAG, "JAR newInstance 失败（类缺失或 native 不兼容）：$chain")
+            markLoadFailure(sha, jar)
             throw IllegalStateException("JAR 类初始化失败：${chain.take(300)}")
         } catch (throwable: Throwable) {
             val chain = throwable.readable()
             Log.w(TAG, "JAR newInstance 异常：$chain")
-            markIncompatible(sha)
+            markLoadFailure(sha, jar)
             throw IllegalStateException("JAR 类初始化异常：${chain.take(300)}")
         }
 
         try {
-            spider.init(this, extend)
+            spider.siteKey = siteKey
+            // AVBox 顺序：先 initApi 再 init；initApi 失败不阻断 init（老 JAR 未必实现）
             runCatching { spider.initApi(spiderApi) }
                 .onFailure { Log.w(TAG, "initApi 跳过：${it.readable()}") }
+            spider.init(applicationContext, extend)
         } catch (throwable: Throwable) {
-            // init/initApi 也可能因为 native 静态初始化失败而炸
             val chain = throwable.readable()
             Log.w(TAG, "Spider init 失败：$chain")
-            markIncompatible(sha)
+            markLoadFailure(sha, jar)
             throw IllegalStateException("Spider 初始化失败：${chain.take(300)}")
         }
 
+        loadFailures.remove(sha.ifBlank { jar.absolutePath })
         return SpiderEntry(spider)
     }
 
-    private fun markIncompatible(sha: String) {
-        val fingerprint = sha.ifBlank { "" }
-        if (fingerprint.isNotBlank()) {
-            incompatibleJars.add(fingerprint)
-            Log.i(TAG, "JAR 已标记架构不兼容：sha=${fingerprint.take(8)}，后续调用直接跳过")
-        }
+    /**
+     * 记录一次加载失败，仅冷却 [LOAD_RETRY_MS] 后自动重试。
+     * 不做永久熔断——FongMi / AVBox 都不会因为一次失败永久禁用 JAR。
+     */
+    private fun markLoadFailure(sha: String, jar: File) {
+        val fingerprint = sha.ifBlank { jar.absolutePath }
+        loadFailures[fingerprint] = System.currentTimeMillis() + LOAD_RETRY_MS
+        Log.i(TAG, "JAR 加载失败，${LOAD_RETRY_MS / 1000}s 后自动重试：sha=${fingerprint.take(8)}")
     }
 
     private fun prepare(loader: DexClassLoader, key: String, jar: File, sha: String) {
@@ -606,6 +625,7 @@ class SpiderService : Service() {
         const val MAX_DEADLINE_MS = 60_000L
         const val INIT_RETRY_COUNT = 5
         const val INIT_RETRY_MS = 200L
+        const val LOAD_RETRY_MS = 30_000L
         const val LANE_KEEP_ALIVE_SECONDS = 30L
     }
 }

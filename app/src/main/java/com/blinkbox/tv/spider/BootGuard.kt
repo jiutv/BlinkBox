@@ -25,8 +25,12 @@ object BootGuard {
      */
     private const val WATCH_MS = 120_000L
 
-    /** Init.init(Context) 超过 3s 就说明 JAR 有问题。 */
-    private const val INIT_WINDOW_MS = 3_000L
+    /**
+     * Init.init(Context) 允许的最长时间。
+     * 首次初始化经常要下载/解压资源，3s 太容易误伤；这里放宽到 15s，
+     * 超时只记日志，不做禁用（与 AVBox 一致：不因为 init 慢就拉黑 JAR）。
+     */
+    private const val INIT_WINDOW_MS = 15_000L
 
     /** 启动后 30s 清空 disabled，给 JAR 第二次机会。 */
     private const val STABLE_RESET_MS = 30_000L
@@ -93,7 +97,8 @@ object BootGuard {
         val start = synchronized(currentInit) { currentInit.remove(key) } ?: return
         val elapsed = SystemClock.elapsedRealtime() - start
         if (elapsed > INIT_WINDOW_MS) {
-            markDisabledInternal(key, "Init 耗时 ${elapsed}ms > ${INIT_WINDOW_MS}ms")
+            // 首次 init 慢很常见（下载/解压），只记录，不禁用
+            Log.w(TAG, "Init 耗时 ${elapsed}ms 超过 ${INIT_WINDOW_MS}ms，继续放行 sha=${key.take(8)}")
         }
     }
 
