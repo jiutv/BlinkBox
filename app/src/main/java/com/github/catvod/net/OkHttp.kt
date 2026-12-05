@@ -1,6 +1,7 @@
 package com.github.catvod.net
 
 import androidx.collection.ArrayMap
+import com.github.catvod.utils.Auth
 import okhttp3.Call
 import okhttp3.FormBody
 import okhttp3.OkHttpClient
@@ -48,6 +49,37 @@ object OkHttp {
 
     @JvmStatic
     fun player(): OkHttpClient = client
+
+    /**
+     * 带认证上下文的播放客户端。JAR 里常见的 `OkHttp.player(auth)` 入口。
+     */
+    @JvmStatic
+    fun player(auth: Auth.Context?): Call.Factory =
+        if (auth == null) {
+            client
+        } else {
+            object : Call.Factory {
+                override fun newCall(request: Request): Call =
+                    client.newCall(applyAuth(request, auth))
+            }
+        }
+
+    @JvmStatic
+    fun applyAuth(request: Request, auth: Auth.Context?): Request {
+        if (auth == null) return request
+        val authorization = request.header("Authorization")
+        val headers = if (authorization == null) {
+            emptyMap()
+        } else {
+            mapOf("Authorization" to authorization)
+        }
+        val url = auth.getUrl(request.url.toString(), headers)
+        val builder = request.newBuilder()
+            .url(url)
+            .tag(Auth.Context::class.java, auth)
+        auth.getHeaders(url, headers).forEach { (key, value) -> builder.header(key, value) }
+        return builder.build()
+    }
 
     @JvmStatic
     fun client(timeout: Long): OkHttpClient = client.newBuilder()
@@ -99,6 +131,13 @@ object OkHttp {
         val builder = Request.Builder().url(url)
         headers?.forEach { (key, value) -> builder.header(key, value) }
         return client.newCall(builder.build())
+    }
+
+    @JvmStatic
+    fun newCall(url: String, headers: Map<String, String>?, auth: Auth.Context?): Call {
+        val builder = Request.Builder().url(url)
+        headers?.forEach { (key, value) -> builder.header(key, value) }
+        return client.newCall(applyAuth(builder.build(), auth))
     }
 
     @JvmStatic
