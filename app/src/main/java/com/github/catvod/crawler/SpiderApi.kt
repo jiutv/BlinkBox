@@ -1,6 +1,7 @@
 package com.github.catvod.crawler
 
 import android.content.pm.ActivityInfo
+import android.util.Base64
 import com.blinkbox.tv.spider.js.AppContextHolder
 import com.github.catvod.Proxy
 import com.github.catvod.net.OkHttp
@@ -102,9 +103,25 @@ open class SpiderApi {
         return text.toRequestBody(null)
     }
 
-    /** 旧签名保留，避免老 JAR 出现 NoSuchMethodError。 */
-    open fun webParse(json: String?): String = ""
+    /** 旧签名保留；JSON 里带 url/flag 时等价于 webParse(url, flag)。 */
+    open fun webParse(json: String?): String {
+        val obj = runCatching { JsonParser.parseString(json.orEmpty()).asJsonObject }.getOrNull()
+            ?: return ""
+        val url = obj.get("url")?.takeIf { it.isJsonPrimitive }?.asString ?: return ""
+        val flag = obj.get("flag")?.takeIf { it.isJsonPrimitive }?.asString
+        return webParse(url, flag)
+    }
 
-    /** AVBox 签名；未接入 SuperParse 时返回空串，让 JAR 走自己的兜底。 */
-    open fun webParse(url: String?, flag: String?): String = ""
+    /**
+     * AVBox/FongMi 签名：返回 SuperParse 代理地址，由主进程 WebView 聚合嗅探。
+     * `url` 是待解析的视频页，`flag` 用于筛选解析接口。
+     */
+    open fun webParse(url: String?, flag: String?): String {
+        if (url.isNullOrBlank()) return ""
+        val encoded = Base64.encodeToString(
+            url.toByteArray(Charsets.UTF_8),
+            Base64.DEFAULT or Base64.URL_SAFE or Base64.NO_WRAP,
+        )
+        return "proxy://go=SuperParse&flag=" + flag.orEmpty() + "&url=" + encoded
+    }
 }

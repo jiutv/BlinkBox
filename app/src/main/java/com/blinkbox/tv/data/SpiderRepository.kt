@@ -1,6 +1,7 @@
 package com.blinkbox.tv.data
 
 import android.os.Bundle
+import android.util.Base64
 import com.blinkbox.tv.model.Category
 import com.blinkbox.tv.model.Episode
 import com.blinkbox.tv.model.FeedSection
@@ -22,6 +23,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.jsonObject
+import java.net.URLDecoder
 
 /**
  * type 3 Spider 站点的数据入口。
@@ -115,10 +117,19 @@ class SpiderRepository(
         }.getOrElse { return Result.failure(it) }
         return runCatching {
             val obj = root(raw)
-            val url = com.github.catvod.Proxy.normalize(
-                obj.str("url", "playUrl", "vod_url") ?: error("Spider 没有返回播放地址"),
-            )
             val headers = UserAgents.resolveHeaders(obj.obj("header")?.headers().orEmpty())
+            val rawUrl = obj.str("url", "playUrl", "vod_url")
+                ?: error("Spider 没有返回播放地址")
+            // JAR 的 webParse() 返回 proxy://go=SuperParse&...，交给主进程 WebView
+            parseSuperParse(rawUrl)?.let { (videoUrl, flag) ->
+                throw SuperParseRequired(
+                    videoUrl = videoUrl,
+                    flag = flag,
+                    headers = headers,
+                    userAgent = obj.str("ua", "userAgent"),
+                )
+            }
+            val url = com.github.catvod.Proxy.normalize(rawUrl)
             val parse = (obj["parse"] as? JsonPrimitive)?.content?.trim()?.toIntOrNull() ?: 0
             if (parse == 1) {
                 // parse=1：地址是解析页，需要 WebView 嗅探真实播放地址
@@ -139,6 +150,26 @@ class SpiderRepository(
     /** 对齐 AVBox：只有 JAR 声明 manualVideoCheck 时才调用 isVideoFormat 判定直链。 */
     private suspend fun spiderSaysVideo(site: SiteConfig, url: String): Boolean =
         manualVideoCheck(site) && isVideoFormat(site, url)
+
+    /** 解析 JAR 返回的 `proxy://go=SuperParse&flag=..&url=<base64>`。 */
+    private fun parseSuperParse(raw: String): Pair<String, String?>? {
+        if (!raw.startsWith("proxy://", ignoreCase = true)) return null
+        val params = raw.removePrefix("proxy://").split('&').mapNotNull { part ->
+            val index = part.indexOf('=')
+            if (index <= 0) null else part.substring(0, index) to part.substring(index + 1)
+        }.toMap()
+        val isSuper = "SuperParse".equals(params["go"], ignoreCase = true) ||
+            "SuperParse".equals(params["do"], ignoreCase = true)
+        if (!isSuper) return null
+        val encoded = params["url"]?.takeIf { it.isNotBlank() } ?: return null
+        val text = runCatching { URLDecoder.decode(encoded, "UTF-8") }.getOrDefault(encoded)
+        val videoUrl = runCatching {
+            String(Base64.decode(text, Base64.URL_SAFE or Base64.NO_WRAP))
+        }.recoverCatching {
+            String(Base64.decode(text, Base64.DEFAULT))
+        }.getOrNull()?.takeIf { it.isNotBlank() } ?: return null
+        return videoUrl to params["flag"]
+    }
 
     /** 把净化后的 m3u8 交给 :spider 进程的 /proxyM3u8 槽位，返回槽位 key。 */
     suspend fun putM3u8(content: String): Result<String> =

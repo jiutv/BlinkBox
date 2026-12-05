@@ -38,6 +38,17 @@ class WebParseRequired(
 ) : Exception("需要 WebView 解析")
 
 /**
+ * JAR 通过 `SpiderApi.webParse()` 返回的 `proxy://go=SuperParse&...` 地址。
+ * 主进程在播放解析阶段识别它，交给 [WebParse] 的 iframe 聚合页处理。
+ */
+class SuperParseRequired(
+    val videoUrl: String,
+    val flag: String? = null,
+    val headers: Map<String, String> = emptyMap(),
+    val userAgent: String? = null,
+) : Exception("需要 SuperParse 网页解析")
+
+/**
  * 与 AVBox SuperParse + SysWebClient 对齐的 WebView 嗅探解析。
  *
  * - 单个 Web 解析接口：直接加载 `解析接口 + 视频地址`

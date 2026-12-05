@@ -1,5 +1,6 @@
 package com.github.catvod.net
 
+import androidx.collection.ArrayMap
 import okhttp3.Call
 import okhttp3.FormBody
 import okhttp3.OkHttpClient
@@ -101,6 +102,13 @@ object OkHttp {
     }
 
     @JvmStatic
+    fun newCall(url: String, headers: Map<String, String>?, params: ArrayMap<String, String>?): Call {
+        val builder = Request.Builder().url(buildUrl(url, params))
+        headers?.forEach { (key, value) -> builder.header(key, value) }
+        return client.newCall(builder.build())
+    }
+
+    @JvmStatic
     fun newCall(url: String, headers: Map<String, String>?, body: RequestBody): Call {
         val builder = Request.Builder().url(url).post(body)
         headers?.forEach { (key, value) -> builder.header(key, value) }
@@ -195,5 +203,22 @@ object OkHttp {
         val body = FormBody.Builder()
         params?.forEach { (key, value) -> body.add(key, value) }
         return body.build()
+    }
+
+    /** FongMi/AVBox 的 ArrayMap 重载，JAR 里非常常见。 */
+    @JvmStatic
+    fun toBody(params: ArrayMap<String, String>?): FormBody {
+        val body = FormBody.Builder()
+        params?.forEach { (key, value) -> body.add(key, value) }
+        return body.build()
+    }
+
+    private fun buildUrl(url: String, params: Map<String, String>?): String {
+        if (params.isNullOrEmpty()) return url
+        val joiner = if (url.contains('?')) "&" else "?"
+        val query = params.entries.joinToString("&") { (key, value) ->
+            "${java.net.URLEncoder.encode(key, "UTF-8")}=${java.net.URLEncoder.encode(value, "UTF-8")}"
+        }
+        return url + joiner + query
     }
 }

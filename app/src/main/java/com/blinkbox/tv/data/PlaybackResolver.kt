@@ -75,6 +75,25 @@ class PlaybackResolver(
                 if (web.isSuccess) return web
                 lastError = web.exceptionOrNull() ?: error
             }
+            if (error is SuperParseRequired) {
+                // JAR 的 webParse()：把配置里的网页解析接口聚合成一个 iframe 页面
+                val webParsers = parses.filter {
+                    it.url.isNotBlank() && (it.type == 0 || it.type == 3)
+                }
+                val selected = error.flag?.takeIf { it.isNotBlank() }
+                    ?.let { flag ->
+                        webParsers.filter { matchesFlag(it, flag) }.ifEmpty { webParsers }
+                    }
+                    ?: webParsers
+                val pages = selected.map { webParseUrl(it, error.videoUrl) }
+                val web = if (pages.isEmpty()) {
+                    Result.failure(IllegalStateException("SuperParse 缺少可用的网页解析接口"))
+                } else {
+                    WebParse.resolve(error.videoUrl, pages, error.headers, error.userAgent)
+                }
+                if (web.isSuccess) return web
+                lastError = web.exceptionOrNull() ?: error
+            }
         }
         val raw = episode.url.trim()
         val (playUrl, pushHeaders) = extractPush(raw, site?.headers.orEmpty())
