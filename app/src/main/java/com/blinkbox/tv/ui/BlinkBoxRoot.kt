@@ -115,6 +115,8 @@ fun BlinkBoxRoot(
     val hazeState = remember { HazeState() }
     // 首页频道状态放在这里：进详情再返回时仍停留在原来的分类频道
     var homeChannel by remember { mutableStateOf<HomeChannel>(HomeChannel.Main) }
+    // 自动换源前保存原播放页，候选全部失败时回滚，避免用户被困在坏片源里
+    var autoFallbackOrigin by remember { mutableStateOf<Screen.Player?>(null) }
 
     fun push(screen: Screen) {
         stack.add(screen)
@@ -134,6 +136,7 @@ fun BlinkBoxRoot(
     }
 
     fun goTab(tab: NavTab) {
+        autoFallbackOrigin = null
         stack.clear()
         stack.add(
             when (tab) {
@@ -157,6 +160,7 @@ fun BlinkBoxRoot(
         searchVm.pauseSearch()
         // 新的播放会话：清空上一次自动换源的尝试记录
         vm.resetAutoFailover()
+        autoFallbackOrigin = null
         push(
             Screen.Player(
                 item = item,
@@ -181,7 +185,18 @@ fun BlinkBoxRoot(
         auto: Boolean = false,
     ) {
         // 手动选源时清空自动换源记录；自动换源则保留，避免在多源之间来回跳
-        if (!auto) vm.resetAutoFailover()
+        if (!auto) {
+            vm.resetAutoFailover()
+            autoFallbackOrigin = null
+        } else {
+            val origin = autoFallbackOrigin
+            autoFallbackOrigin = if (origin == null) {
+                (stack.lastOrNull() as? Screen.Player)
+                    ?.copy(startPositionMs = positionMs.coerceAtLeast(0L))
+            } else {
+                origin.copy(startPositionMs = positionMs.coerceAtLeast(0L))
+            }
+        }
         val top = stack.lastOrNull()
         if (top is Screen.Player) {
             stack[stack.lastIndex] = Screen.Player(
@@ -261,6 +276,19 @@ fun BlinkBoxRoot(
         )
     }
 
+    // 自动换源候选全部失败：回到原播放页并暂停自动换源，等用户手动重试/换源
+    LaunchedEffect(state.autoSourceExhausted) {
+        if (!state.autoSourceExhausted) return@LaunchedEffect
+        val origin = autoFallbackOrigin ?: return@LaunchedEffect
+        autoFallbackOrigin = null
+        val top = stack.lastOrNull() as? Screen.Player ?: return@LaunchedEffect
+        stack[stack.lastIndex] = origin.copy(
+            startPositionMs = maxOf(top.startPositionMs, origin.startPositionMs),
+        )
+        vm.pauseAutoFailover()
+        vm.openDetail(origin.item)
+    }
+
     // 详情加载完成后更新当前播放页（不额外 push，避免点开后还要等一层）
     LaunchedEffect(state.detailToken) {
         val detail = state.detail ?: return@LaunchedEffect
@@ -323,7 +351,7 @@ fun BlinkBoxRoot(
                     vm.autoSwitchSource(current.item, episodeName, episodeIndex, positionMs)
                 },
                 autoSourceExhausted = state.autoSourceExhausted,
-                autoSwitchEnabled = state.settings.autoSwitchSource,
+                autoSwitchEnabled = state.settings.autoSwitchSource && !state.autoFailoverPaused,
                 onResetAutoFailover = { vm.resetAutoFailover() },
             )
         }

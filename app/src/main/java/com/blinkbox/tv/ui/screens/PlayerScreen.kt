@@ -164,6 +164,7 @@ import androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIXED_HEIGHT
 import androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIXED_WIDTH
 import androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM
 import androidx.media3.ui.PlayerView
+import com.blinkbox.tv.data.EpisodeMatcher
 import com.blinkbox.tv.data.PlaybackHttp
 import com.blinkbox.tv.model.Episode
 import com.blinkbox.tv.model.HistoryEntry
@@ -293,6 +294,13 @@ fun PlayerScreen(
     // 由「自动换线」触发的 index 变化：需要保留已试线路与进度
     var lineSwitchInProgress by remember { mutableStateOf(false) }
     var lineSwitchPosition by remember { mutableStateOf<Long?>(null) }
+    // 解码失败时只自动降级一次，避免在软/硬解之间来回重建播放器
+    var decodeFallbackTried by remember(item.siteKey, item.id) { mutableStateOf(false) }
+    // 最终错误层允许用户关闭，避免每次失败都被弹窗挡住
+    var dismissedPageError by remember(pageError) { mutableStateOf(false) }
+    var dismissedEmptySource by remember(detail?.item?.siteKey, detail?.item?.id, episodes.size) {
+        mutableStateOf(false)
+    }
     // 切换解码方式前的播放进度，播放器重建后从这里接着播
     var pendingDecoderResumeMs by remember { mutableLongStateOf(0L) }
     var speed by remember { mutableFloatStateOf(1f) }
@@ -580,9 +588,12 @@ fun PlayerScreen(
             it !in triedGroups && episodesByGroup[it].orEmpty().isNotEmpty()
         } ?: return false
         val lineEpisodes = episodesByGroup[targetGroup].orEmpty()
-        val target = lineEpisodes.firstOrNull { it.name == current.name }
-            ?: lineEpisodes.getOrNull(orderInGroup)
-            ?: return false
+        val targetOffset = EpisodeMatcher.indexOfSameEpisode(
+            currentName = current.name,
+            targetNames = lineEpisodes.map { it.name },
+            fallbackIndex = orderInGroup,
+        )
+        val target = lineEpisodes.getOrNull(targetOffset) ?: return false
         val targetIndex = episodes.indexOf(target)
         if (targetIndex < 0 || targetIndex == index) return false
         triedGroups += targetGroup
@@ -601,7 +612,7 @@ fun PlayerScreen(
         val episode = episodes.getOrNull(index)
         onAutoSwitchSource(
             episode?.name,
-            episode?.let { indexInCurrentGroup(it) } ?: 0,
+            index,
             positionMs.coerceAtLeast(0L),
         )
     }
@@ -684,6 +695,7 @@ fun PlayerScreen(
         lineSwitchPosition = null
         playbackStarted = true
         retryCount = 0
+        decodeFallbackTried = false
         errorReported = false
         // 点开就记历史：进度沿用该集已保存的值，不必等看满 30 秒
         onProgress(episode, restoredPosition, 0L)
@@ -751,25 +763,59 @@ fun PlayerScreen(
             override fun onPlayerError(err: PlaybackException) {
                 val episode = episodes.getOrNull(index)
                 val position = player.currentPosition.coerceAtLeast(0L)
-                if (episode != null && retryCount < 1) {
-                    // 第一层：同地址静默重试一次
+                val code = err.errorCode
+                val decodeError = code == PlaybackException.ERROR_CODE_DECODING_FAILED ||
+                    code == PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED ||
+                    code == PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES ||
+                    code == PlaybackException.ERROR_CODE_DECODER_INIT_FAILED ||
+                    code == PlaybackException.ERROR_CODE_DECODER_QUERY_FAILED
+                val httpError = code == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS ||
+                    code == PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND
+                val parseError = code == PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED ||
+                    code == PlaybackException.ERROR_CODE_PARSING_MANIFEST_MALFORMED ||
+                    code == PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED ||
+                    code == PlaybackException.ERROR_CODE_PARSING_MANIFEST_UNSUPPORTED
+
+                // 第一层：解码失败先降到软解续播，不急着换线
+                if (episode != null && decodeError && !decodeFallbackTried && decoderPref != "EXO_SOFTWARE") {
+                    decodeFallbackTried = true
+                    failoverHint = "解码失败，已切换软解并继续播放"
+                    pendingDecoderResumeMs = position
+                    decoderPref = "EXO_SOFTWARE"
+                    return
+                }
+
+                // 第二层：解析/鉴权错误重新解析一次，比同 URL 重试更有意义
+                if (episode != null && retryCount < 1 && (parseError || httpError)) {
+                    retryCount += 1
+                    failoverHint = if (parseError) "播放地址异常，正在重新解析…" else "片源请求失败，正在重新解析…"
+                    scope.launch { playEpisode(episode, position) }
+                    return
+                }
+
+                // 第三层：网络/未知错误同地址静默重试一次
+                if (episode != null && retryCount < 1 && !decodeError && !parseError && !httpError) {
                     retryCount += 1
                     failoverHint = "播放失败，正在自动重试…"
                     scope.launch {
                         delay(1200)
                         playEpisode(episode, position)
                     }
-                } else if (autoSwitchEnabled && episode != null && !isLive && switchToNextLine(position)) {
-                    // 第二层：自动切下一条线路
-                } else if (autoSwitchEnabled && episode != null && !isLive) {
-                    // 第三层：线路用尽，自动跨站换源
+                    return
+                }
+
+                if (autoSwitchEnabled && !isLive) {
+                    // 第四层：自动切下一条线路
+                    if (episode != null && switchToNextLine(position)) return
+                    // 第五层：线路用尽，自动跨站换源
                     requestSourceFailover(position)
-                } else {
-                    error = "播放失败：${err.errorCodeName}"
-                    if (!errorReported) {
-                        errorReported = true
-                        onError()
-                    }
+                    return
+                }
+
+                error = "播放失败：${err.errorCodeName}"
+                if (!errorReported) {
+                    errorReported = true
+                    onError()
                 }
             }
 
@@ -2027,26 +2073,38 @@ fun PlayerScreen(
                     error = null
                     errorReported = false
                     retryCount = 0
+                    decodeFallbackTried = false
                     currentEpisode?.let { playEpisode(it, 0L) }
                 },
-                onSwitchSource = if (!isLive) onFindSources else null,
+                onSwitchSource = if (!isLive) {
+                    {
+                        sourcesOpen = true
+                        onFindSources()
+                    }
+                } else {
+                    null
+                },
                 onDismiss = { error = null },
             )
         }
 
         // 详情加载失败：自动换源全部失败或已关闭自动换源时才提示
-        if (error == null && (autoSourceExhausted || !autoSwitchEnabled)) {
+        if (error == null && (autoSourceExhausted || !autoSwitchEnabled) && !dismissedPageError) {
             pageError?.let { message ->
                 if (episodes.isEmpty()) {
                     PlaybackErrorOverlay(
                         message = message,
                         accent = accent.primary,
                         onRetry = {
+                            dismissedPageError = true
                             onResetAutoFailover()
                             onRetryDetail()
                         },
-                        onSwitchSource = null,
-                        onDismiss = {},
+                        onSwitchSource = {
+                            sourcesOpen = true
+                            onFindSources()
+                        },
+                        onDismiss = { dismissedPageError = true },
                     )
                 }
             }
@@ -2054,12 +2112,13 @@ fun PlayerScreen(
 
         // 详情已加载却没有可播放剧集：自动换源也失败或已关闭时才提示
         if (error == null && (autoSourceExhausted || !autoSwitchEnabled) && pageError == null && !isLive &&
-            detail != null && episodes.isEmpty() && !sourcesOpen
+            detail != null && episodes.isEmpty() && !sourcesOpen && !dismissedEmptySource
         ) {
             PlaybackErrorOverlay(
                 message = "这个片源没有可播放的剧集，可以点「换源」换一个片源",
                 accent = accent.primary,
                 onRetry = {
+                    dismissedEmptySource = true
                     onResetAutoFailover()
                     onRetryDetail()
                 },
@@ -2067,7 +2126,7 @@ fun PlayerScreen(
                     sourcesOpen = true
                     onFindSources()
                 },
-                onDismiss = {},
+                onDismiss = { dismissedEmptySource = true },
             )
         }
 
@@ -3867,26 +3926,15 @@ private fun SettingRow(
     }
 }
 
-/** 换源后在新源里定位同一集：名称一致 → 集数一致 → 名称包含 → 原集数下标。 */
+/** 换源后在新源里定位同一集：同名 → 同集号 → 名称包含 → 原下标。 */
 private fun findEpisodeIndex(episodes: List<Episode>, wanted: String?, fallback: Int): Int {
     if (episodes.isEmpty()) return fallback.coerceAtLeast(0)
-    val target = wanted?.trim().orEmpty()
-    if (target.isNotEmpty()) {
-        episodes.indexOfFirst { it.name.trim() == target }.takeIf { it >= 0 }?.let { return it }
-        val targetNumber = episodeNumber(target)
-        if (targetNumber != null) {
-            episodes.indexOfFirst { episodeNumber(it.name) == targetNumber }.takeIf { it >= 0 }?.let { return it }
-        }
-        episodes.indexOfFirst {
-            val name = it.name.trim()
-            name.isNotEmpty() && (name.contains(target) || target.contains(name))
-        }.takeIf { it >= 0 }?.let { return it }
-    }
-    return fallback.coerceIn(0, episodes.lastIndex)
+    return EpisodeMatcher.indexOfSameEpisode(
+        currentName = wanted,
+        targetNames = episodes.map { it.name },
+        fallbackIndex = fallback,
+    )
 }
-
-private fun episodeNumber(name: String): Int? =
-    Regex("\\d+").find(name.removePrefix("第"))?.value?.toIntOrNull()
 
 private fun formatSpeed(speed: Float): String =
     if (speed % 1f == 0f) "${speed.toInt()}x" else "${speed}x"

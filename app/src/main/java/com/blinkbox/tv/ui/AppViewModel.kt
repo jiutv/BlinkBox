@@ -10,6 +10,7 @@ import com.blinkbox.tv.data.BackupRepository
 import com.blinkbox.tv.data.ConfigHeaders
 import com.blinkbox.tv.data.ConfigRepository
 import com.blinkbox.tv.data.Diagnostics
+import com.blinkbox.tv.data.EpisodeMatcher
 import com.blinkbox.tv.data.UserAgents
 import com.blinkbox.tv.data.DohResolver
 import com.blinkbox.tv.data.LiveRepository
@@ -69,6 +70,12 @@ private data class UserData(
     val liveFavorites: Set<String>,
 )
 
+private const val CANDIDATE_CACHE_TTL_MS = 5 * 60_000L
+private const val CANDIDATE_CACHE_LIMIT = 24
+private const val AUTO_SWITCH_DETAIL_TIMEOUT_MS = 6_000L
+private const val AUTO_SWITCH_MAX_CANDIDATES = 4
+private const val AUTO_SWITCH_OVERALL_TIMEOUT_MS = 20_000L
+
 data class UiState(
     val settings: AppSettings = AppSettings(),
     val config: TvBoxConfig = TvBoxConfig(),
@@ -98,6 +105,8 @@ data class UiState(
     val resume: ResumeTarget? = null,
     val autoSwitch: AutoSwitchTarget? = null,
     val autoSourceExhausted: Boolean = false,
+    /** 自动换源回滚到原片源后暂停，等用户手动重试或换源再恢复。 */
+    val autoFailoverPaused: Boolean = false,
     val message: String? = null,
 ) {
     val currentSite: SiteConfig?
@@ -129,9 +138,13 @@ class AppViewModel(
         override fun sizeOf(key: String, value: MediaDetail): Int = 1
     }
     private var detailJob: Job? = null
-    // 自动换源：已尝试过的站点，避免在多个源之间来回跳
+    // 自动换源：按 siteKey|id 记录已尝试过的候选，避免在多个源之间来回跳
     private val autoSourceTried = mutableSetOf<String>()
     private var autoSwitchJob: Job? = null
+    // 详情加载成功后在后台预取的跨站候选，失败时直接取用，避免现场等搜索
+    private val candidateCache = mutableMapOf<String, Pair<Long, List<MediaItem>>>()
+    private var candidatePrefetchJob: Job? = null
+    private var candidatePrefetchKey = ""
 
     private val recordedPlay = mutableSetOf<String>()
 
@@ -540,6 +553,7 @@ class AppViewModel(
                     detailToken = it.detailToken + 1,
                 )
             }
+            prefetchCandidates(cached.item)
             return
         }
         // 同步清掉上一个片源的详情/错误，避免换源后的播放页把旧错误当成当前片源失败
@@ -575,6 +589,7 @@ class AppViewModel(
                         )
                     }
                     runCatching { health.recordDetail(site.key, true, System.currentTimeMillis() - started) }
+                    prefetchCandidates(detail.item)
                 }
                 .onFailure { error ->
                     _ui.update {
@@ -629,20 +644,28 @@ class AppViewModel(
     fun findSources() {
         val detail = _ui.value.detail ?: return
         if (_ui.value.sourceSearching) return
+        val cached = cachedCandidates(detail.item.name)
+        if (cached != null) {
+            _ui.update {
+                it.copy(
+                    sourceSearching = false,
+                    sourceCandidates = cached.filter { candidate ->
+                        candidate.siteKey != detail.item.siteKey
+                    },
+                )
+            }
+            return
+        }
         viewModelScope.launch {
             _ui.update { it.copy(sourceSearching = true, sourceCandidates = emptyList()) }
-            val candidates = searchRepository.candidates(
-                sites = _ui.value.sites,
-                title = detail.item.name,
-                excludeKey = detail.item.siteKey,
-            )
+            val candidates = candidatesFor(detail.item.name, detail.item.siteKey)
             _ui.update { it.copy(sourceSearching = false, sourceCandidates = candidates) }
         }
     }
 
     /**
      * 当前源的所有线路都失败后，跨站找同名片源自动接续。
-     * 跳过已经试过的站点，找不到候选时置 [UiState.autoSourceExhausted] 交给播放页兜底。
+     * 优先用预取缓存，候选先校验详情再切换，找不到时置 [UiState.autoSourceExhausted] 交给播放页兜底。
      */
     fun autoSwitchSource(
         current: MediaItem,
@@ -652,19 +675,12 @@ class AppViewModel(
     ) {
         if (current.siteKey == LiveSourceKey || current.siteKey == WebSandboxSiteKey) return
         if (autoSwitchJob?.isActive == true) return
-        autoSourceTried += current.siteKey
+        autoSourceTried += candidateKey(current)
+        _ui.update { it.copy(autoSourceExhausted = false) }
         autoSwitchJob = viewModelScope.launch {
-            val sites = _ui.value.sites.filter {
-                it.searchable && it.api.isNotBlank() && (it.isWebApi || it.isSpider)
-            }
-            val candidates = runCatching {
-                searchRepository.candidates(sites, current.name, excludeKey = current.siteKey)
-            }.getOrDefault(emptyList())
-            val target = candidates.firstOrNull {
-                !it.id.startsWith("msearch:", ignoreCase = true) && it.siteKey !in autoSourceTried
-            }
+            val candidates = candidatesFor(current.name, current.siteKey)
+            val target = findPlayableCandidate(candidates, episodeName)
             if (target != null) {
-                autoSourceTried += target.siteKey
                 _ui.update {
                     it.copy(
                         autoSwitch = AutoSwitchTarget(
@@ -682,6 +698,121 @@ class AppViewModel(
         }
     }
 
+    /** 逐个校验候选：能拿到详情且有可播放剧集才切，避免切过去再闪一次错误。 */
+    private suspend fun findPlayableCandidate(
+        candidates: List<MediaItem>,
+        episodeName: String?,
+    ): MediaItem? {
+        val deadline = System.currentTimeMillis() + AUTO_SWITCH_OVERALL_TIMEOUT_MS
+        var checked = 0
+        var fallback: MediaItem? = null
+        for (candidate in candidates) {
+            if (checked >= AUTO_SWITCH_MAX_CANDIDATES || System.currentTimeMillis() > deadline) break
+            if (candidate.id.startsWith("msearch:", ignoreCase = true)) continue
+            if (candidateKey(candidate) in autoSourceTried) continue
+            val site = _ui.value.sites.firstOrNull { it.key == candidate.siteKey } ?: continue
+            autoSourceTried += candidateKey(candidate)
+            checked += 1
+            val detail = withTimeoutOrNull(AUTO_SWITCH_DETAIL_TIMEOUT_MS) {
+                detailFor(site, candidate.id)
+            }?.getOrNull() ?: continue
+            if (detail.episodes.isEmpty()) continue
+            detailCache.put("${site.key}:${candidate.id}", detail)
+            val matched = if (episodeName.isNullOrBlank() || detail.episodes.size <= 1) {
+                0
+            } else {
+                EpisodeMatcher.findSameEpisodeIndex(episodeName, detail.episodes.map { it.name })
+            }
+            // 优先选能定位到同一集的源；命名对不上的留作兜底，避免全部跳过
+            if (matched >= 0) return candidate
+            if (fallback == null) fallback = candidate
+        }
+        return fallback
+    }
+
+    private suspend fun candidatesFor(title: String, excludeKey: String): List<MediaItem> {
+        val key = candidateCacheKey(title)
+        if (candidatePrefetchJob?.isActive == true && candidatePrefetchKey == key) {
+            withTimeoutOrNull(3_000L) { candidatePrefetchJob?.join() }
+        }
+        cachedCandidates(title)?.let { cached ->
+            return cached.filter { it.siteKey != excludeKey }
+        }
+        val sites = switchableSites()
+        if (sites.isEmpty()) return emptyList()
+        val list = runCatching {
+            searchRepository.candidates(sites, title, excludeKey = excludeKey)
+        }.getOrDefault(emptyList())
+        if (list.isNotEmpty()) cacheCandidates(title, list)
+        return list.filter { it.siteKey != excludeKey }
+    }
+
+    private fun switchableSites(): List<SiteConfig> = _ui.value.sites.filter {
+        it.searchable && it.changeable && it.api.isNotBlank() && (it.isWebApi || it.isSpider)
+    }
+
+    private fun candidateKey(item: MediaItem): String = "${item.siteKey}|${item.id}"
+
+    private fun candidateCacheKey(title: String): String = title.trim().lowercase()
+
+    private fun cachedCandidates(title: String): List<MediaItem>? {
+        val key = candidateCacheKey(title)
+        val entry = candidateCache[key] ?: return null
+        if (System.currentTimeMillis() - entry.first > CANDIDATE_CACHE_TTL_MS) {
+            candidateCache.remove(key)
+            return null
+        }
+        return entry.second
+    }
+
+    private fun cacheCandidates(title: String, list: List<MediaItem>): List<MediaItem> {
+        val key = candidateCacheKey(title)
+        if (candidateCache.size >= CANDIDATE_CACHE_LIMIT) {
+            candidateCache.keys.firstOrNull()?.let { candidateCache.remove(it) }
+        }
+        candidateCache[key] = System.currentTimeMillis() to list
+        return list
+    }
+
+    /** 详情加载成功后在后台预取跨站候选，等真正失败时不用再等一次搜索。 */
+    private fun prefetchCandidates(item: MediaItem) {
+        if (item.siteKey == LiveSourceKey || item.siteKey == WebSandboxSiteKey) return
+        if (!_ui.value.settings.autoSwitchSource) return
+        val title = item.name.trim()
+        if (title.isBlank()) return
+        cachedCandidates(title)?.let { cached ->
+            publishCandidateChips(item, cached)
+            return
+        }
+        val key = candidateCacheKey(title)
+        if (candidatePrefetchJob?.isActive == true && candidatePrefetchKey == key) return
+        candidatePrefetchKey = key
+        candidatePrefetchJob?.cancel()
+        candidatePrefetchJob = viewModelScope.launch {
+            val sites = switchableSites()
+            if (sites.isEmpty()) return@launch
+            val list = runCatching {
+                searchRepository.candidates(sites, title, excludeKey = "")
+            }.getOrDefault(emptyList())
+            if (list.isEmpty()) return@launch
+            cacheCandidates(title, list)
+            publishCandidateChips(item, list)
+        }
+    }
+
+    private fun publishCandidateChips(item: MediaItem, candidates: List<MediaItem>) {
+        val state = _ui.value
+        if (state.detail?.item?.siteKey != item.siteKey || state.detail?.item?.id != item.id) return
+        if (state.sourceSearching || state.sourceCandidates.isNotEmpty()) return
+        _ui.update {
+            it.copy(
+                sourceCandidates = candidates.filter { candidate ->
+                    candidate.siteKey != item.siteKey
+                },
+            )
+        }
+    }
+
     fun consumeAutoSwitch() {
         _ui.update { it.copy(autoSwitch = null) }
     }
@@ -691,7 +822,26 @@ class AppViewModel(
         autoSwitchJob?.cancel()
         autoSwitchJob = null
         autoSourceTried.clear()
-        _ui.update { it.copy(autoSwitch = null, autoSourceExhausted = false) }
+        _ui.update {
+            it.copy(
+                autoSwitch = null,
+                autoSourceExhausted = false,
+                autoFailoverPaused = false,
+            )
+        }
+    }
+
+    /** 候选全部失败、回滚到原片源后暂停自动换源，等用户手动操作再恢复。 */
+    fun pauseAutoFailover() {
+        autoSwitchJob?.cancel()
+        autoSwitchJob = null
+        _ui.update {
+            it.copy(
+                autoSwitch = null,
+                autoSourceExhausted = false,
+                autoFailoverPaused = true,
+            )
+        }
     }
 
     fun resumeHistory(entry: HistoryEntry) {
@@ -897,6 +1047,7 @@ class AppViewModel(
     }
 
     fun setAutoSwitchSource(enabled: Boolean) {
+        if (enabled) resetAutoFailover()
         viewModelScope.launch { repository.updateSettings { it.copy(autoSwitchSource = enabled) } }
     }
 

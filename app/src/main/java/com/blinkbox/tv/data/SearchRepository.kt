@@ -155,8 +155,11 @@ class SearchRepository(
             .ifEmpty { latest.filter { normalizeName(it.name).contains(normalized) } }
         return matched
             .flatMap { it.hits }
+            .filter { hit ->
+                hit.siteKey != excludeKey &&
+                    sites.firstOrNull { it.key == hit.siteKey }?.changeable != false
+            }
             .map { it.item }
-            .filter { it.siteKey != excludeKey }
             .distinctBy { it.siteKey + it.id }
     }
 
