@@ -53,6 +53,15 @@ data class ResumeTarget(
     val token: Long,
 )
 
+/** 线路全部失败后，自动换到其他站点的同名片源。 */
+data class AutoSwitchTarget(
+    val item: MediaItem,
+    val episodeName: String?,
+    val episodeIndex: Int,
+    val positionMs: Long,
+    val token: Long,
+)
+
 private data class UserData(
     val settings: AppSettings,
     val favorites: List<Favorite>,
@@ -87,6 +96,8 @@ data class UiState(
     val favorites: List<Favorite> = emptyList(),
     val history: List<HistoryEntry> = emptyList(),
     val resume: ResumeTarget? = null,
+    val autoSwitch: AutoSwitchTarget? = null,
+    val autoSourceExhausted: Boolean = false,
     val message: String? = null,
 ) {
     val currentSite: SiteConfig?
@@ -118,6 +129,9 @@ class AppViewModel(
         override fun sizeOf(key: String, value: MediaDetail): Int = 1
     }
     private var detailJob: Job? = null
+    // 自动换源：已尝试过的站点，避免在多个源之间来回跳
+    private val autoSourceTried = mutableSetOf<String>()
+    private var autoSwitchJob: Job? = null
 
     private val recordedPlay = mutableSetOf<String>()
 
@@ -528,16 +542,17 @@ class AppViewModel(
             }
             return
         }
+        // 同步清掉上一个片源的详情/错误，避免换源后的播放页把旧错误当成当前片源失败
+        _ui.update {
+            it.copy(
+                detailLoading = true,
+                detail = null,
+                detailError = null,
+                sourceCandidates = emptyList(),
+                sourceSearching = false,
+            )
+        }
         detailJob = viewModelScope.launch {
-            _ui.update {
-                it.copy(
-                    detailLoading = true,
-                    detail = null,
-                    detailError = null,
-                    sourceCandidates = emptyList(),
-                    sourceSearching = false,
-                )
-            }
             val started = System.currentTimeMillis()
             // msearch: 是 TVBox 的「跨站搜索」约定：该源没有详情页（如豆瓣），由调用方跳转搜索页
             if (item.id.startsWith("msearch:", ignoreCase = true)) {
@@ -623,6 +638,60 @@ class AppViewModel(
             )
             _ui.update { it.copy(sourceSearching = false, sourceCandidates = candidates) }
         }
+    }
+
+    /**
+     * 当前源的所有线路都失败后，跨站找同名片源自动接续。
+     * 跳过已经试过的站点，找不到候选时置 [UiState.autoSourceExhausted] 交给播放页兜底。
+     */
+    fun autoSwitchSource(
+        current: MediaItem,
+        episodeName: String?,
+        episodeIndex: Int,
+        positionMs: Long,
+    ) {
+        if (current.siteKey == LiveSourceKey || current.siteKey == WebSandboxSiteKey) return
+        if (autoSwitchJob?.isActive == true) return
+        autoSourceTried += current.siteKey
+        autoSwitchJob = viewModelScope.launch {
+            val sites = _ui.value.sites.filter {
+                it.searchable && it.api.isNotBlank() && (it.isWebApi || it.isSpider)
+            }
+            val candidates = runCatching {
+                searchRepository.candidates(sites, current.name, excludeKey = current.siteKey)
+            }.getOrDefault(emptyList())
+            val target = candidates.firstOrNull {
+                !it.id.startsWith("msearch:", ignoreCase = true) && it.siteKey !in autoSourceTried
+            }
+            if (target != null) {
+                autoSourceTried += target.siteKey
+                _ui.update {
+                    it.copy(
+                        autoSwitch = AutoSwitchTarget(
+                            item = target,
+                            episodeName = episodeName,
+                            episodeIndex = episodeIndex,
+                            positionMs = positionMs.coerceAtLeast(0L),
+                            token = System.currentTimeMillis(),
+                        ),
+                    )
+                }
+            } else {
+                _ui.update { it.copy(autoSourceExhausted = true) }
+            }
+        }
+    }
+
+    fun consumeAutoSwitch() {
+        _ui.update { it.copy(autoSwitch = null) }
+    }
+
+    /** 手动选源/重试时清空自动换源的尝试记录。 */
+    fun resetAutoFailover() {
+        autoSwitchJob?.cancel()
+        autoSwitchJob = null
+        autoSourceTried.clear()
+        _ui.update { it.copy(autoSwitch = null, autoSourceExhausted = false) }
     }
 
     fun resumeHistory(entry: HistoryEntry) {
