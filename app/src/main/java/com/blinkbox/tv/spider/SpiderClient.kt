@@ -101,6 +101,11 @@ class SpiderClient(private val context: Context) {
             }
         }
 
+        fun closeDialogs() {
+            dialogSessions.values.forEach { runCatching { it.close() } }
+            dialogSessions.clear()
+        }
+
         fun finish(result: Result<String>) {
             if (settled) return
             settled = true
@@ -132,11 +137,6 @@ class SpiderClient(private val context: Context) {
                     )
                 }
             }
-        }
-
-        fun closeDialogs() {
-            dialogSessions.values.forEach { runCatching { it.close() } }
-            dialogSessions.clear()
         }
 
         val replyHandler = Handler(Looper.getMainLooper()) { message ->
