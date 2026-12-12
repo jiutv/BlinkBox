@@ -1,0 +1,2983 @@
+package com.github.tvbox.osc.ui.fragment
+
+import android.annotation.SuppressLint
+import android.annotation.TargetApi
+import android.app.Activity
+import android.content.Context
+import android.content.pm.ActivityInfo
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.net.http.SslError
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.text.TextUtils
+import android.view.KeyEvent
+import android.view.View
+import android.view.ViewGroup
+import android.webkit.ConsoleMessage
+import android.webkit.CookieManager
+import android.webkit.JsPromptResult
+import android.webkit.JsResult
+import android.webkit.SslErrorHandler
+import android.webkit.ValueCallback
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.ImageView
+import android.widget.ProgressBar
+import android.widget.TextView
+import android.widget.Toast
+import androidx.lifecycle.Observer
+import androidx.lifecycle.ViewModelProvider
+import androidx.recyclerview.widget.DiffUtil
+import com.github.tvbox.osc.R
+import com.github.tvbox.osc.api.ApiConfig
+import com.github.tvbox.osc.api.DanmakuApi
+import com.github.tvbox.osc.base.App
+import com.github.tvbox.osc.base.BaseLazyFragment
+import com.github.tvbox.osc.bean.ParseBean
+import com.github.tvbox.osc.bean.SourceBean
+import com.github.tvbox.osc.bean.Subtitle
+import com.github.tvbox.osc.bean.VodInfo
+import com.github.tvbox.osc.cache.CacheManager
+import com.github.tvbox.osc.dlna.CastVideo
+import com.github.tvbox.osc.event.RefreshEvent
+import com.github.tvbox.osc.player.ExoPlayer
+import com.github.tvbox.osc.player.IjkMediaPlayer
+import com.github.tvbox.osc.player.MusicPlaybackService
+import com.github.tvbox.osc.player.MyVideoView
+import com.github.tvbox.osc.player.TrackInfo
+import com.github.tvbox.osc.player.TrackInfoBean
+import com.github.tvbox.osc.player.controller.VodController
+import com.github.tvbox.osc.player.danmu.DanmuLoadController
+import com.github.tvbox.osc.server.ControlManager
+import com.github.tvbox.osc.ui.activity.DetailActivity
+import com.github.tvbox.osc.ui.adapter.SelectDialogAdapter
+import com.github.tvbox.osc.ui.dialog.CastDeviceDialog
+import com.github.tvbox.osc.ui.dialog.DanmuSettingDialog
+import com.github.tvbox.osc.ui.dialog.EpisodeDialog
+import com.github.tvbox.osc.ui.dialog.SearchDanmuDialog
+import com.github.tvbox.osc.ui.dialog.SearchSubtitleDialog
+import com.github.tvbox.osc.ui.dialog.SelectDialog
+import com.github.tvbox.osc.ui.dialog.SubtitleDialog
+import com.github.tvbox.osc.util.AdBlocker
+import com.github.tvbox.osc.util.DefaultConfig
+import com.github.tvbox.osc.util.FileUtils
+import com.github.tvbox.osc.util.HawkConfig
+import com.github.tvbox.osc.util.ImgUtil
+import com.github.tvbox.osc.util.LOG
+import com.github.tvbox.osc.util.MD5
+import com.github.tvbox.osc.util.PlayerHelper
+import com.github.tvbox.osc.util.SubtitleHelper
+import com.github.tvbox.osc.util.VideoParseRuler
+import com.github.tvbox.osc.util.XWalkUtils
+import com.github.tvbox.osc.util.parser.SuperParse
+import com.github.tvbox.osc.util.thunder.Jianpian
+import com.github.tvbox.osc.util.thunder.Thunder
+import com.github.tvbox.osc.viewmodel.SourceViewModel
+import com.google.android.exoplayer2.text.Cue
+import com.google.gson.JsonObject
+import com.lzy.okgo.OkGo
+import com.lzy.okgo.callback.AbsCallback
+import com.lzy.okgo.model.HttpHeaders
+import com.lzy.okgo.model.Response
+import com.obsez.android.lib.filechooser.ChooserDialog
+import com.orhanobut.hawk.Hawk
+import master.flame.danmaku.ui.widget.DanmakuView
+import me.jessyan.autosize.AutoSize
+import org.greenrobot.eventbus.EventBus
+import org.greenrobot.eventbus.Subscribe
+import org.greenrobot.eventbus.ThreadMode
+import org.json.JSONArray
+import org.json.JSONException
+import org.json.JSONObject
+import org.xwalk.core.XWalkJavascriptResult
+import org.xwalk.core.XWalkResourceClient
+import org.xwalk.core.XWalkSettings
+import org.xwalk.core.XWalkUIClient
+import org.xwalk.core.XWalkView
+import org.xwalk.core.XWalkWebResourceRequest
+import org.xwalk.core.XWalkWebResourceResponse
+import tv.danmaku.ijk.media.player.IMediaPlayer
+import tv.danmaku.ijk.media.player.IjkTimedText
+import xyz.doikki.videoplayer.player.AbstractPlayer
+import xyz.doikki.videoplayer.player.ProgressManager
+import xyz.doikki.videoplayer.player.VideoView
+import java.io.ByteArrayInputStream
+import java.io.File
+import java.net.URLEncoder
+import java.util.LinkedHashMap
+import java.util.LinkedList
+import java.util.Locale
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.regex.Pattern
+
+class PlayFragment : BaseLazyFragment() {
+
+    companion object {
+        private const val MSG_PARSE_TIMEOUT = 100
+        private const val MSG_RESOLVE_PLAY_URL_TIMEOUT = 101
+        private const val MSG_SWITCH_LINE_PLAY_TIMEOUT = 102
+        private const val RESOLVE_PLAY_URL_TIMEOUT_MS = 15 * 1000L
+        private const val SWITCH_LINE_PLAY_TIMEOUT_MS = 20 * 1000L
+    }
+
+    private lateinit var mPlayLoadTip: TextView
+    private lateinit var mPlayLoadErr: ImageView
+    private lateinit var mPlayLoading: ProgressBar
+    private lateinit var mHandler: Handler
+    private var mVideoView: MyVideoView? = null
+    private var mController: VodController? = null
+    private var sourceViewModel: SourceViewModel? = null
+    private var playResultObserver: Observer<JSONObject>? = null
+    private var qualityResult: JSONObject? = null
+    private var mDanmuView: DanmakuView? = null
+    private var danmuLoadController: DanmuLoadController? = null
+    private val exoCues: MutableList<Cue> = ArrayList()
+    private var exoInternalSubtitle = false
+
+    private var exitingPreview = false
+    private var audioPlayback = false
+    private var switchingPlayback = false
+    private var reusePlayerOnSwitch = false
+    private var releasePlayerOnSwitch = false
+    private var previewMode = false
+    private var playLyric: String? = null
+    private var lyricCacheKey: String? = null
+    private var playArtwork: String? = null
+
+    private val videoDuration = -1L
+
+    private var mVodInfo: VodInfo? = null
+    private var mVodPlayerCfg: JSONObject? = null
+    private var sourceKey: String? = null
+    private var sourceBean: SourceBean? = null
+
+    private var autoRetryCount = 0
+    private var lastRetryTime = 0L
+
+    private var allowSwitchPlayer = true
+    private var hasAutoSwitchedPlayer = false
+    private var autoSwitchedPlayerType = -1
+    private var allowAutoSwitchLine = true
+    private var playbackStarted = false
+    private var playTimeoutBasePosition = 0L
+    private var triedLineFlags: MutableSet<String> = HashSet()
+
+    private var playSubtitle: String? = null
+    private var subtitleCacheKey: String? = null
+    private var progressKey: String? = null
+    private var inheritProgressKey: String? = null
+    private var inheritProgress = 0L
+    private var parseFlag: String? = null
+    private var webUrl: String? = null
+    private var webUserAgent: String? = null
+    private var webHeaderMap: HashMap<String, String>? = null
+    private var webPlayUrl: String? = null
+    private var m3u8ProxyUrl: String? = null
+    private var m3u8SourceUrl: String? = null
+
+    private var mXwalkWebView: XWalkView? = null
+    private var mSysWebView: WebView? = null
+    private val loadedUrls: MutableMap<String, Boolean> = HashMap()
+    private var loadFoundVideoUrls: LinkedList<String> = LinkedList()
+    private var loadFoundVideoUrlsHeader = HashMap<String, HashMap<String, String>>()
+    private val loadFoundCount = AtomicInteger(0)
+
+    private var parseThreadPool: ExecutorService? = null
+
+    override fun getLayoutResID(): Int = R.layout.activity_play
+
+    @Subscribe(threadMode = ThreadMode.MAIN)
+    fun refresh(event: RefreshEvent) {
+        if (event.type == RefreshEvent.TYPE_SUBTITLE_SIZE_CHANGE) {
+            mController!!.mSubtitleView.setTextSize((event.obj as Int).toFloat())
+        }
+        if (event.type == RefreshEvent.TYPE_SET_DANMU_SETTINGS) {
+            setDanmuViewSettings(event.obj is Boolean && event.obj as Boolean)
+        } else if (event.type == RefreshEvent.TYPE_DANMU_REFRESH) {
+            checkDanmu(if (event.obj is String) event.obj as String else "")
+        }
+    }
+
+    override fun init() {
+        initView()
+        initDanmuView()
+        initViewModel()
+        initData()
+    }
+
+    private fun initDanmuView() {
+        mDanmuView = findViewById<DanmakuView>(R.id.danmaku)
+        danmuLoadController = DanmuLoadController(mVideoView, mController, mDanmuView)
+    }
+
+    private fun setDanmuViewSettings(reload: Boolean) {
+        danmuLoadController?.applySettings(reload)
+    }
+
+    private fun checkDanmu(danmu: String) {
+        checkDanmu(danmu, null)
+    }
+
+    private fun checkDanmu(danmu: String, callback: DanmuLoadController.LoadCallback?) {
+        val controller = danmuLoadController ?: return
+        val series = if (mVodInfo == null) null else getCurrentSeries(mVodInfo!!.playFlag, mVodInfo!!.playIndex)
+        controller.check(danmu, if (mVodInfo == null) "" else mVodInfo!!.name, if (series == null) "" else series.name, callback)
+    }
+
+    private fun startDanmuIfReady() {
+        danmuLoadController?.startIfReady()
+    }
+
+    private fun resetDanmuState() {
+        danmuLoadController?.reset()
+    }
+
+    private fun reloadDanmuForPlayback() {
+        danmuLoadController?.reloadForPlayback()
+    }
+
+    fun getSavedProgress(url: String): Long {
+        var st = 0
+        try {
+            st = mVodPlayerCfg!!.getInt("st")
+        } catch (e: JSONException) {
+            e.printStackTrace()
+        }
+        val skip = st * 1000L
+        val theCache = CacheManager.getCache(MD5.string2MD5(url))
+        if (theCache == null) {
+            return skip
+        }
+        var rec = 0L
+        if (theCache is Long) {
+            rec = theCache
+        } else if (theCache is String) {
+            try {
+                rec = theCache.toLong()
+            } catch (e: NumberFormatException) {
+                LOG.i("echo-String value is not a valid long.")
+            }
+        } else {
+            LOG.i("echo-Value cannot be converted to long.")
+        }
+        return Math.max(rec, skip)
+    }
+
+    private fun initView() {
+        EventBus.getDefault().register(this)
+        mHandler = Handler(Looper.getMainLooper(), Handler.Callback { msg ->
+            when (msg.what) {
+                MSG_PARSE_TIMEOUT -> {
+                    stopParse()
+                    errorWithRetry("嗅探错误", false)
+                }
+
+                MSG_RESOLVE_PLAY_URL_TIMEOUT -> handleResolvePlayUrlTimeout()
+                MSG_SWITCH_LINE_PLAY_TIMEOUT -> handleSwitchLinePlayTimeout()
+            }
+            false
+        })
+        mVideoView = findViewById<MyVideoView>(R.id.mVideoView)
+        mPlayLoadTip = findViewById<TextView>(R.id.play_load_tip)
+        mPlayLoading = findViewById<ProgressBar>(R.id.play_loading)
+        mPlayLoadErr = findViewById<ImageView>(R.id.play_load_error)
+
+        mController = VodController(requireContext())
+        val passThroughTouch = View.OnTouchListener { _, event ->
+            mController?.onTouchEvent(event) ?: false
+        }
+        mPlayLoadTip.setOnTouchListener(passThroughTouch)
+        mPlayLoadErr.setOnTouchListener(passThroughTouch)
+        mController!!.mLyricView.setTextSize(if (previewMode) 16f else 24f)
+        mController!!.setCanChangePosition(true)
+        mController!!.setEnableInNormal(true)
+        mController!!.setGestureEnabled(true)
+        val progressManager = object : ProgressManager() {
+            override fun saveProgress(url: String, progress: Long) {
+                CacheManager.save(MD5.string2MD5(url), progress)
+                if (webPlayUrl != null && progress > 0) {
+                    markPlaybackStarted()
+                    hideTipOnUiThread()
+                }
+            }
+
+            override fun getSavedProgress(url: String): Long {
+                return this@PlayFragment.getSavedProgress(url)
+            }
+        }
+        mVideoView!!.setProgressManager(progressManager)
+        mVideoView!!.addOnStateChangeListener(object : VideoView.SimpleOnStateChangeListener() {
+            override fun onPlayStateChanged(playState: Int) {
+                if (webPlayUrl != null && isStartedPlayState(playState)) {
+                    markPlaybackStarted()
+                    hideTipOnUiThread()
+                }
+                if (switchingPlayback) {
+                    if (playState == VideoView.STATE_PLAYBACK_COMPLETED) {
+                        LOG.i("echo-music keep session while resolving next episode")
+                        return
+                    } else if (playState == VideoView.STATE_ERROR) {
+                        switchingPlayback = false
+                        audioPlayback = false
+                    } else if (isStartedPlayState(playState)) {
+                        val audioOnly = getAudioOnlyPlayback()
+                        if (audioOnly != null) {
+                            switchingPlayback = false
+                            audioPlayback = audioOnly
+                        }
+                    }
+                }
+                if (!switchingPlayback) updateMusicSession()
+                startDanmuIfReady()
+            }
+        })
+        mController!!.setListener(object : VodController.VodControlListener {
+            override fun showDanmuSetting() {
+                val dialog = DanmuSettingDialog(requireContext())
+                dialog.setDanmuSearchListener(object : DanmuSettingDialog.DanmuSearchListener {
+                    override fun openSearchDanmuDialog() {
+                        val searchDanmuDialog = SearchDanmuDialog(requireContext())
+                        searchDanmuDialog.setDanmuLoader(object : SearchDanmuDialog.DanmuLoader {
+                            override fun loadDanmu(danmu: String) {
+                                if (!isAdded) return
+                                checkDanmu(danmu)
+                            }
+                        })
+                        val series = if (mVodInfo == null) null else getCurrentSeries(mVodInfo!!.playFlag, mVodInfo!!.playIndex)
+                        searchDanmuDialog.setEpisode(if (series == null) "" else series.name)
+                        searchDanmuDialog.setSearchWord(if (mVodInfo == null) "" else mVodInfo!!.name)
+                        searchDanmuDialog.show()
+                    }
+                })
+                dialog.show()
+            }
+
+            override fun toggleDanmu(): Boolean {
+                return danmuLoadController != null && danmuLoadController!!.toggle()
+            }
+
+            override fun searchDanmuUi(longClick: Boolean) {
+                val series = if (mVodInfo == null) null else getCurrentSeries(mVodInfo!!.playFlag, mVodInfo!!.playIndex)
+                ApiConfig.get().searchDanmuUi(if (mVodInfo == null) "" else mVodInfo!!.name, if (series == null) "" else series.name, longClick)
+            }
+
+            override fun playNext(rmProgress: Boolean) {
+                val preProgressKey = progressKey
+                this@PlayFragment.playNext(rmProgress)
+                if (rmProgress && preProgressKey != null) CacheManager.delete(MD5.string2MD5(preProgressKey), 0)
+            }
+
+            override fun playPre() {
+                this@PlayFragment.playPrevious()
+            }
+
+            override fun showEpisodeDialog() {
+                this@PlayFragment.showEpisodeDialog()
+            }
+
+            override fun changeParse(pb: ParseBean) {
+                autoRetryCount = 0
+                hasAutoSwitchedPlayer = false
+                triedLineFlags.clear()
+                doParse(pb)
+            }
+
+            override fun updatePlayerCfg() {
+                mVodInfo!!.playerCfg = mVodPlayerCfg!!.toString()
+                EventBus.getDefault().post(RefreshEvent(RefreshEvent.TYPE_REFRESH, mVodPlayerCfg))
+            }
+
+            override fun replay(replay: Boolean) {
+                autoRetryCount = 0
+                hasAutoSwitchedPlayer = false
+                triedLineFlags.clear()
+                if (replay) {
+                    play(true)
+                } else {
+                    reloadDanmuForPlayback()
+                    if (webPlayUrl != null && webPlayUrl!!.isNotEmpty()) {
+                        stopParse()
+                        initParseLoadFound()
+                        mVideoView?.release()
+                        goPlayUrl(webPlayUrl!!, webHeaderMap)
+                    } else {
+                        play(false)
+                    }
+                }
+            }
+
+            override fun errReplay() {
+                errorWithRetry("视频播放出错", false)
+            }
+
+            override fun selectSubtitle() {
+                try {
+                    selectMySubtitle()
+                } catch (e: Exception) {
+                    e.printStackTrace()
+                }
+            }
+
+            override fun selectAudioTrack() {
+                selectMyAudioTrack()
+            }
+
+            override fun selectVideoTrack() {
+                selectMyVideoTrack()
+            }
+
+            override fun prepared() {
+                initSubtitleView()
+                mVideoView?.prepared()
+                startDanmuIfReady()
+            }
+
+            override fun startPlayUrl(url: String, headers: HashMap<String, String>?) {
+                if (!TextUtils.isEmpty(m3u8SourceUrl) && !isM3u8ProxyUrl(url)) clearM3u8ProxyUrl()
+                goPlayUrl(url, headers)
+            }
+
+            override fun onM3u8ProxyUrl(proxyUrl: String, sourceUrl: String) {
+                m3u8ProxyUrl = proxyUrl
+                m3u8SourceUrl = sourceUrl
+            }
+
+            override fun clickCast() {
+                showCastDialog()
+            }
+
+            override fun setAllowSwitchPlayer(isAllow: Boolean) {
+                allowSwitchPlayer = isAllow
+            }
+        })
+        mVideoView!!.setVideoController(mController)
+    }
+
+    private fun showCastDialog() {
+        if (TextUtils.isEmpty(webPlayUrl)) {
+            Toast.makeText(mContext, "暂无可投屏播放地址", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val headers = if (webHeaderMap == null) null else HashMap(webHeaderMap!!)
+        val video = CastVideo(getCastUrl(webPlayUrl!!), getCastTitle(), headers, getCastPosition())
+        val dialog = CastDeviceDialog(requireActivity(), video)
+        dialog.setOnCastListener(object : CastDeviceDialog.OnCastListener {
+            override fun onCastSuccess() {
+                mVideoView?.pause()
+            }
+
+            override fun onCastFailed() {
+            }
+        })
+        dialog.show()
+    }
+
+    private fun getCastTitle(): String {
+        val info = mVodInfo ?: return "TVBox"
+        return try {
+            val series = info.seriesMap!!.get(info.playFlag)!!.get(info.playIndex)
+            info.name + " " + series.name
+        } catch (e: Exception) {
+            if (TextUtils.isEmpty(info.name)) "TVBox" else info.name
+        }
+    }
+
+    private fun getCastPosition(): Long {
+        return try {
+            if (mVideoView == null) 0L else mVideoView!!.getCurrentPosition()
+        } catch (e: Exception) {
+            0L
+        }
+    }
+
+    private fun getCastUrl(url: String): String {
+        if (TextUtils.isEmpty(url)) return url
+        if (isM3u8ProxyUrl(url) && !TextUtils.isEmpty(m3u8SourceUrl)) return m3u8SourceUrl!!
+        val local = ControlManager.get().getAddress(true)
+        val server = ControlManager.get().getAddress(false)
+        if (!TextUtils.isEmpty(local) && !TextUtils.isEmpty(server) && url.startsWith(local)) {
+            return server + url.substring(local.length)
+        }
+        return url
+    }
+
+    private fun isM3u8ProxyUrl(url: String): Boolean {
+        return !TextUtils.isEmpty(m3u8ProxyUrl) && url == m3u8ProxyUrl
+    }
+
+    private fun clearM3u8ProxyUrl() {
+        m3u8ProxyUrl = null
+        m3u8SourceUrl = null
+    }
+
+    //设置字幕
+    fun setSubtitle(path: String?) {
+        if (path != null && path.length > 0) {
+            hideExoInternalSubtitle()
+            // 设置字幕
+            mController!!.mSubtitleView.visibility = View.GONE
+            mController!!.mSubtitleView.setSubtitlePath(path)
+            mController!!.mSubtitleView.visibility = View.VISIBLE
+        }
+    }
+
+    fun selectMySubtitle() {
+        val subtitleDialog = SubtitleDialog(requireContext())
+        val mediaPlayer = mVideoView!!.getMediaPlayer()
+        val hasInternal = mController!!.mSubtitleView.hasInternal || hasExoInternalSubtitle(mediaPlayer)
+        if (hasInternal) {
+            subtitleDialog.selectInternal.visibility = View.VISIBLE
+        } else {
+            subtitleDialog.selectInternal.visibility = View.GONE
+        }
+        subtitleDialog.setExoInternalSubtitle(mediaPlayer is ExoPlayer && exoInternalSubtitle)
+        subtitleDialog.setSubtitleViewListener(object : SubtitleDialog.SubtitleViewListener {
+            override fun setTextSize(size: Int) {
+                mController!!.mSubtitleView.setTextSize(size.toFloat())
+            }
+
+            override fun setSubtitleDelay(milliseconds: Int) {
+                if (mediaPlayer is ExoPlayer && exoInternalSubtitle) {
+                    (mediaPlayer as ExoPlayer).setInternalSubtitleDelay(SubtitleHelper.getTimeDelay())
+                } else {
+                    mController!!.mSubtitleView.setSubtitleDelay(milliseconds)
+                }
+            }
+
+            override fun selectInternalSubtitle() {
+                selectMyInternalSubtitle()
+            }
+
+            override fun setTextStyle(style: Int) {
+                setSubtitleViewTextStyle(style)
+            }
+
+            override fun setSubtitleScale(scale: Int) {
+                if (mediaPlayer is ExoPlayer && exoInternalSubtitle) {
+                    applyExoSubtitleSettings()
+                }
+            }
+
+            override fun moveSubtitle(offset: Float) {
+                if (mediaPlayer is ExoPlayer && exoInternalSubtitle) {
+                    applyExoSubtitleSettings()
+                }
+            }
+        })
+        subtitleDialog.setSearchSubtitleListener(object : SubtitleDialog.SearchSubtitleListener {
+            override fun openSearchSubtitleDialog() {
+                val searchSubtitleDialog = SearchSubtitleDialog(requireContext())
+                searchSubtitleDialog.setSubtitleLoader(object : SearchSubtitleDialog.SubtitleLoader {
+                    override fun loadSubtitle(subtitle: Subtitle) {
+                        if (!isAdded) return
+                        requireActivity().runOnUiThread(object : Runnable {
+                            override fun run() {
+                                val zimuUrl = subtitle.url
+                                LOG.i("echo-Remote Subtitle Url: $zimuUrl")
+                                setSubtitle(zimuUrl)//设置字幕
+                                searchSubtitleDialog.dismiss()
+                            }
+                        })
+                    }
+                })
+                if (mVodInfo!!.playFlag.contains("Ali") || mVodInfo!!.playFlag.contains("parse")) {
+                    searchSubtitleDialog.setSearchWord(mVodInfo!!.playNote)
+                } else {
+                    searchSubtitleDialog.setSearchWord(mVodInfo!!.name)
+                }
+                searchSubtitleDialog.show()
+            }
+        })
+        subtitleDialog.setLocalFileChooserListener(object : SubtitleDialog.LocalFileChooserListener {
+            override fun openLocalFileChooserDialog() {
+                ChooserDialog(requireActivity())
+                    .withFilter(false, false, "srt", "ass", "scc", "stl", "ttml")
+                    .withStartFile("/storage/emulated/0/Download")
+                    .withChosenListener(object : ChooserDialog.Result {
+                        override fun onChoosePath(path: String, pathFile: File) {
+                            LOG.i("echo-Local Subtitle Path: $path")
+                            setSubtitle(path)//设置字幕
+                        }
+                    })
+                    .build()
+                    .show()
+            }
+        })
+        subtitleDialog.show()
+    }
+
+    @SuppressLint("UseCompatLoadingForColorStateLists")
+    fun setSubtitleViewTextStyle(style: Int) {
+        if (style == 0) {
+            mController!!.mSubtitleView.setTextColor(requireContext().resources.getColorStateList(R.color.color_FFFFFF))
+        } else if (style == 1) {
+            mController!!.mSubtitleView.setTextColor(requireContext().resources.getColorStateList(R.color.color_FFB6C1))
+        }
+    }
+
+    private fun isSameTrack(left: TrackInfoBean, right: TrackInfoBean): Boolean {
+        return left.renderId == right.renderId &&
+                left.trackGroupId == right.trackGroupId &&
+                left.trackId == right.trackId
+    }
+
+    fun selectMyAudioTrack() {
+        val mediaPlayer = mVideoView!!.getMediaPlayer()
+        var trackInfo: TrackInfo? = null
+        if (mediaPlayer is IjkMediaPlayer) {
+            trackInfo = (mediaPlayer as IjkMediaPlayer).getTrackInfo()
+        }
+        if (mediaPlayer is ExoPlayer) {
+            trackInfo = (mediaPlayer as ExoPlayer).getTrackInfo()
+        }
+        if (trackInfo == null) {
+            Toast.makeText(mContext, "没有音轨", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val bean = trackInfo.audio
+        if (bean.size < 1) return
+        val dialog = SelectDialog<TrackInfoBean>(requireActivity())
+        dialog.setTip("切换音轨")
+        dialog.setAdapter(object : SelectDialogAdapter.SelectDialogInterface<TrackInfoBean> {
+            override fun click(value: TrackInfoBean, pos: Int) {
+                try {
+                    for (audio in bean) {
+                        audio.selected = isSameTrack(audio, value)
+                    }
+                    mediaPlayer.pause()
+                    val progress = mediaPlayer.getCurrentPosition()//保存当前进度，ijk 切换轨道 会有快进几秒
+                    if (mediaPlayer is IjkMediaPlayer) (mediaPlayer as IjkMediaPlayer).setTrack(value.trackId, progressKey)
+                    if (mediaPlayer is ExoPlayer) (mediaPlayer as ExoPlayer).setTrack(value, progressKey)
+                    Handler(Looper.getMainLooper()).postDelayed(object : Runnable {
+                        override fun run() {
+                            if (mediaPlayer is IjkMediaPlayer) (mediaPlayer as IjkMediaPlayer).seekTo(progress)
+                            mediaPlayer.start()
+                        }
+                    }, 200L)
+                    dialog.dismiss()
+                } catch (e: Exception) {
+                    LOG.e("切换音轨出错")
+                }
+            }
+
+            override fun getDisplay(value: TrackInfoBean): String {
+                return value.name
+            }
+        }, object : DiffUtil.ItemCallback<TrackInfoBean>() {
+            override fun areItemsTheSame(oldItem: TrackInfoBean, newItem: TrackInfoBean): Boolean {
+                return isSameTrack(oldItem, newItem)
+            }
+
+            override fun areContentsTheSame(oldItem: TrackInfoBean, newItem: TrackInfoBean): Boolean {
+                return isSameTrack(oldItem, newItem)
+            }
+        }, bean, trackInfo.getAudioSelected(false))
+        dialog.show()
+    }
+
+    fun selectMyVideoTrack() {
+        val mediaPlayer = mVideoView!!.getMediaPlayer()
+        var trackInfo: TrackInfo? = null
+        if (mediaPlayer is IjkMediaPlayer) {
+            trackInfo = (mediaPlayer as IjkMediaPlayer).getTrackInfo()
+        } else if (mediaPlayer is ExoPlayer) {
+            trackInfo = (mediaPlayer as ExoPlayer).getTrackInfo()
+        }
+        if (trackInfo == null || trackInfo.video.isEmpty()) {
+            Toast.makeText(mContext, "没有视轨", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val tracks = trackInfo.video
+        val dialog = SelectDialog<TrackInfoBean>(requireActivity())
+        dialog.setTip("切换视轨")
+        dialog.setAdapter(object : SelectDialogAdapter.SelectDialogInterface<TrackInfoBean> {
+            override fun click(value: TrackInfoBean, pos: Int) {
+                try {
+                    for (track in tracks) {
+                        track.selected = isSameTrack(track, value)
+                    }
+                    mediaPlayer.pause()
+                    val progress = mediaPlayer.getCurrentPosition()
+                    if (mediaPlayer is IjkMediaPlayer) {
+                        (mediaPlayer as IjkMediaPlayer).setTrack(value.trackId)
+                    } else if (mediaPlayer is ExoPlayer) {
+                        (mediaPlayer as ExoPlayer).setTrack(value, "")
+                    }
+                    Handler(Looper.getMainLooper()).postDelayed(object : Runnable {
+                        override fun run() {
+                            mediaPlayer.seekTo(progress)
+                            mediaPlayer.start()
+                        }
+                    }, 200L)
+                    dialog.dismiss()
+                } catch (e: Exception) {
+                    LOG.e("echo-switch-video-track-error:" + e.message)
+                }
+            }
+
+            override fun getDisplay(value: TrackInfoBean): String {
+                return value.name
+            }
+        }, object : DiffUtil.ItemCallback<TrackInfoBean>() {
+            override fun areItemsTheSame(oldItem: TrackInfoBean, newItem: TrackInfoBean): Boolean {
+                return isSameTrack(oldItem, newItem)
+            }
+
+            override fun areContentsTheSame(oldItem: TrackInfoBean, newItem: TrackInfoBean): Boolean {
+                return isSameTrack(oldItem, newItem)
+            }
+        }, tracks, trackInfo.getVideoSelected(false))
+        dialog.show()
+    }
+
+    fun selectMyInternalSubtitle() {
+        val mediaPlayer = mVideoView!!.getMediaPlayer()
+        var trackInfo: TrackInfo? = null
+        if (mediaPlayer is IjkMediaPlayer) {
+            trackInfo = (mediaPlayer as IjkMediaPlayer).getTrackInfo()
+        } else if (mediaPlayer is ExoPlayer) {
+            trackInfo = (mediaPlayer as ExoPlayer).getTrackInfo()
+        }
+        if (trackInfo == null) {
+            Toast.makeText(mContext, "没有内置字幕", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val bean = trackInfo.subtitle
+        if (bean.size < 1) return
+        val dialog = SelectDialog<TrackInfoBean>(requireActivity())
+        dialog.setTip("切换内置字幕")
+        dialog.setAdapter(object : SelectDialogAdapter.SelectDialogInterface<TrackInfoBean> {
+            override fun click(value: TrackInfoBean, pos: Int) {
+                try {
+                    for (subtitle in bean) {
+                        subtitle.selected = isSameTrack(subtitle, value)
+                    }
+                    if (mediaPlayer is IjkMediaPlayer) {
+                        mediaPlayer.pause()
+                        val progress = mediaPlayer.getCurrentPosition()
+                        mController!!.mSubtitleView.destroy()
+                        mController!!.mSubtitleView.clearSubtitleCache()
+                        mController!!.mSubtitleView.isInternal = true
+                        (mediaPlayer as IjkMediaPlayer).setTrack(value.trackId)
+                        Handler(Looper.getMainLooper()).postDelayed(object : Runnable {
+                            override fun run() {
+                                mediaPlayer.seekTo(progress)
+                                mediaPlayer.start()
+                            }
+                        }, 800L)
+                    } else if (mediaPlayer is ExoPlayer) {
+                        mController!!.mSubtitleView.visibility = View.GONE
+                        mController!!.mSubtitleView.destroy()
+                        mController!!.mSubtitleView.clearSubtitleCache()
+                        mController!!.mSubtitleView.isInternal = false
+                        exoInternalSubtitle = true
+                        (mediaPlayer as ExoPlayer).setTrack(value, "")
+                        (mediaPlayer as ExoPlayer).setInternalSubtitleDelay(SubtitleHelper.getTimeDelay())
+                        mController!!.mExoSubtitleView.visibility = View.VISIBLE
+                        applyExoSubtitleSettings()
+                    }
+                    dialog.dismiss()
+                } catch (e: Exception) {
+                    LOG.e("echo-switch-internal-subtitle-error:" + e.message)
+                }
+            }
+
+            override fun getDisplay(value: TrackInfoBean): String {
+                return value.name
+            }
+        }, object : DiffUtil.ItemCallback<TrackInfoBean>() {
+            override fun areItemsTheSame(oldItem: TrackInfoBean, newItem: TrackInfoBean): Boolean {
+                return isSameTrack(oldItem, newItem)
+            }
+
+            override fun areContentsTheSame(oldItem: TrackInfoBean, newItem: TrackInfoBean): Boolean {
+                return isSameTrack(oldItem, newItem)
+            }
+        }, bean, trackInfo.getSubtitleSelected(false))
+        dialog.show()
+    }
+
+    private fun hasExoInternalSubtitle(mediaPlayer: AbstractPlayer?): Boolean {
+        if (mediaPlayer !is ExoPlayer) return false
+        val trackInfo = (mediaPlayer as ExoPlayer).getTrackInfo()
+        return trackInfo != null && trackInfo.subtitle.isNotEmpty()
+    }
+
+    private fun hideExoInternalSubtitle() {
+        exoInternalSubtitle = false
+        exoCues.clear()
+        if (mController != null && mController!!.mExoSubtitleView != null) {
+            mController!!.mExoSubtitleView.setCues(exoCues)
+            mController!!.mExoSubtitleView.visibility = View.GONE
+        }
+    }
+
+    private fun onExoCues(cues: List<Cue>?) {
+        if (!isAdded || !exoInternalSubtitle) return
+        exoCues.clear()
+        if (cues != null) exoCues.addAll(cues)
+        requireActivity().runOnUiThread(object : Runnable {
+            override fun run() {
+                applyExoSubtitleSettings()
+            }
+        })
+    }
+
+    private fun applyExoSubtitleSettings() {
+        if (!exoInternalSubtitle || mController == null || mController!!.mExoSubtitleView == null) return
+        val scale = SubtitleHelper.getExoSubtitleScale() / 100f
+        val position = SubtitleHelper.getExoSubtitlePosition()
+        mController!!.mExoSubtitleView.setFractionalTextSize(0.0533f * scale)
+        mController!!.mExoSubtitleView.setBottomPaddingFraction(limit(0.08f + position / 100f, 0f, 0.9f))
+
+        val displayCues = ArrayList<Cue>()
+        for (cue in exoCues) {
+            if (cue.bitmap == null) {
+                displayCues.add(cue)
+                continue
+            }
+            val builder = cue.buildUpon()
+            if (cue.size != Cue.DIMEN_UNSET) {
+                builder.setSize(limit(cue.size * scale, 0f, 1f))
+            }
+            if (cue.bitmapHeight != Cue.DIMEN_UNSET) {
+                builder.setBitmapHeight(limit(cue.bitmapHeight * scale, 0f, 1f))
+            }
+            if (cue.line != Cue.DIMEN_UNSET) {
+                builder.setLine(limit(cue.line - position / 100f, 0f, 1f), cue.lineType)
+            }
+            displayCues.add(builder.build())
+        }
+        mController!!.mExoSubtitleView.setCues(displayCues)
+    }
+
+    private fun limit(value: Float, min: Float, max: Float): Float {
+        return Math.max(min, Math.min(max, value))
+    }
+
+    fun setTip(msg: String, loading: Boolean, err: Boolean) {
+        if (!isAdded) return
+        requireActivity().runOnUiThread(object : Runnable { //影魔
+            override fun run() {
+                mPlayLoadTip.text = msg
+                mPlayLoadTip.visibility = View.VISIBLE
+                mPlayLoading.visibility = if (loading) View.VISIBLE else View.GONE
+                mPlayLoadErr.visibility = if (err) View.VISIBLE else View.GONE
+            }
+        })
+    }
+
+    fun hideTip() {
+        mPlayLoadTip.visibility = View.GONE
+        mPlayLoading.visibility = View.GONE
+        mPlayLoadErr.visibility = View.GONE
+    }
+
+    fun hideTipOnUiThread() {
+        if (!isAdded) return
+        requireActivity().runOnUiThread(object : Runnable {
+            override fun run() {
+                hideTip()
+            }
+        })
+    }
+
+    fun errorWithRetry(err: String, finish: Boolean) {
+        if (isPlaybackStarted()) {
+            cancelPlayTimeout()
+            hideTipOnUiThread()
+            return
+        }
+        if (!autoRetry()) {
+            stopMusicSessionForFailedPlayback()
+            if (!isAdded) return
+            requireActivity().runOnUiThread(object : Runnable {
+                override fun run() {
+                    if (finish) {
+                        setTip(err, false, true)
+                        Toast.makeText(mContext, err, Toast.LENGTH_SHORT).show()
+                    } else {
+                        setTip(err, false, true)
+                    }
+                }
+            })
+        }
+    }
+
+    private fun stopMusicSessionForFailedPlayback() {
+        switchingPlayback = false
+        audioPlayback = false
+        MusicPlaybackService.stop(context, this)
+    }
+
+    fun playUrl(url: String, headers: HashMap<String, String>?) {
+        startSwitchLinePlayTimeout()
+        val targetUrl = attachProxySiteKey(url)
+        if (!targetUrl.startsWith("data:application")) EventBus.getDefault().post(RefreshEvent(RefreshEvent.TYPE_REFRESH, targetUrl))//更新播放地址
+        if (!Hawk.get(HawkConfig.M3U8_PURIFY, false)) {
+            goPlayUrl(targetUrl, headers)
+            return
+        }
+        if (targetUrl.startsWith("http://127.0.0.1") || !targetUrl.contains(".m3u8")) {
+            goPlayUrl(targetUrl, headers)
+            return
+        }
+        if (DefaultConfig.noAd(mVodInfo!!.playFlag)) {
+            goPlayUrl(targetUrl, headers)
+            return
+        }
+        LOG.i("echo-playM3u8:$targetUrl")
+        mController!!.playM3u8(targetUrl, headers)
+    }
+
+    fun goPlayUrl(url: String, headers: HashMap<String, String>?) {
+        LOG.i("echo-goPlayUrl:$url")
+        if (TextUtils.isEmpty(url)) {
+            handleResolvePlayUrlFailed("获取播放地址为空")
+            return
+        }
+        if (autoRetryCount == 0) webPlayUrl = url
+        if (mActivity == null) return
+        if (!isAdded) return
+        val finalUrl = url
+        requireActivity().runOnUiThread(object : Runnable {
+            override fun run() {
+                stopParse()
+                if (mVideoView != null) {
+                    var url = finalUrl
+                    try {
+                        val playerType = mVodPlayerCfg!!.getInt("pl")
+                        if (playerType >= 10) {
+                            mVideoView!!.release()
+                            val vs = mVodInfo!!.seriesMap!!.get(mVodInfo!!.playFlag)!!.get(mVodInfo!!.playIndex)
+                            val playTitle = mVodInfo!!.name + " " + vs.name
+                            setTip("调用外部播放器" + PlayerHelper.getPlayerName(playerType) + "进行播放", true, false)
+                            var callResult = false
+                            val progress = getSavedProgress(progressKey!!)
+                            callResult = PlayerHelper.runExternalPlayer(playerType, requireActivity(), url, playTitle, playSubtitle, headers, progress)
+                            setTip("调用外部播放器" + PlayerHelper.getPlayerName(playerType) + (if (callResult) "成功" else "失败"), callResult, !callResult)
+                            return
+                        }
+                    } catch (e: JSONException) {
+                        e.printStackTrace()
+                    }
+                    playTimeoutBasePosition = getSavedProgress(progressKey!!)
+                    val forceExoPlayer = url.startsWith("data:application/dash+xml;base64,") ||
+                            url.contains(".mpd") || url.contains("type=mpd")
+                    if (url.startsWith("data:application/dash+xml;base64,")) {
+                        PlayerHelper.updateCfg(mVideoView, mVodPlayerCfg, 2)
+                        App.getInstance().setDashData(url.split("base64,")[1])
+                        url = ControlManager.get().getAddress(true) + "dash/proxy.mpd"
+                    } else if (url.contains(".mpd") || url.contains("type=mpd")) {
+                        PlayerHelper.updateCfg(mVideoView, mVodPlayerCfg, 2)
+                    } else {
+                        PlayerHelper.updateCfg(mVideoView, mVodPlayerCfg)
+                    }
+                    mController!!.hidePauseRoot()
+                    val reusePlayer = !forceExoPlayer && mVideoView!!.getMediaPlayer() != null
+                    if (!reusePlayer) hideTip()
+                    if (!reusePlayer && mVideoView!!.getMediaPlayer() != null) {
+                        mVideoView!!.release()
+                    }
+                    mVideoView!!.setProgressKey(progressKey)
+                    if (headers != null) {
+                        mVideoView!!.setUrl(url, headers)
+                    } else {
+                        mVideoView!!.setUrl(url)
+                    }
+                    startSwitchLinePlayTimeout()
+                    if (reusePlayer) {
+                        mVideoView!!.skipPositionWhenPlay(playTimeoutBasePosition.toInt())
+                        mVideoView!!.replay(false)
+                    } else {
+                        mVideoView!!.start()
+                    }
+                    mController!!.resetSpeed()
+                }
+            }
+        })
+    }
+
+    private fun attachProxySiteKey(url: String): String {
+        if (TextUtils.isEmpty(url) || TextUtils.isEmpty(sourceKey)) return url
+        if (!url.startsWith(ControlManager.get().getAddress(true) + "proxy?")) return url
+        if (url.contains("siteKey=")) return url
+        return try {
+            url + (if (url.contains("?")) "&" else "?") + "siteKey=" + URLEncoder.encode(sourceKey!!, "UTF-8")
+        } catch (th: Throwable) {
+            url + (if (url.contains("?")) "&" else "?") + "siteKey=" + sourceKey
+        }
+    }
+
+    private fun initSubtitleView() {
+        var trackInfo: TrackInfo? = null
+        val mediaPlayer = mVideoView!!.getMediaPlayer()
+        mController!!.mLyricView.setTextSize(if (previewMode) 16f else 24f)
+        mController!!.mLyricView.visibility = View.GONE
+        mController!!.mLyricView.reset()
+        mController!!.mLyricView.bindToMediaPlayer(mediaPlayer)
+        mController!!.mLyricView.setMergeSameTime(true)
+        mController!!.mLyricView.setLyricMode(true)
+        mController!!.mLyricView.setPlaySubtitleCacheKey(lyricCacheKey)
+        mController!!.mSubtitleView.hasInternal = false
+        mController!!.mSubtitleView.isInternal = false
+        hideExoInternalSubtitle()
+        if (mediaPlayer is IjkMediaPlayer) {
+            val ijkPlayer = mediaPlayer as IjkMediaPlayer
+            trackInfo = ijkPlayer.getTrackInfo()
+            if (trackInfo != null && trackInfo!!.subtitle.size > 0) {
+                mController!!.mSubtitleView.hasInternal = true
+            }
+            //默认选中第一个音轨 一般第一个音轨是国语 && 加载上一次选中的
+            ijkPlayer.loadDefaultTrack(trackInfo, progressKey)
+            ijkPlayer.setOnTimedTextListener(object : IMediaPlayer.OnTimedTextListener {
+                override fun onTimedText(mp: IMediaPlayer?, text: IjkTimedText?) {
+                    if (text == null) return
+                    if (mController!!.mSubtitleView.isInternal) {
+                        val subtitle = com.github.tvbox.osc.subtitle.model.Subtitle()
+                        subtitle.content = text.text
+                        mController!!.mSubtitleView.onSubtitleChanged(subtitle)
+                    }
+                }
+            })
+        }
+        if (mediaPlayer is ExoPlayer) {
+            val exoPlayer = mediaPlayer as ExoPlayer
+            trackInfo = exoPlayer.getTrackInfo()
+            if (trackInfo != null && trackInfo!!.subtitle.isNotEmpty()) {
+                mController!!.mSubtitleView.hasInternal = true
+                exoInternalSubtitle = true
+                mController!!.mExoSubtitleView.visibility = View.VISIBLE
+                exoPlayer.setInternalSubtitleDelay(SubtitleHelper.getTimeDelay())
+                exoPlayer.setOnCuesListener(object : ExoPlayer.OnCuesListener {
+                    override fun onCues(cues: List<Cue>) {
+                        onExoCues(cues)
+                    }
+                })
+                applyExoSubtitleSettings()
+            }
+            exoPlayer.loadDefaultTrack(progressKey)
+        }
+        if (!TextUtils.isEmpty(playLyric)) {
+            mController!!.mLyricView.setSubtitlePath(playLyric)
+            mController!!.mLyricView.visibility = View.VISIBLE
+        }
+        mController!!.mSubtitleView.bindToMediaPlayer(mVideoView!!.getMediaPlayer())
+        mController!!.mSubtitleView.setPlaySubtitleCacheKey(subtitleCacheKey)
+        val subtitlePathCache = CacheManager.getCache(MD5.string2MD5(subtitleCacheKey!!)) as? String
+        if (subtitlePathCache != null && subtitlePathCache.isNotEmpty()) {
+            hideExoInternalSubtitle()
+            mController!!.mSubtitleView.setSubtitlePath(subtitlePathCache)
+        } else {
+            val sub = playSubtitle
+            if (sub != null && sub.length > 0) {
+                hideExoInternalSubtitle()
+                mController!!.mSubtitleView.setSubtitlePath(sub)
+            } else {
+                if (mController!!.mSubtitleView.hasInternal) {
+                    if (mediaPlayer is ExoPlayer) {
+                        (mediaPlayer as ExoPlayer).setInternalSubtitleDelay(SubtitleHelper.getTimeDelay())
+                        exoInternalSubtitle = true
+                        mController!!.mExoSubtitleView.visibility = View.VISIBLE
+                        applyExoSubtitleSettings()
+                    } else if (mediaPlayer is IjkMediaPlayer && trackInfo != null && trackInfo!!.subtitle.size > 0) {
+                        mController!!.mSubtitleView.isInternal = true
+                        val subtitleTrackList = trackInfo!!.subtitle
+                        val selectedIndex = trackInfo!!.getSubtitleSelected(true)
+                        var hasMandarin = false
+                        for (subtitleTrackInfoBean in subtitleTrackList) {
+                            if ("国语" == subtitleTrackInfoBean.language) {
+                                hasMandarin = true
+                                if (selectedIndex != subtitleTrackInfoBean.trackId) {
+                                    (mediaPlayer as IjkMediaPlayer).setTrack(subtitleTrackInfoBean.trackId)
+                                    break
+                                }
+                            }
+                        }
+                        if (!hasMandarin) {
+                            (mediaPlayer as IjkMediaPlayer).setTrack(subtitleTrackList[0].trackId)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun getSubtitleUrl(obj: JSONObject?): String {
+        if (obj == null) return ""
+        var url = obj.optString("url", "")
+        if (!TextUtils.isEmpty(url) && !FileUtils.hasExtension(url)) {
+            val format = obj.optString("format", "")
+            val name = obj.optString("name", "字幕")
+            var ext = ".srt"
+            if ("text/x-ssa" == format) {
+                ext = ".ass"
+            } else if ("text/vtt" == format) {
+                ext = ".vtt"
+            } else if ("text/lrc" == format) {
+                ext = ".lrc"
+            }
+            val filename = name + (if (name.lowercase(Locale.ROOT).endsWith(ext)) "" else ext)
+            url += "#" + mController!!.encodeUrl(filename)
+        }
+        return url
+    }
+
+    private fun isLyricSubtitle(name: String?): Boolean {
+        if (TextUtils.isEmpty(name)) return false
+        val raw = name!!
+        val value = raw.lowercase(Locale.ROOT)
+        return value.contains("lyric") || value.contains("lrc") || raw.contains("歌词")
+    }
+
+    private fun clearLyricView() {
+        if (mController == null || mController!!.mLyricView == null) return
+        mController!!.mLyricView.visibility = View.GONE
+        mController!!.mLyricView.destroy()
+        mController!!.mLyricView.text = ""
+    }
+
+    private fun initViewModel() {
+        sourceViewModel = ViewModelProvider(this).get(SourceViewModel::class.java)
+        playResultObserver = object : Observer<JSONObject> {
+            override fun onChanged(info: JSONObject?) {
+                if (info == null) publishQuality(null)
+                if (info != null) {
+                    try {
+                        if (isStalePlayResult(info)) {
+                            LOG.i("echo-ignore stale play result")
+                            return
+                        }
+                        mHandler.removeMessages(MSG_RESOLVE_PLAY_URL_TIMEOUT)
+                        publishQuality(info)
+                        webPlayUrl = null
+                        progressKey = info.optString("proKey", null)
+                        val parse = info.optString("parse", "1") == "1"
+                        val jx = info.optString("jx", "0") == "1"
+                        playSubtitle = info.optString("subt", "")
+                        playLyric = info.optString("lyric", "")
+                        lyricCacheKey = info.optString("lyricKey", null)
+                        if (TextUtils.isEmpty(lyricCacheKey) && !TextUtils.isEmpty(progressKey)) {
+                            lyricCacheKey = progressKey + "-lyric"
+                        }
+                        val lyrics = info.optJSONArray("lyrics")
+                        if (lyrics != null && lyrics.length() > 0) {
+                            playLyric = getSubtitleUrl(lyrics.optJSONObject(0))
+                        }
+                        val subtitles = info.optJSONArray("subs")
+                        if (subtitles != null) {
+                            for (i in 0 until subtitles.length()) {
+                                val obj = subtitles.optJSONObject(i) ?: continue
+                                val url = getSubtitleUrl(obj)
+                                val name = obj.optString("name", "")
+                                if (isLyricSubtitle(name)) {
+                                    if (TextUtils.isEmpty(playLyric)) playLyric = url
+                                } else if (TextUtils.isEmpty(playSubtitle)) {
+                                    playSubtitle = url
+                                }
+                            }
+                        }
+                        subtitleCacheKey = info.optString("subtKey", null)
+                        val urlPrefix = info.optString("playUrl", "")
+                        val flag = info.optString("flag")
+                        val rawUrl = info.opt("url")
+                        var url = if (rawUrl is JSONArray) rawUrl.toString() else rawUrl?.toString() ?: "null"
+                        if (url.startsWith("[")) {
+                            url = mController!!.firstUrlByArray(url)
+                        }
+                        var artwork = info.optString("artwork", "")
+                        if (TextUtils.isEmpty(artwork) && !TextUtils.isEmpty(playLyric) && mVodInfo != null) {
+                            artwork = mVodInfo!!.pic
+                        }
+                        playArtwork = artwork
+                        mVideoView!!.setArtwork(playArtwork)
+                        val msg = info.optString("msg", "")
+                        if (!TextUtils.isEmpty(msg)) {
+                            handleResolvePlayUrlFailed(msg)
+                            return
+                        }
+                        val danmaku = info.optString("danmaku", "").trim()
+                        val danmuProgressKey = progressKey
+                        webUserAgent = null
+                        webHeaderMap = null
+                        val headers = getHeaders(info)
+                        if (headers != null) {
+                            webHeaderMap = headers
+                            webUserAgent = getHeaderValue(headers, "user-agent")?.trim()
+                        }
+                        if (parse || jx) {
+                            val userJxList = (urlPrefix.isEmpty() && ApiConfig.get().getVipParseFlags().contains(flag)) || jx
+                            initParse(flag, userJxList, urlPrefix, url)
+                        } else {
+                            mController!!.showParse(false)
+                            playUrl(urlPrefix + url, headers)
+                        }
+                        if (TextUtils.isEmpty(danmaku)) {
+                            checkDanmu("")
+                            searchDanmu("")
+                        } else {
+                            checkDanmu(danmaku, DanmuLoadController.LoadCallback {
+                                if (TextUtils.equals(danmuProgressKey, progressKey)) {
+                                    searchDanmu("")
+                                }
+                            })
+                        }
+                    } catch (th: Throwable) {
+                        handleResolvePlayUrlFailed("获取播放信息错误")
+                    }
+                } else {
+//                    获取播放信息错误后只需再重试一次
+                    handleResolvePlayUrlFailed("获取播放信息错误")
+                }
+            }
+        }
+        sourceViewModel!!.playResult.observeForever(playResultObserver!!)
+    }
+
+    fun selectQuality(position: Int): Boolean {
+        val quality = qualityResult ?: return false
+        try {
+            val urls = JSONArray(quality.optString("url"))
+            val url = urls.optString(position * 2 + 1)
+            if (TextUtils.isEmpty(url)) return false
+            val urlPrefix = quality.optString("playUrl", "")
+            val flag = quality.optString("flag")
+            val parse = quality.optString("parse", "1") == "1"
+            val jx = quality.optString("jx", "0") == "1"
+            val headers = getHeaders(quality)
+            if (parse || jx) {
+                val userJxList = (urlPrefix.isEmpty() && ApiConfig.get().getVipParseFlags().contains(flag)) || jx
+                initParse(flag, userJxList, urlPrefix, url)
+            } else {
+                mController!!.showParse(false)
+                playUrl(urlPrefix + url, headers)
+            }
+            return true
+        } catch (th: Throwable) {
+            return false
+        }
+    }
+
+    private fun publishQuality(info: JSONObject?) {
+        try {
+            val urls = JSONArray(if (info == null) "" else info.optString("url"))
+            if (urls.length() < 4 || urls.length() % 2 != 0) throw JSONException("invalid quality urls")
+            qualityResult = JSONObject(info!!.toString())
+            EventBus.getDefault().post(RefreshEvent(RefreshEvent.TYPE_PLAY_QUALITY, qualityResult))
+        } catch (th: Throwable) {
+            qualityResult = null
+            EventBus.getDefault().post(RefreshEvent(RefreshEvent.TYPE_PLAY_QUALITY, null))
+        }
+    }
+
+    private fun searchDanmu(danmaku: String) {
+        if (!TextUtils.isEmpty(danmaku) || !DanmakuApi.canSearch() || mVodInfo == null) return
+        val series = getCurrentSeries(mVodInfo!!.playFlag, mVodInfo!!.playIndex)
+        val key = progressKey
+        DanmakuApi.search(mVodInfo!!.name, if (series == null) "" else series.name, object : DanmakuApi.SearchCallback {
+            override fun onFound(url: String) {
+                if (!TextUtils.equals(key, progressKey)) return
+                checkDanmu(url)
+            }
+
+            override fun onNotFound() {
+                if (!TextUtils.equals(key, progressKey)) return
+                checkDanmu("")
+            }
+        })
+    }
+
+    fun isStalePlayResult(info: JSONObject): Boolean {
+        if (mVodInfo == null || mVodInfo!!.seriesMap == null || TextUtils.isEmpty(progressKey)) return false
+        val resultKey = info.optString("proKey", "")
+        if (!TextUtils.isEmpty(resultKey) && progressKey != resultKey) return true
+        val resultFlag = info.optString("flag", "")
+        if (!TextUtils.isEmpty(resultFlag) && resultFlag != mVodInfo!!.playFlag) return true
+        val sourceUrl = info.optString("key", "")
+        if (!TextUtils.isEmpty(sourceUrl)) {
+            val vs = getCurrentSeries(mVodInfo!!.playFlag, mVodInfo!!.playIndex)
+            return vs != null && sourceUrl != vs.url
+        }
+        return false
+    }
+
+    fun setData(bundle: Bundle) {
+//        mVodInfo = (VodInfo) bundle.getSerializable("VodInfo");
+        mVodInfo = App.getInstance().getVodInfo()
+        sourceKey = bundle.getString("sourceKey")
+        sourceBean = ApiConfig.get().getSource(sourceKey)
+        ApiConfig.get().setCurrentPlaySourceKey(sourceKey)
+        initPlayerCfg()
+        triedLineFlags.clear()
+        play(false)
+    }
+
+    private fun initData() {
+        /*Intent intent = getIntent();
+        if (intent != null && intent.getExtras() != null) {
+
+        }*/
+    }
+
+    fun initPlayerCfg() {
+        try {
+            mVodPlayerCfg = JSONObject(mVodInfo!!.playerCfg)
+        } catch (th: Throwable) {
+            mVodPlayerCfg = JSONObject()
+        }
+        try {
+            if (!mVodPlayerCfg!!.has("pl")) {
+                mVodPlayerCfg!!.put("pl", if (sourceBean!!.getPlayerType() == -1) Hawk.get(HawkConfig.PLAY_TYPE, 2) else sourceBean!!.getPlayerType())
+            }
+            if (mVodPlayerCfg!!.optInt("pl", 2) == 0) {
+                mVodPlayerCfg!!.put("pl", 2)
+            }
+            mVodPlayerCfg!!.put("pr", Hawk.get(HawkConfig.PLAY_RENDER, 0))
+            if (!mVodPlayerCfg!!.has("ijk")) {
+                mVodPlayerCfg!!.put("ijk", Hawk.get(HawkConfig.IJK_CODEC, "硬解码"))
+            }
+            if (!mVodPlayerCfg!!.has("sc")) {
+                mVodPlayerCfg!!.put("sc", Hawk.get(HawkConfig.PLAY_SCALE, 0))
+            }
+            if (!mVodPlayerCfg!!.has("sp")) {
+                mVodPlayerCfg!!.put("sp", 1.0f)
+            }
+            if (!mVodPlayerCfg!!.has("st")) {
+                mVodPlayerCfg!!.put("st", 0)
+            }
+            if (!mVodPlayerCfg!!.has("et")) {
+                mVodPlayerCfg!!.put("et", 0)
+            }
+        } catch (th: Throwable) {
+        }
+        mController!!.setPlayerConfig(mVodPlayerCfg)
+    }
+
+    fun onBackPressed(): Boolean {
+        val requestedOrientation = requireActivity().requestedOrientation
+        if (requestedOrientation == ActivityInfo.SCREEN_ORIENTATION_PORTRAIT || requestedOrientation == ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT || requestedOrientation == ActivityInfo.SCREEN_ORIENTATION_REVERSE_PORTRAIT) {
+            requireActivity().requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            mController!!.mLandscapePortraitBtn.text = "竖屏"
+        }
+        return if (mController!!.onBackPressed()) {
+            true
+        } else {
+            false
+        }
+    }
+
+    fun setExitingPreview(exitingPreview: Boolean) {
+        this.exitingPreview = exitingPreview
+    }
+
+    private fun hasAudioOnlyPlayback(): Boolean {
+        return getAudioOnlyPlayback() == true
+    }
+
+    private fun getAudioOnlyPlayback(): Boolean? {
+        if (mVideoView == null) return null
+        try {
+            val mediaPlayer = mVideoView!!.getMediaPlayer()
+            var trackInfo: TrackInfo? = null
+            if (mediaPlayer is IjkMediaPlayer) {
+                trackInfo = (mediaPlayer as IjkMediaPlayer).getTrackInfo()
+            } else if (mediaPlayer is ExoPlayer) {
+                trackInfo = (mediaPlayer as ExoPlayer).getTrackInfo()
+            }
+            if (trackInfo == null) return null
+            return trackInfo!!.audio.isNotEmpty() && trackInfo!!.video.isEmpty()
+        } catch (ignored: Throwable) {
+            return null
+        }
+    }
+
+    private fun updateMusicSession() {
+        if (!MusicPlaybackService.isSupported(context)) return
+        if (switchingPlayback) return
+        val audioOnly = getAudioOnlyPlayback()
+        if (audioOnly != null) audioPlayback = audioOnly
+        if (audioPlayback && TextUtils.isEmpty(playArtwork) && mVodInfo != null && !TextUtils.isEmpty(mVodInfo!!.pic)) {
+            playArtwork = mVodInfo!!.pic
+            mVideoView!!.setArtwork(playArtwork)
+        }
+        if (mVodInfo == null || mVideoView == null || !audioPlayback ||
+            mVideoView!!.getCurrentPlayState() == VideoView.STATE_ERROR ||
+            mVideoView!!.getCurrentPlayState() == VideoView.STATE_PLAYBACK_COMPLETED) {
+            MusicPlaybackService.stop(context, this)
+            audioPlayback = false
+            return
+        }
+        val currentSeries = getCurrentSeries(mVodInfo!!.playFlag, mVodInfo!!.playIndex)
+        val episode = if (currentSeries == null || TextUtils.isEmpty(currentSeries.name)) "" else currentSeries.name
+        MusicPlaybackService.update(context, this,
+            if (TextUtils.isEmpty(mVodInfo!!.name)) "TVBox" else mVodInfo!!.name,
+            episode, mVodInfo!!.pic, mVideoView!!.getCurrentPosition(),
+            mVideoView!!.getDuration(), mVideoView!!.isPlaying())
+    }
+
+    fun resumeFromMediaSession() {
+        if (mVideoView != null) {
+            mVideoView!!.start()
+            updateMusicSession()
+        }
+    }
+
+    fun pauseFromMediaSession() {
+        if (mVideoView != null) {
+            mVideoView!!.pause()
+            updateMusicSession()
+        }
+    }
+
+    fun stopFromMediaSession() {
+        mVideoView?.pause()
+        MusicPlaybackService.stop(context, this)
+    }
+
+    fun seekFromMediaSession(position: Long) {
+        if (mVideoView != null) {
+            mVideoView!!.seekTo(position)
+            updateMusicSession()
+        }
+    }
+
+    fun dispatchKeyEvent(event: KeyEvent?): Boolean {
+        if (event != null) {
+            if (mController!!.onKeyEvent(event)) {
+                return true
+            }
+        }
+        return false
+    }
+
+    fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        if (event != null) {
+            if (mController!!.onKeyDown(keyCode, event)) {
+                return true
+            }
+        }
+        return false
+    }
+
+    fun onKeyUp(keyCode: Int, event: KeyEvent?): Boolean {
+        if (event != null) {
+            if (mController!!.onKeyUp(keyCode, event)) {
+                return true
+            }
+        }
+        return false
+    }
+
+    override fun onPause() {
+        super.onPause()
+        if (mVideoView != null && !exitingPreview && !hasAudioOnlyPlayback()) {
+            mVideoView!!.pause()
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        exitingPreview = false
+        if (mVideoView != null) {
+            mVideoView!!.resume()
+        }
+    }
+
+    override fun onHiddenChanged(hidden: Boolean) {
+        if (hidden) {
+            if (mVideoView != null) {
+                mVideoView!!.pause()
+            }
+        } else {
+            if (mVideoView != null) {
+                mVideoView!!.resume()
+            }
+        }
+        super.onHiddenChanged(hidden)
+    }
+
+    override fun onDestroyView() {
+        audioPlayback = false
+        switchingPlayback = false
+        MusicPlaybackService.stop(context, this)
+        if (sourceViewModel != null && playResultObserver != null) {
+            sourceViewModel!!.playResult.removeObserver(playResultObserver!!)
+            playResultObserver = null
+        }
+        super.onDestroyView()
+        ApiConfig.get().setCurrentPlaySourceKey("")
+        cancelPlayTimeout()
+        EventBus.getDefault().unregister(this)
+        if (danmuLoadController != null) {
+            danmuLoadController!!.destroy()
+            danmuLoadController = null
+        }
+        if (mVideoView != null) {
+            mVideoView!!.release()
+            mVideoView = null
+        }
+        stopLoadWebView(true)
+        stopParse()
+        mController!!.stopOther()
+    }
+
+    fun playNext(isProgress: Boolean) {
+        triedLineFlags.clear()
+        val hasNext: Boolean
+        if (mVodInfo == null || mVodInfo!!.seriesMap!!.get(mVodInfo!!.playFlag) == null) {
+            hasNext = false
+        } else {
+            hasNext = mVodInfo!!.playIndex + 1 < mVodInfo!!.seriesMap!!.get(mVodInfo!!.playFlag)!!.size
+        }
+        if (!hasNext) {
+            Toast.makeText(requireContext(), "已经是最后一集了!", Toast.LENGTH_SHORT).show()
+            return
+        } else {
+            mVodInfo!!.playIndex = mVodInfo!!.playIndex + 1
+        }
+        reusePlayerOnSwitch = true
+        play(false)
+    }
+
+    fun playPrevious() {
+        triedLineFlags.clear()
+        var hasPre = true
+        if (mVodInfo == null || mVodInfo!!.seriesMap!!.get(mVodInfo!!.playFlag) == null) {
+            hasPre = false
+        } else {
+            hasPre = mVodInfo!!.playIndex - 1 >= 0
+        }
+        if (!hasPre) {
+            Toast.makeText(requireContext(), "已经是第一集了!", Toast.LENGTH_SHORT).show()
+            return
+        }
+        mVodInfo!!.playIndex = mVodInfo!!.playIndex - 1
+        reusePlayerOnSwitch = true
+        play(false)
+    }
+
+    private fun showEpisodeDialog() {
+        if (!isAdded || mVodInfo == null || mVodInfo!!.seriesMap == null || TextUtils.isEmpty(mVodInfo!!.playFlag)) return
+        val episodes = mVodInfo!!.seriesMap!!.get(mVodInfo!!.playFlag)
+        if (episodes == null || episodes.isEmpty()) return
+        val episodeCount = episodes.size
+        val currentPosition = Math.max(0, Math.min(mVodInfo!!.playIndex, episodeCount - 1))
+        // 当前集及前后各最多 60 集，不受集数分组限制。
+        val startPosition = Math.max(0, currentPosition - 60)
+        val endPosition = Math.min(episodeCount, currentPosition + 61)
+        val dialogEpisodes = ArrayList(episodes.subList(startPosition, endPosition))
+        val selectedPosition = currentPosition - startPosition
+        val title = if (TextUtils.isEmpty(mVodInfo!!.name)) "选集" else mVodInfo!!.name + " 选集"
+        val dialog = EpisodeDialog(requireContext(), title, dialogEpisodes, selectedPosition, object : EpisodeDialog.EpisodeSelectListener {
+            override fun selectEpisode(position: Int) {
+                val actualPosition = startPosition + position
+                if (position < 0 || position >= dialogEpisodes.size ||
+                    actualPosition >= episodes.size || actualPosition == mVodInfo!!.playIndex) return
+                triedLineFlags.clear()
+                mVodInfo!!.playIndex = actualPosition
+                reusePlayerOnSwitch = true
+                play(false)
+            }
+        })
+        dialog.show()
+    }
+
+    private fun restoreAutoSwitchedPlayer() {
+        if (autoSwitchedPlayerType < 0) return
+        releasePlayerOnSwitch = true
+        try {
+            LOG.i("echo-autoRetry restore player: " + mVodPlayerCfg!!.optInt("pl", -1) + " -> " + autoSwitchedPlayerType)
+            mVodPlayerCfg!!.put("pl", autoSwitchedPlayerType)
+            mVodInfo!!.playerCfg = mVodPlayerCfg!!.toString()
+            mController!!.setPlayerConfig(mVodPlayerCfg)
+            EventBus.getDefault().post(RefreshEvent(RefreshEvent.TYPE_REFRESH, mVodPlayerCfg))
+        } catch (th: Throwable) {
+            th.printStackTrace()
+        } finally {
+            autoSwitchedPlayerType = -1
+        }
+    }
+
+    fun autoRetry(): Boolean {
+        val currentTime = System.currentTimeMillis()
+        if (currentTime - lastRetryTime > 60_000) {
+            LOG.i("echo-reset-autoRetryCount")
+            autoRetryCount = 0
+            allowSwitchPlayer = true
+            hasAutoSwitchedPlayer = false
+            triedLineFlags.clear()
+        }
+
+        lastRetryTime = currentTime  // 更新上次调用时间
+        if (loadFoundVideoUrls.size > 0) {
+            autoRetryFromLoadFoundVideoUrls()
+            return true
+        }
+        if (webPlayUrl != null) {
+            if (allowSwitchPlayer && !hasAutoSwitchedPlayer) {
+                LOG.i("echo-autoRetry switch player and replay current url")
+                val playerType = mVodPlayerCfg!!.optInt("pl", -1)
+                val switchSkipped = mController!!.switchPlayer()
+                hasAutoSwitchedPlayer = true
+                allowSwitchPlayer = false
+                if (!switchSkipped) {
+                    autoSwitchedPlayerType = playerType
+                    stopParse()
+                    initParseLoadFound()
+                    mVideoView?.release()
+                    playUrl(webPlayUrl!!, webHeaderMap)
+                    return true
+                }
+            }
+            LOG.i("echo-autoRetry current url failed after player switch, try next line")
+            return tryNextLineIfEnabled()
+        }
+        return tryNextLineIfEnabled()
+    }
+
+    fun tryNextLineIfEnabled(): Boolean {
+        restoreAutoSwitchedPlayer()
+        if (allowAutoSwitchLine && Hawk.get(HawkConfig.AUTO_SWITCH_LINE, true)) return tryNextLine()
+        LOG.i("echo-autoRetry line switching disabled")
+        autoRetryCount = 0
+        allowSwitchPlayer = true
+        hasAutoSwitchedPlayer = false
+        triedLineFlags.clear()
+        return false
+    }
+
+    fun tryNextLine(): Boolean {
+        if (mVodInfo == null || mVodInfo!!.seriesMap == null || mVodInfo!!.seriesMap!!.isEmpty()) {
+            autoRetryCount = 0
+            triedLineFlags.clear()
+            return false
+        }
+        // 将当前线路标记为已尝试
+        val currentFlag = mVodInfo!!.playFlag
+        val currentIndex = Math.max(mVodInfo!!.playIndex, 0)
+        val currentSeries = getCurrentSeries(currentFlag, currentIndex)
+        if (!TextUtils.isEmpty(currentFlag)) {
+            triedLineFlags.add(currentFlag!!)
+        }
+        val lineFlags = getLineFlagsInDisplayOrder()
+        val currentLineIndex = findLineFlagIndex(lineFlags, currentFlag)
+        val startLineIndex = if (currentLineIndex >= 0) currentLineIndex + 1 else 0
+        // 查找下一条未尝试过的线路
+        var nextFlag: String? = null
+        var nextIndex = 0
+        for (i in startLineIndex until lineFlags.size) {
+            val flag = lineFlags[i]
+            val seriesList = mVodInfo!!.seriesMap!!.get(flag)
+            if (!triedLineFlags.contains(flag) && seriesList != null && seriesList.isNotEmpty()) {
+                nextFlag = flag
+                nextIndex = findSameEpisodeIndex(currentSeries, seriesList, currentIndex)
+                break
+            }
+        }
+        if (nextFlag == null) {
+            // 所有线路都已尝试过
+            LOG.i("echo-autoRetry all lines exhausted")
+            triedLineFlags.clear()
+            autoRetryCount = 0
+            return requestDetailFallbackAfterLinesExhausted()
+        }
+        val flagToSwitch = nextFlag!!
+        val preProgressKey = progressKey
+        val savedProgress = if (TextUtils.isEmpty(preProgressKey)) 0L else getSavedProgress(preProgressKey!!)
+        val preProgress = Math.max(savedProgress, if (mVideoView == null) 0L else mVideoView!!.getCurrentPosition())
+        LOG.i("echo-autoRetry switch line: " + mVodInfo!!.playFlag + " -> " + flagToSwitch)
+        // 显示切换线路提示
+        if (isAdded) {
+            requireActivity().runOnUiThread(object : Runnable {
+                override fun run() {
+                    Toast.makeText(mContext, "线路切换至" + flagToSwitch, Toast.LENGTH_SHORT).show()
+                }
+            })
+        }
+        // 切换到新线路
+        mVodInfo!!.playFlag = flagToSwitch
+        mVodInfo!!.playIndex = nextIndex
+        autoRetryCount = 0
+        allowSwitchPlayer = true
+        hasAutoSwitchedPlayer = false
+        inheritProgressKey = preProgressKey
+        inheritProgress = preProgress
+        reusePlayerOnSwitch = true
+        play(false)
+        return true
+    }
+
+    private fun requestDetailFallbackAfterLinesExhausted(): Boolean {
+        val activity = activity
+        if (activity !is DetailActivity) {
+            return false
+        }
+        return (activity as DetailActivity).startDetailFallbackAfterLinesExhausted()
+    }
+
+    private fun getLineFlagsInDisplayOrder(): List<String> {
+        val lineFlags = ArrayList<String>()
+        if (mVodInfo == null || mVodInfo!!.seriesMap == null) {
+            return lineFlags
+        }
+        if (mVodInfo!!.seriesFlags != null) {
+            for (flag in mVodInfo!!.seriesFlags!!) {
+                if (flag != null && !TextUtils.isEmpty(flag.name) && mVodInfo!!.seriesMap!!.containsKey(flag.name) && !lineFlags.contains(flag.name)) {
+                    lineFlags.add(flag.name)
+                }
+            }
+        }
+        for (flag in mVodInfo!!.seriesMap!!.keys) {
+            if (!TextUtils.isEmpty(flag) && !lineFlags.contains(flag)) {
+                lineFlags.add(flag)
+            }
+        }
+        return lineFlags
+    }
+
+    private fun findLineFlagIndex(lineFlags: List<String>?, currentFlag: String?): Int {
+        if (lineFlags == null || TextUtils.isEmpty(currentFlag)) {
+            return -1
+        }
+        for (i in lineFlags.indices) {
+            if (currentFlag == lineFlags[i]) {
+                return i
+            }
+        }
+        return -1
+    }
+
+    private fun getCurrentSeries(flag: String?, index: Int): VodInfo.VodSeries? {
+        if (flag == null || mVodInfo == null || mVodInfo!!.seriesMap == null) {
+            return null
+        }
+        val currentList = mVodInfo!!.seriesMap!!.get(flag)
+        if (currentList == null || currentList.isEmpty()) {
+            return null
+        }
+        val safeIndex = Math.max(0, Math.min(index, currentList.size - 1))
+        return currentList[safeIndex]
+    }
+
+    private fun findSameEpisodeIndex(currentSeries: VodInfo.VodSeries?, targetList: List<VodInfo.VodSeries>?, fallbackIndex: Int): Int {
+        if (targetList == null || targetList.isEmpty()) {
+            return 0
+        }
+        if (targetList.size == 1) {
+            return 0
+        }
+        if (currentSeries == null || TextUtils.isEmpty(currentSeries.name)) {
+            return Math.max(0, Math.min(fallbackIndex, targetList.size - 1))
+        }
+        val currentEpisode = extractEpisodeNumber(currentSeries.name)
+        var matchedIndex = -1
+        var bestScore = 0
+        for (i in targetList.indices) {
+            val targetSeries = targetList[i]
+            val score = getEpisodeMatchScore(currentSeries.name, currentEpisode, if (targetSeries == null) null else targetSeries.name)
+            if (score > bestScore) {
+                bestScore = score
+                matchedIndex = i
+            }
+        }
+        if (matchedIndex >= 0) {
+            return matchedIndex
+        }
+        return Math.max(0, Math.min(fallbackIndex, targetList.size - 1))
+    }
+
+    private fun getEpisodeMatchScore(currentName: String?, currentEpisode: Int, targetName: String?): Int {
+        if (TextUtils.isEmpty(currentName) || TextUtils.isEmpty(targetName)) {
+            return 0
+        }
+        val current = currentName!!
+        val target = targetName!!
+        if (target.equals(current, ignoreCase = true)) {
+            return 100
+        }
+        if (currentEpisode >= 0 && extractEpisodeNumber(target) == currentEpisode) {
+            return 80
+        }
+        val currentLower = current.lowercase(Locale.ROOT)
+        val targetLower = target.lowercase(Locale.ROOT)
+        if (currentEpisode < 0 && current.length >= 2 && targetLower.contains(currentLower)) {
+            return 70
+        }
+        if (currentEpisode < 0 && target.length >= 2 && currentLower.contains(targetLower)) {
+            return 60
+        }
+        return 0
+    }
+
+    private fun extractEpisodeNumber(name: String?): Int {
+        if (TextUtils.isEmpty(name)) {
+            return -1
+        }
+        try {
+            var text = name!!.replace("\\[.*?\\]|\\(.*?\\)".toRegex(), "")
+            text = text.replace("\\b(19|20)\\d{2}\\b".toRegex(), "")
+            text = text.lowercase(Locale.ROOT).replace("2160p|1080p|720p|480p|4k|h26[45]|x26[45]|mp4".toRegex(), "")
+            val matcher = Pattern.compile("(?i)(?:ep|\\u7b2c|e|[\\-\\.\\s])\\s?(\\d{1,4})").matcher(text)
+            if (matcher.find()) {
+                return Integer.parseInt(matcher.group(1))
+            }
+            val number = text.replace("\\D+".toRegex(), "")
+            if (!TextUtils.isEmpty(number)) {
+                return Integer.parseInt(number)
+            }
+        } catch (ignored: Exception) {
+        }
+        return -1
+    }
+
+    fun autoRetryFromLoadFoundVideoUrls() {
+        val videoUrl = loadFoundVideoUrls.poll()
+        val header = loadFoundVideoUrlsHeader[videoUrl]
+        playUrl(videoUrl, header)
+    }
+
+    fun initParseLoadFound() {
+        loadFoundCount.set(0)
+        loadFoundVideoUrls = LinkedList()
+        loadFoundVideoUrlsHeader = HashMap()
+    }
+
+    fun setPlayTitle(show: Boolean) {
+        if (show) {
+            var playTitleInfo = ""
+            if (mVodInfo != null) {
+                playTitleInfo = mVodInfo!!.name + " " + mVodInfo!!.seriesMap!!.get(mVodInfo!!.playFlag)!!.get(mVodInfo!!.playIndex).name
+            }
+            mController!!.setTitle(playTitleInfo)
+        } else {
+            mController!!.setTitle("")
+        }
+    }
+
+    fun play(reset: Boolean) {
+        if (mVodInfo == null) return
+        val reusePlayer = reusePlayerOnSwitch && !releasePlayerOnSwitch
+        reusePlayerOnSwitch = false
+        releasePlayerOnSwitch = false
+        switchingPlayback = true
+        audioPlayback = false
+        playArtwork = ""
+        exitingPreview = false
+        val vs = mVodInfo!!.seriesMap!!.get(mVodInfo!!.playFlag)!!.get(mVodInfo!!.playIndex)
+        EventBus.getDefault().post(RefreshEvent(RefreshEvent.TYPE_REFRESH, mVodInfo))
+        if (reusePlayer) {
+            mPlayLoadTip.visibility = View.GONE
+            mPlayLoadErr.visibility = View.GONE
+            mPlayLoading.visibility = View.VISIBLE
+        } else {
+            setTip("正在获取播放信息", true, false)
+        }
+        val playTitleInfo = mVodInfo!!.name + " " + vs.name
+        mController!!.setTitle(playTitleInfo)
+
+        stopParse()
+        playbackStarted = false
+        playTimeoutBasePosition = 0L
+        webPlayUrl = null
+        webHeaderMap = null
+        initParseLoadFound()
+        allowSwitchPlayer = true
+        hasAutoSwitchedPlayer = false
+        mController!!.stopOther()
+        resetDanmuState()
+        clearLyricView()
+        mVideoView!!.clearArtwork()
+        if (mVideoView != null) {
+            if (reusePlayer) {
+                val previousPosition = mVideoView!!.getCurrentPosition()
+                if (previousPosition > 0 && !TextUtils.isEmpty(progressKey)) {
+                    CacheManager.save(MD5.string2MD5(progressKey!!), previousPosition)
+                }
+                val mediaPlayer = mVideoView!!.getMediaPlayer()
+                if (mediaPlayer != null) {
+                    mediaPlayer.stop()
+                }
+            } else {
+                mVideoView!!.release()
+            }
+        }
+        ImgUtil.clearMemoryCache()
+        subtitleCacheKey = mVodInfo!!.sourceKey + "-" + mVodInfo!!.id + "-" + mVodInfo!!.playFlag + "-" + mVodInfo!!.playIndex + "-" + vs.name + "-subt"
+        progressKey = mVodInfo!!.sourceKey + mVodInfo!!.id + mVodInfo!!.playFlag + mVodInfo!!.playIndex + vs.name
+        startResolvePlayUrlTimeout()
+        //重新播放清除现有进度
+        if (reset) {
+            CacheManager.delete(MD5.string2MD5(progressKey!!), 0)
+            CacheManager.delete(MD5.string2MD5(subtitleCacheKey!!), 0)
+        } else {
+            inheritProgressIfNeeded()
+            try {
+                val playerType = mVodPlayerCfg!!.getInt("pl")
+                if (playerType == 1) {
+                    mController!!.mSubtitleView.visibility = View.VISIBLE
+                } else {
+                    mController!!.mSubtitleView.visibility = View.GONE
+                }
+            } catch (e: JSONException) {
+                e.printStackTrace()
+            }
+        }
+
+        if (Jianpian.isJpUrl(vs.url) == true) {//荐片地址特殊判断
+            val jpUrl = vs.url
+            mController!!.showParse(false)
+            if (vs.url.startsWith("tvbox-xg:")) {
+                playUrl(Jianpian.JPUrlDec(jpUrl.substring(9)), null)
+            } else {
+                playUrl(Jianpian.JPUrlDec(jpUrl), null)
+            }
+            return
+        }
+        if (Thunder.play(vs.url, object : Thunder.ThunderCallback {
+            override fun status(code: Int, info: String) {
+                if (code < 0) {
+                    setTip(info, false, true)
+                } else {
+                    setTip(info, true, false)
+                }
+            }
+
+            override fun list(urlMap: MutableMap<Int, String>?) {
+            }
+
+            override fun play(url: String) {
+                playUrl(url, null)
+            }
+        })) {
+            mController!!.showParse(false)
+            return
+        }
+        sourceViewModel!!.getPlay(sourceKey, mVodInfo!!.playFlag, progressKey, vs.url, subtitleCacheKey)
+    }
+
+    private fun inheritProgressIfNeeded() {
+        try {
+            if (TextUtils.isEmpty(inheritProgressKey) || TextUtils.isEmpty(progressKey)) return
+            if (TextUtils.equals(inheritProgressKey, progressKey)) return
+            if (inheritProgress <= 0) return
+            val targetCache = CacheManager.getCache(MD5.string2MD5(progressKey!!))
+            if (targetCache == null) {
+                CacheManager.save(MD5.string2MD5(progressKey!!), inheritProgress)
+            }
+        } finally {
+            inheritProgressKey = null
+            inheritProgress = 0L
+        }
+    }
+
+    private fun initParse(flag: String, useParse: Boolean, playUrl: String, url: String) {
+        parseFlag = flag
+        webUrl = url
+        var parseBean: ParseBean? = null
+        mController!!.showParse(useParse)
+        if (useParse) {
+            parseBean = ApiConfig.get().getDefaultParse()
+        } else {
+            if (playUrl.startsWith("json:")) {
+                val bean = ParseBean()
+                bean.setType(1)
+                bean.setUrl(playUrl.substring(5))
+                parseBean = bean
+            } else if (playUrl.startsWith("parse:")) {
+                val parseRedirect = playUrl.substring(6)
+                for (pb in ApiConfig.get().getParseBeanList()) {
+                    if (pb.name == parseRedirect) {
+                        parseBean = pb
+                        break
+                    }
+                }
+            }
+            if (parseBean == null) {
+                val bean = ParseBean()
+                bean.setType(0)
+                bean.setUrl(playUrl)
+                parseBean = bean
+            }
+        }
+        doParse(parseBean!!)
+    }
+
+    private fun jsonParse(input: String, json: String): JSONObject? {
+        val jsonPlayData = JSONObject(json)
+        val playData = jsonPlayData.optJSONObject("data") ?: jsonPlayData
+        var url = playData.optString("url", jsonPlayData.optString("url", ""))
+        if (url.startsWith("//")) {
+            url = "http:$url"
+        }
+        var parse = false
+        if (url.startsWith("video://")) {
+            url = url.substring(8)
+            parse = true
+        }
+        url = DefaultConfig.checkReplaceProxy(url)
+        if (!url.startsWith("http") && !url.startsWith("data:application")) {
+            return null
+        }
+        parse = parse || playData.optInt("parse", jsonPlayData.optInt("parse", 0)) == 1
+        val headers = JSONObject()
+        val headerMap = getHeaders(jsonPlayData)
+        val dataHeaderMap = getHeaders(playData)
+        if (headerMap != null) putHeaders(headers, headerMap)
+        if (dataHeaderMap != null) putHeaders(headers, dataHeaderMap)
+        val ua = playData.optString("user-agent", jsonPlayData.optString("user-agent", ""))
+        if (ua.trim().length > 0) {
+            headers.put("User-Agent", " $ua")
+        }
+        val referer = playData.optString("referer", jsonPlayData.optString("referer", ""))
+        if (referer.trim().length > 0) {
+            headers.put("Referer", " $referer")
+        }
+        val taskResult = JSONObject()
+        taskResult.put("header", headers)
+        taskResult.put("url", url)
+        taskResult.put("parse", if (parse) 1 else 0)
+        return taskResult
+    }
+
+    private fun getHeaders(obj: JSONObject?): HashMap<String, String>? {
+        if (obj == null) return null
+        val headers = HashMap<String, String>()
+        appendHeaders(headers, obj.opt("header"))
+        appendHeaders(headers, obj.opt("headers"))
+        return if (headers.isEmpty()) null else headers
+    }
+
+    private fun appendHeaders(headers: HashMap<String, String>, rawHeaders: Any?) {
+        if (rawHeaders == null || rawHeaders === JSONObject.NULL) return
+        try {
+            var json: JSONObject? = null
+            if (rawHeaders is JSONObject) {
+                json = rawHeaders
+            } else if (rawHeaders is String) {
+                val text = rawHeaders.trim()
+                if (!TextUtils.isEmpty(text)) {
+                    json = JSONObject(text)
+                }
+            }
+            val jsonObj = json ?: return
+            val keys = jsonObj.keys()
+            while (keys.hasNext()) {
+                val key = keys.next()
+                if (!TextUtils.isEmpty(key)) {
+                    headers[key] = jsonObj.optString(key, "")
+                }
+            }
+        } catch (ignored: Throwable) {
+        }
+    }
+
+    private fun putHeaders(target: JSONObject?, headers: HashMap<String, String>?) {
+        if (target == null || headers == null) return
+        for (key in headers.keys) {
+            target.put(key, headers[key])
+        }
+    }
+
+    private fun getHeaderValue(headers: HashMap<String, String>?, name: String?): String? {
+        if (headers == null || name == null) return null
+        for (key in headers.keys) {
+            if (name.equals(key, ignoreCase = true)) {
+                return headers[key]
+            }
+        }
+        return null
+    }
+
+    fun startResolvePlayUrlTimeout() {
+        cancelPlayTimeout()
+        mHandler.sendEmptyMessageDelayed(MSG_RESOLVE_PLAY_URL_TIMEOUT, getResolvePlayUrlTimeoutMs())
+    }
+
+    private fun getResolvePlayUrlTimeoutMs(): Long {
+        if (sourceBean == null) return RESOLVE_PLAY_URL_TIMEOUT_MS
+        return Math.max(RESOLVE_PLAY_URL_TIMEOUT_MS, (sourceBean!!.getPlayTimeoutSeconds() + 1L) * 1000L)
+    }
+
+    fun startSwitchLinePlayTimeout() {
+        if (!allowAutoSwitchLine) {
+            cancelPlayTimeout()
+            return
+        }
+        cancelPlayTimeout()
+        LOG.i("echo-switchLinePlay start timeout")
+        mHandler.sendEmptyMessageDelayed(MSG_SWITCH_LINE_PLAY_TIMEOUT, SWITCH_LINE_PLAY_TIMEOUT_MS)
+    }
+
+    fun cancelSwitchLinePlayTimeout() {
+        cancelPlayTimeout()
+    }
+
+    fun cancelPlayTimeout() {
+        mHandler.removeMessages(MSG_RESOLVE_PLAY_URL_TIMEOUT)
+        mHandler.removeMessages(MSG_SWITCH_LINE_PLAY_TIMEOUT)
+    }
+
+    fun setAutoSwitchLineEnabled(enabled: Boolean) {
+        allowAutoSwitchLine = enabled
+        if (!enabled) {
+            cancelPlayTimeout()
+            triedLineFlags.clear()
+        }
+    }
+
+    fun setPreviewMode(previewMode: Boolean) {
+        this.previewMode = previewMode
+        if (mController != null) {
+            mController!!.setPreviewMode(previewMode)
+            mController!!.mLyricView.setTextSize(if (previewMode) 16f else 24f)
+        }
+    }
+
+    fun pauseForHidden() {
+        cancelPlayTimeout()
+        stopParse()
+        playbackStarted = false
+        if (mVideoView != null) {
+            mVideoView!!.pause()
+            mVideoView!!.release()
+        }
+        mController!!.stopOther()
+        resetDanmuState()
+        webPlayUrl = null
+        webHeaderMap = null
+        initParseLoadFound()
+    }
+
+    fun markPlaybackStarted() {
+        playbackStarted = true
+        cancelPlayTimeout()
+    }
+
+    fun isPlaybackStarted(): Boolean {
+        if (playbackStarted) return true
+        if (mVideoView == null) return false
+        val state = mVideoView!!.getCurrentPlayState()
+        return isStartedPlayState(state) || hasPlaybackProgress(mVideoView!!.getCurrentPosition()) || mVideoView!!.isPlaying()
+    }
+
+    fun isStartedPlayState(state: Int): Boolean {
+        return state == VideoView.STATE_PREPARED || state == VideoView.STATE_BUFFERED || state == VideoView.STATE_PLAYING
+    }
+
+    fun hasPlaybackProgress(progress: Long): Boolean {
+        return progress > Math.max(playTimeoutBasePosition, 0L) + 1000
+    }
+
+    fun handleResolvePlayUrlTimeout() {
+        LOG.i("echo-resolvePlayUrl timeout, try next line")
+        sourceViewModel?.cancelPlayRequest()
+        stopParse()
+        if (!tryNextLineIfEnabled()) {
+            stopMusicSessionForFailedPlayback()
+            setTip("获取播放地址超时", false, true)
+        }
+    }
+
+    fun handleResolvePlayUrlFailed(err: String) {
+        LOG.i("echo-resolvePlayUrl failed, try next line: $err")
+        sourceViewModel?.cancelPlayRequest()
+        stopParse()
+        if (tryNextLineIfEnabled()) return
+        cancelPlayTimeout()
+        stopMusicSessionForFailedPlayback()
+        setTip(err, false, true)
+    }
+
+    fun handleSwitchLinePlayTimeout() {
+        val state = if (mVideoView == null) -1 else mVideoView!!.getCurrentPlayState()
+        LOG.i("echo-switchLinePlay timeout state: $state, started: $playbackStarted")
+        if (isPlaybackStarted()) {
+            cancelPlayTimeout()
+            hideTipOnUiThread()
+            return
+        }
+        LOG.i("echo-switchLinePlay timeout, try next line")
+        stopParse()
+        if (hasAutoSwitchedPlayer) {
+            if (!tryNextLineIfEnabled()) {
+                stopMusicSessionForFailedPlayback()
+                setTip("播放超时", false, true)
+            }
+            return
+        }
+        if (!autoRetry()) {
+            stopMusicSessionForFailedPlayback()
+            setTip("播放超时", false, true)
+        }
+    }
+
+    fun stopParse() {
+        mHandler.removeMessages(MSG_PARSE_TIMEOUT)
+        stopLoadWebView(false)
+        OkGo.getInstance().cancelTag("play")
+        OkGo.getInstance().cancelTag("json_jx")
+        val pool = parseThreadPool
+        if (pool != null) {
+            try {
+                pool.shutdown()
+                parseThreadPool = null
+            } catch (th: Throwable) {
+                th.printStackTrace()
+            }
+        }
+    }
+
+    private fun doParse(pb: ParseBean) {
+        stopParse()
+        initParseLoadFound()
+        if (pb.getType() == 4) {
+            parseMix(pb, true)
+        } else if (pb.getType() == 0) {
+            setTip("正在嗅探播放地址", true, false)
+            mHandler.removeMessages(MSG_PARSE_TIMEOUT)
+            mHandler.sendEmptyMessageDelayed(MSG_PARSE_TIMEOUT, 20 * 1000L)
+            if (pb.ext != null) {
+                // 解析ext
+                try {
+                    val reqHeaders = HashMap<String, String>()
+                    val jsonObject = JSONObject(pb.ext)
+                    val headerMap = getHeaders(jsonObject)
+                    if (headerMap != null) {
+                        for (key in headerMap.keys) {
+                            if (key.equals("user-agent", ignoreCase = true)) {
+                                webUserAgent = headerMap[key]!!.trim()
+                            } else {
+                                reqHeaders[key] = headerMap[key]!!
+                            }
+                        }
+                        if (reqHeaders.size > 0) webHeaderMap = reqHeaders
+                    }
+                } catch (e: Throwable) {
+                    e.printStackTrace()
+                }
+            }
+            loadWebView(pb.url + webUrl)
+        } else if (pb.getType() == 1) { // json 解析
+            setTip("正在解析播放地址", true, false)
+            // 解析ext
+            val reqHeaders = HttpHeaders()
+            try {
+                val jsonObject = JSONObject(pb.ext)
+                val headerMap = getHeaders(jsonObject)
+                if (headerMap != null) {
+                    for (key in headerMap.keys) {
+                        reqHeaders.put(key, headerMap[key])
+                    }
+                }
+            } catch (e: Throwable) {
+                e.printStackTrace()
+            }
+            OkGo.get<String>(pb.url + mController!!.encodeUrl(webUrl))
+                .tag("json_jx")
+                .headers(reqHeaders)
+                .execute(object : AbsCallback<String>() {
+                    override fun convertResponse(response: okhttp3.Response): String {
+                        val body = response.body()
+                        return if (body != null) {
+                            body.string()
+                        } else {
+                            throw IllegalStateException("网络请求错误")
+                        }
+                    }
+
+                    override fun onSuccess(response: Response<String>) {
+                        val json = response.body()
+                        try {
+                            val rs = jsonParse(webUrl!!, json)
+                            val headers = getHeaders(rs)
+                            val result = rs!!
+                            if (result.optInt("parse", 0) == 1) {
+                                webHeaderMap = headers
+                                if (headers != null) {
+                                    webUserAgent = getHeaderValue(headers, "user-agent")?.trim()
+                                }
+                                loadWebView(DefaultConfig.checkReplaceProxy(result.getString("url")))
+                            } else {
+                                playUrl(result.getString("url"), headers)
+                            }
+                        } catch (e: Throwable) {
+                            e.printStackTrace()
+                            errorWithRetry("解析错误", false)
+//                                setTip("解析错误", false, true);
+                        }
+                    }
+
+                    override fun onError(response: Response<String>) {
+                        super.onError(response)
+                        errorWithRetry("解析错误", false)
+//                            setTip("解析错误", false, true);
+                    }
+                })
+        } else if (pb.getType() == 2) { // json 扩展
+            setTip("正在解析播放地址", true, false)
+            parseThreadPool = Executors.newSingleThreadExecutor()
+            val jxs = LinkedHashMap<String, String>()
+            for (p in ApiConfig.get().getParseBeanList()) {
+                if (p.getType() == 1) {
+                    jxs[p.name] = p.mixUrl()
+                }
+            }
+            parseThreadPool!!.execute(object : Runnable {
+                override fun run() {
+                    val rs = ApiConfig.get().jsonExt(pb.url, jxs, webUrl)
+                    if (rs == null || !rs.has("url") || rs.optString("url").isEmpty()) {
+//                        errorWithRetry("解析错误", false);
+                        setTip("解析错误", false, true)
+                    } else {
+                        val result = rs
+                        val headers = getHeaders(result)
+                        if (result.has("jxFrom")) {
+                            if (!isAdded) return
+                            requireActivity().runOnUiThread(object : Runnable {
+                                override fun run() {
+                                    Toast.makeText(mContext, "解析来自:" + result.optString("jxFrom"), Toast.LENGTH_SHORT).show()
+                                }
+                            })
+                        }
+                        val parseWV = result.optInt("parse", 0) == 1
+                        if (parseWV) {
+                            val wvUrl = DefaultConfig.checkReplaceProxy(result.optString("url", ""))
+                            loadUrl(wvUrl)
+                        } else {
+                            playUrl(result.optString("url", ""), headers)
+                        }
+                    }
+                }
+            })
+        } else if (pb.getType() == 3) { // json 聚合
+            parseMix(pb, false)
+        }
+    }
+
+    private fun parseMix(pb: ParseBean, isSuper: Boolean) {
+        setTip("正在解析播放地址", true, false)
+        parseThreadPool = Executors.newSingleThreadExecutor()
+        val jxs = LinkedHashMap<String, HashMap<String, String>>()
+        val jsonJxs = LinkedHashMap<String, String>()
+        var extendName = ""
+        for (p in ApiConfig.get().getParseBeanList()) {
+            val data = HashMap<String, String>()
+            data["url"] = p.url
+            if (p.url == pb.url) {
+                extendName = p.name
+            }
+            data["type"] = p.getType().toString() + ""
+            data["ext"] = p.getExt()
+            jxs[p.name] = data
+
+            if (p.getType() == 1) {
+                jsonJxs[p.name] = p.mixUrl()
+            }
+        }
+        val finalExtendName = extendName
+        parseThreadPool!!.execute(object : Runnable {
+            override fun run() {
+                if (isSuper) {
+                    //并发执行 嗅探和json
+                    val rs = SuperParse.parse(jxs, parseFlag + "123", webUrl)
+                    if (!rs.has("url") || rs.optString("url").isEmpty()) {
+                        setTip("解析错误", false, true)
+                    } else {
+                        if (rs.has("parse") && rs.optInt("parse", 0) == 1) {
+                            if (rs.has("ua")) {
+                                webUserAgent = rs.optString("ua").trim()
+                            }
+                            setTip("超级解析中", true, false)
+
+                            if (!isAdded) return
+                            requireActivity().runOnUiThread(object : Runnable {
+                                override fun run() {
+                                    val mixParseUrl = DefaultConfig.checkReplaceProxy(rs.optString("url", ""))
+                                    stopParse()
+                                    mHandler.removeMessages(MSG_PARSE_TIMEOUT)
+                                    mHandler.sendEmptyMessageDelayed(MSG_PARSE_TIMEOUT, 20 * 1000L)
+                                    loadWebView(mixParseUrl)
+                                }
+                            })
+                            parseThreadPool!!.execute(object : Runnable {
+                                override fun run() {
+                                    val res = SuperParse.doJsonJx(webUrl)
+                                    rsJsonJX(res, true)
+                                }
+                            })
+                        } else {
+                            rsJsonJX(rs, false)
+                        }
+                    }
+                } else {
+                    val rs = ApiConfig.get().jsonExtMix(parseFlag + "111", pb.url, finalExtendName, jxs, webUrl)
+                    if (rs == null || !rs.has("url") || rs.optString("url").isEmpty()) {
+//                        errorWithRetry("解析错误", false);
+                        setTip("解析错误", false, true)
+                    } else {
+                        if (rs.has("parse") && rs.optInt("parse", 0) == 1) {
+                            if (rs.has("ua")) {
+                                webUserAgent = rs.optString("ua").trim()
+                            }
+                            if (!isAdded) return
+                            requireActivity().runOnUiThread(object : Runnable {
+                                override fun run() {
+                                    val mixParseUrl = DefaultConfig.checkReplaceProxy(rs.optString("url", ""))
+                                    stopParse()
+                                    setTip("正在嗅探播放地址", true, false)
+                                    mHandler.removeMessages(MSG_PARSE_TIMEOUT)
+                                    mHandler.sendEmptyMessageDelayed(MSG_PARSE_TIMEOUT, 20 * 1000L)
+                                    loadWebView(mixParseUrl)
+                                }
+                            })
+                        } else {
+                            rsJsonJX(rs, false)
+                        }
+                    }
+                }
+            }
+        })
+    }
+
+    private fun rsJsonJX(rs: JSONObject?, isSuper: Boolean) {
+        if (isSuper) {
+            if (rs == null || !rs.has("url")) return
+            stopLoadWebView(false)
+        }
+        val result = rs!!
+        val headers = getHeaders(result)
+        if (result.has("jxFrom")) {
+            if (!isAdded) return
+            requireActivity().runOnUiThread(object : Runnable {
+                override fun run() {
+                    Toast.makeText(mContext, "解析来自:" + result.optString("jxFrom"), Toast.LENGTH_SHORT).show()
+                }
+            })
+        }
+        playUrl(result.optString("url", ""), headers)
+    }
+
+    val player: MyVideoView?
+        get() = mVideoView
+
+    fun getMediaInfo(): JsonObject {
+        val info = JsonObject()
+        if (mVideoView == null) return info
+        try {
+            val playState = mVideoView!!.getCurrentPlayState()
+            val state: Int
+            if (mVideoView!!.isPlaying()) state = 3
+            else if (playState == VideoView.STATE_BUFFERING) state = 1
+            else if (playState == VideoView.STATE_PAUSED || playState == VideoView.STATE_PREPARED ||
+                playState == VideoView.STATE_BUFFERED) state = 2
+            else state = -1
+            info.addProperty("state", state)
+            info.addProperty("speed", mVideoView!!.getSpeed())
+            info.addProperty("duration", mVideoView!!.getDuration())
+            info.addProperty("position", mVideoView!!.getCurrentPosition())
+            info.addProperty("url", webPlayUrl ?: "")
+            var title = ""
+            var artist = ""
+            var artwork = ""
+            if (mVodInfo != null) {
+                title = if (TextUtils.isEmpty(mVodInfo!!.name)) "" else mVodInfo!!.name
+                val series = getCurrentSeries(mVodInfo!!.playFlag, mVodInfo!!.playIndex)
+                if (series != null && !TextUtils.isEmpty(series.name)) artist = series.name
+                artwork = if (TextUtils.isEmpty(mVodInfo!!.pic)) "" else mVodInfo!!.pic
+            }
+            if (!TextUtils.isEmpty(playArtwork)) artwork = playArtwork!!
+            info.addProperty("title", title)
+            info.addProperty("artist", artist)
+            info.addProperty("artwork", artwork)
+        } catch (th: Throwable) {
+            LOG.e("echo-media getMediaInfo error: " + th.message)
+        }
+        return info
+    }
+
+    // webview
+    fun loadWebView(url: String) {
+        if (mSysWebView == null && mXwalkWebView == null) {
+            val useSystemWebView = Hawk.get(HawkConfig.PARSE_WEBVIEW, true)
+            if (!useSystemWebView) {
+                XWalkUtils.tryUseXWalk(mContext, object : XWalkUtils.XWalkState {
+                    override fun success() {
+                        initWebView(false)
+                        loadUrl(url)
+                    }
+
+                    override fun fail() {
+                        Toast.makeText(mContext, "XWalkView不兼容，已替换为系统自带WebView", Toast.LENGTH_SHORT).show()
+                        initWebView(true)
+                        loadUrl(url)
+                    }
+
+                    override fun ignore() {
+                        Toast.makeText(mContext, "XWalkView运行组件未下载，已替换为系统自带WebView", Toast.LENGTH_SHORT).show()
+                        initWebView(true)
+                        loadUrl(url)
+                    }
+                })
+            } else {
+                initWebView(true)
+                loadUrl(url)
+            }
+        } else {
+            loadUrl(url)
+        }
+    }
+
+    fun initWebView(useSystemWebView: Boolean) {
+        if (useSystemWebView) {
+            mSysWebView = MyWebView(mContext)
+            configWebViewSys(mSysWebView!!)
+        } else {
+            mXwalkWebView = MyXWalkView(mContext)
+            configWebViewX5(mXwalkWebView!!)
+        }
+    }
+
+    fun loadUrl(url: String) {
+        if (!isAdded) return
+        requireActivity().runOnUiThread(object : Runnable {
+            override fun run() {
+                val xwalkView = mXwalkWebView
+                if (xwalkView != null) {
+                    xwalkView.stopLoading()
+                    if (webUserAgent != null) {
+                        xwalkView.getSettings().setUserAgentString(webUserAgent!!)
+                    }
+                    //xwalkView.clearCache(true);
+                    val headers = webHeaderMap
+                    if (headers != null) {
+                        xwalkView.loadUrl(url, headers)
+                    } else {
+                        xwalkView.loadUrl(url)
+                    }
+                }
+                val sysWebView = mSysWebView
+                if (sysWebView != null) {
+                    sysWebView.stopLoading()
+                    if (webUserAgent != null) {
+                        sysWebView.getSettings().setUserAgentString(webUserAgent!!)
+                    }
+                    //sysWebView.clearCache(true);
+                    val headers = webHeaderMap
+                    if (headers != null) {
+                        sysWebView.loadUrl(url, headers)
+                    } else {
+                        sysWebView.loadUrl(url)
+                    }
+                }
+            }
+        })
+    }
+
+    fun stopLoadWebView(destroy: Boolean) {
+        if (mActivity == null) return
+        if (!isAdded) return
+        requireActivity().runOnUiThread(object : Runnable {
+            override fun run() {
+                val xwalkView = mXwalkWebView
+                if (xwalkView != null) {
+                    xwalkView.stopLoading()
+                    xwalkView.loadUrl("about:blank")
+                    if (destroy) {
+                        xwalkView.clearCache(true)
+                        xwalkView.removeAllViews()
+                        xwalkView.onDestroy()
+                        mXwalkWebView = null
+                    }
+                }
+                val sysWebView = mSysWebView
+                if (sysWebView != null) {
+                    sysWebView.stopLoading()
+                    sysWebView.loadUrl("about:blank")
+                    if (destroy) {
+                        sysWebView.clearCache(true)
+                        sysWebView.removeAllViews()
+                        sysWebView.destroy()
+                        mSysWebView = null
+                    }
+                }
+            }
+        })
+    }
+
+    fun checkVideoFormat(url: String): Boolean {
+        try {
+            if (url.contains("url=http") || url.contains(".html")) {
+                return false
+            }
+            if (sourceBean!!.getType() == 3) {
+                val sp = ApiConfig.get().getCSP(sourceBean)
+                if (sp != null && sp.manualVideoCheck()) {
+                    return sp.isVideoFormat(url)
+                }
+            }
+            return VideoParseRuler.checkIsVideoForParse(webUrl, url)
+        } catch (e: Exception) {
+            return false
+        }
+    }
+
+    inner class MyWebView(context: Context) : WebView(context) {
+        override fun setOverScrollMode(mode: Int) {
+            super.setOverScrollMode(mode)
+            if (mContext is Activity) AutoSize.autoConvertDensityOfCustomAdapt(mContext as Activity, this@PlayFragment)
+        }
+
+        override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+            return false
+        }
+    }
+
+    inner class MyXWalkView(context: Context) : XWalkView(context) {
+        override fun setOverScrollMode(mode: Int) {
+            super.setOverScrollMode(mode)
+            if (mContext is Activity) AutoSize.autoConvertDensityOfCustomAdapt(mContext as Activity, this@PlayFragment)
+        }
+
+        override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+            return false
+        }
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun configWebViewSys(webView: WebView?) {
+        if (webView == null) {
+            return
+        }
+        val layoutParams = if (Hawk.get(HawkConfig.DEBUG_OPEN, false)) {
+            ViewGroup.LayoutParams(800, 400)
+        } else {
+            ViewGroup.LayoutParams(1, 1)
+        }
+        webView.setFocusable(false)
+        webView.setFocusableInTouchMode(false)
+        webView.clearFocus()
+        webView.setOverScrollMode(View.OVER_SCROLL_ALWAYS)
+        if (!isAdded) return
+        requireActivity().addContentView(webView, layoutParams)
+        /* 添加webView配置 */
+        val settings = webView.getSettings()
+        settings.setNeedInitialFocus(false)
+        settings.setAllowContentAccess(true)
+        settings.setAllowFileAccess(true)
+        settings.setAllowUniversalAccessFromFileURLs(true)
+        settings.setAllowFileAccessFromFileURLs(true)
+        settings.setDatabaseEnabled(true)
+        settings.setDomStorageEnabled(true)
+        settings.setJavaScriptEnabled(true)
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.JELLY_BEAN_MR1) {
+            settings.setMediaPlaybackRequiresUserGesture(false)
+        }
+        if (Hawk.get(HawkConfig.DEBUG_OPEN, false)) {
+            settings.setBlockNetworkImage(false)
+        } else {
+            settings.setBlockNetworkImage(true)
+        }
+        settings.setUseWideViewPort(true)
+        settings.setDomStorageEnabled(true)
+        settings.setJavaScriptCanOpenWindowsAutomatically(true)
+        settings.setSupportMultipleWindows(false)
+        settings.setLoadWithOverviewMode(true)
+        settings.setBuiltInZoomControls(true)
+        settings.setSupportZoom(false)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+            settings.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW)
+        }
+//        settings.setCacheMode(WebSettings.LOAD_NO_CACHE);
+        settings.setCacheMode(WebSettings.LOAD_DEFAULT)
+        /* 添加webView配置 */
+        //设置编码
+        settings.setDefaultTextEncodingName("utf-8")
+        settings.setUserAgentString(webView.getSettings().getUserAgentString())
+//         settings.setUserAgentString(ANDROID_UA);
+
+        webView.setWebChromeClient(object : WebChromeClient() {
+            override fun onConsoleMessage(consoleMessage: ConsoleMessage): Boolean {
+                return false
+            }
+
+            override fun onJsAlert(view: WebView, url: String, message: String, result: JsResult): Boolean {
+                return true
+            }
+
+            override fun onJsConfirm(view: WebView, url: String, message: String, result: JsResult): Boolean {
+                return true
+            }
+
+            override fun onJsPrompt(view: WebView, url: String, message: String, defaultValue: String, result: JsPromptResult): Boolean {
+                return true
+            }
+        })
+        val mSysWebClient = SysWebClient()
+        webView.setWebViewClient(mSysWebClient)
+        webView.setBackgroundColor(Color.BLACK)
+    }
+
+    private inner class SysWebClient : WebViewClient() {
+
+        @SuppressLint("WebViewClientOnReceivedSslError")
+        override fun onReceivedSslError(webView: WebView, sslErrorHandler: SslErrorHandler, sslError: SslError) {
+            sslErrorHandler.proceed()
+        }
+
+        override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+            return false
+        }
+
+        override fun shouldOverrideUrlLoading(view: WebView, url: String): Boolean {
+            return false
+        }
+
+        override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
+            super.onPageStarted(view, url, favicon)
+        }
+
+        override fun onPageFinished(view: WebView, url: String) {
+            super.onPageFinished(view, url)
+            LOG.i("echo-onPageFinished url:$url")
+            if (url != "about:blank") {
+                mController!!.evaluateScript(sourceBean, url, view, null)
+            }
+        }
+
+        fun checkIsVideo(url: String, headers: HashMap<String, String>): WebResourceResponse? {
+            if (url.endsWith("/favicon.ico")) {
+                if (url.startsWith("http://127.0.0.1")) {
+                    return WebResourceResponse("image/x-icon", "UTF-8", null)
+                }
+                return null
+            }
+
+            val isFilter = VideoParseRuler.isFilter(webUrl, url)
+            if (isFilter) {
+                LOG.i("shouldInterceptLoadRequest filter:$url")
+                return null
+            }
+
+            val ad: Boolean
+            if (!loadedUrls.containsKey(url)) {
+                ad = AdBlocker.isAd(url)
+                loadedUrls[url] = ad
+            } else {
+                ad = loadedUrls[url] == true
+            }
+
+            if (!ad) {
+                if (checkVideoFormat(url)) {
+                    loadFoundVideoUrls.add(url)
+                    loadFoundVideoUrlsHeader[url] = headers
+                    LOG.i("echo-loadFoundVideoUrl:$url")
+                    if (loadFoundCount.incrementAndGet() == 1) {
+                        stopLoadWebView(false)
+                        SuperParse.stopJsonJx()
+                        val foundUrl = loadFoundVideoUrls.poll()!!
+                        mHandler.removeMessages(MSG_PARSE_TIMEOUT)
+                        val cookie = CookieManager.getInstance().getCookie(foundUrl)
+                        if (!TextUtils.isEmpty(cookie)) headers["Cookie"] = " $cookie"//携带cookie
+                        playUrl(foundUrl, headers)
+                    }
+                }
+            }
+
+            return if (ad || loadFoundCount.get() > 0) AdBlocker.createEmptyResource() else null
+        }
+
+        override fun shouldInterceptRequest(view: WebView, url: String): WebResourceResponse? {
+//            WebResourceResponse response = checkIsVideo(url, new HashMap<>());
+            return null
+        }
+
+        @TargetApi(Build.VERSION_CODES.LOLLIPOP)
+        override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+            val url = request.url.toString()
+            LOG.i("echo-shouldInterceptRequest url:$url")
+            val webHeaders = HashMap<String, String>()
+            val hds = request.requestHeaders
+            if (hds != null && hds.keys.size > 0) {
+                for (k in hds.keys) {
+                    if (k.equals("user-agent", ignoreCase = true) ||
+                        k.equals("referer", ignoreCase = true) ||
+                        k.equals("origin", ignoreCase = true)) {
+                        webHeaders[k] = " " + hds[k]
+                    }
+                }
+            }
+            return checkIsVideo(url, webHeaders)
+        }
+
+        override fun onLoadResource(webView: WebView, url: String) {
+            super.onLoadResource(webView, url)
+        }
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun configWebViewX5(webView: XWalkView?) {
+        if (webView == null) {
+            return
+        }
+        val layoutParams = if (Hawk.get(HawkConfig.DEBUG_OPEN, false)) {
+            ViewGroup.LayoutParams(800, 400)
+        } else {
+            ViewGroup.LayoutParams(1, 1)
+        }
+        webView.setFocusable(false)
+        webView.setFocusableInTouchMode(false)
+        webView.clearFocus()
+        webView.setOverScrollMode(View.OVER_SCROLL_ALWAYS)
+        if (!isAdded) return
+        requireActivity().addContentView(webView, layoutParams)
+        /* 添加webView配置 */
+        val settings: XWalkSettings = webView.getSettings()
+        settings.setAllowContentAccess(true)
+        settings.setAllowFileAccess(true)
+        settings.setAllowUniversalAccessFromFileURLs(true)
+        settings.setAllowFileAccessFromFileURLs(true)
+        settings.setDatabaseEnabled(true)
+        settings.setDomStorageEnabled(true)
+        settings.setJavaScriptEnabled(true)
+
+        if (Hawk.get(HawkConfig.DEBUG_OPEN, false)) {
+            settings.setBlockNetworkImage(false)
+        } else {
+            settings.setBlockNetworkImage(true)
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.JELLY_BEAN_MR1) {
+            settings.setMediaPlaybackRequiresUserGesture(false)
+        }
+        settings.setUseWideViewPort(true)
+        settings.setDomStorageEnabled(true)
+        settings.setJavaScriptCanOpenWindowsAutomatically(true)
+        settings.setSupportMultipleWindows(false)
+        settings.setLoadWithOverviewMode(true)
+        settings.setBuiltInZoomControls(true)
+        settings.setSupportZoom(false)
+//        settings.setCacheMode(WebSettings.LOAD_NO_CACHE);
+        settings.setCacheMode(WebSettings.LOAD_DEFAULT)
+        // settings.setUserAgentString(ANDROID_UA);
+
+        webView.setBackgroundColor(Color.BLACK)
+        webView.setUIClient(object : XWalkUIClient(webView) {
+            override fun onConsoleMessage(view: XWalkView, message: String, lineNumber: Int, sourceId: String, messageType: XWalkUIClient.ConsoleMessageType): Boolean {
+                return false
+            }
+
+            override fun onJsAlert(view: XWalkView, url: String, message: String, result: XWalkJavascriptResult): Boolean {
+                return true
+            }
+
+            override fun onJsConfirm(view: XWalkView, url: String, message: String, result: XWalkJavascriptResult): Boolean {
+                return true
+            }
+
+            override fun onJsPrompt(view: XWalkView, url: String, message: String, defaultValue: String, result: XWalkJavascriptResult): Boolean {
+                return true
+            }
+        })
+        val mX5WebClient = XWalkWebClient(webView)
+        webView.setResourceClient(mX5WebClient)
+    }
+
+    private inner class XWalkWebClient(view: XWalkView) : XWalkResourceClient(view) {
+
+        override fun onDocumentLoadedInFrame(view: XWalkView, frameId: Long) {
+            super.onDocumentLoadedInFrame(view, frameId)
+        }
+
+        override fun onLoadStarted(view: XWalkView, url: String) {
+            super.onLoadStarted(view, url)
+        }
+
+        override fun onLoadFinished(view: XWalkView, url: String) {
+            super.onLoadFinished(view, url)
+            LOG.i("echo-onLoadFinished url:$url")
+            if (url != "about:blank") {
+                mController!!.evaluateScript(sourceBean, url, null, view)
+            }
+        }
+
+        override fun onProgressChanged(view: XWalkView, progressInPercent: Int) {
+            super.onProgressChanged(view, progressInPercent)
+        }
+
+        override fun shouldInterceptLoadRequest(view: XWalkView, request: XWalkWebResourceRequest): XWalkWebResourceResponse? {
+            val url = request.url.toString()
+            LOG.i("echo-shouldInterceptLoadRequest url:$url")
+            // suppress favicon requests as we don't display them anywhere
+            if (url.endsWith("/favicon.ico")) {
+                if (url.startsWith("http://127.0.0.1")) {
+                    return createXWalkWebResourceResponse("image/x-icon", "UTF-8", null)
+                }
+                return null
+            }
+
+            val isFilter = VideoParseRuler.isFilter(webUrl, url)
+            if (isFilter) {
+                LOG.i("shouldInterceptLoadRequest filter:$url")
+                return null
+            }
+
+            val ad: Boolean
+            if (!loadedUrls.containsKey(url)) {
+                ad = AdBlocker.isAd(url)
+                loadedUrls[url] = ad
+            } else {
+                ad = loadedUrls[url] == true
+            }
+            if (!ad) {
+                if (checkVideoFormat(url)) {
+                    val webHeaders = HashMap<String, String>()
+                    val hds = request.requestHeaders
+                    if (hds != null && hds.keys.size > 0) {
+                        for (k in hds.keys) {
+                            if (k.equals("user-agent", ignoreCase = true) ||
+                                k.equals("referer", ignoreCase = true) ||
+                                k.equals("origin", ignoreCase = true)) {
+                                webHeaders[k] = " " + hds[k]
+                            }
+                        }
+                    }
+                    loadFoundVideoUrls.add(url)
+                    loadFoundVideoUrlsHeader[url] = webHeaders
+                    LOG.i("echo-loadFoundVideoUrl:$url")
+                    if (loadFoundCount.incrementAndGet() == 1) {
+                        stopLoadWebView(false)
+                        SuperParse.stopJsonJx()
+                        mHandler.removeMessages(MSG_PARSE_TIMEOUT)
+                        val foundUrl = loadFoundVideoUrls.poll()!!
+                        val cookie = CookieManager.getInstance().getCookie(foundUrl)
+                        if (!TextUtils.isEmpty(cookie)) webHeaders["Cookie"] = " $cookie"//携带cookie
+                        playUrl(foundUrl, webHeaders)
+                    }
+                }
+            }
+            return if (ad || loadFoundCount.get() > 0) {
+                createXWalkWebResourceResponse("text/plain", "utf-8", ByteArrayInputStream("".toByteArray()))
+            } else {
+                null
+            }
+        }
+
+        override fun shouldOverrideUrlLoading(view: XWalkView, s: String): Boolean {
+            return false
+        }
+
+        override fun onReceivedSslError(view: XWalkView, callback: ValueCallback<Boolean>, error: SslError) {
+            callback.onReceiveValue(true)
+        }
+    }
+}
