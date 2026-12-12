@@ -1113,7 +1113,7 @@ class DetailActivity : ComposeActivity() {
 
     private fun toggleSubtitleTextSize() {
         var subtitleTextSize = SubtitleHelper.getTextSize(this)
-        if (!fullWindows) subtitleTextSize *= 0.6
+        if (!fullWindows) subtitleTextSize = (subtitleTextSize * 0.6f).toInt()
         EventBus.getDefault().post(RefreshEvent(RefreshEvent.TYPE_SUBTITLE_SIZE_CHANGE, subtitleTextSize))
     }
 
