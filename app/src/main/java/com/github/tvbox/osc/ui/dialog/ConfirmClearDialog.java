@@ -8,15 +8,10 @@ import androidx.annotation.NonNull;
 
 import com.github.tvbox.osc.R;
 import com.github.tvbox.osc.cache.RoomDataManger;
-import com.github.tvbox.osc.cache.VodCollect;
 import com.github.tvbox.osc.event.RefreshEvent;
-import com.github.tvbox.osc.ui.activity.CollectActivity;
 
 import org.greenrobot.eventbus.EventBus;
 import org.jetbrains.annotations.NotNull;
-
-import java.util.ArrayList;
-import java.util.List;
 
 public class ConfirmClearDialog extends BaseDialog {
     private final TextView tvYes;
@@ -33,13 +28,11 @@ public class ConfirmClearDialog extends BaseDialog {
             @Override
             public void onClick(View v) {
                 // if removing all Favorites
-                if (type == "Collect") {
-                    List<VodCollect> vodInfoList = new ArrayList<>();
-                    CollectActivity.collectAdapter.setNewData(vodInfoList);
-                    CollectActivity.collectAdapter.notifyDataSetChanged();
+                if ("Collect".equals(type)) {
                     RoomDataManger.deleteVodCollectAll();
+                    EventBus.getDefault().post(new RefreshEvent(RefreshEvent.TYPE_HISTORY_REFRESH));
                     // if removing all History
-                } else if (type == "History") {
+                } else if ("History".equals(type)) {
                     RoomDataManger.deleteVodRecordAll();
                     EventBus.getDefault().post(new RefreshEvent(RefreshEvent.TYPE_HISTORY_REFRESH));
                 }
