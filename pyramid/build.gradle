@@ -10,7 +10,17 @@ android {
         minSdkVersion 19
         targetSdkVersion 28
         python {
-            buildPython("D:/Programs/Python/Python38/python.exe")
+            // 构建机上的 Python 解释器：优先读取 CHAQUO_BUILD_PYTHON 环境变量或 -PbuildPython 参数，
+            // 未设置时 Windows 使用本地路径，Linux/macOS 使用 python3
+            def buildPythonExe = project.findProperty("buildPython")
+            if (buildPythonExe == null) {
+                buildPythonExe = System.getenv("CHAQUO_BUILD_PYTHON")
+            }
+            if (buildPythonExe == null) {
+                buildPythonExe = System.getProperty("os.name").toLowerCase().contains("windows")
+                        ? "D:/Programs/Python/Python38/python.exe" : "python3"
+            }
+            buildPython(buildPythonExe)
             pip {
                 install "lxml"
                 install "ujson"
