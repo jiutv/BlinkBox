@@ -1,0 +1,46 @@
+package com.github.tvbox.osc.ui.dialog
+
+import android.content.Context
+import android.widget.TextView
+import androidx.recyclerview.widget.DiffUtil
+import com.github.tvbox.osc.R
+import com.github.tvbox.osc.ui.adapter.SelectDialogAdapter
+import com.owen.tvrecyclerview.widget.TvRecyclerView
+
+class SelectDialog<T> : BaseDialog {
+
+    constructor(context: Context) : super(context) {
+        setContentView(R.layout.dialog_select)
+    }
+
+    constructor(context: Context, resId: Int) : super(context) {
+        setContentView(resId)
+    }
+
+    fun setTip(tip: String) {
+        findViewById<TextView>(R.id.title).text = tip
+    }
+
+    fun setAdapter(
+        dialogInterface: SelectDialogAdapter.SelectDialogInterface<T>,
+        diffCallback: DiffUtil.ItemCallback<T>,
+        data: List<T>,
+        select: Int
+    ) {
+        val selectIdx = select
+        val adapter = SelectDialogAdapter(dialogInterface, diffCallback)
+        adapter.setData(data, select)
+        val tvRecyclerView = findViewById<TvRecyclerView>(R.id.list)
+        tvRecyclerView.adapter = adapter
+        tvRecyclerView.setSelectedPosition(select)
+        if (select < 10) {
+            tvRecyclerView.setSelection(select)
+        }
+        tvRecyclerView.post {
+            if (selectIdx >= 10) {
+                tvRecyclerView.smoothScrollToPosition(selectIdx)
+                tvRecyclerView.setSelectionWithSmooth(selectIdx)
+            }
+        }
+    }
+}

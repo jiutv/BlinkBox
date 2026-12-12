@@ -96,7 +96,7 @@ app/src/main/java/com/github/tvbox/osc/
 
 ## 四、Kotlin / Compose 迁移进度
 
-### 已完成（Kotlin，20 个文件）
+### 已完成（Kotlin，51 个文件）
 
 **页面（13 个，全部 Compose）**
 `HomeActivity`、`DetailActivity`、`SearchActivity`、`FastSearchActivity`、`HistoryActivity`、`CollectActivity`、`LocalFileActivity`、`PushActivity`、`TransferActivity`、`SettingActivity`、`ConfigManagerActivity`、`LivePlayActivity`、`CrashActivity`
@@ -104,12 +104,16 @@ app/src/main/java/com/github/tvbox/osc/
 **基础与组件（7 个）**
 `ComposeActivity`、`HomeContent`、`GridPage`、`VodGridCard`、`PlayFragment`（仅语言迁移，仍为 View）、`CrashHandler`、`Theme`
 
-### 剩余 Java：**213 个（main）+ 7 个（flavor）**
+**弹窗 / 适配器 / 自定义控件（31 个）**
+- 弹窗 19：`BaseDialog`、`AboutDialog`、`BackupDialog`、`CastDeviceDialog`、`ConfirmClearDialog`、`DanmuApiDialog`、`DanmuSettingDialog`、`DescDialog`、`EpisodeDialog`、`LivePasswordDialog`、`QuickSearchDialog`、`RemoteDialog`、`SearchCheckboxDialog`、`SearchDanmuDialog`、`SearchSubtitleDialog`、`SelectDialog`、`SubtitleDialog`、`TipDialog`、`XWalkInitDialog`
+- 适配器 9：`BackupAdapter`、`ButtonAdapter`、`CheckboxSearchAdapter`、`ParseAdapter`、`QuickSearchAdapter`、`SearchDanmuAdapter`、`SearchSubtitleAdapter`、`SearchWordAdapter`、`SelectDialogAdapter`
+- 自定义控件 3：`QRCodeGen`、`AudioWaveView`、`MarqueeTextView`（无引用的 `SearchKeyboard` 已删除）
+
+### 剩余 Java：**181 个（main）+ 7 个（flavor）**
 
 | 模块 | 数量 | 说明 | 优先级 |
 | --- | --- | --- | --- |
 | `util/` | 41 | 工具类（文件、MD5、EPG、M3U8、解析规则等） | P1 |
-| `ui/` | 32 | 19 个弹窗 + 9 个 adapter + 4 个 tv 控件 | **P0** |
 | `com/`（catvod、p2p 等） | 26 | 内嵌爬虫引擎、JS/RSA、P2P | P3 |
 | `bean/` | 24 | 数据模型 | P1 |
 | `subtitle/` | 22 | 字幕解析/渲染引擎 | P2 |
@@ -129,13 +133,13 @@ app/src/main/java/com/github/tvbox/osc/
 | `api/` | 2 | `ApiConfig`、`DanmakuApi` | P1 |
 | flavor `python/normal` | 7 | Chaquopy 桥接 | P2 |
 
-**合计：220 个 Java 文件待迁移。**
+**合计：188 个 Java 文件待迁移；`ui/` 目录已实现 0 Java。**
 
 ### 建议迁移顺序
 
-1. **P0 — UI 层（32）**：`ui/dialog`（19）→ `ui/adapter`（9）→ `ui/tv`（4）。这一步完成后 UI 层可以做到零 Java，且直接影响竖屏/弹窗观感。
+1. ~~**P0 — UI 层（32）**：弹窗 / 适配器 / 自定义控件~~ ✅ 已完成。
 2. **P1 — 基础层（88）**：`bean` → `event` → `base` → `cache`/`data` → `callback`/`api`/`viewmodel` → `util`。
-3. **P2 — 播放与服务（71）**：`player` → `server` → `dlna` → `receiver` → `glide`/`picasso` → `subtitle` → flavor 桥接。
+3. **P2 — 播放与服务（73）**：`player` → `server` → `dlna` → `receiver` → `glide`/`picasso` → `subtitle` → flavor 桥接（7）。
 4. **P3 — 内嵌第三方（29）**：`com.catvod.*`、`okhttp3.dnsoverhttps`、`com.p2p`。这部分与上游保持一致更安全，建议最后处理，迁移时同步上游并做完整回归。
 
 > 迁移方式：逐文件 `Rename` 为 `.kt` → 编译修复 → 删除旧 `.java` → 推送 CI 验证。每批完成后更新本节的统计数字。
@@ -176,7 +180,8 @@ app/src/main/java/com/github/tvbox/osc/
 
 ### 适配与视觉
 - [ ] 竖屏按 600 × 1066 适配，TV 横屏 / 平板布局尚未单独回归。
-- [ ] 多个 Java 弹窗仍使用 XML 布局 + AutoSize `vs_*` 尺寸，与 Compose 字号体系混用，视觉一致性待统一。
+- [x] UI 层（弹窗 / 适配器 / 自定义控件）已全部迁移 Kotlin，`ui/` 目录零 Java。
+- [ ] 弹窗虽然已是 Kotlin，但仍使用 XML 布局 + AutoSize `vs_*` 尺寸，与 Compose 字号体系混用，视觉一致性待统一。
 - [ ] 首页顶栏移除日期后，长期未回归"超长站点名 + 窄屏"的截断表现。
 
 ### 工程与质量

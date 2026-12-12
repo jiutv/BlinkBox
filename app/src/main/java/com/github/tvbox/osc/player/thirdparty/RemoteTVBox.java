@@ -150,7 +150,7 @@ public class RemoteTVBox {
         client.newCall(new Request.Builder().url(url).post(formBody).build()).enqueue(callback);
     }
 
-    public abstract class Callback {
+    public static abstract class Callback {
         public abstract void found(String viewHost, boolean end);
         public abstract void fail(boolean all, boolean end);
     }
