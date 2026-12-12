@@ -17,16 +17,9 @@ on:
         required: false
         type: boolean
         default: true
-  # 监听自身的运行结果，失败时自动重跑（自修复）
-  workflow_run:
-    workflows:
-      - Build
-    types:
-      - completed
 
 permissions:
   contents: write
-  actions: write
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -34,7 +27,6 @@ concurrency:
 
 jobs:
   build:
-    if: github.event_name != 'workflow_run'
     runs-on: ubuntu-latest
     env:
       # Chaquopy 使用构建机上的 Python 3.10，最低支持 3.8
@@ -130,19 +122,3 @@ jobs:
           body_path: dist/RELEASE.md
           files: dist/*.apk
           fail_on_unmatched_files: true
-
-  retry:
-    if: |
-      github.event_name == 'workflow_run' &&
-      github.event.workflow_run.conclusion == 'failure' &&
-      github.event.workflow_run.event != 'workflow_run' &&
-      github.event.workflow_run.run_attempt < 3
-    runs-on: ubuntu-latest
-    steps:
-      - name: Rerun failed jobs
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RUN_ID: ${{ github.event.workflow_run.id }}
-        run: |
-          echo "第 ${{ github.event.workflow_run.run_attempt }} 次尝试失败，自动重跑失败的 job"
-          gh api -X POST "repos/${{ github.repository }}/actions/runs/${RUN_ID}/rerun-failed-jobs"
