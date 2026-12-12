@@ -1,0 +1,1887 @@
+package com.github.tvbox.osc.ui.activity
+
+import android.annotation.SuppressLint
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.DialogInterface
+import android.content.Intent
+import android.content.res.Configuration
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.text.TextUtils
+import android.view.KeyEvent
+import android.view.View
+import android.view.ViewGroup
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.Toast
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.ViewModelProvider
+import com.github.tvbox.osc.api.ApiConfig
+import com.github.tvbox.osc.base.App
+import com.github.tvbox.osc.base.ComposeActivity
+import com.github.tvbox.osc.bean.AbsXml
+import com.github.tvbox.osc.bean.Movie
+import com.github.tvbox.osc.bean.SourceBean
+import com.github.tvbox.osc.bean.VodInfo
+import com.github.tvbox.osc.cache.RoomDataManger
+import com.github.tvbox.osc.event.RefreshEvent
+import com.github.tvbox.osc.ui.dialog.DescDialog
+import com.github.tvbox.osc.ui.dialog.QuickSearchDialog
+import com.github.tvbox.osc.ui.fragment.PlayFragment
+import com.github.tvbox.osc.util.DefaultConfig
+import com.github.tvbox.osc.util.HawkConfig
+import com.github.tvbox.osc.util.ImgUtil
+import com.github.tvbox.osc.util.LOG
+import com.github.tvbox.osc.util.SearchHelper
+import com.github.tvbox.osc.util.SubtitleHelper
+import com.github.tvbox.osc.viewmodel.SourceViewModel
+import com.lzy.okgo.OkGo
+import com.orhanobut.hawk.Hawk
+import org.greenrobot.eventbus.EventBus
+import org.greenrobot.eventbus.Subscribe
+import org.greenrobot.eventbus.ThreadMode
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.Locale
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.regex.Pattern
+
+/**
+ * 详情页（Compose）：影片信息 + 线路/剧集选择 + 预览播放。
+ * 播放内核沿用 [PlayFragment]（View 体系），其余界面均为 Compose。
+ */
+class DetailActivity : ComposeActivity() {
+
+    companion object {
+        private const val STATE_FULL_WINDOWS = "detail_full_windows"
+        private const val DETAIL_FALLBACK_SEARCH_TAG = "detail_fallback_search"
+        const val EXTRA_DETAIL_FALLBACK_CANDIDATES = "detailFallbackCandidates"
+        private const val DETAIL_FALLBACK_MAX_SEARCH = 20
+        private const val DETAIL_FALLBACK_SEARCH_TIMEOUT_MS = 8000L
+        private const val DETAIL_FALLBACK_DETAIL_TIMEOUT_MS = 6000L
+        private const val SERIES_SPAN_COUNT = 4
+    }
+
+    // ===== 页面状态（Compose 读取） =====
+    private var loading by mutableStateOf(true)
+    private var empty by mutableStateOf(false)
+    private var fullWindows by mutableStateOf(false)
+    private var version by mutableStateOf(0)
+    private var titleText by mutableStateOf("")
+    private var metaText by mutableStateOf<List<String>>(emptyList())
+    private var descText by mutableStateOf("")
+    private var playUrlText by mutableStateOf("")
+    private var collectText by mutableStateOf("加入收藏")
+    private var thumbPic by mutableStateOf("")
+    private var groupOptions by mutableStateOf<List<String>>(emptyList())
+    private var qualityList by mutableStateOf<List<String>>(emptyList())
+    private var qualityPosition by mutableStateOf(0)
+    private var selectedGroupPosition by mutableStateOf(0)
+    private var seriesVisible by mutableStateOf(false)
+
+    // ===== 业务字段 =====
+    private var sourceViewModel: SourceViewModel? = null
+    private var mVideo: Movie.Video? = null
+    private var vodInfo: VodInfo? = null
+    private var previewVodInfo: VodInfo? = null
+    private var routeSwitchSeries: VodInfo.VodSeries? = null
+    var vodId: String? = null
+    var sourceKey: String = ""
+    var firstsourceKey: String = ""
+    private var fromCollect = false
+    private var isReverse = false
+    private var firstReverse = false
+    private var preFlag = ""
+    private var preFlagChangePending = false
+    private var showPreview = Hawk.get(HawkConfig.SHOW_PREVIEW, true)
+    private var vodName = ""
+    private var vodPicture = ""
+    private var previewOrientation = 0
+    private var previewOrientationChanged = false
+    private var isFirstLoad = true
+
+    private val handler = Handler(Looper.getMainLooper())
+
+    // ===== 播放器宿主 =====
+    private val playerContainerId = View.generateViewId()
+    private var playerFragment: PlayFragment? = null
+    private var pendingPlayBundle: Bundle? = null
+    private var playerAttachPending = false
+
+    // ===== 快搜 =====
+    private var searchTitle = ""
+    private var hadQuickStart = false
+    private var quickSearchVodKey = ""
+    private val quickSearchData = ArrayList<Movie.Video>()
+    private val quickSearchWord = ArrayList<String>()
+    private var searchExecutorService: ExecutorService? = null
+    private var pauseRunnable: List<Runnable>? = null
+    private var mCheckSources: HashMap<String, String>? = null
+
+    // ===== 换源（fallback） =====
+    private var detailFallbackSearchExecutor: ExecutorService? = null
+    private val detailFallbackSourceOrder = ArrayList<String>()
+    private val detailFallbackCandidates = ArrayList<Movie.Video>()
+    private val detailFallbackCache = HashMap<String, MutableList<Movie.Video>>()
+    private val detailFallbackUsedSourceKeys = HashMap<String, MutableSet<String>>()
+    private val detailFallbackPendingSources = HashSet<String>()
+    private val detailFallbackCandidateKeys = HashSet<String>()
+    private val detailFallbackTriedKeys = HashSet<String>()
+    private var detailFallbackEpisode: VodInfo.VodSeries? = null
+    private var detailFallbackEpisodeIndex = -1
+    private var detailFallbackActive = false
+    private var detailFallbackSearching = false
+    private var detailFallbackSearchCollecting = false
+    private var detailFallbackSearchTimedOut = false
+    private var detailFallbackDetailTimedOut = false
+    private var detailFallbackSearchTimeoutScheduled = false
+    private var detailFallbackKeepCurrentDetail = false
+    private var detailFallbackLoadingCandidate = false
+    private var detailFallbackRequestIndex = 0
+    private var detailFallbackBatchIndex = 0
+    private var detailFallbackNextSourceIndex = 0
+    private var detailFallbackToken = ""
+    private var detailFallbackBatchToken = ""
+    private var detailFallbackTitle = ""
+    private var detailFallbackExcludedSourceKey = ""
+
+    private val detailFallbackTimeout = Runnable { finishDetailFallbackSearchOnTimeout() }
+    private val detailFallbackDetailTimeout = Runnable { finishDetailFallbackDetailOnTimeout() }
+
+    override fun init() {
+        EventBus.getDefault().register(this)
+        showPreview = Hawk.get(HawkConfig.SHOW_PREVIEW, true)
+        sourceViewModel = ViewModelProvider(this).get(SourceViewModel::class.java)
+        super.init()
+        observeViewModel()
+        initData()
+    }
+
+    // ================= 数据 =================
+
+    private fun observeViewModel() {
+        sourceViewModel?.detailResult?.observe(this) { absXml -> onDetailResult(absXml) }
+        sourceViewModel?.detailFallbackSearchResult?.observe(this) { absXml ->
+            onDetailFallbackSearchResult(absXml)
+        }
+    }
+
+    private fun onDetailResult(absXml: AbsXml?) {
+        if (detailFallbackActive && !detailFallbackLoadingCandidate) return
+        if (absXml != null && !TextUtils.isEmpty(absXml.sourceKey)
+            && absXml.sourceKey != sourceKey
+            && !("push_fallback" == absXml.sourceKey && "push_agent" == sourceKey)
+        ) {
+            return
+        }
+        val videos = absXml?.movie?.videoList
+        if (videos != null && videos.isNotEmpty()) {
+            val fallbackResult = detailFallbackLoadingCandidate
+            if (detailFallbackLoadingCandidate) {
+                detailFallbackLoadingCandidate = false
+                handler.removeCallbacks(detailFallbackDetailTimeout)
+            }
+            if (fallbackResult) {
+                val fallbackSource = ApiConfig.get().getSource(sourceKey)
+                val fallbackName = fallbackSource?.name ?: sourceKey
+                toast("站点切换至$fallbackName")
+            }
+            loading = false
+            empty = false
+            val msg = absXml.msg
+            if (!TextUtils.isEmpty(msg) && msg != "数据列表") {
+                resetDetailFallback()
+                toast(msg.orEmpty())
+                loading = false
+                empty = true
+                return
+            }
+            showDetail(videos[0])
+        } else {
+            if (detailFallbackLoadingCandidate) {
+                detailFallbackLoadingCandidate = false
+                detailFallbackDetailTimedOut = true
+                handler.removeCallbacks(detailFallbackDetailTimeout)
+                loadNextDetailFallbackSource()
+                return
+            }
+            handleEmptyDetail(absXml)
+        }
+    }
+
+    private fun showDetail(video: Movie.Video) {
+        mVideo = video
+        video.id = vodId
+        if (TextUtils.isEmpty(video.name)) video.name = vodName
+        if (TextUtils.isEmpty(video.name)) video.name = "TVBox"
+        if (TextUtils.isEmpty(video.pic) && vodPicture.isNotEmpty()) {
+            video.pic = vodPicture
+        }
+        val info = VodInfo()
+        vodInfo = info
+        routeSwitchSeries = null
+        info.setVideo(video)
+        info.sourceKey = video.sourceKey
+        sourceKey = video.sourceKey
+
+        titleText = video.name ?: ""
+        thumbPic = video.pic ?: ""
+        val displaySource = ApiConfig.get().getSource(firstsourceKey) ?: ApiConfig.get().getSource(sourceKey)
+        val typeLine = if (firstsourceKey != sourceKey) {
+            val name = ApiConfig.get().getSource(sourceKey)?.name ?: ""
+            "[$name] 解析"
+        } else {
+            video.type ?: ""
+        }
+        val meta = ArrayList<String>()
+        meta.add("来源：" + (displaySource?.name ?: ""))
+        if (video.year != 0) meta.add("年份：" + video.year)
+        if (!video.area.isNullOrEmpty()) meta.add("地区：" + video.area)
+        if (!video.lang.isNullOrEmpty()) meta.add("语言：" + video.lang)
+        if (typeLine.isNotEmpty()) meta.add("类型：$typeLine")
+        val actors = removeHtmlTag(video.actor)
+        if (actors.isNotEmpty()) meta.add("演员：$actors")
+        val directors = removeHtmlTag(video.director)
+        if (directors.isNotEmpty()) meta.add("导演：$directors")
+        metaText = meta
+        descText = removeHtmlTag(video.des)
+
+        val seriesMap = info.seriesMap
+        if (seriesMap != null && seriesMap.isNotEmpty()) {
+            seriesVisible = true
+            empty = false
+            val record = RoomDataManger.getVodInfo(sourceKey, vodId)
+            if (record != null) {
+                info.playIndex = Math.max(record.playIndex, 0)
+                info.playFlag = record.playFlag
+                info.playerCfg = record.playerCfg
+                info.reverseSort = record.reverseSort
+            } else {
+                info.playIndex = 0
+                info.playFlag = null
+                info.playerCfg = ""
+                info.reverseSort = false
+            }
+            if (info.reverseSort) {
+                info.reverse()
+            }
+            if (info.playFlag == null || !seriesMap.containsKey(info.playFlag)) {
+                info.playFlag = seriesMap.keys.toTypedArray()[0] as String
+            }
+            restoreDetailFallbackEpisode()
+            resetDetailFallback()
+            val playing = info.seriesMap?.get(info.playFlag)
+            if (!playing.isNullOrEmpty()) {
+                info.playIndex = Math.max(0, Math.min(info.playIndex, playing.size - 1))
+            }
+            info.seriesFlags?.forEach { flag ->
+                flag.selected = flag.name == info.playFlag
+            }
+            playUrlText = playing?.getOrNull(info.playIndex)?.url ?: ""
+            refreshList()
+            if (showPreview) {
+                jumpToPlay()
+            }
+        } else {
+            seriesVisible = false
+            playUrlText = ""
+            empty = true
+            handleNoPlayableDetail()
+        }
+        version++
+    }
+
+    private fun removeHtmlTag(info: String?): String {
+        if (TextUtils.isEmpty(info)) return ""
+        var text = info!!.replace(Regex("\\[a=cr:(?:\\{.*?\\}|\\[.*?\\])/](.*?)\\[/a]"), "$1")
+        text = android.text.Html.fromHtml(text, android.text.Html.FROM_HTML_MODE_LEGACY).toString()
+        return text.replace(Regex("\\s"), "")
+    }
+
+    private var vodIdLoaded = false
+
+    private fun initData() {
+        val bundle = intent?.extras ?: return
+        vodName = bundle.getString("title", "").orEmpty()
+        vodPicture = bundle.getString("picture", "").orEmpty()
+        fromCollect = bundle.getBoolean("collect", false)
+        val fallbackCandidates = bundle.getSerializable(EXTRA_DETAIL_FALLBACK_CANDIDATES)
+        if (fallbackCandidates is ArrayList<*>) {
+            @Suppress("UNCHECKED_CAST")
+            cacheDetailFallbackCandidates(vodName, fallbackCandidates as ArrayList<Movie.Video>)
+        }
+        loadDetail(bundle.getString("id"), bundle.getString("sourceKey", "").orEmpty())
+    }
+
+    private fun loadDetail(vid: String?, key: String) {
+        loadDetail(vid, key, false)
+    }
+
+    private fun loadDetail(vid: String?, key: String, fallback: Boolean) {
+        if (!fallback) resetDetailFallback()
+        vodId = vid
+        sourceKey = key
+        firstsourceKey = key
+        vodIdLoaded = true
+        if (TextUtils.isEmpty(vid) || vid!!.startsWith("msearch:") || ApiConfig.get().getSource(sourceKey) == null) {
+            handleNoPlayableDetail()
+            return
+        }
+        if (!fallback) {
+            loading = true
+            empty = false
+        }
+        if (fallback && detailFallbackActive) {
+            handler.removeCallbacks(detailFallbackDetailTimeout)
+            handler.postDelayed(detailFallbackDetailTimeout, DETAIL_FALLBACK_DETAIL_TIMEOUT_MS)
+        }
+        sourceViewModel?.getDetail(sourceKey, vodId, fallback && detailFallbackActive)
+        collectText = if (RoomDataManger.isVodCollect(sourceKey, vodId)) "取消收藏" else "加入收藏"
+    }
+
+    private fun handleEmptyDetail(data: AbsXml?) {
+        val shouldFinish = data != null && !TextUtils.isEmpty(data.msg)
+        if (shouldFinish || fromCollect) {
+            resetDetailFallback()
+            if (shouldFinish) toast(data?.msg.orEmpty())
+            finish()
+            return
+        }
+        handleNoPlayableDetail()
+    }
+
+    private fun handleNoPlayableDetail() {
+        if (detailFallbackActive) {
+            detailFallbackLoadingCandidate = false
+            loadNextDetailFallbackSource()
+            return
+        }
+        startDetailFallback()
+    }
+
+    fun startDetailFallbackAfterLinesExhausted(): Boolean = startDetailFallback(false)
+
+    private fun startDetailFallbackFromMenu() {
+        if (!startDetailFallback(true)) {
+            toast("暂无可切换的片源")
+        }
+    }
+
+    private fun startDetailFallback(manual: Boolean): Boolean {
+        val currentSource = ApiConfig.get().getSource(sourceKey)
+        if (isFinishing || currentSource == null || !currentSource.isChangeable) {
+            return false
+        }
+        if (detailFallbackActive) return true
+        val info = vodInfo
+        detailFallbackKeepCurrentDetail = mVideo != null && info != null && !info.seriesMap.isNullOrEmpty()
+        handler.removeCallbacks(detailFallbackDetailTimeout)
+        captureDetailFallbackEpisode()
+        mVideo?.name?.takeIf { it.isNotEmpty() }?.let { vodName = it }
+        if (TextUtils.isEmpty(vodName)) return false
+        detailFallbackExcludedSourceKey = sourceKey
+        detailFallbackTitle = vodName.trim()
+        addDetailFallbackUsedSource(sourceKey)
+        if (loadDetailFallbackCache()) return true
+        LOG.i("echo-detail fallback " + (if (manual) "manual" else "after lines exhausted") + ": " + vodName)
+        startDetailFallback()
+        return detailFallbackActive
+    }
+
+    private fun startDetailFallback() {
+        detailFallbackTitle = vodName.trim()
+        if (TextUtils.isEmpty(detailFallbackTitle)) {
+            showDetailEmpty()
+            return
+        }
+        for (bean in ApiConfig.get().getSourceBeanList()) {
+            if (bean.isSearchable && bean.isChangeable && bean.key != detailFallbackExcludedSourceKey && !isDetailFallbackSourceUsed(bean.key)) {
+                detailFallbackSourceOrder.add(bean.key)
+            }
+        }
+        if (detailFallbackSourceOrder.isEmpty()) {
+            if (!detailFallbackKeepCurrentDetail) showDetailEmpty()
+            return
+        }
+        detailFallbackActive = true
+        detailFallbackSearching = true
+        detailFallbackSearchCollecting = true
+        detailFallbackSearchTimedOut = false
+        detailFallbackDetailTimedOut = false
+        detailFallbackSearchTimeoutScheduled = false
+        detailFallbackLoadingCandidate = false
+        detailFallbackBatchIndex = 0
+        detailFallbackNextSourceIndex = 0
+        detailFallbackToken = "detail_fallback_" + (++detailFallbackRequestIndex)
+        detailFallbackTriedKeys.add(getDetailFallbackKey(sourceKey, vodId))
+        LOG.i("echo-detail fallback search: $detailFallbackTitle, sources=${detailFallbackSourceOrder.size}")
+        scheduleDetailFallbackSearch()
+    }
+
+    private fun captureDetailFallbackEpisode() {
+        detailFallbackEpisode = null
+        detailFallbackEpisodeIndex = -1
+        val info = vodInfo ?: return
+        val flag = info.playFlag ?: return
+        val seriesList = info.seriesMap?.get(flag) ?: return
+        if (seriesList.isEmpty()) return
+        detailFallbackEpisodeIndex = Math.max(0, Math.min(info.playIndex, seriesList.size - 1))
+        detailFallbackEpisode = seriesList[detailFallbackEpisodeIndex]
+    }
+
+    private fun restoreDetailFallbackEpisode() {
+        val episode = detailFallbackEpisode ?: return
+        val info = vodInfo ?: return
+        if (detailFallbackEpisodeIndex < 0 || info.seriesMap == null) return
+        val preferredFlag = info.playFlag
+        val preferredList = info.seriesMap?.get(preferredFlag)
+        var matchedIndex = findMatchingEpisodeIndex(episode, preferredList)
+        if (matchedIndex >= 0) {
+            info.playIndex = matchedIndex
+            return
+        }
+        info.seriesFlags?.forEach { seriesFlag ->
+            if (seriesFlag == null || TextUtils.isEmpty(seriesFlag.name) || preferredFlag == seriesFlag.name) {
+                return@forEach
+            }
+            val seriesList = info.seriesMap?.get(seriesFlag.name)
+            matchedIndex = findMatchingEpisodeIndex(episode, seriesList)
+            if (matchedIndex >= 0) {
+                info.playFlag = seriesFlag.name
+                info.playIndex = matchedIndex
+                return
+            }
+        }
+        for (flag in info.seriesMap?.keys ?: emptySet<String>()) {
+            if (preferredFlag == flag || containsSeriesFlag(flag)) continue
+            val seriesList = info.seriesMap?.get(flag)
+            matchedIndex = findMatchingEpisodeIndex(episode, seriesList)
+            if (matchedIndex >= 0) {
+                info.playFlag = flag
+                info.playIndex = matchedIndex
+                return
+            }
+        }
+        if (!preferredList.isNullOrEmpty()) {
+            info.playIndex = Math.max(0, Math.min(detailFallbackEpisodeIndex, preferredList.size - 1))
+        }
+    }
+
+    private fun containsSeriesFlag(name: String): Boolean {
+        val flags = vodInfo?.seriesFlags ?: return false
+        return flags.any { it != null && it.name == name }
+    }
+
+    private fun onDetailFallbackSearchResult(data: AbsXml?) {
+        if (!detailFallbackActive || !detailFallbackSearchCollecting || data == null) return
+        if (detailFallbackBatchToken != data.searchToken) return
+        detailFallbackPendingSources.remove(data.sourceKey)
+        val videos = data.movie?.videoList
+        if (videos != null) {
+            for (video in videos) {
+                if (video == null || TextUtils.isEmpty(video.id) || isDetailFallbackSourceUsed(video.sourceKey)) continue
+                if (detailFallbackTitle != (video.name ?: "").trim()) continue
+                val candidateKey = getDetailFallbackKey(video.sourceKey, video.id)
+                if (!detailFallbackTriedKeys.contains(candidateKey) && detailFallbackCandidateKeys.add(candidateKey)) {
+                    detailFallbackCandidates.add(video)
+                    cacheDetailFallbackCandidate(video)
+                }
+            }
+        }
+        if (!detailFallbackLoadingCandidate && detailFallbackCandidates.isNotEmpty()
+            && (!detailFallbackSearchTimedOut || detailFallbackDetailTimedOut)
+        ) {
+            LOG.i("echo-detail fallback candidates: " + detailFallbackCandidates.size)
+            loadNextDetailFallbackSource()
+        }
+        if (!detailFallbackLoadingCandidate) {
+            if (detailFallbackSearching) {
+                scheduleDetailFallbackSearch()
+            } else if (detailFallbackPendingSources.isEmpty()) {
+                finishDetailFallbackSearchCollection()
+            }
+        }
+    }
+
+    private fun scheduleDetailFallbackSearch() {
+        if (!detailFallbackActive || !detailFallbackSearching) return
+        if (detailFallbackPendingSources.isNotEmpty() || detailFallbackLoadingCandidate) return
+        if (detailFallbackNextSourceIndex >= detailFallbackSourceOrder.size) {
+            detailFallbackSearching = false
+            handler.removeCallbacks(detailFallbackTimeout)
+            stopDetailFallbackSearchExecutor()
+            LOG.i("echo-detail fallback candidates: " + detailFallbackCandidates.size)
+            loadNextDetailFallbackSource()
+            return
+        }
+        stopDetailFallbackSearchExecutor()
+        val executor = Executors.newFixedThreadPool(DETAIL_FALLBACK_MAX_SEARCH)
+        detailFallbackSearchExecutor = executor
+        detailFallbackBatchToken = detailFallbackToken + "_batch_" + (++detailFallbackBatchIndex)
+        val batchEnd = Math.min(detailFallbackNextSourceIndex + DETAIL_FALLBACK_MAX_SEARCH, detailFallbackSourceOrder.size)
+        while (detailFallbackNextSourceIndex < batchEnd) {
+            val searchKey = detailFallbackSourceOrder[detailFallbackNextSourceIndex++]
+            val searchTitleValue = detailFallbackTitle
+            val searchToken = detailFallbackBatchToken
+            detailFallbackPendingSources.add(searchKey)
+            executor.execute { sourceViewModel?.getDetailFallbackSearch(searchKey, searchTitleValue, searchToken) }
+        }
+        if (!detailFallbackSearchTimeoutScheduled) {
+            detailFallbackSearchTimeoutScheduled = true
+            handler.postDelayed(detailFallbackTimeout, DETAIL_FALLBACK_SEARCH_TIMEOUT_MS)
+        }
+    }
+
+    private fun finishDetailFallbackSearchOnTimeout() {
+        if (!detailFallbackActive || !detailFallbackSearching) return
+        detailFallbackSearchTimeoutScheduled = false
+        LOG.i("echo-detail fallback search timeout: $detailFallbackBatchToken")
+        detailFallbackSearching = false
+        detailFallbackSearchTimedOut = true
+        detailFallbackNextSourceIndex = detailFallbackSourceOrder.size
+        if (!detailFallbackLoadingCandidate) {
+            LOG.i("echo-detail fallback candidates: " + detailFallbackCandidates.size)
+            if (detailFallbackCandidates.isNotEmpty()) {
+                loadNextDetailFallbackSource()
+            } else {
+                showDetailFallbackEmptyIfNeeded()
+            }
+        }
+    }
+
+    private fun loadNextDetailFallbackSource() {
+        while (detailFallbackCandidates.isNotEmpty()) {
+            val video = detailFallbackCandidates.removeAt(0)
+            val candidateKey = getDetailFallbackKey(video.sourceKey, video.id)
+            if (isDetailFallbackSourceUsed(video.sourceKey) || !detailFallbackTriedKeys.add(candidateKey)) {
+                continue
+            }
+            LOG.i("echo-detail fallback source: " + video.sourceKey + ", id=" + video.id)
+            detailFallbackLoadingCandidate = true
+            detailFallbackDetailTimedOut = false
+            addDetailFallbackUsedSource(video.sourceKey)
+            vodName = video.name ?: ""
+            vodPicture = video.pic ?: ""
+            loadDetail(video.id, video.sourceKey, true)
+            return
+        }
+        if (detailFallbackSearching || detailFallbackSearchCollecting) {
+            if (detailFallbackPendingSources.isEmpty()) {
+                if (detailFallbackSearching) {
+                    scheduleDetailFallbackSearch()
+                } else {
+                    finishDetailFallbackSearchCollection()
+                }
+            }
+            return
+        }
+        finishDetailFallbackWithoutResult()
+    }
+
+    private fun finishDetailFallbackSearchCollection() {
+        if (!detailFallbackSearchCollecting) return
+        detailFallbackSearchCollecting = false
+        stopDetailFallbackSearchExecutor()
+        OkGo.getInstance().cancelTag(DETAIL_FALLBACK_SEARCH_TAG)
+        if (!detailFallbackLoadingCandidate) {
+            finishDetailFallbackWithoutResult()
+        }
+    }
+
+    private fun showDetailFallbackEmptyIfNeeded() {
+        if (!detailFallbackKeepCurrentDetail) showDetailEmpty()
+    }
+
+    private fun finishDetailFallbackWithoutResult() {
+        val keepCurrentDetail = detailFallbackKeepCurrentDetail
+        resetDetailFallback()
+        if (!keepCurrentDetail) showDetailEmpty()
+    }
+
+    private fun finishDetailFallbackDetailOnTimeout() {
+        if (!detailFallbackActive || !detailFallbackLoadingCandidate) return
+        LOG.i("echo-detail fallback detail timeout: $sourceKey")
+        detailFallbackLoadingCandidate = false
+        detailFallbackDetailTimedOut = true
+        OkGo.getInstance().cancelTag("detail")
+        loadNextDetailFallbackSource()
+    }
+
+    private fun getDetailFallbackKey(key: String?, id: String?): String =
+        (key ?: "") + "|" + (id ?: "")
+
+    private fun loadDetailFallbackCache(): Boolean {
+        val cachedCandidates = detailFallbackCache[detailFallbackTitle]
+        if (cachedCandidates.isNullOrEmpty()) return false
+        for (video in cachedCandidates) {
+            val source = ApiConfig.get().getSource(video.sourceKey)
+            if (source == null || !source.isChangeable
+                || video.sourceKey == detailFallbackExcludedSourceKey || isDetailFallbackSourceUsed(video.sourceKey)
+            ) {
+                continue
+            }
+            val candidateKey = getDetailFallbackKey(video.sourceKey, video.id)
+            if (detailFallbackCandidateKeys.add(candidateKey)) {
+                detailFallbackCandidates.add(video)
+            }
+        }
+        if (detailFallbackCandidates.isEmpty()) return false
+        detailFallbackActive = true
+        detailFallbackLoadingCandidate = false
+        detailFallbackTriedKeys.add(getDetailFallbackKey(sourceKey, vodId))
+        LOG.i("echo-detail fallback cache: $detailFallbackTitle, candidates=${detailFallbackCandidates.size}")
+        loadNextDetailFallbackSource()
+        return true
+    }
+
+    private fun cacheDetailFallbackCandidates(title: String?, candidates: List<Movie.Video>?) {
+        val safeTitle = (title ?: "").trim()
+        if (TextUtils.isEmpty(safeTitle) || candidates.isNullOrEmpty()) return
+        val cached = detailFallbackCache.getOrPut(safeTitle) { ArrayList() }
+        for (video in candidates) {
+            if (cached.size >= DETAIL_FALLBACK_MAX_SEARCH || video == null || TextUtils.isEmpty(video.id)
+                || safeTitle != (video.name ?: "").trim()
+            ) {
+                continue
+            }
+            val candidateKey = getDetailFallbackKey(video.sourceKey, video.id)
+            if (cached.none { candidateKey == getDetailFallbackKey(it.sourceKey, it.id) }) {
+                cached.add(video)
+            }
+        }
+    }
+
+    private fun cacheDetailFallbackCandidate(video: Movie.Video) {
+        val cached = detailFallbackCache.getOrPut(detailFallbackTitle) { ArrayList() }
+        val candidateKey = getDetailFallbackKey(video.sourceKey, video.id)
+        if (cached.any { candidateKey == getDetailFallbackKey(it.sourceKey, it.id) }) return
+        cached.add(video)
+    }
+
+    private fun addDetailFallbackUsedSource(key: String) {
+        if (TextUtils.isEmpty(detailFallbackTitle) || TextUtils.isEmpty(key)) return
+        val used = detailFallbackUsedSourceKeys.getOrPut(detailFallbackTitle) { HashSet() }
+        used.add(key)
+    }
+
+    private fun isDetailFallbackSourceUsed(key: String?): Boolean {
+        val used = detailFallbackUsedSourceKeys[detailFallbackTitle] ?: return false
+        return used.contains(key)
+    }
+
+    private fun showDetailEmpty() {
+        loading = false
+        empty = true
+    }
+
+    private fun resetDetailFallback() {
+        detailFallbackActive = false
+        detailFallbackSearching = false
+        detailFallbackSearchCollecting = false
+        detailFallbackSearchTimedOut = false
+        detailFallbackDetailTimedOut = false
+        detailFallbackSearchTimeoutScheduled = false
+        detailFallbackKeepCurrentDetail = false
+        detailFallbackLoadingCandidate = false
+        detailFallbackBatchIndex = 0
+        detailFallbackNextSourceIndex = 0
+        detailFallbackToken = ""
+        detailFallbackBatchToken = ""
+        detailFallbackTitle = ""
+        detailFallbackExcludedSourceKey = ""
+        detailFallbackSourceOrder.clear()
+        detailFallbackCandidates.clear()
+        detailFallbackPendingSources.clear()
+        detailFallbackCandidateKeys.clear()
+        detailFallbackTriedKeys.clear()
+        detailFallbackEpisode = null
+        detailFallbackEpisodeIndex = -1
+        handler.removeCallbacks(detailFallbackTimeout)
+        handler.removeCallbacks(detailFallbackDetailTimeout)
+        stopDetailFallbackSearchExecutor()
+        OkGo.getInstance().cancelTag(DETAIL_FALLBACK_SEARCH_TAG)
+    }
+
+    private fun stopDetailFallbackSearchExecutor() {
+        detailFallbackSearchExecutor?.shutdownNow()
+        detailFallbackSearchExecutor = null
+    }
+
+    // ================= 剧集 / 线路 =================
+
+    @SuppressLint("NotifyDataSetChanged")
+    private fun refreshList() {
+        val info = vodInfo ?: return
+        val flag = info.playFlag ?: return
+        val list = info.seriesMap?.get(flag) ?: return
+        if (list.size <= info.playIndex) info.playIndex = 0
+        if (list.none { it.selected } && info.playIndex in list.indices) {
+            list[info.playIndex].selected = true
+        }
+        if (info.playIndex in list.indices) {
+            playUrlText = list[info.playIndex].url ?: ""
+        }
+        setSeriesGroupOptions()
+        version++
+    }
+
+    @SuppressLint("NotifyDataSetChanged")
+    private fun setSeriesGroupOptions() {
+        val info = vodInfo ?: return
+        val list = info.seriesMap?.get(info.playFlag) ?: return
+        val listSize = list.size
+        val offset = SERIES_SPAN_COUNT
+        val options = ArrayList<String>()
+        var groupCount = if (offset == 3 || offset == 6) 30 else 20
+        if (listSize > 100 && listSize <= 400) groupCount = 60
+        if (listSize > 400) groupCount = 120
+        if (listSize > 1) {
+            val remainedOptionSize = listSize % groupCount
+            val optionSize = listSize / groupCount
+            for (i in 0 until optionSize) {
+                if (info.reverseSort) {
+                    options.add(String.format("%d - %d", listSize - (i * groupCount + 1) + 1, listSize - (i * groupCount + groupCount) + 1))
+                } else {
+                    options.add(String.format("%d - %d", i * groupCount + 1, i * groupCount + groupCount))
+                }
+            }
+            if (remainedOptionSize > 0) {
+                if (info.reverseSort) {
+                    options.add(String.format("%d - %d", listSize - (optionSize * groupCount + 1) + 1, listSize - (optionSize * groupCount + remainedOptionSize) + 1))
+                } else {
+                    options.add(String.format("%d - %d", optionSize * groupCount + 1, optionSize * groupCount + remainedOptionSize))
+                }
+            }
+            groupOptions = options
+            selectedGroupPosition = Math.max(0, Math.min(info.playIndex / groupCount, options.size - 1))
+        } else {
+            groupOptions = emptyList()
+        }
+    }
+
+    private fun updateQualityOptions(result: JSONObject?) {
+        val options = ArrayList<String>()
+        try {
+            val value = result?.opt("url")
+            val urls: JSONArray? = when (value) {
+                is JSONArray -> value
+                is String -> JSONArray(value)
+                else -> null
+            }
+            urls?.let {
+                var i = 0
+                while (i + 1 < it.length()) {
+                    options.add(it.optString(i))
+                    i += 2
+                }
+            }
+        } catch (ignored: Throwable) {
+        }
+        if (qualityList == options) {
+            if (qualityPosition == 0) return
+            qualityPosition = 0
+            version++
+            return
+        }
+        qualityList = options
+        qualityPosition = 0
+        val visible = showPreview && options.size > 1
+        if (!visible) qualityList = emptyList()
+        version++
+    }
+
+    private fun selectFlag(position: Int) {
+        val info = vodInfo ?: return
+        val flags = info.seriesFlags ?: return
+        if (position !in flags.indices) return
+        val newFlag = flags[position].name ?: return
+        if (info.playFlag == newFlag) return
+        val oldFlag = info.playFlag
+        val oldIndex = info.playIndex
+        var currentSeries = getPlayingSeries(previewVodInfo, previewVodInfo?.playFlag)
+        val oldSeriesList = info.seriesMap?.get(oldFlag)
+        if (currentSeries == null && previewVodInfo == null && oldIndex >= 0 && !oldSeriesList.isNullOrEmpty()) {
+            val safeOldIndex = Math.max(0, Math.min(oldIndex, oldSeriesList.size - 1))
+            currentSeries = oldSeriesList[safeOldIndex]
+        }
+        if (currentSeries == null) currentSeries = routeSwitchSeries
+        flags.forEach { flag -> flag.selected = flag.name == newFlag }
+        if (!oldSeriesList.isNullOrEmpty() && oldIndex in oldSeriesList.indices) {
+            oldSeriesList[oldIndex].selected = false
+        }
+        info.playFlag = newFlag
+        val newSeriesList = info.seriesMap?.get(newFlag)
+        if (!newSeriesList.isNullOrEmpty()) {
+            val index = findMatchingEpisodeIndex(currentSeries, newSeriesList)
+            info.playIndex = index
+            newSeriesList.forEach { it.selected = false }
+            if (index >= 0) {
+                newSeriesList[index].selected = true
+                routeSwitchSeries = newSeriesList[index]
+            } else if (currentSeries != null) {
+                routeSwitchSeries = currentSeries
+            }
+        }
+        refreshList()
+    }
+
+    private fun selectSeries(position: Int) {
+        val info = vodInfo ?: return
+        val flag = info.playFlag ?: return
+        val list = info.seriesMap?.get(flag) ?: return
+        if (position !in list.indices || list.isEmpty()) return
+        var reload = false
+        var isCurrentPlaying = !showPreview || isCurrentPreviewPlaying(position)
+        if (info.playIndex != position) {
+            list[position].selected = true
+            info.playIndex = position
+            routeSwitchSeries = list[position]
+            reload = true
+        }
+        if (preFlagChangePending && preFlag.isNotEmpty() && info.playFlag != preFlag) {
+            reload = true
+        }
+        if (showPreview && !isCurrentPlaying) {
+            reload = true
+        }
+        list.forEachIndexed { index, series -> series.selected = index == info.playIndex }
+        if (showPreview && !fullWindows && previewVodInfo != null && info.playFlag == previewVodInfo?.playFlag
+            && (playerFragment?.player?.isPlaying == true || isCurrentPlaying)
+        ) {
+            enterFullPreview()
+        }
+        if (!showPreview || reload) {
+            jumpToPlay()
+            firstReverse = false
+        }
+        version++
+    }
+
+    private fun isCurrentPreviewPlaying(position: Int): Boolean {
+        val info = vodInfo ?: return false
+        val preview = previewVodInfo ?: return false
+        if (!showPreview) return false
+        val flag = info.playFlag ?: return false
+        if (flag != preview.playFlag || preview.playIndex != position) return false
+        val currentList = info.seriesMap?.get(flag) ?: return false
+        if (position !in currentList.indices) return false
+        val currentSeries = currentList[position]
+        val previewSeries = getPlayingSeries(preview, preview.playFlag)
+        return currentSeries != null && previewSeries != null && currentSeries.url == previewSeries.url
+    }
+
+    private fun getPlayingSeries(playingVodInfo: VodInfo?, flag: String?): VodInfo.VodSeries? {
+        if (playingVodInfo == null || flag.isNullOrEmpty()) return null
+        val playingList = playingVodInfo.seriesMap?.get(flag) ?: return null
+        if (playingList.isEmpty()) return null
+        val safeIndex = Math.max(0, Math.min(playingVodInfo.playIndex, playingList.size - 1))
+        return playingList[safeIndex]
+    }
+
+    private fun findMatchingEpisodeIndex(currentSeries: VodInfo.VodSeries?, targetList: List<VodInfo.VodSeries>?): Int {
+        if (targetList.isNullOrEmpty()) return -1
+        if (targetList.size == 1) return 0
+        val currentName = currentSeries?.name
+        if (currentName.isNullOrEmpty()) return -1
+        val currentEpisode = extractEpisodeNumber(currentName)
+        var matchedIndex = -1
+        var bestScore = 0
+        targetList.forEachIndexed { index, series ->
+            val score = getEpisodeMatchScore(currentName, currentEpisode, series?.name)
+            if (score > bestScore) {
+                bestScore = score
+                matchedIndex = index
+            }
+        }
+        return matchedIndex
+    }
+
+    private fun getEpisodeMatchScore(currentName: String?, currentEpisode: Int, targetName: String?): Int {
+        if (currentName.isNullOrEmpty() || targetName.isNullOrEmpty()) return 0
+        if (targetName.equals(currentName, ignoreCase = true)) return 100
+        if (currentEpisode >= 0 && extractEpisodeNumber(targetName) == currentEpisode) return 80
+        val currentLower = currentName.lowercase(Locale.ROOT)
+        val targetLower = targetName.lowercase(Locale.ROOT)
+        if (currentEpisode < 0 && currentName.length >= 2 && targetLower.contains(currentLower)) return 70
+        if (currentEpisode < 0 && targetName.length >= 2 && currentLower.contains(targetLower)) return 60
+        return 0
+    }
+
+    private fun extractEpisodeNumber(name: String?): Int {
+        if (TextUtils.isEmpty(name)) return -1
+        return try {
+            var text = name!!.replace(Regex("\\[.*?]|\\(.*?\\)"), "")
+            text = text.replace(Regex("\\b(19|20)\\d{2}\\b"), "")
+            text = text.lowercase(Locale.ROOT).replace(Regex("2160p|1080p|720p|480p|4k|h26[45]|x26[45]|mp4"), "")
+            val matcher = Pattern.compile("(?i)(?:ep|第|e|[-.\\s])\\s?(\\d{1,4})").matcher(text)
+            if (matcher.find()) {
+                matcher.group(1).toInt()
+            } else {
+                val number = text.replace(Regex("\\D+"), "")
+                if (number.isNotEmpty()) number.toInt() else -1
+            }
+        } catch (ignored: Exception) {
+            -1
+        }
+    }
+
+    private fun insertVod(key: String, info: VodInfo) {
+        try {
+            info.playNote = info.seriesMap?.get(info.playFlag)?.get(info.playIndex)?.name ?: ""
+        } catch (ignored: Throwable) {
+            info.playNote = ""
+        }
+        RoomDataManger.insertVodRecord(key, info)
+        EventBus.getDefault().post(RefreshEvent(RefreshEvent.TYPE_HISTORY_REFRESH))
+    }
+
+    // ================= 播放 =================
+
+    private fun jumpToPlay() {
+        val info = vodInfo ?: return
+        val flag = info.playFlag ?: return
+        val list = info.seriesMap?.get(flag) ?: return
+        if (list.isEmpty()) return
+        preFlag = flag
+        preFlagChangePending = true
+        playUrlText = list.getOrNull(info.playIndex)?.url ?: playUrlText
+        insertVod(firstsourceKey, info)
+        val bundle = Bundle()
+        bundle.putString("sourceKey", sourceKey)
+        App.getInstance().setVodInfo(info)
+        updatePreviewVodInfo()
+        ensurePlayFragment()
+        val fragment = playerFragment ?: run {
+            pendingPlayBundle = bundle
+            return
+        }
+        if (showPreview) {
+            App.getInstance().setVodInfo(previewVodInfo)
+            fragment.setData(bundle)
+        } else {
+            fragment.setData(bundle)
+            enterFullPreview()
+        }
+    }
+
+    private fun updatePreviewVodInfo() {
+        val info = vodInfo ?: return
+        val preview = previewVodInfo ?: VodInfo()
+        preview.id = info.id
+        preview.name = info.name
+        preview.pic = info.pic
+        preview.sourceKey = info.sourceKey
+        preview.playNote = info.playNote
+        preview.seriesFlags = info.seriesFlags
+        preview.seriesMap = info.seriesMap
+        preview.playerCfg = info.playerCfg
+        preview.playFlag = info.playFlag
+        preview.playIndex = info.playIndex
+        previewVodInfo = preview
+    }
+
+    fun getPlayFragment(): PlayFragment? = playerFragment
+
+    private fun ensurePlayFragment() {
+        if (playerFragment != null) return
+        val container = findViewById<ViewGroup>(playerContainerId)
+        if (container == null) {
+            playerAttachPending = true
+            return
+        }
+        val fragment = PlayFragment()
+        playerFragment = fragment
+        supportFragmentManager.beginTransaction()
+            .add(playerContainerId, fragment)
+            .commitNowAllowingStateLoss()
+        fragment.setPreviewMode(!fullWindows)
+        fragment.setAutoSwitchLineEnabled(!fullWindows)
+        pendingPlayBundle?.let {
+            pendingPlayBundle = null
+            fragment.setData(it)
+        }
+    }
+
+    private fun attachPlayFragmentIfNeeded() {
+        if (playerAttachPending) {
+            playerAttachPending = false
+            ensurePlayFragment()
+        }
+    }
+
+    private fun releasePlayFragment() {
+        val fragment = playerFragment ?: return
+        playerFragment = null
+        supportFragmentManager.beginTransaction().remove(fragment).commitNowAllowingStateLoss()
+    }
+
+    private fun enterFullPreview() = setFullPreview(true)
+
+    private fun exitFullPreview() {
+        val needRefreshSeries = previewOrientationChanged
+        setFullPreview(false)
+        previewOrientationChanged = false
+        if (needRefreshSeries) {
+            refreshList()
+        } else {
+            syncSeriesSelectionAfterFullPreview()
+        }
+    }
+
+    private fun syncSeriesSelectionAfterFullPreview() {
+        val info = vodInfo ?: return
+        val flag = info.playFlag ?: return
+        val list = info.seriesMap?.get(flag) ?: return
+        if (list.isEmpty()) return
+        if (info.playIndex >= list.size) info.playIndex = list.size - 1
+        setSeriesGroupOptions()
+        version++
+    }
+
+    private fun setFullPreview(full: Boolean) {
+        if (full) {
+            previewOrientation = resources.configuration.orientation
+            previewOrientationChanged = false
+        }
+        fullWindows = full
+        playerFragment?.let {
+            it.setAutoSwitchLineEnabled(!full)
+            it.setPreviewMode(!full)
+            if (full && !showPreview) {
+                // 全屏时恢复播放，避免预览隐藏后暂停
+            }
+        }
+        if (full) {
+            seriesVisible = false
+        } else {
+            val info = vodInfo
+            val list = info?.seriesMap?.get(info.playFlag)
+            seriesVisible = !list.isNullOrEmpty()
+            if (!showPreview) playerFragment?.pauseForHidden()
+        }
+        toggleSubtitleTextSize()
+        version++
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (fullWindows && newConfig.orientation != previewOrientation) {
+            previewOrientation = newConfig.orientation
+            previewOrientationChanged = true
+        }
+    }
+
+    private fun toggleSubtitleTextSize() {
+        var subtitleTextSize = SubtitleHelper.getTextSize(this)
+        if (!fullWindows) subtitleTextSize *= 0.6
+        EventBus.getDefault().post(RefreshEvent(RefreshEvent.TYPE_SUBTITLE_SIZE_CHANGE, subtitleTextSize))
+    }
+
+    // ================= 快搜 =================
+
+    private fun initCheckedSourcesForSearch() {
+        mCheckSources = SearchHelper.getSourcesForSearch()
+    }
+
+    private fun startQuickSearch() {
+        initCheckedSourcesForSearch()
+        val currentVodKey = sourceKey + ":" + vodId
+        if (hadQuickStart && quickSearchVodKey == currentVodKey) return
+        hadQuickStart = true
+        quickSearchVodKey = currentVodKey
+        pauseRunnable = null
+        OkGo.getInstance().cancelTag("quick_search")
+        quickSearchWord.clear()
+        searchTitle = mVideo?.name ?: ""
+        quickSearchData.clear()
+        quickSearchWord.addAll(SearchHelper.splitWords(searchTitle))
+        searchResult()
+    }
+
+    private fun searchResult() {
+        searchExecutorService?.shutdownNow()
+        searchExecutorService = null
+        val executor = Executors.newFixedThreadPool(5)
+        searchExecutorService = executor
+        val searchRequestList = ArrayList<SourceBean>()
+        searchRequestList.addAll(ApiConfig.get().getSourceBeanList())
+        val home = ApiConfig.get().getHomeSourceBean()
+        searchRequestList.remove(home)
+        searchRequestList.add(0, home)
+        val siteKey = ArrayList<String>()
+        for (bean in searchRequestList) {
+            if (!bean.isSearchable || !bean.isQuickSearch) continue
+            if (mCheckSources != null && !mCheckSources!!.containsKey(bean.key)) continue
+            siteKey.add(bean.key)
+        }
+        for (key in siteKey) {
+            executor.execute { sourceViewModel?.getQuickSearch(key, searchTitle) }
+        }
+    }
+
+    private fun searchData(absXml: AbsXml?) {
+        val videos = absXml?.movie?.videoList
+        if (!videos.isNullOrEmpty()) {
+            val data = ArrayList<Movie.Video>()
+            for (video in videos) {
+                if (video.sourceKey == sourceKey && video.id == vodId) continue
+                data.add(video)
+            }
+            quickSearchData.addAll(data)
+            EventBus.getDefault().post(RefreshEvent(RefreshEvent.TYPE_QUICK_SEARCH, data))
+        }
+    }
+
+    private fun openQuickSearch() {
+        startQuickSearch()
+        val dialog = QuickSearchDialog(this)
+        EventBus.getDefault().post(RefreshEvent(RefreshEvent.TYPE_QUICK_SEARCH, quickSearchData))
+        EventBus.getDefault().post(RefreshEvent(RefreshEvent.TYPE_QUICK_SEARCH_WORD, quickSearchWord))
+        dialog.show()
+        val pause = pauseRunnable
+        if (!pause.isNullOrEmpty()) {
+            val executor = Executors.newFixedThreadPool(5)
+            searchExecutorService = executor
+            for (runnable in pause) executor.execute(runnable)
+            pauseRunnable = null
+        }
+        dialog.setOnDismissListener(DialogInterface.OnDismissListener {
+            try {
+                val executor = searchExecutorService
+                if (executor != null) {
+                    pauseRunnable = executor.shutdownNow()
+                    searchExecutorService = null
+                }
+            } catch (ignored: Throwable) {
+            }
+        })
+    }
+
+    private fun switchSearchWord(word: String) {
+        OkGo.getInstance().cancelTag("quick_search")
+        quickSearchData.clear()
+        searchTitle = word
+        searchResult()
+    }
+
+    // ================= 事件 =================
+
+    @Subscribe(threadMode = ThreadMode.MAIN)
+    fun refresh(event: RefreshEvent) {
+        when (event.type) {
+            RefreshEvent.TYPE_REFRESH -> {
+                when (val obj = event.obj) {
+                    is VodInfo -> syncPlayingVodInfo(obj)
+                    is Int -> {
+                        val info = vodInfo
+                        val list = info?.seriesMap?.get(info.playFlag)
+                        if (list != null && obj in list.indices) {
+                            list.forEachIndexed { index, series -> series.selected = index == obj }
+                            info.playIndex = obj
+                            routeSwitchSeries = list[obj]
+                            insertVod(firstsourceKey, info)
+                            isFirstLoad = false
+                            version++
+                        }
+                    }
+
+                    is JSONObject -> {
+                        vodInfo?.playerCfg = obj.toString()
+                        vodInfo?.let { insertVod(firstsourceKey, it) }
+                    }
+
+                    is String -> playUrlText = obj
+                }
+            }
+
+            RefreshEvent.TYPE_PLAY_QUALITY -> {
+                updateQualityOptions(event.obj as? JSONObject)
+            }
+
+            RefreshEvent.TYPE_QUICK_SEARCH_SELECT -> {
+                (event.obj as? Movie.Video)?.let { video ->
+                    vodName = video.name ?: ""
+                    vodPicture = video.pic ?: ""
+                    loadDetail(video.id, video.sourceKey)
+                }
+            }
+
+            RefreshEvent.TYPE_QUICK_SEARCH_WORD_CHANGE -> {
+                (event.obj as? String)?.let { switchSearchWord(it) }
+            }
+
+            RefreshEvent.TYPE_QUICK_SEARCH_RESULT -> {
+                try {
+                    searchData(event.obj as? AbsXml)
+                } catch (ignored: Exception) {
+                    searchData(null)
+                }
+            }
+        }
+    }
+
+    private fun syncPlayingVodInfo(playingVodInfo: VodInfo?) {
+        val info = vodInfo ?: return
+        if (playingVodInfo == null || info.seriesMap == null) return
+        val newFlag = playingVodInfo.playFlag ?: return
+        val newSeriesList = info.seriesMap?.get(newFlag) ?: return
+        if (newSeriesList.isEmpty()) return
+        val oldFlag = info.playFlag
+        val oldIndex = info.playIndex
+        val sameFlag = oldFlag == newFlag
+        val playingSeries = getPlayingSeries(playingVodInfo, newFlag)
+        val newIndex = findMatchingEpisodeIndex(playingSeries, newSeriesList)
+        info.playFlag = newFlag
+        info.playIndex = newIndex
+        playingVodInfo.playerCfg?.let { info.playerCfg = it }
+        info.seriesFlags?.forEach { flag -> flag.selected = flag.name == newFlag }
+        info.seriesMap?.values?.forEach { seriesList ->
+            seriesList?.forEach { series -> series.selected = false }
+        }
+        if (newIndex >= 0) {
+            newSeriesList[newIndex].selected = true
+            routeSwitchSeries = newSeriesList[newIndex]
+            playUrlText = newSeriesList[newIndex].url ?: playUrlText
+        }
+        if (!(sameFlag && newIndex >= 0 && oldIndex >= 0 && oldIndex < newSeriesList.size)) {
+            refreshList()
+        }
+        insertVod(firstsourceKey, info)
+        isFirstLoad = false
+        version++
+    }
+
+    // ================= 生命周期 =================
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putBoolean(STATE_FULL_WINDOWS, fullWindows)
+        super.onSaveInstanceState(outState)
+    }
+
+    override fun onBackPressed() {
+        if (fullWindows) {
+            if (playerFragment?.onBackPressed() == true) return
+            exitFullPreview()
+            return
+        }
+        if (showPreview) {
+            try {
+                playerFragment?.setPlayTitle(false)
+                playerFragment?.setExitingPreview(true)
+            } catch (ignored: Throwable) {
+            }
+        }
+        super.onBackPressed()
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (!fullWindows && event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 && event.keyCode == KeyEvent.KEYCODE_MENU) {
+            startDetailFallbackFromMenu()
+            return true
+        }
+        if (fullWindows && playerFragment?.dispatchKeyEvent(event) == true) {
+            return true
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        if (fullWindows && playerFragment?.onKeyDown(keyCode, event) == true) return true
+        return super.onKeyDown(keyCode, event)
+    }
+
+    override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
+        if (fullWindows && playerFragment?.onKeyUp(keyCode, event) == true) return true
+        return super.onKeyUp(keyCode, event)
+    }
+
+    override fun onDestroy() {
+        resetDetailFallback()
+        super.onDestroy()
+        try {
+            searchExecutorService?.shutdownNow()
+            searchExecutorService = null
+        } catch (ignored: Throwable) {
+        }
+        OkGo.getInstance().cancelTag("fenci")
+        OkGo.getInstance().cancelTag("detail")
+        OkGo.getInstance().cancelTag("quick_search")
+        releasePlayFragment()
+        EventBus.getDefault().unregister(this)
+    }
+
+    private fun toast(msg: String) {
+        if (msg.isEmpty()) return
+        Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+    }
+
+    // ================= UI =================
+
+    @Composable
+    override fun Content() {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color(0xE6080910))
+        ) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                // 预览播放占位
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(16f / 9f)
+                        .background(Color.Black)
+                ) {
+                    if (!showPreview) {
+                        if (thumbPic.isNotEmpty()) {
+                            AndroidView(
+                                factory = { ctx ->
+                                    ImageView(ctx).apply { scaleType = ImageView.ScaleType.FIT_CENTER }
+                                },
+                                update = { imageView ->
+                                    ImgUtil.load(
+                                        DefaultConfig.checkReplaceProxy(thumbPic),
+                                        imageView,
+                                        0,
+                                        ImgUtil.defaultWidth,
+                                        ImgUtil.defaultHeight,
+                                        titleText
+                                    )
+                                },
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        } else {
+                            Text(
+                                text = titleText,
+                                color = Color(0x99FFFFFF),
+                                fontSize = 13.sp,
+                                modifier = Modifier.align(Alignment.Center)
+                            )
+                        }
+                    }
+                }
+
+                // 信息区
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(0.9f)
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                ) {
+                    DetailHeader(
+                        title = titleText,
+                        collectText = collectText,
+                        onCollect = { toggleCollect() }
+                    )
+                    if (metaText.isNotEmpty()) {
+                        Text(
+                            text = metaText.joinToString("  "),
+                            color = Color(0xCCFFFFFF),
+                            fontSize = 11.sp,
+                            lineHeight = 16.sp,
+                            modifier = Modifier.padding(top = 4.dp)
+                        )
+                    }
+                    if (descText.isNotEmpty()) {
+                        Text(
+                            text = descText,
+                            color = Color(0x99FFFFFF),
+                            fontSize = 11.sp,
+                            lineHeight = 16.sp,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .padding(top = 6.dp)
+                                .clickable { openDesc() }
+                        )
+                    }
+                    ActionRow(
+                        onPlay = { onPlayClick() },
+                        reverseText = if (isReverse) "倒序" else "正序",
+                        onReverse = { toggleReverse() },
+                        onQuickSearch = { openQuickSearch() },
+                        onChangeSource = { startDetailFallbackFromMenu() },
+                        onCopyUrl = { copyPlayUrl() }
+                    )
+                    if (playUrlText.isNotEmpty()) {
+                        Text(
+                            text = "播放地址：$playUrlText",
+                            color = Color(0x66FFFFFF),
+                            fontSize = 10.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(top = 4.dp)
+                        )
+                    }
+                    version // 订阅剧集数据变化
+                    if (seriesVisible) {
+                        FlagRow(
+                            flags = vodInfo?.seriesFlags ?: emptyList(),
+                            onSelect = { selectFlag(it) }
+                        )
+                        if (groupOptions.isNotEmpty()) {
+                            GroupRow(
+                                options = groupOptions,
+                                selected = selectedGroupPosition,
+                                onSelect = { selectedGroupPosition = it }
+                            )
+                        }
+                        if (qualityList.isNotEmpty()) {
+                            QualityRow(
+                                options = qualityList,
+                                selected = qualityPosition,
+                                onSelect = { position ->
+                                    if (position == qualityPosition) {
+                                        if (showPreview && !fullWindows && playerFragment?.player?.isPlaying == true) enterFullPreview()
+                                        return@QualityRow
+                                    }
+                                    if (playerFragment?.selectQuality(position) == true) {
+                                        qualityPosition = position
+                                        version++
+                                    }
+                                }
+                            )
+                        }
+                    }
+                }
+
+                // 剧集列表
+                if (seriesVisible) {
+                    EpisodeGrid(
+                        series = currentSeriesList(),
+                        playIndex = vodInfo?.playIndex ?: 0,
+                        onSelect = { selectSeries(it) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1.1f)
+                    )
+                }
+            }
+
+            // 预览/全屏播放器
+            if (showPreview || fullWindows) {
+                Box(
+                    modifier = (if (fullWindows) {
+                        Modifier.fillMaxSize()
+                    } else {
+                        Modifier
+                            .fillMaxWidth()
+                            .aspectRatio(16f / 9f)
+                    })
+                        .background(Color.Black)
+                ) {
+                    AndroidView(
+                        factory = { ctx ->
+                            FrameLayout(ctx).apply {
+                                id = playerContainerId
+                                setBackgroundColor(android.graphics.Color.BLACK)
+                                post { attachPlayFragmentIfNeeded() }
+                            }
+                        },
+                        modifier = Modifier.fillMaxSize()
+                    )
+                    if (!fullWindows && playerFragment == null) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .clickable { enterFullPreview() },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "点击播放",
+                                color = Color(0xCCFFFFFF),
+                                fontSize = 13.sp
+                            )
+                        }
+                    }
+                    if (fullWindows) {
+                        Surface(
+                            onClick = { exitFullPreview() },
+                            shape = RoundedCornerShape(20.dp),
+                            color = Color(0x66000000),
+                            modifier = Modifier
+                                .align(Alignment.TopStart)
+                                .padding(10.dp)
+                        ) {
+                            Text(
+                                text = "退出全屏",
+                                color = Color.White,
+                                fontSize = 11.sp,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            when {
+                loading -> LoadingView()
+                empty -> EmptyView(onBack = { finish() })
+            }
+        }
+    }
+
+    private fun currentSeriesList(): List<VodInfo.VodSeries> {
+        val info = vodInfo ?: return emptyList()
+        val flag = info.playFlag ?: return emptyList()
+        return info.seriesMap?.get(flag) ?: emptyList()
+    }
+
+    private fun onPlayClick() {
+        if (showPreview) {
+            enterFullPreview()
+            if (firstReverse) {
+                jumpToPlay()
+                firstReverse = false
+            }
+        } else {
+            jumpToPlay()
+        }
+    }
+
+    private fun toggleReverse() {
+        val info = vodInfo ?: return
+        val map = info.seriesMap ?: return
+        if (map.isEmpty()) return
+        info.reverseSort = !info.reverseSort
+        isReverse = !isReverse
+        info.reverse()
+        if (info.playIndex >= 0) {
+            val size = map[info.playFlag]?.size ?: 0
+            info.playIndex = (size - 1) - info.playIndex
+        }
+        firstReverse = !firstReverse
+        setSeriesGroupOptions()
+        version++
+    }
+
+    private fun toggleCollect() {
+        val info = vodInfo ?: return
+        if (collectText == "加入收藏") {
+            RoomDataManger.insertVodCollect(sourceKey, info)
+            toast("已加入收藏夹")
+            collectText = "取消收藏"
+        } else {
+            RoomDataManger.deleteVodCollect(sourceKey, info)
+            toast("已移除收藏夹")
+            collectText = "加入收藏"
+        }
+    }
+
+    private fun copyPlayUrl() {
+        val manager = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
+        val url = playUrlText.replace("播放地址：", "")
+        manager.setPrimaryClip(ClipData.newPlainText(null, url))
+        toast("已复制")
+    }
+
+    private fun openDesc() {
+        val dialog = DescDialog(this)
+        dialog.setDescribe(descText)
+        dialog.show()
+    }
+}
+
+// ================= 子组件 =================
+
+@Composable
+private fun DetailHeader(title: String, collectText: String, onCollect: () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+        Text(
+            text = title,
+            color = Color.White,
+            fontSize = 16.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+        Surface(
+            onClick = onCollect,
+            shape = RoundedCornerShape(14.dp),
+            color = MaterialTheme.colorScheme.surfaceVariant
+        ) {
+            Text(
+                text = collectText,
+                color = Color.White,
+                fontSize = 11.sp,
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun ActionRow(
+    onPlay: () -> Unit,
+    reverseText: String,
+    onReverse: () -> Unit,
+    onQuickSearch: () -> Unit,
+    onChangeSource: () -> Unit,
+    onCopyUrl: () -> Unit
+) {
+    LazyRow(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        item { ActionChip(text = "播放", primary = true, onClick = onPlay) }
+        item { ActionChip(text = reverseText, onClick = onReverse) }
+        item { ActionChip(text = "快搜", onClick = onQuickSearch) }
+        item { ActionChip(text = "换源", onClick = onChangeSource) }
+        item { ActionChip(text = "复制地址", onClick = onCopyUrl) }
+    }
+}
+
+@Composable
+private fun ActionChip(text: String, primary: Boolean = false, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(14.dp),
+        color = if (primary) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant
+    ) {
+        Text(
+            text = text,
+            color = if (primary) Color.Black else Color.White,
+            fontSize = 11.sp,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
+        )
+    }
+}
+
+@Composable
+private fun FlagRow(flags: List<VodInfo.VodSeriesFlag>, onSelect: (Int) -> Unit) {
+    LazyRow(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        items(count = flags.size) { index ->
+            val flag = flags[index]
+            Surface(
+                onClick = { onSelect(index) },
+                shape = RoundedCornerShape(12.dp),
+                color = if (flag.selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant
+            ) {
+                Text(
+                    text = flag.name ?: "",
+                    color = if (flag.selected) Color.Black else Color.White,
+                    fontSize = 11.sp,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun GroupRow(options: List<String>, selected: Int, onSelect: (Int) -> Unit) {
+    LazyRow(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        items(count = options.size) { index ->
+            val option = options[index]
+            val active = index == selected
+            Surface(
+                onClick = { onSelect(index) },
+                shape = RoundedCornerShape(12.dp),
+                color = if (active) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.surfaceVariant
+            ) {
+                Text(
+                    text = option,
+                    color = if (active) Color.Black else Color.White,
+                    fontSize = 10.sp,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun QualityRow(options: List<String>, selected: Int, onSelect: (Int) -> Unit) {
+    LazyRow(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        items(count = options.size) { index ->
+            val option = options[index]
+            val active = index == selected
+            Surface(
+                onClick = { onSelect(index) },
+                shape = RoundedCornerShape(12.dp),
+                color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant
+            ) {
+                Text(
+                    text = option,
+                    color = if (active) Color.Black else Color.White,
+                    fontSize = 10.sp,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun EpisodeGrid(
+    series: List<VodInfo.VodSeries>,
+    playIndex: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(modifier = modifier.padding(horizontal = 12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = "选集",
+                color = Color.White,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                text = "共 ${series.size} 集",
+                color = Color(0x88FFFFFF),
+                fontSize = 10.sp,
+                modifier = Modifier.padding(start = 6.dp)
+            )
+        }
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(4),
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(top = 6.dp),
+            contentPadding = PaddingValues(bottom = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            items(count = series.size) { index ->
+                val item = series[index]
+                EpisodeCell(
+                    name = item.name ?: "",
+                    selected = index == playIndex,
+                    onClick = { onSelect(index) }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun EpisodeCell(name: String, selected: Boolean, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(8.dp),
+        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+        modifier = Modifier
+            .height(34.dp)
+            .then(
+                if (selected) Modifier else Modifier.border(0.5.dp, Color(0x22FFFFFF), RoundedCornerShape(8.dp))
+            )
+    ) {
+        Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+            Text(
+                text = name,
+                color = if (selected) Color.Black else Color.White,
+                fontSize = 10.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = 2.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun LoadingView() {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xF0080910)),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            CircularProgressIndicator(modifier = Modifier.size(22.dp))
+            Text(
+                text = "正在加载详情...",
+                color = Color(0xBBFFFFFF),
+                fontSize = 12.sp,
+                modifier = Modifier.padding(top = 8.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun EmptyView(onBack: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xF0080910)),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(text = "暂无内容", color = Color(0xBBFFFFFF), fontSize = 13.sp)
+            Spacer(modifier = Modifier.height(10.dp))
+            Surface(
+                onClick = onBack,
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant
+            ) {
+                Text(
+                    text = "返回",
+                    color = Color.White,
+                    fontSize = 12.sp,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 5.dp)
+                )
+            }
+        }
+    }
+}
