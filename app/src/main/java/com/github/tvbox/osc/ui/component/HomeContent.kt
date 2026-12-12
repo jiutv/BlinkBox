@@ -2,6 +2,7 @@ package com.github.tvbox.osc.ui.component
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -85,7 +87,8 @@ fun HomeTopBar(
     date: String,
     onNameClick: () -> Unit,
     onNameLongClick: () -> Unit,
-    onRefresh: () -> Unit
+    onRefresh: () -> Unit,
+    onSearch: () -> Unit
 ) {
     Row(
         modifier = Modifier
@@ -111,6 +114,54 @@ fun HomeTopBar(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
+        IconButton(onClick = onSearch) {
+            Icon(
+                painter = painterResource(id = R.drawable.icon_search),
+                contentDescription = "搜索",
+                tint = Color.White,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+    }
+}
+
+/** 首页底部导航栏：历史 / 直播 / 收藏 / 设置（TV 端还有传输） */
+@Composable
+fun HomeBottomNav(
+    actions: List<HomeAction>,
+    onAction: (String) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(Color(0xF2101219))
+            .navigationBarsPadding()
+            .padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        actions.forEach { action ->
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .clickable { onAction(action.key) }
+                    .padding(vertical = 4.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Icon(
+                    painter = painterResource(id = action.icon),
+                    contentDescription = action.label,
+                    tint = Color.White,
+                    modifier = Modifier.size(20.dp)
+                )
+                Text(
+                    text = action.label,
+                    color = Color(0xCCFFFFFF),
+                    fontSize = 10.sp,
+                    maxLines = 1,
+                    modifier = Modifier.padding(top = 3.dp)
+                )
+            }
+        }
     }
 }
 
@@ -248,47 +299,14 @@ fun HomeUserContent(
     videos: List<Movie.Video>,
     deleteMode: Boolean,
     gridStyle: Boolean,
-    actions: List<HomeAction>,
-    onAction: (String) -> Unit,
     onItemClick: (Movie.Video) -> Unit,
     onItemLongClick: (Movie.Video) -> Unit
 ) {
     Column(modifier = Modifier.fillMaxSize()) {
-        LazyRow(
-            modifier = Modifier.fillMaxWidth(),
-            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            items(actions) { action ->
-                Surface(
-                    onClick = { onAction(action.key) },
-                    shape = RoundedCornerShape(8.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            painter = painterResource(id = action.icon),
-                            contentDescription = action.label,
-                            tint = Color.White,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Text(
-                            text = action.label,
-                            color = Color.White,
-                            fontSize = 12.sp,
-                            modifier = Modifier.padding(start = 5.dp)
-                        )
-                    }
-                }
-            }
-        }
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 4.dp),
+                .padding(horizontal = 14.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(text = label, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)

@@ -40,6 +40,7 @@ import com.github.tvbox.osc.server.ControlManager
 import com.github.tvbox.osc.ui.adapter.SelectDialogAdapter
 import com.github.tvbox.osc.ui.component.FolderFrame
 import com.github.tvbox.osc.ui.component.HomeAction
+import com.github.tvbox.osc.ui.component.HomeBottomNav
 import com.github.tvbox.osc.ui.component.HomeGridContent
 import com.github.tvbox.osc.ui.component.HomeGridState
 import com.github.tvbox.osc.ui.component.HomeTab
@@ -602,8 +603,6 @@ class HomeActivity : ComposeActivity() {
         val actions = ArrayList<HomeAction>()
         actions.add(HomeAction("history", "历史", R.drawable.icon_history))
         actions.add(HomeAction("live", "直播", R.drawable.icon_live))
-        actions.add(HomeAction("search", "搜索", R.drawable.icon_search))
-        actions.add(HomeAction("push", "推送", R.drawable.icon_push))
         actions.add(HomeAction("collect", "收藏", R.drawable.icon_collect))
         actions.add(HomeAction("setting", "设置", R.drawable.icon_setting))
         if (ScreenUtils.isTv(this)) {
@@ -618,8 +617,6 @@ class HomeActivity : ComposeActivity() {
         when (key) {
             "history" -> jumpActivity(HistoryActivity::class.java)
             "live" -> jumpActivity(LivePlayActivity::class.java)
-            "search" -> jumpActivity(SearchActivity::class.java)
-            "push" -> jumpActivity(PushActivity::class.java)
             "collect" -> jumpActivity(CollectActivity::class.java)
             "setting" -> jumpActivity(SettingActivity::class.java)
             "transfer" -> jumpActivity(TransferActivity::class.java)
@@ -853,7 +850,8 @@ class HomeActivity : ComposeActivity() {
                 date = dateText,
                 onNameClick = { onSourceNameClick() },
                 onNameLongClick = { jumpActivity(SettingActivity::class.java) },
-                onRefresh = { refreshHomeSort() }
+                onRefresh = { refreshHomeSort() },
+                onSearch = { jumpActivity(SearchActivity::class.java) }
             )
             if (tabs.isNotEmpty()) {
                 HomeTabRow(
@@ -863,7 +861,7 @@ class HomeActivity : ComposeActivity() {
                     onSelect = { selectTab(it) }
                 )
             }
-            Box(modifier = Modifier.fillMaxSize()) {
+            Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
                 val tab = tabs.getOrNull(selectedTab)
                 when {
                     loadingHome && tabs.isEmpty() -> LoadingTip(loadError ?: "正在加载配置...")
@@ -874,8 +872,6 @@ class HomeActivity : ComposeActivity() {
                         videos = hotVideos,
                         deleteMode = hotDeleteMode,
                         gridStyle = Hawk.get(HawkConfig.HOME_REC_STYLE, false),
-                        actions = userActions(),
-                        onAction = { onUserAction(it) },
                         onItemClick = { onHotClick(it) },
                         onItemLongClick = { onHotLongClick(it) }
                     )
@@ -890,6 +886,10 @@ class HomeActivity : ComposeActivity() {
                     )
                 }
             }
+            HomeBottomNav(
+                actions = userActions(),
+                onAction = { onUserAction(it) }
+            )
         }
     }
 
