@@ -65,7 +65,7 @@ class TransferActivity : ComposeActivity() {
     private var qrCode: Bitmap? by mutableStateOf(null)
     private var addressTip by mutableStateOf("")
     private var files by mutableStateOf<List<File>>(emptyList())
-    private var progress by mutableStateOf(0)
+    private var transferProgress by mutableStateOf(0)
     private var statusText by mutableStateOf("等待网页上传")
     private var progressName: String = ""
     private var fileSignature: String? = null
@@ -120,7 +120,7 @@ class TransferActivity : ComposeActivity() {
             progressName = name
             val fileReady = percent >= 100 && hasTransferFile(name)
             val displayPercent = if (percent >= 100 && !fileReady) 99 else percent
-            progress = displayPercent
+            transferProgress = displayPercent
             statusText = when {
                 displayPercent in 1..99 && name.isNotEmpty() -> "正在上传 $name（$displayPercent%）"
                 fileReady -> "最近一次上传完成"
@@ -141,10 +141,10 @@ class TransferActivity : ComposeActivity() {
     private fun loadFiles() {
         val dir = RemoteServer.getTransferDirectory()
         val fs = dir.listFiles()
-        if (progress > 0 && progressName.isNotEmpty() && fs != null) {
+        if (transferProgress > 0 && progressName.isNotEmpty() && fs != null) {
             if (fs.any { it.isFile && progressName == it.name }) {
                 progressName = ""
-                progress = 0
+                transferProgress = 0
                 statusText = "等待网页上传"
             }
         }
@@ -223,7 +223,7 @@ class TransferActivity : ComposeActivity() {
                     modifier = Modifier.padding(top = 14.dp)
                 )
                 LinearProgressIndicator(
-                    progress = progress / 100f,
+                    progress = transferProgress / 100f,
                     modifier = Modifier
                         .padding(top = 14.dp)
                         .width(320.dp)
