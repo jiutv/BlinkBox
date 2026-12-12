@@ -196,7 +196,7 @@ class HomeActivity : ComposeActivity() {
                 handler.post {
                     if (isActivityUnavailable()) return@post
                     if (configErrorDialog == null) {
-                        configErrorDialog = TipDialog(this, msg, "重试", "取消", object : TipDialog.OnListener {
+                        configErrorDialog = TipDialog(this@HomeActivity, msg, "重试", "取消", object : TipDialog.OnListener {
                             override fun left() {
                                 handler.post {
                                     dismissConfigErrorDialog()
