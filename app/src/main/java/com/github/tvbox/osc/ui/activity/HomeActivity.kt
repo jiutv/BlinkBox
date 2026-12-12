@@ -162,8 +162,9 @@ class HomeActivity : ComposeActivity() {
             return
         }
         if (dataInitOk && !jarInitOk) {
-            if (ApiConfig.get().spider.isNotEmpty()) {
-                ApiConfig.get().loadJar(useCacheConfig, ApiConfig.get().spider, object : ApiConfig.LoadConfigCallback {
+            val spider: String? = ApiConfig.get().spider
+            if (!spider.isNullOrEmpty()) {
+                ApiConfig.get().loadJar(useCacheConfig, spider, object : ApiConfig.LoadConfigCallback {
                     override fun success() {
                         jarInitOk = true
                         handler.postDelayed({ initData() }, 50)
@@ -192,7 +193,8 @@ class HomeActivity : ComposeActivity() {
 
             override fun success() {
                 dataInitOk = true
-                if (ApiConfig.get().spider.isEmpty()) {
+                val spider: String? = ApiConfig.get().spider
+                if (spider.isNullOrEmpty()) {
                     jarInitOk = true
                 }
                 handler.postDelayed({ initData() }, 50)
@@ -628,7 +630,12 @@ class HomeActivity : ComposeActivity() {
         if (dataInitOk && jarInitOk) {
             val home = ApiConfig.get().homeSourceBean
             val jar = home?.jar.orEmpty()
-            val jarUrl = if (jar.isNotEmpty()) jar else ApiConfig.get().spider
+            val jarUrl: String = if (jar.isNotEmpty()) jar else (ApiConfig.get().spider ?: "")
+            if (jarUrl.isEmpty()) {
+                // 当前配置没有 jar（接口模式下 spider 为空），直接进设置页，避免空指针
+                jumpActivity(SettingActivity::class.java)
+                return
+            }
             val jarSource = jarUrl.split(";md5;")[0]
             val md5 = MD5.string2MD5(jarSource)
             val cspCacheDir = File(FileUtils.getFilePath() + "/csp/" + md5 + ".jar")
