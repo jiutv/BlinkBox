@@ -1,15 +1,10 @@
 package com.github.tvbox.osc.ui.activity
 
 import android.content.Intent
-import android.database.Cursor
-import android.net.Uri
 import android.os.Bundle
-import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
-import android.provider.DocumentsContract
-import android.provider.OpenableColumns
 import android.view.KeyEvent
 import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
@@ -45,11 +40,8 @@ import com.github.tvbox.osc.base.ComposeActivity
 import com.github.tvbox.osc.bean.IJKCode
 import com.github.tvbox.osc.bean.SourceBean
 import com.github.tvbox.osc.event.RefreshEvent
-import com.github.tvbox.osc.ui.adapter.ApiHistoryDialogAdapter
 import com.github.tvbox.osc.ui.adapter.SelectDialogAdapter
 import com.github.tvbox.osc.ui.dialog.AboutDialog
-import com.github.tvbox.osc.ui.dialog.ApiDialog
-import com.github.tvbox.osc.ui.dialog.ApiHistoryDialog
 import com.github.tvbox.osc.ui.dialog.BackupDialog
 import com.github.tvbox.osc.ui.dialog.DanmuApiDialog
 import com.github.tvbox.osc.ui.dialog.SelectDialog
@@ -62,9 +54,6 @@ import com.github.tvbox.osc.util.HistoryHelper
 import com.github.tvbox.osc.util.OkGoHelper
 import com.github.tvbox.osc.util.PlayerHelper
 import com.github.tvbox.osc.viewmodel.SourceViewModel
-import com.hjq.permissions.OnPermissionCallback
-import com.hjq.permissions.Permission
-import com.hjq.permissions.XXPermissions
 import com.lzy.okgo.OkGo
 import com.lzy.okgo.callback.FileCallback
 import com.lzy.okgo.model.Response
@@ -72,8 +61,6 @@ import com.orhanobut.hawk.Hawk
 import org.greenrobot.eventbus.EventBus
 import tv.danmaku.ijk.media.player.IjkMediaPlayer
 import java.io.File
-import java.io.FileOutputStream
-import java.io.InputStream
 
 /**
  * 设置页（Compose）：所有配置项与原有行为一致，弹窗沿用既有实现
@@ -111,8 +98,6 @@ class SettingActivity : ComposeActivity() {
     private val resetDevRunnable = Runnable { devPressCount = 0 }
 
     private var lastActionAt = 0L
-    private var apiDialog: ApiDialog? = null
-    private var selectLocalLive = false
 
     private var initialApi = ""
     private var initialHomeRec = HawkConfig.DEFAULT_HOME_REC
@@ -178,8 +163,9 @@ class SettingActivity : ComposeActivity() {
             item {
                 SettingCard {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        SettingItem("配置地址", api, Modifier.weight(2f)) { showApiDialog() }
-                        SettingItem("配置历史", "", Modifier.weight(1f)) { showApiHistoryDialog() }
+                        SettingItem("配置管理", api, Modifier.weight(2f)) {
+                            jumpActivity(ConfigManagerActivity::class.java)
+                        }
                         if (apiLineShown) {
                             SettingItem("线路选择", apiLineName, Modifier.weight(1f)) { showApiLineDialog() }
                         }
@@ -449,67 +435,6 @@ class SettingActivity : ComposeActivity() {
         }
     }
 
-    private fun showApiDialog() {
-        val dialog = ApiDialog(this)
-        apiDialog = dialog
-        EventBus.getDefault().register(dialog)
-        dialog.setOnListener(object : ApiDialog.OnListener {
-            override fun onchange(newApi: String) {
-                val oldApi = Hawk.get(HawkConfig.API_URL, "")
-                Hawk.put(HawkConfig.API_URL, newApi)
-                if (!HistoryHelper.isApiLineHistory(newApi)) {
-                    HistoryHelper.clearApiLineList()
-                }
-                api = newApi
-                refreshApiLine()
-                if (oldApi != newApi) {
-                    restartAppAfterConfigChanged()
-                }
-            }
-
-            override fun onLocalConfig(live: Boolean) {
-                openLocalConfig(live)
-            }
-        })
-        dialog.setOnDismissListener {
-            hideSysBar()
-            EventBus.getDefault().unregister(it)
-            apiDialog = null
-        }
-        dialog.show()
-    }
-
-    private fun showApiHistoryDialog() {
-        val history = Hawk.get(HawkConfig.API_HISTORY, ArrayList<String>())
-        if (history.isEmpty()) return
-        val current = Hawk.get(HawkConfig.API_URL, "")
-        val idx = if (history.contains(current)) history.indexOf(current) else 0
-        val dialog = ApiHistoryDialog(this)
-        dialog.setTip("历史配置列表")
-        dialog.setAdapter(object : ApiHistoryDialogAdapter.SelectDialogInterface {
-            override fun click(value: String) {
-                val oldApi = Hawk.get(HawkConfig.API_URL, "")
-                if (!HistoryHelper.isApiLineHistory(value)) {
-                    HistoryHelper.clearApiLineList()
-                }
-                Hawk.put(HawkConfig.API_URL, value)
-                Hawk.put(HawkConfig.LIVE_API_URL, value)
-                HistoryHelper.setLiveApiHistory(value)
-                api = value
-                refreshApiLine()
-                dialog.dismiss()
-                if (oldApi != value) {
-                    restartAppAfterConfigChanged()
-                }
-            }
-
-            override fun del(value: String, data: ArrayList<String>) {
-                Hawk.put(HawkConfig.API_HISTORY, data)
-            }
-        }, history, idx)
-        dialog.show()
-    }
-
     private fun showApiLineDialog() {
         val apiLines = Hawk.get(HawkConfig.API_LINE_LIST, ArrayList<String>())
         if (apiLines.isEmpty()) {
@@ -765,151 +690,6 @@ class SettingActivity : ComposeActivity() {
         changeWallpaper(true)
     }
 
-    private fun openLocalConfig(live: Boolean) {
-        selectLocalLive = live
-        if (!XXPermissions.isGranted(this, Permission.Group.STORAGE)) {
-            Toast.makeText(this, "请选择文件前需要先授予存储权限", Toast.LENGTH_SHORT).show()
-            XXPermissions.with(this)
-                .permission(Permission.Group.STORAGE)
-                .request(object : OnPermissionCallback {
-                    override fun onGranted(permissions: MutableList<String>, all: Boolean) {
-                        if (all) {
-                            Toast.makeText(this@SettingActivity, "已获得存储权限", Toast.LENGTH_SHORT).show()
-                            openLocalFileActivity(selectLocalLive)
-                        }
-                    }
-
-                    override fun onDenied(permissions: MutableList<String>, never: Boolean) {
-                        if (never) {
-                            Toast.makeText(
-                                this@SettingActivity,
-                                "获取存储权限失败,请在系统设置中开启",
-                                Toast.LENGTH_SHORT
-                            ).show()
-                            XXPermissions.startPermissionActivity(this@SettingActivity, permissions)
-                        } else {
-                            Toast.makeText(this@SettingActivity, "获取存储权限失败", Toast.LENGTH_SHORT).show()
-                        }
-                    }
-                })
-            return
-        }
-        openLocalFileActivity(live)
-    }
-
-    private fun openLocalFileActivity(live: Boolean) {
-        val intent = Intent(this, LocalFileActivity::class.java)
-        intent.putExtra(LocalFileActivity.EXTRA_LIVE, live)
-        startActivityForResult(intent, REQUEST_LOCAL_CONFIG)
-    }
-
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode != REQUEST_LOCAL_CONFIG || resultCode != RESULT_OK) {
-            return
-        }
-        val uri = data?.data ?: return
-        val localApi = localConfigToApi(uri)
-        if (localApi.isEmpty()) {
-            toast("读取本地配置失败")
-            return
-        }
-        apiDialog?.setLocalApi(localApi, selectLocalLive)
-    }
-
-    private fun localConfigToApi(uri: Uri): String {
-        var path = getPathFromUri(uri)
-        if (path.isNullOrEmpty()) {
-            path = copyUriToLocalConfig(uri)
-        }
-        if (path.isNullOrEmpty()) {
-            return ""
-        }
-        val storageRoot = Environment.getExternalStorageDirectory().absolutePath
-        if (path.startsWith(storageRoot)) {
-            return "clan://localhost/" + path.substring(storageRoot.length).trimStart('/')
-        }
-        path = copyUriToLocalConfig(uri)
-        if (path.isNotEmpty() && path.startsWith(storageRoot)) {
-            return "clan://localhost/" + path.substring(storageRoot.length).trimStart('/')
-        }
-        return ""
-    }
-
-    private fun getPathFromUri(uri: Uri): String? {
-        try {
-            if ("file".equals(uri.scheme, true)) {
-                return uri.path
-            }
-            if (DocumentsContract.isDocumentUri(this, uri)) {
-                val docId = DocumentsContract.getDocumentId(uri)
-                if ("com.android.externalstorage.documents" == uri.authority) {
-                    val split = docId.split(":")
-                    if (split.size > 1 && "primary".equals(split[0], true)) {
-                        return "${Environment.getExternalStorageDirectory().absolutePath}/${split[1]}"
-                    }
-                }
-                if ("com.android.providers.downloads.documents" == uri.authority && docId.startsWith("raw:")) {
-                    return docId.substring(4)
-                }
-            }
-        } catch (ignored: Throwable) {
-        }
-        return null
-    }
-
-    private fun copyUriToLocalConfig(uri: Uri): String {
-        var input: InputStream? = null
-        var output: FileOutputStream? = null
-        try {
-            input = contentResolver.openInputStream(uri) ?: return ""
-            val dir = File(FileUtils.getExternalCachePath(), "config")
-            if (!dir.exists()) dir.mkdirs()
-            val file = File(dir, getDisplayName(uri))
-            output = FileOutputStream(file)
-            val buffer = ByteArray(8192)
-            while (true) {
-                val length = input.read(buffer)
-                if (length == -1) break
-                output.write(buffer, 0, length)
-            }
-            return file.absolutePath
-        } catch (th: Throwable) {
-            th.printStackTrace()
-            return ""
-        } finally {
-            try {
-                output?.close()
-            } catch (ignored: Throwable) {
-            }
-            try {
-                input?.close()
-            } catch (ignored: Throwable) {
-            }
-        }
-    }
-
-    private fun getDisplayName(uri: Uri): String {
-        var name = "local_config.json"
-        var cursor: Cursor? = null
-        try {
-            cursor = contentResolver.query(uri, null, null, null, null)
-            if (cursor != null && cursor.moveToFirst()) {
-                val index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                if (index >= 0) {
-                    val displayName = cursor.getString(index)
-                    if (!displayName.isNullOrEmpty()) {
-                        name = displayName
-                    }
-                }
-            }
-        } catch (ignored: Throwable) {
-        } finally {
-            cursor?.close()
-        }
-        return name
-    }
-
     private fun clearCache() {
         val cachePath = FileUtils.getCachePath()
         val cacheDir = File(cachePath)
@@ -1002,8 +782,4 @@ class SettingActivity : ComposeActivity() {
     }
 
     private fun getSearchViewName(type: Int): String = if (type == 0) "文字列表" else "缩略图"
-
-    companion object {
-        private const val REQUEST_LOCAL_CONFIG = 1001
-    }
 }
