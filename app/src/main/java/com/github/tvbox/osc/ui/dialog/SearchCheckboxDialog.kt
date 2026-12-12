@@ -87,7 +87,7 @@ class SearchCheckboxDialog(
         }
     }
 
-    fun setMSourceList(sourceBeanList: List<SourceBean>) {
+    fun updateSourceList(sourceBeanList: List<SourceBean>) {
         mSourceList = sourceBeanList
         checkboxSearchAdapter.setData(mSourceList, mCheckSourcees)
     }

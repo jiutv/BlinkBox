@@ -596,7 +596,7 @@ class SearchActivity : ComposeActivity() {
             searchCheckboxDialog = dialog
         } else {
             if (searchAbleSource.size != dialog.mSourceList.size) {
-                dialog.setMSourceList(searchAbleSource)
+                dialog.updateSourceList(searchAbleSource)
             }
         }
         dialog.setOnDismissListener(DialogInterface.OnDismissListener { it.dismiss() })
