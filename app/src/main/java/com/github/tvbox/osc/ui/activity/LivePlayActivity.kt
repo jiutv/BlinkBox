@@ -1684,14 +1684,14 @@ class LivePlayActivity : ComposeActivity() {
         return -1
     }
 
-    private fun getSelectedSettingItemIndex(): Int {
+    private fun resolveSelectedSettingItemIndex(): Int {
         if (selectedSettingItemIndex >= 0) return selectedSettingItemIndex
         return findSelectedSettingItemIndex()
     }
 
     private fun markSettingItemSelected(position: Int, select: Boolean, unselectPreItemIndex: Boolean) {
         if (unselectPreItemIndex) {
-            val preSelected = getSelectedSettingItemIndex()
+            val preSelected = resolveSelectedSettingItemIndex()
             if (preSelected != -1) settingItems.getOrNull(preSelected)?.setItemSelected(false)
             selectedSettingItemIndex = -1
         }
@@ -1705,7 +1705,7 @@ class LivePlayActivity : ComposeActivity() {
         val settingGroupIndex = selectedSettingGroupIndex
         if (settingGroupIndex in 0..2 && !isCurrentLiveChannelValid()) return
         if (settingGroupIndex < 4) {
-            if (position == getSelectedSettingItemIndex()) return
+            if (position == resolveSelectedSettingItemIndex()) return
             markSettingItemSelected(position, true, true)
         }
         when (settingGroupIndex) {
@@ -2705,7 +2705,7 @@ class LivePlayActivity : ComposeActivity() {
             KeyEvent.KEYCODE_DPAD_RIGHT -> {
                 if (settingPanelZone == 0) {
                     settingPanelZone = 1
-                    focusedSettingItemIndex = if (getSelectedSettingItemIndex() >= 0) getSelectedSettingItemIndex() else 0
+                    focusedSettingItemIndex = if (resolveSelectedSettingItemIndex() >= 0) resolveSelectedSettingItemIndex() else 0
                 } else {
                     moveSettingItem(1)
                 }
@@ -3501,7 +3501,7 @@ class LivePlayActivity : ComposeActivity() {
             ) {
                 items(count = settingItems.size) { index ->
                     val item = settingItems[index]
-                    val selected = index == getSelectedSettingItemIndex()
+                    val selected = index == resolveSelectedSettingItemIndex()
                     val focused = index == focusedSettingItemIndex
                     Text(
                         text = item.itemName ?: "",
