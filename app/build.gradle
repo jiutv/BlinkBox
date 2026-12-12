@@ -1,4 +1,5 @@
 apply plugin: 'com.android.application'
+apply plugin: 'kotlin-android'
 
 // 可选签名：CI 通过 -PRELEASE_* 传入（见 .github/workflows/build.yml），未传时构建不签名
 def releaseStoreFile = project.findProperty("RELEASE_STORE_FILE")
@@ -32,7 +33,7 @@ android {
     productFlavors {
         java {
             dimension "mode"
-            minSdkVersion 19
+            minSdkVersion 21
             ndk {
                 //noinspection ChromeOsAbiSupport
                 abiFilters 'armeabi-v7a', 'arm64-v8a'
@@ -41,7 +42,7 @@ android {
         }
         java32 {
             dimension "mode"
-            minSdkVersion 19
+            minSdkVersion 21
             ndk {
                 //noinspection ChromeOsAbiSupport
                 abiFilters 'armeabi-v7a'
@@ -58,7 +59,7 @@ android {
         }
         python {
             dimension "mode"
-            minSdkVersion 19
+            minSdkVersion 21
             ndk {
                 //noinspection ChromeOsAbiSupport
                 abiFilters 'armeabi-v7a', 'arm64-v8a'
@@ -67,7 +68,7 @@ android {
         }
         python32 {
             dimension "mode"
-            minSdkVersion 19
+            minSdkVersion 21
             ndk {
                 //noinspection ChromeOsAbiSupport
                 abiFilters 'armeabi-v7a'
@@ -148,6 +149,18 @@ android {
         targetCompatibility JavaVersion.VERSION_1_8
     }
 
+    kotlinOptions {
+        jvmTarget = '1.8'
+    }
+
+    buildFeatures {
+        compose true
+    }
+
+    composeOptions {
+        kotlinCompilerExtensionVersion '1.4.8'
+    }
+
     lintOptions {
         checkReleaseBuilds false
         abortOnError false
@@ -223,5 +236,17 @@ dependencies {
 //    implementation 'com.google.android.gms:play-services-cronet:18.0.1'
     implementation ('org.chromium.net:cronet-embedded:101.4951.41')
     implementation 'org.brotli:dec:0.1.2'
+
+    // Kotlin + Jetpack Compose + Material3
+    implementation 'androidx.core:core-ktx:1.9.0'
+    implementation 'androidx.lifecycle:lifecycle-runtime-ktx:2.5.1'
+    implementation 'androidx.activity:activity-compose:1.6.1'
+    implementation platform('androidx.compose:compose-bom:2023.06.01')
+    implementation 'androidx.compose.ui:ui'
+    implementation 'androidx.compose.ui:ui-graphics'
+    implementation 'androidx.compose.foundation:foundation'
+    implementation 'androidx.compose.material3:material3'
+    implementation 'androidx.compose.ui:ui-tooling-preview'
+    debugImplementation 'androidx.compose.ui:ui-tooling'
 }
 
