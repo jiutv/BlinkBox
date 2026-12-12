@@ -29,22 +29,22 @@ class BackupDialog(context: Context) : BaseDialog(context) {
     init {
         setContentView(R.layout.dialog_backup)
         val tvRecyclerView = findViewById<TvRecyclerView>(R.id.list)
-        val adapter = BackupAdapter()
-        tvRecyclerView.adapter = adapter
-        adapter.setNewData(allBackup())
-        adapter.setOnItemChildClickListener(object : BaseQuickAdapter.OnItemChildClickListener {
+        val backupAdapter = BackupAdapter()
+        tvRecyclerView.adapter = backupAdapter
+        backupAdapter.setNewData(allBackup())
+        backupAdapter.setOnItemChildClickListener(object : BaseQuickAdapter.OnItemChildClickListener {
             override fun onItemChildClick(adapter: BaseQuickAdapter<*, *>, view: View, position: Int) {
                 if (view.id == R.id.tvName) {
                     restore(adapter.getItem(position) as String)
                 } else if (view.id == R.id.tvDel) {
                     delete(adapter.getItem(position) as String)
-                    adapter.setNewData(allBackup())
+                    backupAdapter.setNewData(allBackup())
                 }
             }
         })
         findViewById<View>(R.id.backupNow).setOnClickListener {
             backup()
-            adapter.setNewData(allBackup())
+            backupAdapter.setNewData(allBackup())
         }
         findViewById<View>(R.id.storagePermission).setOnClickListener {
             if (XXPermissions.isGranted(getContext(), Permission.Group.STORAGE)) {
@@ -55,7 +55,7 @@ class BackupDialog(context: Context) : BaseDialog(context) {
                     .request(object : OnPermissionCallback {
                         override fun onGranted(permissions: MutableList<String>, all: Boolean) {
                             if (all) {
-                                adapter.setNewData(allBackup())
+                                backupAdapter.setNewData(allBackup())
                                 Toast.makeText(getContext(), "已获得存储权限", Toast.LENGTH_SHORT).show()
                             }
                         }

@@ -27,8 +27,8 @@ class RemoteDialog(context: Context) : BaseDialog(context) {
         ivQRCode.setImageBitmap(
             QRCodeGen.generateBitmap(
                 address,
-                AutoSizeUtils.mm2px(context, 240),
-                AutoSizeUtils.mm2px(context, 240)
+                AutoSizeUtils.mm2px(context, 240f),
+                AutoSizeUtils.mm2px(context, 240f)
             )
         )
     }

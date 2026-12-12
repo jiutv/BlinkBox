@@ -181,7 +181,11 @@ class CastDeviceDialog(context: Context, private val video: CastVideo) : BaseDia
 
     private fun buildTvBoxUrl(url: String, headers: HashMap<String, String>?): String {
         if (headers == null || headers.isEmpty()) return url
-        val json = JSONObject(headers).toString()
+        val jsonObject = JSONObject()
+        for ((key, value) in headers) {
+            jsonObject.put(key, value)
+        }
+        val json = jsonObject.toString()
         return url + "@Headers=" + URLEncoder.encode(json, "UTF-8") + "@"
     }
 

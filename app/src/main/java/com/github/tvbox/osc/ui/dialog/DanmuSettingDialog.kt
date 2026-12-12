@@ -144,11 +144,11 @@ class DanmuSettingDialog(context: Context) : BaseDialog(context) {
     }
 
     private fun renderSize(view: TextView, value: Int) {
-        view.text = "$value档"
+        view.text = "${value}档"
     }
 
     private fun renderLine(view: TextView, value: Int) {
-        view.text = "$value行"
+        view.text = "${value}行"
     }
 
     private fun renderAlpha(view: TextView, value: Int) {

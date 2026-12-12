@@ -67,7 +67,7 @@ class SearchCheckboxDialog(
         mGridView.layoutManager = V7GridLayoutManager(getContext(), spanCount)
         val root = findViewById<View>(R.id.root)
         val clp: ViewGroup.LayoutParams = root.layoutParams
-        clp.width = AutoSizeUtils.mm2px(getContext(), 400 + 260 * (spanCount - 1))
+        clp.width = AutoSizeUtils.mm2px(getContext(), (400 + 260 * (spanCount - 1)).toFloat())
 
         mGridView.adapter = checkboxSearchAdapter
         checkboxSearchAdapter.setData(mSourceList, mCheckSourcees)
