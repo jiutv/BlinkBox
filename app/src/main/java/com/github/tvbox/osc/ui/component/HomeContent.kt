@@ -84,10 +84,8 @@ data class HomeAction(val key: String, val label: String, val icon: Int)
 @Composable
 fun HomeTopBar(
     name: String,
-    date: String,
     onNameClick: () -> Unit,
     onNameLongClick: () -> Unit,
-    onRefresh: () -> Unit,
     onSearch: () -> Unit
 ) {
     Row(
@@ -96,24 +94,30 @@ fun HomeTopBar(
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(
-            text = name,
-            color = Color.White,
-            fontSize = 18.sp,
-            fontWeight = FontWeight.Bold,
-            maxLines = 1,
-            modifier = Modifier.combinedClickable(onClick = onNameClick, onLongClick = onNameLongClick)
-        )
-        Spacer(modifier = Modifier.width(8.dp))
-        TextButtonChip(text = "刷新", onClick = onRefresh)
-        Spacer(modifier = Modifier.weight(1f))
-        Text(
-            text = date,
-            color = Color(0xBBFFFFFF),
-            fontSize = 11.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
+        Row(
+            modifier = Modifier
+                .weight(1f)
+                .combinedClickable(onClick = onNameClick, onLongClick = onNameLongClick),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = name,
+                color = Color.White,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false)
+            )
+            Icon(
+                painter = painterResource(id = R.drawable.icon_chevron_down),
+                contentDescription = "选择站点",
+                tint = Color(0xCCFFFFFF),
+                modifier = Modifier
+                    .padding(start = 2.dp)
+                    .size(18.dp)
+            )
+        }
         IconButton(onClick = onSearch) {
             Icon(
                 painter = painterResource(id = R.drawable.icon_search),

@@ -53,9 +53,7 @@ import com.github.tvbox.osc.ui.dialog.TipDialog
 import com.github.tvbox.osc.util.AppManager
 import com.github.tvbox.osc.util.CrashHandler
 import com.github.tvbox.osc.util.DefaultConfig
-import com.github.tvbox.osc.util.FileUtils
 import com.github.tvbox.osc.util.HawkConfig
-import com.github.tvbox.osc.util.MD5
 import com.github.tvbox.osc.util.ScreenUtils
 import com.github.tvbox.osc.util.UA
 import com.github.tvbox.osc.viewmodel.SourceViewModel
@@ -68,11 +66,7 @@ import com.orhanobut.hawk.Hawk
 import org.greenrobot.eventbus.EventBus
 import org.greenrobot.eventbus.Subscribe
 import org.greenrobot.eventbus.ThreadMode
-import java.io.File
-import java.text.SimpleDateFormat
 import java.util.Calendar
-import java.util.Date
-import java.util.Locale
 
 /**
  * 首页（Compose）：顶部信息栏 + 分类标签 + 分类内容（推荐网格 / 我的）
@@ -82,7 +76,6 @@ class HomeActivity : ComposeActivity() {
     private lateinit var sourceViewModel: SourceViewModel
 
     private var sourceName by mutableStateOf("")
-    private var dateText by mutableStateOf("")
     private var tabs by mutableStateOf<List<HomeTab>>(emptyList())
     private var selectedTab by mutableStateOf(0)
     private var loadingHome by mutableStateOf(true)
@@ -112,20 +105,12 @@ class HomeActivity : ComposeActivity() {
     private var configErrorDialog: TipDialog? = null
     private var siteSwitchDialog: SelectDialog<SourceBean>? = null
 
-    private val tickRunnable = object : Runnable {
-        override fun run() {
-            dateText = SimpleDateFormat("yyyy/MM/dd  E  HH:mm", Locale.CHINA).format(Date())
-            handler.postDelayed(this, 1000)
-        }
-    }
-
     override fun init() {
         EventBus.getDefault().register(this)
         ControlManager.get().startServer()
         sourceViewModel = ViewModelProvider(this).get(SourceViewModel::class.java)
         observe()
         sourceName = getString(R.string.app_name)
-        dateText = SimpleDateFormat("yyyy/MM/dd  E  HH:mm", Locale.CHINA).format(Date())
         super.init()
         useCacheConfig = intent?.extras?.getBoolean("useCache", false) ?: false
         showPendingCrashIfAny()
@@ -624,39 +609,6 @@ class HomeActivity : ComposeActivity() {
         }
     }
 
-    private fun onSourceNameClick() {
-        if (dataInitOk && jarInitOk) {
-            val home = ApiConfig.get().homeSourceBean
-            val jar = home?.jar.orEmpty()
-            val jarUrl: String = if (jar.isNotEmpty()) jar else (ApiConfig.get().spider ?: "")
-            if (jarUrl.isEmpty()) {
-                // 当前配置没有 jar（接口模式下 spider 为空），直接进设置页，避免空指针
-                jumpActivity(SettingActivity::class.java)
-                return
-            }
-            val jarSource = jarUrl.split(";md5;")[0]
-            val md5 = MD5.string2MD5(jarSource)
-            val cspCacheDir = File(FileUtils.getFilePath() + "/csp/" + md5 + ".jar")
-            val jarCacheDir = File(FileUtils.getCachePath() + "/jar/" + md5 + ".jar")
-            val jarFullCacheDir = File(FileUtils.getCachePath() + "/jar/" + MD5.string2MD5(jarUrl) + ".jar")
-            Toast.makeText(this, "缓存已清除", Toast.LENGTH_LONG).show()
-            Thread {
-                try {
-                    FileUtils.deleteFile(cspCacheDir)
-                    FileUtils.deleteFile(jarCacheDir)
-                    FileUtils.deleteFile(jarFullCacheDir)
-                    FileUtils.clearSpiderCacheFiles()
-                    ApiConfig.get().clearSpiderCache()
-                    refreshHome(true)
-                } catch (e: Exception) {
-                    e.printStackTrace()
-                }
-            }.start()
-        } else {
-            jumpActivity(SettingActivity::class.java)
-        }
-    }
-
     private fun refreshHome(restart: Boolean) {
         if (Looper.myLooper() != Looper.getMainLooper()) {
             handler.post { refreshHome(restart) }
@@ -822,17 +774,6 @@ class HomeActivity : ComposeActivity() {
         doExit()
     }
 
-    override fun onResume() {
-        super.onResume()
-        handler.removeCallbacks(tickRunnable)
-        handler.post(tickRunnable)
-    }
-
-    override fun onPause() {
-        super.onPause()
-        handler.removeCallbacks(tickRunnable)
-    }
-
     override fun onDestroy() {
         dismissHomeDialogs()
         handler.removeCallbacksAndMessages(null)
@@ -848,10 +789,8 @@ class HomeActivity : ComposeActivity() {
         Column(modifier = Modifier.fillMaxSize()) {
             HomeTopBar(
                 name = sourceName,
-                date = dateText,
-                onNameClick = { onSourceNameClick() },
-                onNameLongClick = { jumpActivity(SettingActivity::class.java) },
-                onRefresh = { refreshHomeSort() },
+                onNameClick = { showSiteSwitch() },
+                onNameLongClick = { refreshHomeSort() },
                 onSearch = { jumpActivity(SearchActivity::class.java) }
             )
             if (tabs.isNotEmpty()) {
