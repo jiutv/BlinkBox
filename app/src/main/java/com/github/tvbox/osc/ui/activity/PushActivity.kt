@@ -78,23 +78,23 @@ class PushActivity : ComposeActivity() {
                 Image(
                     bitmap = bitmap.asImageBitmap(),
                     contentDescription = "推送二维码",
-                    modifier = Modifier.size(300.dp)
+                    modifier = Modifier.size(200.dp)
                 )
             }
             Text(
                 text = addressTip,
                 color = Color.White,
-                fontSize = 24.sp,
+                fontSize = 13.sp,
                 textAlign = TextAlign.Center,
-                lineHeight = 36.sp,
-                modifier = Modifier.padding(top = 20.dp)
+                lineHeight = 20.sp,
+                modifier = Modifier.padding(top = 12.dp)
             )
             Text(
                 text = "推送剪贴板内容",
                 color = Color.White,
-                fontSize = 24.sp,
+                fontSize = 13.sp,
                 modifier = Modifier
-                    .padding(top = 20.dp)
+                    .padding(top = 12.dp)
                     .clip(RoundedCornerShape(6.dp))
                     .background(MaterialTheme.colorScheme.surface)
                     .clickable { pushClipboard() }

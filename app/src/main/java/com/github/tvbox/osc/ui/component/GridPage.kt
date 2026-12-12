@@ -35,13 +35,13 @@ fun GridPageHeader(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 50.dp, vertical = 20.dp),
+            .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
             text = title,
             color = Color.White,
-            fontSize = 34.sp,
+            fontSize = 18.sp,
             fontWeight = FontWeight.Bold
         )
         Spacer(modifier = Modifier.weight(1f))
@@ -49,8 +49,8 @@ fun GridPageHeader(
             Text(
                 text = deleteTip,
                 color = Color(0xBBFFFFFF),
-                fontSize = 24.sp,
-                modifier = Modifier.padding(end = 10.dp)
+                fontSize = 11.sp,
+                modifier = Modifier.padding(end = 6.dp)
             )
         }
         IconButton(onClick = onToggleDelete) {
@@ -58,7 +58,7 @@ fun GridPageHeader(
                 painter = painterResource(id = R.drawable.icon_delete),
                 contentDescription = "删除模式",
                 tint = if (deleteMode) MaterialTheme.colorScheme.primary else Color.White,
-                modifier = Modifier.size(40.dp)
+                modifier = Modifier.size(22.dp)
             )
         }
         IconButton(onClick = onClearClick) {
@@ -66,7 +66,7 @@ fun GridPageHeader(
                 painter = painterResource(id = R.drawable.icon_clear),
                 contentDescription = "清空",
                 tint = Color.White,
-                modifier = Modifier.size(40.dp)
+                modifier = Modifier.size(22.dp)
             )
         }
     }
@@ -75,6 +75,6 @@ fun GridPageHeader(
 @Composable
 fun EmptyTip(text: String) {
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Text(text = text, color = Color(0xBBFFFFFF), fontSize = 26.sp)
+        Text(text = text, color = Color(0xBBFFFFFF), fontSize = 14.sp)
     }
 }

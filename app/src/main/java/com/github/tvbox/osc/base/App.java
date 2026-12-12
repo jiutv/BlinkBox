@@ -1,6 +1,9 @@
 package com.github.tvbox.osc.base;
 
 import android.app.Activity;
+import android.app.ActivityManager;
+import android.content.Context;
+import android.os.Build;
 import androidx.multidex.MultiDexApplication;
 
 import com.github.tvbox.osc.bean.VodInfo;
@@ -9,6 +12,7 @@ import com.github.tvbox.osc.callback.LoadingCallback;
 import com.github.tvbox.osc.data.AppDataManager;
 import com.github.tvbox.osc.server.ControlManager;
 import com.github.tvbox.osc.util.AppManager;
+import com.github.tvbox.osc.util.CrashHandler;
 import com.github.tvbox.osc.util.EpgUtil;
 import com.github.tvbox.osc.util.FileUtils;
 import com.github.tvbox.osc.util.HawkConfig;
@@ -40,6 +44,12 @@ public class App extends MultiDexApplication {
     public void onCreate() {
         super.onCreate();
         instance = this;
+        if (isCrashProcess()) {
+            // 崩溃信息页运行在独立进程，跳过耗时的业务初始化
+            return;
+        }
+        // 全局崩溃捕获：记录原因并展示崩溃位置
+        CrashHandler.INSTANCE.init(this);
         initParams();
         // OKGo
         OkGoHelper.init(); //台标获取
@@ -59,6 +69,29 @@ public class App extends MultiDexApplication {
         PlayerHelper.init();
         QuickJSLoader.init();
         FileUtils.cleanPlayerCache();
+    }
+
+    /**
+     * 判断当前是否运行在崩溃页所在进程（:crash）
+     */
+    private boolean isCrashProcess() {
+        String processName = null;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            processName = getProcessName();
+        }
+        if (processName == null) {
+            int pid = android.os.Process.myPid();
+            ActivityManager manager = (ActivityManager) getSystemService(Context.ACTIVITY_SERVICE);
+            if (manager != null) {
+                for (ActivityManager.RunningAppProcessInfo info : manager.getRunningAppProcesses()) {
+                    if (info.pid == pid) {
+                        processName = info.processName;
+                        break;
+                    }
+                }
+            }
+        }
+        return processName != null && processName.endsWith(":crash");
     }
 
     private void initParams() {

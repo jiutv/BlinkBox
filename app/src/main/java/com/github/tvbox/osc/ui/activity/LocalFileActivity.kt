@@ -120,19 +120,19 @@ class LocalFileActivity : ComposeActivity() {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 40.dp, vertical = 30.dp)
+                .padding(horizontal = 14.dp, vertical = 12.dp)
         ) {
             Text(
                 text = pageTitle,
                 color = Color.White,
-                fontSize = 30.sp,
+                fontSize = 18.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
             Text(
                 text = currentPath,
                 color = Color(0xCCFFFFFF),
-                fontSize = 20.sp,
+                fontSize = 12.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(top = 10.dp)
@@ -141,7 +141,7 @@ class LocalFileActivity : ComposeActivity() {
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
-                    .padding(top = 20.dp),
+                    .padding(top = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 items(items = files, key = { it.absolutePath }) { item ->
@@ -156,7 +156,7 @@ class LocalFileActivity : ComposeActivity() {
                 Text(
                     text = "当前目录为空",
                     color = Color(0xCCFFFFFF),
-                    fontSize = 22.sp,
+                    fontSize = 13.sp,
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(top = 10.dp)
@@ -170,24 +170,24 @@ class LocalFileActivity : ComposeActivity() {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(60.dp)
+                .height(48.dp)
                 .clip(RoundedCornerShape(6.dp))
                 .background(MaterialTheme.colorScheme.surface)
                 .clickable(onClick = onClick)
-                .padding(horizontal = 20.dp),
+                .padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
                 text = if (item.isDirectory) "目录" else "文件",
                 color = Color.White,
-                fontSize = 22.sp,
+                fontSize = 13.sp,
                 maxLines = 1,
-                modifier = Modifier.width(80.dp)
+                modifier = Modifier.width(40.dp)
             )
             Text(
                 text = if (isParent) ".." else item.name,
                 color = Color.White,
-                fontSize = 24.sp,
+                fontSize = 13.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier
@@ -197,10 +197,10 @@ class LocalFileActivity : ComposeActivity() {
             Text(
                 text = if (item.isDirectory) "进入" else formatSize(item.length()),
                 color = Color(0xCCFFFFFF),
-                fontSize = 20.sp,
+                fontSize = 12.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.width(220.dp)
+                modifier = Modifier.width(90.dp)
             )
         }
     }

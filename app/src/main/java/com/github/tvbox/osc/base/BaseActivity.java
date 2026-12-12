@@ -266,7 +266,8 @@ public abstract class BaseActivity extends AppCompatActivity implements CustomAd
 
     @Override
     public float getSizeInDp() {
-        return isBaseOnWidth() ? 1280 : 720;
+        // 手机竖屏设计尺寸（弹窗等 View 布局按 mm 折算，保证在竖屏手机上比例合适）
+        return isBaseOnWidth() ? 600 : 1066;
     }
 
     @Override

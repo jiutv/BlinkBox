@@ -194,7 +194,7 @@ class TransferActivity : ComposeActivity() {
         Row(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 40.dp, vertical = 24.dp)
+                .padding(horizontal = 14.dp, vertical = 12.dp)
         ) {
             Column(
                 modifier = Modifier
@@ -208,7 +208,7 @@ class TransferActivity : ComposeActivity() {
                         bitmap = bitmap.asImageBitmap(),
                         contentDescription = "传文件二维码",
                         modifier = Modifier
-                            .size(220.dp)
+                            .size(150.dp)
                             .clip(RoundedCornerShape(8.dp))
                             .background(Color.White)
                             .padding(8.dp)
@@ -217,7 +217,7 @@ class TransferActivity : ComposeActivity() {
                 Text(
                     text = addressTip,
                     color = Color.White,
-                    fontSize = 20.sp,
+                    fontSize = 13.sp,
                     textAlign = TextAlign.Center,
                     lineHeight = 26.sp,
                     modifier = Modifier.padding(top = 14.dp)
@@ -226,13 +226,13 @@ class TransferActivity : ComposeActivity() {
                     progress = transferProgress / 100f,
                     modifier = Modifier
                         .padding(top = 14.dp)
-                        .width(320.dp)
+                        .width(220.dp)
                         .height(8.dp)
                 )
                 Text(
                     text = statusText,
                     color = Color(0xCCFFFFFF),
-                    fontSize = 18.sp,
+                    fontSize = 12.sp,
                     textAlign = TextAlign.Center,
                     modifier = Modifier.padding(top = 8.dp)
                 )
@@ -247,12 +247,12 @@ class TransferActivity : ComposeActivity() {
                 modifier = Modifier
                     .weight(3f)
                     .fillMaxHeight()
-                    .padding(start = 30.dp, top = 8.dp, bottom = 10.dp)
+                    .padding(start = 16.dp, top = 6.dp, bottom = 8.dp)
             ) {
                 Text(
                     text = "已上传文件",
                     color = Color.White,
-                    fontSize = 24.sp,
+                    fontSize = 14.sp,
                     modifier = Modifier.padding(bottom = 12.dp)
                 )
                 if (files.isEmpty()) {
@@ -293,7 +293,7 @@ class TransferActivity : ComposeActivity() {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(60.dp),
+                .height(44.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
@@ -309,7 +309,7 @@ class TransferActivity : ComposeActivity() {
                 Text(
                     text = "${file.name}  $sizeLabel",
                     color = Color.White,
-                    fontSize = 20.sp,
+                    fontSize = 13.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -317,8 +317,8 @@ class TransferActivity : ComposeActivity() {
             Box(
                 modifier = Modifier
                     .padding(start = 8.dp)
-                    .width(100.dp)
-                    .height(60.dp)
+                    .width(70.dp)
+                    .height(44.dp)
                     .clip(RoundedCornerShape(4.dp))
                     .background(Color(0xFF3D3D3D))
                     .clickable(onClick = onDelete),

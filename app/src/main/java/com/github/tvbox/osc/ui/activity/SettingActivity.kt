@@ -163,7 +163,7 @@ class SettingActivity : ComposeActivity() {
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 40.dp, vertical = 20.dp),
+                .padding(horizontal = 14.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             if (debugVisible) {
@@ -321,21 +321,21 @@ class SettingActivity : ComposeActivity() {
         onClick: () -> Unit
     ) {
         Surface(
-            modifier = modifier.height(52.dp),
+            modifier = modifier.height(48.dp),
             onClick = { guard(onClick) },
             shape = RoundedCornerShape(8.dp),
             color = MaterialTheme.colorScheme.surfaceVariant
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = 16.dp),
+                modifier = Modifier.padding(horizontal = 12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(text = label, color = Color.White, fontSize = 20.sp, maxLines = 1)
+                Text(text = label, color = Color.White, fontSize = 13.sp, maxLines = 1)
                 Spacer(modifier = Modifier.width(10.dp))
                 Text(
                     text = value,
                     color = Color.White,
-                    fontSize = 20.sp,
+                    fontSize = 13.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     textAlign = TextAlign.End,
@@ -344,7 +344,7 @@ class SettingActivity : ComposeActivity() {
                 Text(
                     text = ">",
                     color = Color.White,
-                    fontSize = 24.sp,
+                    fontSize = 13.sp,
                     modifier = Modifier.padding(start = 8.dp)
                 )
             }

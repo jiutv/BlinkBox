@@ -90,24 +90,24 @@ fun HomeTopBar(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 30.dp, vertical = 14.dp),
+            .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
             text = name,
             color = Color.White,
-            fontSize = 28.sp,
+            fontSize = 18.sp,
             fontWeight = FontWeight.Bold,
             maxLines = 1,
             modifier = Modifier.combinedClickable(onClick = onNameClick, onLongClick = onNameLongClick)
         )
-        Spacer(modifier = Modifier.width(16.dp))
+        Spacer(modifier = Modifier.width(8.dp))
         TextButtonChip(text = "刷新", onClick = onRefresh)
         Spacer(modifier = Modifier.weight(1f))
         Text(
             text = date,
-            color = Color.White,
-            fontSize = 20.sp,
+            color = Color(0xBBFFFFFF),
+            fontSize = 11.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
@@ -123,8 +123,8 @@ fun HomeTabRow(
 ) {
     LazyRow(
         modifier = Modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(horizontal = 30.dp, vertical = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 2.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         items(count = titles.size) { index ->
             val title = titles[index]
@@ -132,25 +132,25 @@ fun HomeTabRow(
             val filterCount = filterCounts.getOrElse(index) { 0 }
             Surface(
                 onClick = { onSelect(index) },
-                shape = RoundedCornerShape(20.dp),
+                shape = RoundedCornerShape(14.dp),
                 color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 8.dp),
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
                         text = title,
                         color = if (active) Color.Black else Color.White,
-                        fontSize = 20.sp,
+                        fontSize = 13.sp,
                         maxLines = 1
                     )
                     if (filterCount > 0) {
                         Text(
                             text = "·$filterCount",
                             color = if (active) Color.Black else MaterialTheme.colorScheme.primary,
-                            fontSize = 16.sp,
-                            modifier = Modifier.padding(start = 4.dp)
+                            fontSize = 11.sp,
+                            modifier = Modifier.padding(start = 2.dp)
                         )
                     }
                 }
@@ -169,19 +169,19 @@ fun HomeGridContent(
     onItemLongClick: (Movie.Video) -> Unit
 ) {
     val configuration = LocalConfiguration.current
-    val spanCount = (configuration.screenWidthDp / 110).coerceIn(2, 6)
+    val spanCount = (configuration.screenWidthDp / 112).coerceIn(2, 5)
 
     Column(modifier = Modifier.fillMaxSize()) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 30.dp, vertical = 8.dp),
+                .padding(horizontal = 14.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
                 text = state.sortData.name.orEmpty(),
                 color = Color.White,
-                fontSize = 24.sp,
+                fontSize = 15.sp,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1
             )
@@ -195,7 +195,7 @@ fun HomeGridContent(
                         ),
                         contentDescription = "筛选",
                         tint = if (state.filterCount > 0) MaterialTheme.colorScheme.primary else Color.White,
-                        modifier = Modifier.size(32.dp)
+                        modifier = Modifier.size(20.dp)
                     )
                 }
             }
@@ -207,9 +207,9 @@ fun HomeGridContent(
                 else -> LazyVerticalGrid(
                     columns = GridCells.Fixed(spanCount),
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(horizontal = 30.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     items(count = state.videos.size) { index ->
                         val video = state.videos[index]
@@ -256,30 +256,30 @@ fun HomeUserContent(
     Column(modifier = Modifier.fillMaxSize()) {
         LazyRow(
             modifier = Modifier.fillMaxWidth(),
-            contentPadding = PaddingValues(horizontal = 30.dp, vertical = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             items(actions) { action ->
                 Surface(
                     onClick = { onAction(action.key) },
-                    shape = RoundedCornerShape(10.dp),
+                    shape = RoundedCornerShape(8.dp),
                     color = MaterialTheme.colorScheme.surfaceVariant
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp),
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
                             painter = painterResource(id = action.icon),
                             contentDescription = action.label,
                             tint = Color.White,
-                            modifier = Modifier.size(26.dp)
+                            modifier = Modifier.size(16.dp)
                         )
                         Text(
                             text = action.label,
                             color = Color.White,
-                            fontSize = 20.sp,
-                            modifier = Modifier.padding(start = 8.dp)
+                            fontSize = 12.sp,
+                            modifier = Modifier.padding(start = 5.dp)
                         )
                     }
                 }
@@ -288,16 +288,16 @@ fun HomeUserContent(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 30.dp, vertical = 6.dp),
+                .padding(horizontal = 14.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(text = label, color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+            Text(text = label, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
             if (deleteMode) {
                 Text(
                     text = "长按可退出删除模式",
                     color = Color(0xBBFFFFFF),
-                    fontSize = 18.sp,
-                    modifier = Modifier.padding(start = 12.dp)
+                    fontSize = 11.sp,
+                    modifier = Modifier.padding(start = 8.dp)
                 )
             }
         }
@@ -305,13 +305,13 @@ fun HomeUserContent(
             CenterTip("暂无数据", showProgress = false)
         } else if (gridStyle) {
             val configuration = LocalConfiguration.current
-            val spanCount = (configuration.screenWidthDp / 110).coerceIn(2, 6)
+            val spanCount = (configuration.screenWidthDp / 112).coerceIn(2, 5)
             LazyVerticalGrid(
                 columns = GridCells.Fixed(spanCount),
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(horizontal = 30.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 items(count = videos.size) { index ->
                     val video = videos[index]
@@ -328,8 +328,8 @@ fun HomeUserContent(
         } else {
             LazyRow(
                 modifier = Modifier.fillMaxWidth(),
-                contentPadding = PaddingValues(horizontal = 30.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 items(videos) { video ->
                     VodGridCard(
@@ -339,7 +339,7 @@ fun HomeUserContent(
                         deleteMode = deleteMode,
                         onClick = { onItemClick(video) },
                         onLongClick = { onItemLongClick(video) },
-                        modifier = Modifier.width(130.dp)
+                        modifier = Modifier.width(92.dp)
                     )
                 }
             }
@@ -360,36 +360,36 @@ private fun HomeFilterDialog(
         ) {
             Column(
                 modifier = Modifier
-                    .padding(20.dp)
+                    .padding(14.dp)
                     .verticalScroll(rememberScrollState())
             ) {
                 Text(
                     text = "筛选",
                     color = Color.White,
-                    fontSize = 24.sp,
+                    fontSize = 16.sp,
                     fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(bottom = 8.dp)
+                    modifier = Modifier.padding(bottom = 4.dp)
                 )
                 state.sortData.filters.forEach { filter ->
                     Text(
                         text = filter.name.orEmpty(),
                         color = Color(0xBBFFFFFF),
-                        fontSize = 18.sp,
-                        modifier = Modifier.padding(top = 12.dp, bottom = 6.dp)
+                        fontSize = 12.sp,
+                        modifier = Modifier.padding(top = 8.dp, bottom = 4.dp)
                     )
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         items(filter.values.entries.toList()) { entry ->
                             val active = state.sortData.filterSelect[filter.key] == entry.value
                             Surface(
                                 onClick = { onToggle(filter.key, entry.value) },
-                                shape = RoundedCornerShape(16.dp),
+                                shape = RoundedCornerShape(12.dp),
                                 color = if (active) MaterialTheme.colorScheme.primary else Color(0x6632364E)
                             ) {
                                 Text(
                                     text = entry.key,
                                     color = if (active) Color.Black else Color.White,
-                                    fontSize = 18.sp,
-                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+                                    fontSize = 12.sp,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                                 )
                             }
                         }
@@ -398,7 +398,7 @@ private fun HomeFilterDialog(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 16.dp),
+                        .padding(top = 10.dp),
                     horizontalArrangement = Arrangement.End
                 ) {
                     TextButtonChip(text = "关闭", onClick = onDismiss)
@@ -413,22 +413,22 @@ private fun LoadMoreFooter(loading: Boolean, noMore: Boolean, onClick: () -> Uni
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(48.dp),
+            .height(40.dp),
         contentAlignment = Alignment.Center
     ) {
         when {
-            loading -> CircularProgressIndicator(modifier = Modifier.size(24.dp))
-            noMore -> Text(text = "没有更多了", color = Color(0x88FFFFFF), fontSize = 18.sp)
+            loading -> CircularProgressIndicator(modifier = Modifier.size(18.dp))
+            noMore -> Text(text = "没有更多了", color = Color(0x88FFFFFF), fontSize = 12.sp)
             else -> Surface(
                 onClick = onClick,
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(12.dp),
                 color = Color(0x6632364E)
             ) {
                 Text(
                     text = "加载更多",
                     color = Color.White,
-                    fontSize = 18.sp,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+                    fontSize = 12.sp,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
                 )
             }
         }
@@ -439,14 +439,14 @@ private fun LoadMoreFooter(loading: Boolean, noMore: Boolean, onClick: () -> Uni
 private fun TextButtonChip(text: String, onClick: () -> Unit) {
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(12.dp),
         color = Color(0x6632364E)
     ) {
         Text(
             text = text,
             color = Color.White,
-            fontSize = 18.sp,
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+            fontSize = 12.sp,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
         )
     }
 }
@@ -456,13 +456,13 @@ private fun CenterTip(text: String, showProgress: Boolean) {
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             if (showProgress) {
-                CircularProgressIndicator()
+                CircularProgressIndicator(modifier = Modifier.size(22.dp))
             }
             Text(
                 text = text,
                 color = Color(0xBBFFFFFF),
-                fontSize = 22.sp,
-                modifier = Modifier.padding(top = 12.dp)
+                fontSize = 13.sp,
+                modifier = Modifier.padding(top = 8.dp)
             )
         }
     }

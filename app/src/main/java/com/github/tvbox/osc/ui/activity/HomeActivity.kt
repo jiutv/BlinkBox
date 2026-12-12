@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -876,12 +877,12 @@ class HomeActivity : ComposeActivity() {
     private fun LoadingTip(text: String) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                CircularProgressIndicator()
+                CircularProgressIndicator(modifier = Modifier.size(22.dp))
                 Text(
                     text = text,
                     color = Color(0xBBFFFFFF),
-                    fontSize = 22.sp,
-                    modifier = Modifier.padding(top = 16.dp)
+                    fontSize = 13.sp,
+                    modifier = Modifier.padding(top = 10.dp)
                 )
             }
         }

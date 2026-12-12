@@ -79,7 +79,7 @@ fun VodGridCard(
                 Text(
                     text = title ?: "",
                     color = Color.White,
-                    fontSize = 20.sp,
+                    fontSize = 12.sp,
                     modifier = Modifier.align(Alignment.Center)
                 )
             }
@@ -87,13 +87,13 @@ fun VodGridCard(
                 Text(
                     text = badge,
                     color = Color.White,
-                    fontSize = 20.sp,
+                    fontSize = 10.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier
-                        .padding(5.dp)
+                        .padding(3.dp)
                         .background(Color(0xCC000000), RoundedCornerShape(4.dp))
-                        .padding(horizontal = 5.dp, vertical = 2.dp)
+                        .padding(horizontal = 4.dp, vertical = 1.dp)
                 )
             }
             if (deleteMode) {
@@ -107,7 +107,7 @@ fun VodGridCard(
                         painter = painterResource(id = R.drawable.icon_delete),
                         contentDescription = null,
                         tint = Color.White,
-                        modifier = Modifier.size(48.dp)
+                        modifier = Modifier.size(26.dp)
                     )
                 }
             }
@@ -116,19 +116,19 @@ fun VodGridCard(
             Text(
                 text = note,
                 color = Color(0xBBFFFFFF),
-                fontSize = 20.sp,
+                fontSize = 10.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp)
+                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
             )
         }
         Text(
             text = title ?: "",
             color = Color.White,
-            fontSize = 22.sp,
+            fontSize = 12.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp)
+            modifier = Modifier.padding(horizontal = 4.dp, vertical = 3.dp)
         )
     }
 }
