@@ -1,0 +1,917 @@
+package com.github.tvbox.osc.ui.activity
+
+import android.content.Context
+import android.content.DialogInterface
+import android.os.Build
+import android.os.Bundle
+import android.text.TextUtils
+import android.view.inputmethod.InputMethodManager
+import android.widget.Toast
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.ViewModelProvider
+import com.github.catvod.crawler.JsLoader
+import com.github.tvbox.osc.api.ApiConfig
+import com.github.tvbox.osc.base.ComposeActivity
+import com.github.tvbox.osc.bean.AbsXml
+import com.github.tvbox.osc.bean.Movie
+import com.github.tvbox.osc.bean.SourceBean
+import com.github.tvbox.osc.event.RefreshEvent
+import com.github.tvbox.osc.event.ServerEvent
+import com.github.tvbox.osc.ui.component.VodGridCard
+import com.github.tvbox.osc.ui.dialog.SearchCheckboxDialog
+import com.github.tvbox.osc.util.HawkConfig
+import com.github.tvbox.osc.util.HistoryHelper
+import com.github.tvbox.osc.util.SearchHelper
+import com.github.tvbox.osc.viewmodel.SourceViewModel
+import com.google.gson.Gson
+import com.google.gson.JsonElement
+import com.google.gson.JsonObject
+import com.google.gson.JsonParser
+import com.lzy.okgo.OkGo
+import com.lzy.okgo.callback.AbsCallback
+import com.lzy.okgo.model.Response
+import com.orhanobut.hawk.Hawk
+import org.greenrobot.eventbus.EventBus
+import org.greenrobot.eventbus.Subscribe
+import org.greenrobot.eventbus.ThreadMode
+import java.util.Collections
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.ScheduledExecutorService
+import java.util.concurrent.SynchronousQueue
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+
+/**
+ * 搜索页（Compose）：多源并发搜索 + 热词/历史，竖屏布局。
+ */
+class SearchActivity : ComposeActivity() {
+
+    companion object {
+        private const val HOT_SEARCH_URL =
+            "https://movie.douban.com/j/search_subjects?type=tv&tag=%E7%83%AD%E9%97%A8&sort=recommend&page_limit=20&page_start=0"
+        private const val SEARCH_THREAD_COUNT = 6
+        private val SEARCH_MAX_THREAD_COUNT =
+            if (Build.VERSION.SDK_INT >= 35) 24 else if (Build.VERSION.SDK_INT >= 30) 18 else 12
+        private const val SEARCH_NEXT_BATCH_SECONDS = 3L
+        private const val SEARCH_SITE_TIMEOUT_SECONDS = 15L
+        private val DEFAULT_HOT_WORDS = arrayOf(
+            "家业", "主角", "低智商犯罪", "苏超", "书卷一梦",
+            "美人余", "藏海传", "长安的荔枝", "庆余年", "凡人修仙传"
+        )
+
+        private var mCheckSources: HashMap<String, String>? = null
+        private var hots: ArrayList<String>? = null
+        private var hotWordsRequested = false
+
+        @JvmStatic
+        fun setCheckedSourcesForSearch(checkedSources: HashMap<String, String>?) {
+            mCheckSources = checkedSources
+        }
+    }
+
+    // ===== UI 状态 =====
+    private var keyword by mutableStateOf("")
+    private var words by mutableStateOf<List<String>>(emptyList())
+    private var results by mutableStateOf<List<Movie.Video>>(emptyList())
+    private var loading by mutableStateOf(false)
+    private var empty by mutableStateOf(false)
+    private var gridMode by mutableStateOf(false)
+
+    // ===== 业务字段 =====
+    private var sourceViewModel: SourceViewModel? = null
+    private var searchTitle = ""
+    private var searchCheckboxDialog: SearchCheckboxDialog? = null
+
+    private var searchExecutorService: ExecutorService? = null
+    private var searchTimeoutExecutor: ScheduledExecutorService? = null
+    private val allRunCount = AtomicInteger(0)
+    private val pendingSearchKeys: MutableSet<String> =
+        Collections.synchronizedSet(HashSet<String>())
+    private val waitingSearchTasks: MutableList<SearchTask> =
+        Collections.synchronizedList(ArrayList<SearchTask>())
+    private val startedSearchKeys: MutableSet<String> =
+        Collections.synchronizedSet(HashSet<String>())
+    private val releasedSearchKeys: MutableSet<String> =
+        Collections.synchronizedSet(HashSet<String>())
+    private val searchTokenSeq = AtomicInteger(0)
+    private var currentSearchToken = ""
+    private var searchPaused = false
+    private val detailFallbackSearchResults = ArrayList<Movie.Video>()
+    private val folderHistory = ArrayList<List<Movie.Video>>()
+    private var folderLoading = false
+
+    override fun init() {
+        EventBus.getDefault().register(this)
+        gridMode = Hawk.get(HawkConfig.SEARCH_VIEW, 0) != 0
+        sourceViewModel = ViewModelProvider(this).get(SourceViewModel::class.java)
+        sourceViewModel?.listResult?.observe(this) { data ->
+            if (!folderLoading) return@observe
+            folderLoading = false
+            val videos = data?.movie?.videoList
+            if (videos == null) {
+                loading = false
+                empty = true
+                return@observe
+            }
+            loading = false
+            empty = false
+            results = videos.toList()
+        }
+        super.init()
+        initData()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (searchPaused) resumePausedSearches()
+        refreshWordChips()
+    }
+
+    private fun initData() {
+        initCheckedSourcesForSearch()
+        val title = intent?.getStringExtra("title")
+        if (!title.isNullOrEmpty()) {
+            keyword = title
+            loading = true
+            if (Hawk.get(HawkConfig.FAST_SEARCH_MODE, true)) {
+                val bundle = Bundle()
+                bundle.putString("title", title)
+                jumpActivity(FastSearchActivity::class.java, bundle)
+            } else {
+                search(title)
+            }
+        }
+        refreshWordChips()
+        if (!hots.isNullOrEmpty()) {
+            setHotWordsData(hots!!)
+            return
+        }
+        if (hotWordsRequested) return
+        hotWordsRequested = true
+        loadHotWords()
+    }
+
+    private fun refreshWordChips() {
+        val history: ArrayList<String> = Hawk.get(HawkConfig.SEARCH_HISTORY, ArrayList<String>())
+        val merged = ArrayList<String>()
+        hots?.let { merged.addAll(it) }
+        history.forEach { if (!merged.contains(it)) merged.add(it) }
+        if (merged.isEmpty()) merged.addAll(DEFAULT_HOT_WORDS)
+        words = merged
+    }
+
+    private fun loadHotWords() {
+        OkGo.get<String>(HOT_SEARCH_URL)
+            .headers("User-Agent", "Mozilla/5.0")
+            .execute(object : AbsCallback<String>() {
+                override fun convertResponse(response: okhttp3.Response): String = response.body()!!.string()
+
+                override fun onSuccess(response: Response<String>) {
+                    try {
+                        val data = ArrayList<String>()
+                        val text = response.body() ?: ""
+                        val itemList = JsonParser.parseString(text).asJsonObject.get("subjects").asJsonArray
+                        for (ele in itemList) {
+                            val obj = ele as JsonObject
+                            if (obj.has("title")) addHotWord(data, obj.get("title").asString)
+                        }
+                        if (data.isEmpty()) {
+                            useDefaultHotWords()
+                            return
+                        }
+                        cacheHotWords(data)
+                    } catch (ignored: Throwable) {
+                        useDefaultHotWords()
+                    }
+                }
+
+                override fun onError(response: Response<String>) {
+                    super.onError(response)
+                    useDefaultHotWords()
+                }
+            })
+    }
+
+    private fun useDefaultHotWords() {
+        val data = ArrayList<String>()
+        for (word in DEFAULT_HOT_WORDS) data.add(word)
+        cacheHotWords(data)
+    }
+
+    private fun cacheHotWords(data: ArrayList<String>) {
+        hots = data
+        setHotWordsData(data)
+        refreshWordChips()
+    }
+
+    private fun setHotWordsData(data: ArrayList<String>) {
+        val merged = ArrayList<String>(data)
+        val history: ArrayList<String> = Hawk.get(HawkConfig.SEARCH_HISTORY, ArrayList<String>())
+        history.forEach { if (!merged.contains(it)) merged.add(it) }
+        words = merged
+    }
+
+    private fun cleanHotWord(title: String?): String {
+        if (TextUtils.isEmpty(title)) return ""
+        return title!!.trim().replace(Regex("<|>|《|》|-"), "").split(" ")[0]
+    }
+
+    private fun addHotWord(data: ArrayList<String>, title: String?) {
+        val word = cleanHotWord(title)
+        if (word.isNotEmpty() && !data.contains(word)) data.add(word)
+    }
+
+    // ===== 搜索执行 =====
+
+    private fun startSearch(wd: String?) {
+        if (TextUtils.isEmpty(wd)) return
+        if (Hawk.get(HawkConfig.FAST_SEARCH_MODE, true)) {
+            val bundle = Bundle()
+            bundle.putString("title", wd)
+            jumpActivity(FastSearchActivity::class.java, bundle)
+        } else {
+            search(wd!!)
+        }
+    }
+
+    private fun search(title: String) {
+        cancel()
+        loading = true
+        empty = false
+        keyword = title
+        HistoryHelper.setSearchHistory(title)
+        searchTitle = title
+        results = emptyList()
+        searchResult()
+    }
+
+    private fun searchResult() {
+        try {
+            searchExecutorService?.shutdownNow()
+            searchExecutorService = null
+            JsLoader.stopAll()
+            searchTimeoutExecutor?.shutdownNow()
+            searchTimeoutExecutor = null
+        } catch (ignored: Throwable) {
+        } finally {
+            results = emptyList()
+            allRunCount.set(0)
+            pendingSearchKeys.clear()
+            waitingSearchTasks.clear()
+            startedSearchKeys.clear()
+            releasedSearchKeys.clear()
+            detailFallbackSearchResults.clear()
+            folderHistory.clear()
+            currentSearchToken = searchTokenSeq.incrementAndGet().toString()
+            searchPaused = false
+        }
+        val searchRequestList = ArrayList<SourceBean>()
+        searchRequestList.addAll(ApiConfig.get().getSourceBeanList())
+        val home = ApiConfig.get().getHomeSourceBean()
+        searchRequestList.remove(home)
+        searchRequestList.add(0, home)
+        val searchTasks = ArrayList<SearchTask>()
+        for (bean in searchRequestList) {
+            if (!bean.isSearchable) continue
+            if (mCheckSources != null && !mCheckSources!!.containsKey(bean.key)) continue
+            searchTasks.add(SearchTask(bean.key, searchTitle, currentSearchToken))
+        }
+        if (searchTasks.isEmpty()) {
+            toast("没有指定搜索源")
+            loading = false
+            empty = true
+            return
+        }
+        for (task in searchTasks) pendingSearchKeys.add(task.sourceKey)
+        allRunCount.set(searchTasks.size)
+        searchExecutorService = createSearchExecutor()
+        searchTimeoutExecutor = Executors.newSingleThreadScheduledExecutor()
+        waitingSearchTasks.addAll(searchTasks)
+        startNextSearchBatch(currentSearchToken)
+    }
+
+    private fun addSearchResults(data: List<Movie.Video>?) {
+        if (data.isNullOrEmpty()) return
+        loading = false
+        empty = false
+        results = if (results.isEmpty()) data.toList() else results + data
+    }
+
+    private fun searchData(absXml: AbsXml?) {
+        if (!isCurrentSearchResult(absXml)) return
+        val sourceKey = absXml?.sourceKey ?: ""
+        if (!markSearchFinished(sourceKey, absXml?.searchToken ?: "")) return
+        releaseSearchSlotAndStartNext(sourceKey, absXml?.searchToken ?: "")
+        val videos = absXml?.movie?.videoList
+        if (!videos.isNullOrEmpty()) {
+            val data = SearchHelper.sortSearchResults(videos, searchTitle)
+            detailFallbackSearchResults.addAll(data)
+            addSearchResults(data)
+        }
+        finishSearchIfDone()
+    }
+
+    private fun openSearchVideo(video: Movie.Video) {
+        pauseSearchTasks()
+        if (video.tag == "folder") {
+            folderHistory.add(ArrayList(results))
+            folderLoading = true
+            loading = true
+            sourceViewModel?.getList(video.sourceKey, video.id)
+            return
+        }
+        val bundle = Bundle()
+        bundle.putString("id", video.id)
+        bundle.putString("sourceKey", video.sourceKey)
+        bundle.putString("title", video.name)
+        bundle.putString("picture", video.pic)
+        putDetailFallbackCandidates(bundle, video)
+        jumpActivity(DetailActivity::class.java, bundle)
+    }
+
+    private fun putDetailFallbackCandidates(bundle: Bundle, selectedVideo: Movie.Video) {
+        val videoName = selectedVideo.name ?: return
+        if (videoName.isEmpty()) return
+        val title = videoName.trim()
+        val candidates = ArrayList<Movie.Video>()
+        val keys = HashSet<String>()
+        for (video in detailFallbackSearchResults) {
+            if (TextUtils.isEmpty(video.id) || title != (video.name ?: "").trim()) continue
+            val key = (video.sourceKey ?: "") + "|" + video.id
+            if (keys.add(key)) {
+                candidates.add(video)
+                if (candidates.size >= 20) break
+            }
+        }
+        if (candidates.isNotEmpty()) {
+            bundle.putSerializable(DetailActivity.EXTRA_DETAIL_FALLBACK_CANDIDATES, candidates)
+        }
+    }
+
+    override fun onBackPressed() {
+        if (folderHistory.isNotEmpty()) {
+            folderLoading = false
+            val previous = folderHistory.removeAt(folderHistory.size - 1)
+            loading = false
+            empty = false
+            results = previous
+            return
+        }
+        super.onBackPressed()
+    }
+
+    // ===== 并发调度 =====
+
+    private fun scheduleSearchAdvance(sourceKey: String, searchToken: String) {
+        val executor = searchTimeoutExecutor ?: return
+        executor.schedule({
+            if (!isCurrentSearchToken(searchToken)) return@schedule
+            if (isSearchPending(sourceKey, searchToken) && releaseSearchSlot(sourceKey, searchToken)) {
+                startNextSearchTask(searchToken)
+            }
+        }, SEARCH_NEXT_BATCH_SECONDS, TimeUnit.SECONDS)
+    }
+
+    private fun scheduleSearchTimeout(sourceKey: String, searchToken: String) {
+        val executor = searchTimeoutExecutor ?: return
+        executor.schedule({
+            if (!isCurrentSearchToken(searchToken)) return@schedule
+            if (markSearchFinished(sourceKey, searchToken)) {
+                releaseSearchSlotAndStartNext(sourceKey, searchToken)
+                runOnUiThread { finishSearchIfDone() }
+            }
+        }, SEARCH_SITE_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+    }
+
+    private fun submitSearchTask(task: SearchTask): Boolean {
+        if (!isSearchPending(task.sourceKey, task.searchToken)) return false
+        val executor = searchExecutorService ?: return false
+        if (executor.isShutdown) return false
+        return try {
+            executor.execute(task)
+            scheduleSearchAdvance(task.sourceKey, task.searchToken)
+            scheduleSearchTimeout(task.sourceKey, task.searchToken)
+            true
+        } catch (ignored: RejectedExecutionException) {
+            false
+        }
+    }
+
+    private fun createSearchExecutor(): ExecutorService =
+        ThreadPoolExecutor(0, SEARCH_MAX_THREAD_COUNT, 30L, TimeUnit.SECONDS, SynchronousQueue())
+
+    private fun startNextSearchBatch(searchToken: String) {
+        for (i in 0 until SEARCH_THREAD_COUNT) {
+            if (!startNextSearchTask(searchToken)) return
+        }
+    }
+
+    private fun startNextSearchTask(searchToken: String): Boolean {
+        if (!isCurrentSearchToken(searchToken)) return false
+        val task = takeNextSearchTask(searchToken) ?: return false
+        if (!submitSearchTask(task)) {
+            startedSearchKeys.remove(task.sourceKey)
+            synchronized(waitingSearchTasks) { waitingSearchTasks.add(0, task) }
+            return false
+        }
+        return true
+    }
+
+    private fun takeNextSearchTask(searchToken: String): SearchTask? {
+        synchronized(waitingSearchTasks) {
+            while (waitingSearchTasks.isNotEmpty()) {
+                val task = waitingSearchTasks.removeAt(0)
+                if (!isSearchPending(task.sourceKey, searchToken) || !startedSearchKeys.add(task.sourceKey)) {
+                    continue
+                }
+                return task
+            }
+        }
+        return null
+    }
+
+    private fun resumePausedSearches() {
+        if (!searchPaused) return
+        searchPaused = false
+        val sourceKeys = getPendingSearchKeys()
+        if (sourceKeys.isEmpty()) {
+            finishSearchIfDone()
+            return
+        }
+        currentSearchToken = searchTokenSeq.incrementAndGet().toString()
+        waitingSearchTasks.clear()
+        startedSearchKeys.clear()
+        releasedSearchKeys.clear()
+        for (sourceKey in sourceKeys) {
+            waitingSearchTasks.add(SearchTask(sourceKey, searchTitle, currentSearchToken))
+        }
+        if (searchExecutorService == null || searchExecutorService!!.isShutdown) {
+            searchExecutorService = createSearchExecutor()
+        }
+        if (searchTimeoutExecutor == null || searchTimeoutExecutor!!.isShutdown) {
+            searchTimeoutExecutor = Executors.newSingleThreadScheduledExecutor()
+        }
+        startNextSearchBatch(currentSearchToken)
+    }
+
+    private fun pauseSearchTasks() {
+        try {
+            searchExecutorService?.shutdownNow()
+            searchExecutorService = null
+            JsLoader.stopAll()
+            searchTimeoutExecutor?.shutdownNow()
+            searchTimeoutExecutor = null
+            searchPaused = allRunCount.get() > 0
+            if (searchPaused) {
+                cancel()
+                currentSearchToken = ""
+            }
+        } catch (ignored: Throwable) {
+        }
+    }
+
+    private fun isCurrentSearchResult(absXml: AbsXml?): Boolean =
+        absXml != null && isCurrentSearchToken(absXml.searchToken ?: "")
+
+    private fun isCurrentSearchToken(searchToken: String): Boolean =
+        searchToken.isNotEmpty() && searchToken == currentSearchToken
+
+    private fun markSearchFinished(sourceKey: String, searchToken: String): Boolean {
+        if (!isCurrentSearchToken(searchToken)) return false
+        synchronized(pendingSearchKeys) {
+            if (TextUtils.isEmpty(sourceKey)) return false
+            if (!pendingSearchKeys.remove(sourceKey)) return false
+            allRunCount.set(pendingSearchKeys.size)
+            return true
+        }
+    }
+
+    private fun releaseSearchSlot(sourceKey: String, searchToken: String): Boolean {
+        if (!isCurrentSearchToken(searchToken) || TextUtils.isEmpty(sourceKey)) return false
+        return releasedSearchKeys.add(sourceKey)
+    }
+
+    private fun releaseSearchSlotAndStartNext(sourceKey: String, searchToken: String) {
+        if (releaseSearchSlot(sourceKey, searchToken)) {
+            startNextSearchTask(searchToken)
+        }
+    }
+
+    private fun isSearchPending(sourceKey: String, searchToken: String): Boolean {
+        if (!isCurrentSearchToken(searchToken) || TextUtils.isEmpty(sourceKey)) return false
+        synchronized(pendingSearchKeys) {
+            return pendingSearchKeys.contains(sourceKey)
+        }
+    }
+
+    private fun getPendingSearchKeys(): List<String> {
+        synchronized(pendingSearchKeys) {
+            return ArrayList(pendingSearchKeys)
+        }
+    }
+
+    private fun finishSearchIfDone() {
+        if (allRunCount.get() > 0) return
+        searchPaused = false
+        loading = false
+        if (results.isEmpty()) empty = true
+        cancel()
+        searchTimeoutExecutor?.shutdownNow()
+        searchTimeoutExecutor = null
+    }
+
+    private inner class SearchTask(
+        val sourceKey: String,
+        val title: String,
+        val searchToken: String
+    ) : Runnable {
+        override fun run() {
+            if (!isSearchPending(sourceKey, searchToken)) return
+            try {
+                sourceViewModel?.getSearch(sourceKey, title, searchToken)
+            } catch (ignored: Throwable) {
+                if (markSearchFinished(sourceKey, searchToken)) {
+                    runOnUiThread { finishSearchIfDone() }
+                }
+            }
+        }
+    }
+
+    private fun cancel() {
+        OkGo.getInstance().cancelTag("search")
+    }
+
+    private fun initCheckedSourcesForSearch() {
+        mCheckSources = SearchHelper.getSourcesForSearch()
+    }
+
+    private fun openSourceDialog() {
+        val searchAbleSource = ApiConfig.get().getSearchSourceBeanList()
+        var dialog = searchCheckboxDialog
+        if (dialog == null) {
+            dialog = SearchCheckboxDialog(this, searchAbleSource, mCheckSources)
+            searchCheckboxDialog = dialog
+        } else {
+            if (searchAbleSource.size != dialog.mSourceList.size) {
+                dialog.setMSourceList(searchAbleSource)
+            }
+        }
+        dialog.setOnDismissListener(DialogInterface.OnDismissListener { it.dismiss() })
+        dialog.show()
+    }
+
+    private fun hiddenImm() {
+        val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager ?: return
+        imm.hideSoftInputFromWindow(window.decorView.windowToken, 0)
+    }
+
+    @Subscribe(threadMode = ThreadMode.MAIN)
+    fun server(event: ServerEvent) {
+        if (event.type == ServerEvent.SERVER_SEARCH) {
+            val title = event.obj as? String ?: return
+            loading = true
+            if (Hawk.get(HawkConfig.FAST_SEARCH_MODE, true)) {
+                val bundle = Bundle()
+                bundle.putString("title", title)
+                jumpActivity(FastSearchActivity::class.java, bundle)
+            } else {
+                search(title)
+            }
+        }
+    }
+
+    @Subscribe(threadMode = ThreadMode.MAIN)
+    fun refresh(event: RefreshEvent) {
+        if (event.type == RefreshEvent.TYPE_SEARCH_RESULT) {
+            try {
+                searchData(event.obj as? AbsXml)
+            } catch (ignored: Exception) {
+                searchData(null)
+            }
+        }
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        cancel()
+        try {
+            searchExecutorService?.shutdownNow()
+            searchExecutorService = null
+            JsLoader.stopAll()
+            searchTimeoutExecutor?.shutdownNow()
+            searchTimeoutExecutor = null
+        } catch (ignored: Throwable) {
+        }
+        EventBus.getDefault().unregister(this)
+    }
+
+    private fun toast(msg: String) {
+        Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+    }
+
+    // ===== UI =====
+
+    @Composable
+    override fun Content() {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color(0xE6080910))
+        ) {
+            SearchTopBar(
+                keyword = keyword,
+                onKeywordChange = { keyword = it },
+                onSearch = {
+                    val wd = keyword.trim()
+                    if (wd.isEmpty()) {
+                        toast("输入内容不能为空")
+                    } else {
+                        hiddenImm()
+                        if (Hawk.get(HawkConfig.FAST_SEARCH_MODE, true)) {
+                            val bundle = Bundle()
+                            bundle.putString("title", wd)
+                            jumpActivity(FastSearchActivity::class.java, bundle)
+                        } else {
+                            search(wd)
+                        }
+                    }
+                },
+                onClear = {
+                    keyword = ""
+                    results = emptyList()
+                    empty = false
+                    loading = false
+                    initData()
+                },
+                onSource = { openSourceDialog() },
+                onBack = { finish() }
+            )
+
+            if (words.isNotEmpty()) {
+                LazyRow(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 6.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    items(count = words.size) { index ->
+                        val word = words[index]
+                        Surface(
+                            onClick = {
+                                keyword = word
+                                startSearch(word)
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant
+                        ) {
+                            Text(
+                                text = word,
+                                color = Color.White,
+                                fontSize = 11.sp,
+                                maxLines = 1,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+            ) {
+                when {
+                    loading && results.isEmpty() -> CenterLoading()
+                    empty -> CenterText("没有搜索到相关内容")
+                    results.isEmpty() -> CenterText("输入片名开始搜索")
+                    gridMode -> LazyVerticalGrid(
+                        columns = GridCells.Fixed(3),
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        items(count = results.size) { index ->
+                            val video = results[index]
+                            VodGridCard(
+                                pic = video.pic,
+                                title = video.name,
+                                note = sourceName(video),
+                                badge = if (video.tag == "folder") "文件夹" else null,
+                                onClick = { openSearchVideo(video) }
+                            )
+                        }
+                    }
+
+                    else -> LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        items(count = results.size) { index ->
+                            val video = results[index]
+                            SearchResultRow(video = video, onClick = { openSearchVideo(video) })
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun sourceName(video: Movie.Video): String {
+        val site = ApiConfig.get().getSource(video.sourceKey)?.name ?: ""
+        val note = video.note ?: ""
+        return if (note.isEmpty()) site else "$site · $note"
+    }
+}
+
+@Composable
+private fun SearchTopBar(
+    keyword: String,
+    onKeywordChange: (String) -> Unit,
+    onSearch: () -> Unit,
+    onClear: () -> Unit,
+    onSource: () -> Unit,
+    onBack: () -> Unit
+) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "返回",
+                color = Color(0xCCFFFFFF),
+                fontSize = 12.sp,
+                modifier = Modifier
+                    .clickable(onClick = onBack)
+                    .padding(end = 10.dp)
+            )
+            TextField(
+                value = keyword,
+                onValueChange = onKeywordChange,
+                singleLine = true,
+                textStyle = TextStyle(color = Color.White, fontSize = 13.sp),
+                placeholder = {
+                    Text(text = "输入片名", color = Color(0x66FFFFFF), fontSize = 13.sp)
+                },
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { onSearch() }),
+                colors = TextFieldDefaults.textFieldColors(
+                    containerColor = Color(0x1AFFFFFF),
+                    focusedIndicatorColor = Color.Transparent,
+                    unfocusedIndicatorColor = Color.Transparent,
+                    cursorColor = MaterialTheme.colorScheme.primary
+                ),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .height(46.dp)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Surface(
+                onClick = onSearch,
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.primary
+            ) {
+                Text(
+                    text = "搜索",
+                    color = Color.Black,
+                    fontSize = 12.sp,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                )
+            }
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp)
+        ) {
+            SmallChip(text = "清空", onClick = onClear)
+            Spacer(modifier = Modifier.width(8.dp))
+            SmallChip(text = "搜索源", onClick = onSource)
+            Spacer(modifier = Modifier.width(8.dp))
+            SmallChip(
+                text = if (Hawk.get(HawkConfig.FAST_SEARCH_MODE, true)) "聚合搜索" else "精准搜索",
+                onClick = { }
+            )
+        }
+    }
+}
+
+@Composable
+private fun SmallChip(text: String, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant
+    ) {
+        Text(
+            text = text,
+            color = Color.White,
+            fontSize = 11.sp,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+        )
+    }
+}
+
+@Composable
+private fun SearchResultRow(video: Movie.Video, onClick: () -> Unit) {
+    val site = ApiConfig.get().getSource(video.sourceKey)?.name ?: ""
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(8.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = video.name ?: "",
+                color = Color.White,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Row {
+                if (site.isNotEmpty()) {
+                    Text(text = site, color = MaterialTheme.colorScheme.primary, fontSize = 10.sp)
+                    Spacer(modifier = Modifier.width(6.dp))
+                }
+                Text(
+                    text = listOfNotNull(video.type, video.year.takeIf { it != 0 }?.toString(), video.note)
+                        .joinToString(" · "),
+                    color = Color(0x99FFFFFF),
+                    fontSize = 10.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+        if (video.tag == "folder") {
+            Text(text = "文件夹", color = Color(0x99FFFFFF), fontSize = 10.sp)
+        }
+    }
+}
+
+@Composable
+private fun CenterLoading() {
+    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        CircularProgressIndicator(modifier = Modifier.size(22.dp))
+    }
+}
+
+@Composable
+private fun CenterText(text: String) {
+    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Text(text = text, color = Color(0x99FFFFFF), fontSize = 13.sp)
+    }
+}
