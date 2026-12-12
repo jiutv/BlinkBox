@@ -1149,9 +1149,7 @@ class PlayFragment : BaseLazyFragment() {
     private fun initViewModel() {
         sourceViewModel = ViewModelProvider(this).get(SourceViewModel::class.java)
         playResultObserver = object : Observer<JSONObject> {
-            override fun onChanged(info: JSONObject?) {
-                if (info == null) publishQuality(null)
-                if (info != null) {
+            override fun onChanged(info: JSONObject) {
                     try {
                         if (isStalePlayResult(info)) {
                             LOG.i("echo-ignore stale play result")
@@ -1234,10 +1232,6 @@ class PlayFragment : BaseLazyFragment() {
                     } catch (th: Throwable) {
                         handleResolvePlayUrlFailed("获取播放信息错误")
                     }
-                } else {
-//                    获取播放信息错误后只需再重试一次
-                    handleResolvePlayUrlFailed("获取播放信息错误")
-                }
             }
         }
         sourceViewModel!!.playResult.observeForever(playResultObserver!!)
