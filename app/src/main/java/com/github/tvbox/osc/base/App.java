@@ -1,9 +1,6 @@
 package com.github.tvbox.osc.base;
 
 import android.app.Activity;
-import android.app.ActivityManager;
-import android.content.Context;
-import android.os.Build;
 import androidx.multidex.MultiDexApplication;
 
 import com.github.tvbox.osc.bean.VodInfo;
@@ -44,12 +41,12 @@ public class App extends MultiDexApplication {
     public void onCreate() {
         super.onCreate();
         instance = this;
-        if (isCrashProcess()) {
+        // 最早安装全局崩溃捕获：之后任何初始化或页面异常都能被记录并展示崩溃位置
+        CrashHandler.INSTANCE.init(this);
+        if (CrashHandler.INSTANCE.isCrashProcess(this)) {
             // 崩溃信息页运行在独立进程，跳过耗时的业务初始化
             return;
         }
-        // 全局崩溃捕获：记录原因并展示崩溃位置
-        CrashHandler.INSTANCE.init(this);
         initParams();
         // OKGo
         OkGoHelper.init(); //台标获取
@@ -69,29 +66,6 @@ public class App extends MultiDexApplication {
         PlayerHelper.init();
         QuickJSLoader.init();
         FileUtils.cleanPlayerCache();
-    }
-
-    /**
-     * 判断当前是否运行在崩溃页所在进程（:crash）
-     */
-    private boolean isCrashProcess() {
-        String processName = null;
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            processName = getProcessName();
-        }
-        if (processName == null) {
-            int pid = android.os.Process.myPid();
-            ActivityManager manager = (ActivityManager) getSystemService(Context.ACTIVITY_SERVICE);
-            if (manager != null) {
-                for (ActivityManager.RunningAppProcessInfo info : manager.getRunningAppProcesses()) {
-                    if (info.pid == pid) {
-                        processName = info.processName;
-                        break;
-                    }
-                }
-            }
-        }
-        return processName != null && processName.endsWith(":crash");
     }
 
     private void initParams() {

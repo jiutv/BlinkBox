@@ -49,6 +49,7 @@ import com.github.tvbox.osc.ui.component.HomeUserContent
 import com.github.tvbox.osc.ui.dialog.SelectDialog
 import com.github.tvbox.osc.ui.dialog.TipDialog
 import com.github.tvbox.osc.util.AppManager
+import com.github.tvbox.osc.util.CrashHandler
 import com.github.tvbox.osc.util.DefaultConfig
 import com.github.tvbox.osc.util.FileUtils
 import com.github.tvbox.osc.util.HawkConfig
@@ -125,7 +126,19 @@ class HomeActivity : ComposeActivity() {
         dateText = SimpleDateFormat("yyyy/MM/dd  E  HH:mm", Locale.CHINA).format(Date())
         super.init()
         useCacheConfig = intent?.extras?.getBoolean("useCache", false) ?: false
+        showPendingCrashIfAny()
         initData()
+    }
+
+    /** 上次崩溃如果没来得及展示（或崩溃页未能拉起），这次启动时补上 */
+    private fun showPendingCrashIfAny() {
+        val report = CrashHandler.consumePendingReport(this) ?: return
+        handler.post {
+            startActivity(
+                Intent(this, CrashActivity::class.java)
+                    .putExtra(CrashActivity.EXTRA_REPORT, report)
+            )
+        }
     }
 
     private fun observe() {
