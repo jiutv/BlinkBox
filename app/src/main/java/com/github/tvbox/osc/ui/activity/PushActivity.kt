@@ -48,7 +48,7 @@ class PushActivity : ComposeActivity() {
     private fun refreshQRCode() {
         val address = ControlManager.get().getAddress(false)
         addressTip = "手机/电脑扫描上方二维码或者直接浏览器访问地址\n$address"
-        val size = AutoSizeUtils.mm2px(this, 300)
+        val size = AutoSizeUtils.mm2px(this, 300f)
         qrCode = QRCodeGen.generateBitmap(address + "push.html", size, size, 4)
     }
 
