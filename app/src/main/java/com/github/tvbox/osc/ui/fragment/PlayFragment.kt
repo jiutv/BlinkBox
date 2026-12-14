@@ -34,6 +34,7 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.lifecycle.Observer
 import androidx.lifecycle.ViewModelProvider
+import androidx.compose.ui.platform.ComposeView
 import androidx.recyclerview.widget.DiffUtil
 import com.github.tvbox.osc.R
 import com.github.tvbox.osc.api.ApiConfig
@@ -58,6 +59,8 @@ import com.github.tvbox.osc.player.danmu.DanmuLoadController
 import com.github.tvbox.osc.server.ControlManager
 import com.github.tvbox.osc.ui.activity.DetailActivity
 import com.github.tvbox.osc.ui.adapter.SelectDialogAdapter
+import com.github.tvbox.osc.ui.component.PlayerOverlay
+import com.github.tvbox.osc.ui.theme.TvBoxTheme
 import com.github.tvbox.osc.ui.dialog.CastDeviceDialog
 import com.github.tvbox.osc.ui.dialog.DanmuSettingDialog
 import com.github.tvbox.osc.ui.dialog.EpisodeDialog
@@ -460,6 +463,15 @@ class PlayFragment : BaseLazyFragment() {
             }
         })
         mVideoView!!.setVideoController(mController)
+        findViewById<ComposeView>(R.id.player_overlay)?.setContent {
+            TvBoxTheme {
+                PlayerOverlay(
+                    videoViewProvider = { mVideoView },
+                    controllerProvider = { mController },
+                    previewModeProvider = { previewMode }
+                )
+            }
+        }
     }
 
     private fun showCastDialog() {
