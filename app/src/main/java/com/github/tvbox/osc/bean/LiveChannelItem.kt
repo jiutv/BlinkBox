@@ -91,7 +91,8 @@ class LiveChannelItem {
         if (sourceIndex == sourceNum) sourceIndex = 0
     }
 
-    fun getUrl(): String = channelUrls?.getOrNull(sourceIndex).orEmpty()
+    val url: String
+        get() = channelUrls?.getOrNull(sourceIndex).orEmpty()
 
     fun getSourceName(): String = channelSourceNames?.getOrNull(sourceIndex).orEmpty()
 

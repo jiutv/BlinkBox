@@ -485,9 +485,9 @@ class PlayFragment : BaseLazyFragment() {
         val info = mVodInfo ?: return "TVBox"
         return try {
             val series = info.seriesMap!!.get(info.playFlag)!!.get(info.playIndex)
-            info.name + " " + series.name
+            info.name.orEmpty() + " " + series.name.orEmpty()
         } catch (e: Exception) {
-            if (TextUtils.isEmpty(info.name)) "TVBox" else info.name
+            if (TextUtils.isEmpty(info.name)) "TVBox" else info.name.orEmpty()
         }
     }
 
@@ -2483,10 +2483,10 @@ class PlayFragment : BaseLazyFragment() {
             var artist = ""
             var artwork = ""
             if (mVodInfo != null) {
-                title = if (TextUtils.isEmpty(mVodInfo!!.name)) "" else mVodInfo!!.name
+                title = if (TextUtils.isEmpty(mVodInfo!!.name)) "" else mVodInfo!!.name.orEmpty()
                 val series = getCurrentSeries(mVodInfo!!.playFlag, mVodInfo!!.playIndex)
-                if (series != null && !TextUtils.isEmpty(series.name)) artist = series.name
-                artwork = if (TextUtils.isEmpty(mVodInfo!!.pic)) "" else mVodInfo!!.pic
+                if (series != null && !TextUtils.isEmpty(series.name)) artist = series.name.orEmpty()
+                artwork = if (TextUtils.isEmpty(mVodInfo!!.pic)) "" else mVodInfo!!.pic.orEmpty()
             }
             if (!TextUtils.isEmpty(playArtwork)) artwork = playArtwork!!
             info.addProperty("title", title)
