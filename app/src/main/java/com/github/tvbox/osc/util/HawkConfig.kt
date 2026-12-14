@@ -1,5 +1,7 @@
 package com.github.tvbox.osc.util
 
+import com.orhanobut.hawk.Hawk
+
 /**
  * @author pj567
  * @date :2020/12/23
@@ -79,4 +81,19 @@ object HawkConfig {
 
     @JvmField
     var hotVodDelete: Boolean = false
+
+    /**
+     * LIVE_CONNECT_TIMEOUT 在历史版本里可能被存成字符串，直接按 Int 读取会抛
+     * ClassCastException（String cannot be cast to Number），这里统一做兼容。
+     */
+    @JvmStatic
+    fun liveConnectTimeoutLevel(): Int {
+        val raw: Any? = Hawk.get(LIVE_CONNECT_TIMEOUT, 1)
+        val level = when (raw) {
+            is Number -> raw.toInt()
+            is String -> raw.trim().toIntOrNull() ?: 1
+            else -> 1
+        }
+        return level.coerceIn(0, 5)
+    }
 }

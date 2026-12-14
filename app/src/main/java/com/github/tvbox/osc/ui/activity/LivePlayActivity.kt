@@ -1919,7 +1919,7 @@ class LivePlayActivity : ComposeActivity() {
         liveSettingGroupList = ApiConfig.get().liveSettingGroupList
         if (liveSettingGroupList.size < 7) return
         liveSettingGroupList[3].liveSettingItems
-            ?.getOrNull(Hawk.get(HawkConfig.LIVE_CONNECT_TIMEOUT, 1))?.isItemSelected = true
+            ?.getOrNull(HawkConfig.liveConnectTimeoutLevel())?.isItemSelected = true
         liveSettingGroupList[4].liveSettingItems?.getOrNull(0)
             ?.isItemSelected = Hawk.get(HawkConfig.LIVE_SHOW_TIME, false)
         liveSettingGroupList[4].liveSettingItems?.getOrNull(1)
@@ -2430,7 +2430,7 @@ class LivePlayActivity : ComposeActivity() {
                     VideoView.STATE_PREPARING, VideoView.STATE_BUFFERING -> {
                         handler.postDelayed(
                             mConnectTimeoutChangeSourceRun,
-                            (Hawk.get(HawkConfig.LIVE_CONNECT_TIMEOUT, 1) + 1) * 5000L
+                            (HawkConfig.liveConnectTimeoutLevel() + 1) * 5000L
                         )
                     }
                     else -> LOG.i("echo-Unexpected live_play state: $playState")
