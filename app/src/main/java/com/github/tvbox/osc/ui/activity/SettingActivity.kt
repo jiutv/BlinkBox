@@ -184,6 +184,44 @@ class SettingActivity : ComposeActivity() {
                     }
                 }
             }
+            // 数据
+            item { SettingsSectionTitle("数据") }
+            item {
+                SettingCard {
+                    SettingsRow(
+                        title = "配置管理",
+                        value = api,
+                        iconRes = R.drawable.icon_setting,
+                        onClick = { guard { jumpActivity(ConfigManagerActivity::class.java) } }
+                    )
+                    SettingsRow(
+                        title = "历史合并",
+                        value = if (historyMerge) "已开启" else "已关闭",
+                        iconRes = R.drawable.icon_history,
+                        checked = historyMerge,
+                        onCheckedChange = { toggleHistoryMerge() }
+                    )
+                    SettingsRow(
+                        title = "历史记录",
+                        value = HistoryHelper.getHistoryNumName(historyNum),
+                        iconRes = R.drawable.icon_history,
+                        onClick = { guard { showHistoryNumDialog() } }
+                    )
+                    SettingsRow(
+                        title = "清空缓存",
+                        value = "清理缓存文件",
+                        iconRes = R.drawable.icon_delete,
+                        onClick = { guard { clearCache() } }
+                    )
+                    SettingsRow(
+                        title = "数据备份",
+                        value = "导出或恢复配置",
+                        iconRes = R.drawable.icon_push,
+                        onClick = { guard { showBackupDialog() } },
+                        showDivider = false
+                    )
+                }
+            }
             // 播放
             item { SettingsSectionTitle("播放") }
             item {
@@ -413,44 +451,6 @@ class SettingActivity : ComposeActivity() {
                         value = if (parseWebView) "系统" else "XWalk",
                         iconRes = R.drawable.icon_setting,
                         onClick = { guard { toggleParseWebView() } },
-                        showDivider = false
-                    )
-                }
-            }
-            // 数据
-            item { SettingsSectionTitle("数据") }
-            item {
-                SettingCard {
-                    SettingsRow(
-                        title = "配置管理",
-                        value = api,
-                        iconRes = R.drawable.icon_setting,
-                        onClick = { guard { jumpActivity(ConfigManagerActivity::class.java) } }
-                    )
-                    SettingsRow(
-                        title = "历史合并",
-                        value = if (historyMerge) "已开启" else "已关闭",
-                        iconRes = R.drawable.icon_history,
-                        checked = historyMerge,
-                        onCheckedChange = { toggleHistoryMerge() }
-                    )
-                    SettingsRow(
-                        title = "历史记录",
-                        value = HistoryHelper.getHistoryNumName(historyNum),
-                        iconRes = R.drawable.icon_history,
-                        onClick = { guard { showHistoryNumDialog() } }
-                    )
-                    SettingsRow(
-                        title = "清空缓存",
-                        value = "清理缓存文件",
-                        iconRes = R.drawable.icon_delete,
-                        onClick = { guard { clearCache() } }
-                    )
-                    SettingsRow(
-                        title = "数据备份",
-                        value = "导出或恢复配置",
-                        iconRes = R.drawable.icon_push,
-                        onClick = { guard { showBackupDialog() } },
                         showDivider = false
                     )
                 }
