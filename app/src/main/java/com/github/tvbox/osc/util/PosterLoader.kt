@@ -3,6 +3,7 @@ package com.github.tvbox.osc.util
 import android.widget.ImageView
 import com.bumptech.glide.Glide
 import com.bumptech.glide.MemoryCategory
+import com.github.tvbox.osc.base.App
 import java.util.WeakHashMap
 
 /**

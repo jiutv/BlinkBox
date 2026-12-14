@@ -140,7 +140,7 @@ fun HomeHero(
             url = video.pic,
             label = video.name,
             modifier = Modifier.fillMaxSize(),
-            cornerRadius = PosterCorner
+            cornerRadius = PosterCornerRadius
         )
         Box(
             modifier = Modifier

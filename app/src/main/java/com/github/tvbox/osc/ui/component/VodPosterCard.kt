@@ -75,7 +75,7 @@ fun VodPosterCard(
                 url = pic,
                 label = title,
                 modifier = Modifier.fillMaxSize(),
-                cornerRadius = PosterCorner
+                cornerRadius = PosterCornerRadius
             )
             if (!badge.isNullOrEmpty()) {
                 Tag(

@@ -46,5 +46,8 @@ fun PosterImage(
 /** 3:4 封面比例 */
 internal val PosterAspectRatio: Float = 3f / 4f
 
-/** 主卡片圆角 */
-internal val PosterCorner: Dp = 16.dp
+/** 主卡片圆角（Shape） */
+internal val PosterCorner: RoundedCornerShape = RoundedCornerShape(16.dp)
+
+/** 主卡片圆角（Dp，供图片请求使用） */
+internal val PosterCornerRadius: Dp = 16.dp
