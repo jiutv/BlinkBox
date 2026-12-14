@@ -261,8 +261,9 @@ class HomeActivity : ComposeActivity() {
         loadingHome = false
         sortRecVideos = absXml?.videoList ?: emptyList()
         val homeKey = ApiConfig.get().homeSourceBean.key
-        val sortList = if (absXml?.classes?.sortList != null) {
-            DefaultConfig.adjustSort(homeKey, absXml.classes.sortList, true)
+        val classes = absXml?.classes
+        val sortList = if (classes?.sortList != null) {
+            DefaultConfig.adjustSort(homeKey, classes.sortList, true)
         } else {
             DefaultConfig.adjustSort(homeKey, ArrayList<MovieSort.SortData>(), true)
         }
