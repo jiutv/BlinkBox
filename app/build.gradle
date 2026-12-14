@@ -1,5 +1,6 @@
 apply plugin: 'com.android.application'
 apply plugin: 'kotlin-android'
+apply plugin: 'kotlin-kapt'
 
 // 可选签名：CI 通过 -PRELEASE_* 传入（见 .github/workflows/build.yml），未传时构建不签名
 def releaseStoreFile = project.findProperty("RELEASE_STORE_FILE")
@@ -197,7 +198,7 @@ dependencies {
 
 
     implementation 'com.squareup.okhttp3:okhttp:3.12.11'
-    annotationProcessor 'androidx.room:room-compiler:2.3.0'
+    kapt 'androidx.room:room-compiler:2.3.0'
     implementation 'androidx.room:room-runtime:2.3.0'
     implementation 'androidx.multidex:multidex:2.0.1'
     implementation 'com.squareup.okio:okio:2.8.0'
