@@ -7,6 +7,7 @@ import android.view.View
 import android.view.ViewGroup
 import androidx.annotation.IdRes
 import androidx.annotation.NonNull
+import androidx.annotation.Nullable
 import androidx.fragment.app.Fragment
 import com.github.tvbox.osc.callback.EmptyCallback
 import com.github.tvbox.osc.callback.LoadingCallback
@@ -161,5 +162,3 @@ abstract class BaseLazyFragment : Fragment(), CustomAdapt {
 }
 
 private typealias Activity = android.app.Activity
-private typealias android.content.Context = android.content.Context
-private typealias android.os.Bundle = android.os.Bundle

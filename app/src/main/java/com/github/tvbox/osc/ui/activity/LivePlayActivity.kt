@@ -1260,11 +1260,11 @@ class LivePlayActivity : ComposeActivity() {
             if (showPreviousFrame && !keepExoFrame) showSwitchChannelSnapshot() else hideSwitchChannelSnapshot()
             val liveUrl = item.url
             if (reusePlayer) {
-                vv.setUrl(liveUrl, liveChannelHeader())
+                vv.url = liveUrl, liveChannelHeader()
                 vv.replay(true)
             } else {
                 vv.release()
-                vv.setUrl(liveUrl, liveChannelHeader())
+                vv.url = liveUrl, liveChannelHeader()
                 vv.start()
             }
             showResolutionAfterChannelSwitch()
@@ -1692,11 +1692,11 @@ class LivePlayActivity : ComposeActivity() {
     private fun markSettingItemSelected(position: Int, select: Boolean, unselectPreItemIndex: Boolean) {
         if (unselectPreItemIndex) {
             val preSelected = resolveSelectedSettingItemIndex()
-            if (preSelected != -1) settingItems.getOrNull(preSelected)?.setItemSelected(false)
+            if (preSelected != -1) settingItems.getOrNull(preSelected)?.isItemSelected = false
             selectedSettingItemIndex = -1
         }
         if (position != -1) {
-            settingItems.getOrNull(position)?.setItemSelected(select)
+            settingItems.getOrNull(position)?.isItemSelected = select
             if (select) selectedSettingItemIndex = position else if (selectedSettingItemIndex == position) selectedSettingItemIndex = -1
         }
     }
@@ -1723,7 +1723,7 @@ class LivePlayActivity : ComposeActivity() {
     private fun switchLiveSource(position: Int) {
         val item = currentLiveChannelItem ?: return
         if (position < 0 || position >= item.sourceNum) return
-        item.setSourceIndex(position)
+        item.sourceIndex = position
         playChannel(currentChannelGroupIndex, currentLiveChannelIndex, true)
     }
 
@@ -1737,7 +1737,7 @@ class LivePlayActivity : ComposeActivity() {
         val item = currentLiveChannelItem ?: return
         vv.release()
         livePlayerManager.changeLivePlayerType(vv, position)
-        vv.setUrl(item.url, liveChannelHeader())
+        vv.url = item.url, liveChannelHeader()
         vv.start()
     }
 
@@ -1892,19 +1892,19 @@ class LivePlayActivity : ComposeActivity() {
         liveSettingGroupList = ApiConfig.get().liveSettingGroupList
         if (liveSettingGroupList.size < 7) return
         liveSettingGroupList[3].liveSettingItems
-            ?.getOrNull(Hawk.get(HawkConfig.LIVE_CONNECT_TIMEOUT, 1))?.setItemSelected(true)
+            ?.getOrNull(Hawk.get(HawkConfig.LIVE_CONNECT_TIMEOUT, 1))?.isItemSelected = true
         liveSettingGroupList[4].liveSettingItems?.getOrNull(0)
-            ?.setItemSelected(Hawk.get(HawkConfig.LIVE_SHOW_TIME, false))
+            ?.isItemSelected = Hawk.get(HawkConfig.LIVE_SHOW_TIME, false)
         liveSettingGroupList[4].liveSettingItems?.getOrNull(1)
-            ?.setItemSelected(Hawk.get(HawkConfig.LIVE_SHOW_NET_SPEED, false))
+            ?.isItemSelected = Hawk.get(HawkConfig.LIVE_SHOW_NET_SPEED, false)
         liveSettingGroupList[4].liveSettingItems?.getOrNull(2)
-            ?.setItemSelected(Hawk.get(HawkConfig.LIVE_CHANNEL_REVERSE, false))
+            ?.isItemSelected = Hawk.get(HawkConfig.LIVE_CHANNEL_REVERSE, false)
         liveSettingGroupList[4].liveSettingItems?.getOrNull(3)
-            ?.setItemSelected(Hawk.get(HawkConfig.LIVE_CROSS_GROUP, false))
+            ?.isItemSelected = Hawk.get(HawkConfig.LIVE_CROSS_GROUP, false)
         val liveGroupIndex = ApiConfig.getLiveGroupIndex()
         val apiItems = liveSettingGroupList[5].liveSettingItems
         if (apiItems != null && liveGroupIndex >= 0 && liveGroupIndex < apiItems.size) {
-            apiItems[liveGroupIndex].setItemSelected(true)
+            apiItems[liveGroupIndex].isItemSelected = true
         }
     }
 
@@ -2136,7 +2136,7 @@ class LivePlayActivity : ComposeActivity() {
             }
         }
         if (lastLiveChannelItem != null && sourceIndex >= 0 && lastLiveChannelItem.sourceNum > 0) {
-            lastLiveChannelItem.setSourceIndex(Math.min(sourceIndex, lastLiveChannelItem.sourceNum - 1))
+            lastLiveChannelItem.sourceIndex = Math.min(sourceIndex, lastLiveChannelItem.sourceNum - 1)
         }
 
         mVideoView?.let { livePlayerManager.init(it) }
@@ -2411,7 +2411,7 @@ class LivePlayActivity : ComposeActivity() {
         }
         allowLiveSwitchPlayer = false
         val retryUrl = if (isSHIYI && !TextUtils.isEmpty(playUrl)) playUrl else item.url
-        vv.setUrl(retryUrl, liveChannelHeader())
+        vv.url = retryUrl, liveChannelHeader()
         vv.start()
         return true
     }
@@ -2773,7 +2773,7 @@ class LivePlayActivity : ComposeActivity() {
             // 正在直播：回到直播流
             vv.release()
             isSHIYI = false
-            vv.setUrl(item.url, liveChannelHeader())
+            vv.url = item.url, liveChannelHeader()
             vv.start()
             shiyiEpgIndex = -1
             shiyiEpgDate = null
@@ -2795,7 +2795,7 @@ class LivePlayActivity : ComposeActivity() {
             if (TextUtils.isEmpty(shiyiUrl)) return
             LOG.i("echo-回看地址playUrl :$shiyiUrl")
             playUrl = shiyiUrl
-            vv.setUrl(playUrl, liveChannelHeader())
+            vv.url = playUrl, liveChannelHeader()
             vv.start()
             shiyiEpgIndex = position
             shiyiEpgDate = timeFormat.format(date)

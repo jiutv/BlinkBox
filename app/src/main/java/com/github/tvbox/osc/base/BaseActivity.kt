@@ -18,10 +18,11 @@ import com.github.tvbox.osc.R
 import com.github.tvbox.osc.callback.EmptyCallback
 import com.github.tvbox.osc.callback.LoadingCallback
 import com.github.tvbox.osc.util.AppManager
-import com.kingja.loadsir.core.Callback
+import com.kingja.loadsir.callback.Callback
 import com.kingja.loadsir.core.LoadService
 import com.kingja.loadsir.core.LoadSir
 import me.jessyan.autosize.AutoSizeCompat
+import me.jessyan.autosize.AutoSizeConfig
 import me.jessyan.autosize.internal.CustomAdapt
 import xyz.doikki.videoplayer.util.CutoutUtil
 import java.io.BufferedReader
@@ -118,7 +119,7 @@ abstract class BaseActivity : AppCompatActivity(), CustomAdapt {
             AutoSizeConfig.getInstance()
                 .setScreenWidth(dm.widthPixels)
                 .setScreenHeight(dm.heightPixels)
-            AutoSizeCompat.autoConvertDensityOfCustomAdapt(super.resources, this)
+            AutoSizeCompat.autoConvertDensityOfCustomAdapt(super.getResources(), this)
             window.decorView.requestLayout()
         } catch (th: Throwable) {
             th.printStackTrace()
@@ -136,9 +137,9 @@ abstract class BaseActivity : AppCompatActivity(), CustomAdapt {
 
     override fun getResources(): Resources {
         if (Looper.myLooper() == Looper.getMainLooper()) {
-            AutoSizeCompat.autoConvertDensityOfCustomAdapt(super.resources, this)
+            AutoSizeCompat.autoConvertDensityOfCustomAdapt(super.getResources(), this)
         }
-        return super.resources
+        return super.getResources()
     }
 
     fun hasPermission(permission: String): Boolean {
@@ -164,7 +165,7 @@ abstract class BaseActivity : AppCompatActivity(), CustomAdapt {
 
     protected fun isLoading(): Boolean {
         val svc = mLoadService ?: return false
-        return svc.currentCallback != null && svc.currentCallback === LoadingCallback::class.java
+        return svc.getCurrentCallback() != null && svc.getCurrentCallback() === LoadingCallback::class.java
     }
 
     protected fun showEmpty() {
