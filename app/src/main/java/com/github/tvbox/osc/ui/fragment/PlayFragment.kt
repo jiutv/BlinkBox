@@ -61,7 +61,6 @@ import com.github.tvbox.osc.player.TrackInfoBean
 import com.github.tvbox.osc.player.controller.VodController
 import com.github.tvbox.osc.player.danmu.DanmuLoadController
 import com.github.tvbox.osc.server.ControlManager
-import com.github.tvbox.osc.ui.activity.DetailActivity
 import com.github.tvbox.osc.ui.adapter.SelectDialogAdapter
 import com.github.tvbox.osc.ui.activity.DetailActivity
 import com.github.tvbox.osc.ui.component.BlinkActionSheet
