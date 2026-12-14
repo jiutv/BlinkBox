@@ -39,6 +39,7 @@ import com.github.tvbox.osc.ui.theme.BlinkColors
 import com.github.tvbox.osc.ui.theme.BlinkDimens
 import com.github.tvbox.osc.ui.theme.BlinkShapes
 import com.github.tvbox.osc.ui.theme.LocalBlinkTheme
+import com.github.tvbox.osc.ui.theme.PosterPalette
 import com.github.tvbox.osc.ui.theme.LocalBlinkTypography
 import kotlinx.coroutines.delay
 
@@ -234,12 +235,17 @@ private const val BANNER_TOP_SCRIM_END = 0.20f
 fun HomeBannerCarousel(
     videos: List<Movie.Video>,
     onOpen: (Movie.Video) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onAmbientChange: (Color?) -> Unit = {}
 ) {
     if (videos.isEmpty()) return
     val typography = LocalBlinkTypography.current
     val motion = LocalBlinkTheme.current.motion
     val pagerState = rememberPagerState()
+    val currentVideo = videos.getOrNull(pagerState.currentPage)
+    LaunchedEffect(currentVideo?.pic) {
+        onAmbientChange(PosterPalette.accent(currentVideo?.pic))
+    }
     if (videos.size > 1 && motion.level != 2) {
         LaunchedEffect(pagerState, videos.size) {
             while (true) {

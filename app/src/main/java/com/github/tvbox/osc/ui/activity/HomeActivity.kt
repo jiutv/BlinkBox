@@ -7,6 +7,7 @@ import android.os.Handler
 import android.os.Looper
 import android.view.KeyEvent
 import android.widget.Toast
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -19,9 +20,11 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -60,6 +63,7 @@ import com.github.tvbox.osc.ui.component.HomeTopBar
 import com.github.tvbox.osc.ui.component.HomeUserContent
 import com.github.tvbox.osc.util.PlayProgressStore
 import com.github.tvbox.osc.util.DetailPrefetcher
+import com.github.tvbox.osc.ui.theme.BlinkColors
 import com.github.tvbox.osc.ui.theme.BlinkDimens
 import com.github.tvbox.osc.ui.theme.LocalBlinkTheme
 import com.github.tvbox.osc.ui.dialog.SelectDialog
@@ -887,12 +891,27 @@ class HomeActivity : ComposeActivity() {
     override fun Content() {
         val blink = LocalBlinkTheme.current
         val hasApi = Hawk.get(HawkConfig.API_URL, "").isNotEmpty()
+        val hasBanner = blink.homeLayout == 0 && hotVideos.isNotEmpty()
+        var bannerTint by remember { mutableStateOf<Color?>(null) }
+        val wash: Brush? = if (hasBanner) {
+            bannerTint?.let { tint ->
+                Brush.verticalGradient(
+                    colorStops = arrayOf(
+                        0f to BlinkColors.Background,
+                        0.10f to tint.copy(alpha = 0.18f),
+                        0.34f to tint.copy(alpha = 0.06f),
+                        0.62f to Color.Transparent
+                    )
+                )
+            }
+        } else null
         Column(modifier = Modifier.fillMaxSize()) {
-            if (blink.homeLayout == 0 && hotVideos.isNotEmpty()) {
+            if (hasBanner) {
                 Box(modifier = Modifier.fillMaxWidth()) {
                     HomeBannerCarousel(
                         videos = hotVideos.take(5),
-                        onOpen = { onHotClick(it) }
+                        onOpen = { onHotClick(it) },
+                        onAmbientChange = { bannerTint = it }
                     )
                     HomeTopBar(
                         name = sourceName,
@@ -912,6 +931,12 @@ class HomeActivity : ComposeActivity() {
                     onSearch = { jumpActivity(SearchActivity::class.java) }
                 )
             }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .then(if (wash != null) Modifier.background(wash) else Modifier)
+            ) {
             continueItem?.let { item ->
                 Column(
                     modifier = Modifier
@@ -977,6 +1002,7 @@ class HomeActivity : ComposeActivity() {
                         onItemLongClick = { onVideoLongClick(it) }
                     )
                 }
+            }
             }
             HomeBottomNav(
                 actions = userActions(),
