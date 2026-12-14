@@ -67,6 +67,16 @@ object HawkConfig {
     const val DANMU_RANDOM_COLOR = "danmu_random_color"
     const val DANMU_API = "danmu_api"
 
+    const val THEME_ACCENT = "theme_accent"
+    const val THEME_DYNAMIC_COLOR = "theme_dynamic_color"
+    const val THEME_BLUR = "theme_blur"
+    const val BG_MODE = "bg_mode"
+    const val HOME_LAYOUT = "home_layout"
+    const val CARD_DENSITY = "card_density"
+    const val MOTION_LEVEL = "motion_level"
+    const val FONT_SCALE = "font_scale"
+    const val SHOW_PROGRESS_ON_CARD = "show_progress_on_card"
+
     @JvmField
     var hotVodDelete: Boolean = false
 }
