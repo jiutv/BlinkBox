@@ -75,6 +75,17 @@ internal object PosterPalette {
         )
     }
 
+    /** 页面底色 = 基色与海报主色线性混合，让海报和下方内容处在同一色系 */
+    fun pageTint(seed: Color, base: Color, ratio: Float = 0.24f): Color {
+        val rest = 1f - ratio
+        return Color(
+            red = base.red * rest + seed.red * ratio,
+            green = base.green * rest + seed.green * ratio,
+            blue = base.blue * rest + seed.blue * ratio,
+            alpha = 1f
+        )
+    }
+
     private class PaletteBucket {
         var count = 0
         var red = 0

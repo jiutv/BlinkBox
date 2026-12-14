@@ -7,6 +7,8 @@ import android.os.Handler
 import android.os.Looper
 import android.view.KeyEvent
 import android.widget.Toast
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,8 +20,10 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -58,8 +62,10 @@ import com.github.tvbox.osc.ui.component.HomeTabRow
 import com.github.tvbox.osc.ui.component.HomeTopBar
 import com.github.tvbox.osc.ui.component.HomeUserContent
 import com.github.tvbox.osc.util.DetailPrefetcher
+import com.github.tvbox.osc.ui.theme.BlinkColors
 import com.github.tvbox.osc.ui.theme.BlinkDimens
 import com.github.tvbox.osc.ui.theme.LocalBlinkTheme
+import com.github.tvbox.osc.ui.theme.PosterPalette
 import com.github.tvbox.osc.ui.dialog.SelectDialog
 import com.github.tvbox.osc.ui.dialog.TipDialog
 import com.github.tvbox.osc.util.AppManager
@@ -839,13 +845,23 @@ class HomeActivity : ComposeActivity() {
     override fun Content() {
         val blink = LocalBlinkTheme.current
         val hasApi = Hawk.get(HawkConfig.API_URL, "").isNotEmpty()
-        val hasBanner = blink.homeLayout == 0 && hotVideos.isNotEmpty()
-        val feedHeader: (@Composable () -> Unit)? = if (hasBanner) {
+        val showBanner = selectedTab == 0 && blink.homeLayout == 0 && hotVideos.isNotEmpty()
+        var heroSeed by remember { mutableStateOf<Color?>(null) }
+        LaunchedEffect(showBanner) { if (!showBanner) heroSeed = null }
+        val pageBg by animateColorAsState(
+            targetValue = heroSeed?.let { PosterPalette.pageTint(it, BlinkColors.Background) }
+                ?: BlinkColors.Background,
+            animationSpec = tween(420),
+            label = "home-tint"
+        )
+        val feedHeader: (@Composable () -> Unit)? = if (showBanner) {
             {
                 Column {
                     HomeBannerCarousel(
                         videos = hotVideos.take(5),
-                        onOpen = { onHotClick(it) }
+                        onOpen = { onHotClick(it) },
+                        pageBg = pageBg,
+                        onAmbientChange = { heroSeed = it }
                     )
                     if (tabs.isNotEmpty()) {
                         HomeTabRow(
@@ -858,9 +874,13 @@ class HomeActivity : ComposeActivity() {
                 }
             }
         } else null
-        Box(modifier = Modifier.fillMaxSize()) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(if (showBanner) pageBg else Color.Transparent)
+        ) {
             Column(modifier = Modifier.fillMaxSize()) {
-                if (!hasBanner) {
+                if (!showBanner) {
                     HomeTopBar(
                         name = sourceName,
                         onNameClick = { showSiteSwitch() },
@@ -929,7 +949,7 @@ class HomeActivity : ComposeActivity() {
                     selectedKey = MainNav.KEY_HOME
                 )
             }
-            if (hasBanner) {
+            if (showBanner) {
                 HomeTopBar(
                     name = sourceName,
                     onNameClick = { showSiteSwitch() },

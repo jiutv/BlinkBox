@@ -30,6 +30,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -229,13 +230,17 @@ internal val HeroEdgePadding = 16.dp
 
 private const val BANNER_TOP_SCRIM_END = 0.20f
 
-/** 首页轮播 banner：全宽贴边、底部渐变、标题居中、圆点指示器 */
+/** 底部渐隐起点：与页面底色同色，长距离过渡让海报和下方内容无缝衔接 */
+private const val BANNER_FADE_START = 0.45f
+
+/** 首页轮播 banner：全宽贴边、底部渐隐到页面底色、标题居中、圆点指示器 */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun HomeBannerCarousel(
     videos: List<Movie.Video>,
     onOpen: (Movie.Video) -> Unit,
     modifier: Modifier = Modifier,
+    pageBg: Color = BlinkColors.Background,
     onAmbientChange: (Color?) -> Unit = {}
 ) {
     if (videos.isEmpty()) return
@@ -246,6 +251,9 @@ fun HomeBannerCarousel(
     LaunchedEffect(currentVideo?.pic) {
         onAmbientChange(PosterPalette.accent(currentVideo?.pic))
     }
+    val bannerHeight = (LocalConfiguration.current.screenHeightDp * 0.54f)
+        .dp
+        .coerceIn(320.dp, 520.dp)
     if (videos.size > 1 && motion.level != 2) {
         LaunchedEffect(pagerState, videos.size) {
             while (true) {
@@ -259,8 +267,7 @@ fun HomeBannerCarousel(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(BlinkComponent.BannerHeight)
-            .background(BlinkColors.Card)
+            .height(bannerHeight)
     ) {
         HorizontalPager(
             pageCount = videos.size,
@@ -285,10 +292,15 @@ fun HomeBannerCarousel(
                         .background(
                             Brush.verticalGradient(
                                 colorStops = arrayOf(
-                                    0f to BlinkColors.Scrim.copy(alpha = 0.35f),
+                                    0f to BlinkColors.Scrim.copy(alpha = 0.55f),
                                     BANNER_TOP_SCRIM_END to Color.Transparent,
-                                    BlinkComponent.BannerGradientStart to Color.Transparent,
-                                    1f to BlinkColors.Background
+                                    BANNER_FADE_START to Color.Transparent,
+                                    0.55f to pageBg.copy(alpha = 0.22f),
+                                    0.65f to pageBg.copy(alpha = 0.47f),
+                                    0.75f to pageBg.copy(alpha = 0.70f),
+                                    0.85f to pageBg.copy(alpha = 0.90f),
+                                    0.93f to pageBg.copy(alpha = 0.97f),
+                                    1f to pageBg
                                 )
                             )
                         )
