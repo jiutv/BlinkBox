@@ -990,9 +990,9 @@ class PlayFragment : BaseLazyFragment() {
                     }
                     mVideoView!!.setProgressKey(progressKey)
                     if (headers != null) {
-                        mVideoView!!.url = url, headers
+                        mVideoView!!.setUrl(url, headers)
                     } else {
-                        mVideoView!!.url = url
+                        mVideoView!!.setUrl(url)
                     }
                     startSwitchLinePlayTimeout()
                     if (reusePlayer) {
@@ -1330,7 +1330,7 @@ class PlayFragment : BaseLazyFragment() {
         }
         try {
             if (!mVodPlayerCfg!!.has("pl")) {
-                mVodPlayerCfg!!.put("pl", if (sourceBean!!.playerType == -1) Hawk.get(HawkConfig.PLAY_TYPE, 2) else sourceBean!!.playerType)
+                mVodPlayerCfg!!.put("pl", if (sourceBean!!.getPlayerType() == -1) Hawk.get(HawkConfig.PLAY_TYPE, 2) else sourceBean!!.getPlayerType())
             }
             if (mVodPlayerCfg!!.optInt("pl", 2) == 0) {
                 mVodPlayerCfg!!.put("pl", 2)
@@ -1983,8 +1983,8 @@ class PlayFragment : BaseLazyFragment() {
         } else {
             if (playUrl.startsWith("json:")) {
                 val bean = ParseBean()
-                bean.type = 1
-                bean.url = playUrl.substring(5)
+                bean.setType(1)
+                bean.setUrl(playUrl.substring(5))
                 parseBean = bean
             } else if (playUrl.startsWith("parse:")) {
                 val parseRedirect = playUrl.substring(6)
@@ -1997,8 +1997,8 @@ class PlayFragment : BaseLazyFragment() {
             }
             if (parseBean == null) {
                 val bean = ParseBean()
-                bean.type = 0
-                bean.url = playUrl
+                bean.setType(0)
+                bean.setUrl(playUrl)
                 parseBean = bean
             }
         }
@@ -2233,9 +2233,9 @@ class PlayFragment : BaseLazyFragment() {
     private fun doParse(pb: ParseBean) {
         stopParse()
         initParseLoadFound()
-        if (pb.type == 4) {
+        if (pb.getType() == 4) {
             parseMix(pb, true)
-        } else if (pb.type == 0) {
+        } else if (pb.getType() == 0) {
             setTip("正在嗅探播放地址", true, false)
             mHandler.removeMessages(MSG_PARSE_TIMEOUT)
             mHandler.sendEmptyMessageDelayed(MSG_PARSE_TIMEOUT, 20 * 1000L)
@@ -2260,7 +2260,7 @@ class PlayFragment : BaseLazyFragment() {
                 }
             }
             loadWebView(pb.url + webUrl)
-        } else if (pb.type == 1) { // json 解析
+        } else if (pb.getType() == 1) { // json 解析
             setTip("正在解析播放地址", true, false)
             // 解析ext
             val reqHeaders = HttpHeaders()
@@ -2316,12 +2316,12 @@ class PlayFragment : BaseLazyFragment() {
 //                            setTip("解析错误", false, true);
                     }
                 })
-        } else if (pb.type == 2) { // json 扩展
+        } else if (pb.getType() == 2) { // json 扩展
             setTip("正在解析播放地址", true, false)
             parseThreadPool = Executors.newSingleThreadExecutor()
             val jxs = LinkedHashMap<String, String>()
             for (p in ApiConfig.get().getParseBeanList()) {
-                if (p.type == 1) {
+                if (p.getType() == 1) {
                     jxs[p.name] = p.mixUrl()
                 }
             }
@@ -2352,7 +2352,7 @@ class PlayFragment : BaseLazyFragment() {
                     }
                 }
             })
-        } else if (pb.type == 3) { // json 聚合
+        } else if (pb.getType() == 3) { // json 聚合
             parseMix(pb, false)
         }
     }
@@ -2369,11 +2369,11 @@ class PlayFragment : BaseLazyFragment() {
             if (p.url == pb.url) {
                 extendName = p.name
             }
-            data["type"] = p.type.toString() + ""
-            data["ext"] = p.ext
+            data["type"] = p.getType().toString() + ""
+            data["ext"] = p.getExt()
             jxs[p.name] = data
 
-            if (p.type == 1) {
+            if (p.getType() == 1) {
                 jsonJxs[p.name] = p.mixUrl()
             }
         }
@@ -2612,7 +2612,7 @@ class PlayFragment : BaseLazyFragment() {
             if (url.contains("url=http") || url.contains(".html")) {
                 return false
             }
-            if (sourceBean!!.type == 3) {
+            if (sourceBean!!.getType() == 3) {
                 val sp = ApiConfig.get().getCSP(sourceBean)
                 if (sp != null && sp.manualVideoCheck()) {
                     return sp.isVideoFormat(url)
