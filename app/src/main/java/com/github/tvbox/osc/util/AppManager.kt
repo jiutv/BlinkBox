@@ -120,11 +120,11 @@ class AppManager private constructor() {
     companion object {
         private var activityStack: Stack<Activity>? = null
 
-        private val instance: AppManager by lazy { AppManager() }
+        private val instanceValue: AppManager by lazy { AppManager() }
 
         @JvmStatic
         fun getInstance(): AppManager {
-            return instance
+            return instanceValue
         }
     }
 }
