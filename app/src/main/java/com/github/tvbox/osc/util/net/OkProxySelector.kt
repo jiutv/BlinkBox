@@ -1,0 +1,65 @@
+package com.github.tvbox.osc.util.net
+
+import com.github.tvbox.osc.bean.ProxyRule
+import java.io.IOException
+import java.net.ProxySelector
+import java.net.SocketAddress
+import java.net.URI
+import java.util.Collections
+import java.util.concurrent.CopyOnWriteArrayList
+
+class OkProxySelector : ProxySelector() {
+
+    val proxy: MutableList<ProxyRule> = CopyOnWriteArrayList()
+    private val system: ProxySelector? = ProxySelector.getDefault()
+
+    @Synchronized
+    fun addAll(items: List<ProxyRule>?) {
+        if (items == null || items.isEmpty()) return
+        for (item in items) {
+            item.init()
+        }
+        proxy.addAll(items)
+        Collections.sort(proxy)
+    }
+
+    @Synchronized
+    fun clear() {
+        proxy.clear()
+    }
+
+    private fun fallback(uri: URI?): MutableList<java.net.Proxy> {
+        if (system != null && uri != null) return system.select(uri)
+        val result = ArrayList<java.net.Proxy>()
+        result.add(java.net.Proxy.NO_PROXY)
+        return result
+    }
+
+    override fun select(uri: URI?): MutableList<java.net.Proxy> {
+        if (proxy.isEmpty() || uri == null || uri.host == null) return fallback(uri)
+        val host = uri.host!!
+        if ("127.0.0.1" == host || "localhost".equals(host, ignoreCase = true)) return fallback(uri)
+        for (item in proxy) {
+            for (rule in item.hosts) {
+                if (containOrMatch(host, rule)) {
+                    val proxies = item.proxies
+                    return if (proxies.isEmpty()) fallback(uri) else proxies.toMutableList()
+                }
+            }
+        }
+        return fallback(uri)
+    }
+
+    override fun connectFailed(uri: URI?, socketAddress: SocketAddress?, e: IOException?) {
+        if (system != null) system.connectFailed(uri, socketAddress, e)
+    }
+
+    private fun containOrMatch(text: String, rule: String?): Boolean {
+        if (rule == null) return false
+        return try {
+            text.contains(rule) || text.matches(rule.toRegex())
+        } catch (th: Throwable) {
+            false
+        }
+    }
+}
