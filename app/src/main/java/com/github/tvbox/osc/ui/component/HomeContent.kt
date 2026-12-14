@@ -70,7 +70,7 @@ class HomeTab(val sortData: MovieSort.SortData) {
 }
 
 class FolderFrame(
-    val sortId: String,
+    val sortId: String?,
     val flag: String?,
     val videos: List<Movie.Video>,
     val page: Int,
