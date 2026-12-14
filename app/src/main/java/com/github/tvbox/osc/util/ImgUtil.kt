@@ -199,7 +199,7 @@ object ImgUtil {
 
     @JvmStatic
     fun createTextDrawable(textRaw: String?): Drawable {
-        return createTextDrawable(textRaw, 0, 0, AutoSizeUtils.mm2px(App.getInstance(), 10f))
+        return createTextDrawable(textRaw, 0, 0, AutoSizeUtils.mm2px(App.getInstance(), 10f).toFloat())
     }
 
     private fun createTextDrawable(textRaw: String?, widthRaw: Int, heightRaw: Int, cornerRadiusRaw: Float): Drawable {
@@ -354,7 +354,7 @@ object ImgUtil {
                 return true
             }
 
-            override fun onResourceReady(resource: Bitmap, model: Any?, target: Target<Bitmap>, dataSource: DataSource, isFirstResource: Boolean): Boolean {
+            override fun onResourceReady(resource: Bitmap, model: Any, target: Target<Bitmap>, dataSource: DataSource, isFirstResource: Boolean): Boolean {
                 view.setScaleType(scaleType)
                 return false
             }

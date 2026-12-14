@@ -28,23 +28,25 @@ import java.util.HashMap
 object PlayerHelper {
 
     @JvmStatic
-    fun updateCfg(videoView: VideoView<*>?, playerCfg: JSONObject) {
+    fun updateCfg(videoView: VideoView<*>?, playerCfg: JSONObject?) {
         updateCfg(videoView, playerCfg, -1)
     }
 
     @JvmStatic
-    fun updateCfg(videoView: VideoView<*>?, playerCfg: JSONObject, forcePlayerType: Int) {
+    fun updateCfg(videoView: VideoView<*>?, playerCfg: JSONObject?, forcePlayerType: Int) {
         var playerType: Int = Hawk.get(HawkConfig.PLAY_TYPE, 2)
         var renderType: Int = Hawk.get(HawkConfig.PLAY_RENDER, 0)
         var ijkCode: String = Hawk.get(HawkConfig.IJK_CODEC, "硬解码")
         var scale: Int = Hawk.get(HawkConfig.PLAY_SCALE, 0)
-        try {
-            playerType = playerCfg.getInt("pl")
-            renderType = playerCfg.getInt("pr")
-            ijkCode = playerCfg.getString("ijk")
-            scale = playerCfg.getInt("sc")
-        } catch (e: JSONException) {
-            e.printStackTrace()
+        if (playerCfg != null) {
+            try {
+                playerType = playerCfg.getInt("pl")
+                renderType = playerCfg.getInt("pr")
+                ijkCode = playerCfg.getString("ijk")
+                scale = playerCfg.getInt("sc")
+            } catch (e: JSONException) {
+                e.printStackTrace()
+            }
         }
         if (forcePlayerType >= 0) playerType = forcePlayerType
         val codec: IJKCode? = ApiConfig.get().getIJKCodec(ijkCode)
@@ -216,12 +218,12 @@ object PlayerHelper {
     }
 
     @JvmStatic
-    fun runExternalPlayer(playerType: Int, activity: Activity, url: String, title: String, subtitle: String, headers: HashMap<String, String>): Boolean {
+    fun runExternalPlayer(playerType: Int, activity: Activity, url: String?, title: String?, subtitle: String?, headers: HashMap<String, String>?): Boolean {
         return runExternalPlayer(playerType, activity, url, title, subtitle, headers)
     }
 
     @JvmStatic
-    fun runExternalPlayer(playerType: Int, activity: Activity, url: String, title: String, subtitle: String, headers: HashMap<String, String>, progress: Long): Boolean {
+    fun runExternalPlayer(playerType: Int, activity: Activity, url: String?, title: String?, subtitle: String?, headers: HashMap<String, String>?, progress: Long): Boolean {
         var callResult = false
         when (playerType) {
             10 -> callResult = MXPlayer.run(activity, url, title, subtitle, headers)

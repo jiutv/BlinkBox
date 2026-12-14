@@ -19,7 +19,7 @@ public class Kodi {
     private static final String PACKAGE_NAME = "org.xbmc.kodi";
     private static final String PLAYBACK_ACTIVITY = "org.xbmc.kodi.Splash";
 
-    private static class KodiPackageInfo {
+    public static class KodiPackageInfo {
         final String packageName;
         final String activityName;
 

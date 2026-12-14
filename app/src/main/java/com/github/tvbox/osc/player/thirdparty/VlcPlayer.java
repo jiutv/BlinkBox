@@ -16,7 +16,7 @@ public class VlcPlayer {
     private static final String PACKAGE_NAME = "org.videolan.vlc";
     private static final String PLAYBACK_ACTIVITY = "org.videolan.vlc.gui.video.VideoPlayerActivity";
 
-    private static class VlcPackageInfo {
+    public static class VlcPackageInfo {
         final String packageName;
         final String activityName;
 
