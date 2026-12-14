@@ -21,7 +21,7 @@ object SuperParse {
     private var webJx: ArrayList<String>? = null
 
     @JvmStatic
-    fun parse(jx: LinkedHashMap<String, HashMap<String, String>>, flag: String, url: String): JSONObject {
+    fun parse(jx: LinkedHashMap<String, HashMap<String, String>>, flag: String, url: String?): JSONObject {
         try {
             // 初始化全局配置（configs）一次
             if (configs == null) {
@@ -112,8 +112,9 @@ object SuperParse {
             }
 
             if (!webJx!!.isEmpty()) {
+                val encodeUrl = url ?: return JSONObject()
                 val webResult = JSONObject()
-                webResult.put("url", "proxy://go=SuperParse&flag=" + flag + "&url=" + Base64.encodeToString(url.toByteArray(), Base64.DEFAULT or Base64.URL_SAFE or Base64.NO_WRAP))
+                webResult.put("url", "proxy://go=SuperParse&flag=" + flag + "&url=" + Base64.encodeToString(encodeUrl.toByteArray(), Base64.DEFAULT or Base64.URL_SAFE or Base64.NO_WRAP))
                 webResult.put("parse", 1)
                 webResult.put("ua", Utils.UaWinChrome)
                 return webResult
@@ -125,13 +126,13 @@ object SuperParse {
     }
 
     @JvmStatic
-    fun doJsonJx(json_jxs: LinkedHashMap<String, String>?, url: String): JSONObject {
+    fun doJsonJx(json_jxs: LinkedHashMap<String, String>?, url: String?): JSONObject {
         LOG.i("echo-jsonJx1" + json_jxs.toString())
         return JsonParallel.parse(json_jxs, url)
     }
 
     @JvmStatic
-    fun doJsonJx(url: String): JSONObject {
+    fun doJsonJx(url: String?): JSONObject {
         LOG.i("echo-jsonJx2" + jsonJx.toString())
         return JsonParallel.parse(jsonJx, url)
     }

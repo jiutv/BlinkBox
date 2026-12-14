@@ -28,7 +28,7 @@ object JsonParallel {
     private val futures: MutableList<Future<JSONObject?>> = ArrayList()
 
     @JvmStatic
-    fun parse(jx: LinkedHashMap<String, String>?, url: String): JSONObject {
+    fun parse(jx: LinkedHashMap<String, String>?, url: String?): JSONObject {
         try {
             if (jx != null && jx.isNotEmpty()) {
                 client = OkHttpClient()
@@ -56,7 +56,7 @@ object JsonParallel {
                             val response: Response = call.execute()
                             val json = response.body()!!.string()
 
-                            val taskResult = Utils.jsonParse(url, json)
+                            val taskResult = if (url != null) Utils.jsonParse(url, json) else null
                             taskResult?.put("jxFrom", jxName)
                             taskResult
                         } catch (th: Throwable) {
