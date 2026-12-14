@@ -70,6 +70,7 @@ object HawkConfig {
     const val DANMU_API = "danmu_api"
 
     const val THEME_ACCENT = "theme_accent"
+    const val THEME_ACCENT_CUSTOM = "theme_accent_custom"
     const val THEME_DYNAMIC_COLOR = "theme_dynamic_color"
     const val THEME_BLUR = "theme_blur"
     const val BG_MODE = "bg_mode"

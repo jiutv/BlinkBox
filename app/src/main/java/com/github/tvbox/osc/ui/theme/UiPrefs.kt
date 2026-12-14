@@ -12,6 +12,8 @@ import com.orhanobut.hawk.Hawk
 class UiPrefs private constructor() {
     var themeAccent by mutableStateOf(Hawk.get(HawkConfig.THEME_ACCENT, DEFAULT_ACCENT))
         private set
+    var customAccentHex by mutableStateOf(Hawk.get(HawkConfig.THEME_ACCENT_CUSTOM, ""))
+        private set
     var dynamicColor by mutableStateOf(Hawk.get(HawkConfig.THEME_DYNAMIC_COLOR, true))
         private set
     var blur by mutableStateOf(Hawk.get(HawkConfig.THEME_BLUR, true))
@@ -47,7 +49,16 @@ class UiPrefs private constructor() {
             else -> 3
         }
 
-    fun setThemeAccent(value: Int) = update(HawkConfig.THEME_ACCENT, value.coerceIn(0, 2)) { themeAccent = it }
+    fun setThemeAccent(value: Int) {
+        val valid = value in 0..8 || value == BlinkAccents.ID_CUSTOM
+        update(HawkConfig.THEME_ACCENT, if (valid) value else DEFAULT_ACCENT) { themeAccent = it }
+    }
+
+    fun setCustomAccent(hex: String) {
+        val normalized = hex.trim().removePrefix("#")
+        if (BlinkAccents.parseHex(normalized) == null) return
+        update(HawkConfig.THEME_ACCENT_CUSTOM, normalized.uppercase()) { customAccentHex = it }
+    }
     fun setDynamicColor(value: Boolean) = update(HawkConfig.THEME_DYNAMIC_COLOR, value) { dynamicColor = it }
     fun setBlur(value: Boolean) = update(HawkConfig.THEME_BLUR, value) { blur = it }
     fun setBgMode(value: Int) = update(HawkConfig.BG_MODE, value.coerceIn(0, 1)) { bgMode = it }
@@ -61,6 +72,7 @@ class UiPrefs private constructor() {
 
     fun refresh() {
         themeAccent = Hawk.get(HawkConfig.THEME_ACCENT, DEFAULT_ACCENT)
+        customAccentHex = Hawk.get(HawkConfig.THEME_ACCENT_CUSTOM, "")
         dynamicColor = Hawk.get(HawkConfig.THEME_DYNAMIC_COLOR, true)
         blur = Hawk.get(HawkConfig.THEME_BLUR, true)
         bgMode = Hawk.get(HawkConfig.BG_MODE, DEFAULT_BG_MODE)

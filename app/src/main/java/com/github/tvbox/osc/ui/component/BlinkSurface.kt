@@ -72,11 +72,13 @@ internal object BlinkComponent {
     val ThemePreviewRadius = 12.dp
     val ThemePreviewBorder = 2.dp
     val SectionTitleSize = 12.sp
+    val AccentSwatch = 56.dp
+    val AccentSwatchColumn = 84.dp
 }
 
 private const val GradientAngleDegrees = 120.0
 
-internal fun brandBrush(accent: androidx.compose.ui.graphics.Color, size: Size): Brush {
+internal fun brandBrush(colors: List<androidx.compose.ui.graphics.Color>, size: Size): Brush {
     val radians = Math.toRadians(GradientAngleDegrees)
     val dx = cos(radians).toFloat()
     val dy = sin(radians).toFloat()
@@ -84,7 +86,7 @@ internal fun brandBrush(accent: androidx.compose.ui.graphics.Color, size: Size):
     val centerX = size.width / 2f
     val centerY = size.height / 2f
     return Brush.linearGradient(
-        colors = listOf(accent, BlinkColors.BrandGradientMiddle, BlinkColors.BrandSecondary),
+        colors = colors,
         start = Offset(centerX - dx * span / 2f, centerY - dy * span / 2f),
         end = Offset(centerX + dx * span / 2f, centerY + dy * span / 2f)
     )
@@ -108,11 +110,11 @@ internal fun Modifier.pressScale(interactionSource: InteractionSource): Modifier
 /** 品牌渐变底，仅用于主按钮 */
 @Composable
 internal fun Modifier.brandGradientBackground(shape: Shape = BlinkShapes.Capsule): Modifier {
-    val accent = LocalBlinkTheme.current.accent
+    val gradient = LocalBlinkTheme.current.accentGradient
     return this
         .clip(shape)
         .drawWithCache {
-            val brush = brandBrush(accent, size)
+            val brush = brandBrush(gradient, size)
             onDrawBehind { drawRect(brush) }
         }
 }

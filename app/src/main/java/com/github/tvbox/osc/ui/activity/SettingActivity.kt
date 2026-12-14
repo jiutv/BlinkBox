@@ -26,18 +26,21 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import com.github.tvbox.osc.R
 import com.github.tvbox.osc.ui.component.BlinkComponent
+import com.github.tvbox.osc.ui.component.BrandColorDialog
 import com.github.tvbox.osc.ui.component.GlassSurface
 import com.github.tvbox.osc.ui.component.HomeBottomNav
 import com.github.tvbox.osc.ui.component.MainNav
 import com.github.tvbox.osc.ui.component.SettingsRow
 import com.github.tvbox.osc.ui.component.SettingsSectionTitle
 import com.github.tvbox.osc.ui.component.ThemePickerDialog
+import com.github.tvbox.osc.ui.theme.BlinkAccents
 import com.github.tvbox.osc.ui.theme.BlinkColors
 import com.github.tvbox.osc.ui.theme.BlinkDimens
 import com.github.tvbox.osc.ui.theme.BlinkShapes
 import com.github.tvbox.osc.ui.theme.BlinkThemePacks
 import com.github.tvbox.osc.ui.theme.LocalBlinkTheme
 import com.github.tvbox.osc.ui.theme.LocalBlinkTypography
+import com.github.tvbox.osc.ui.theme.UiPrefs
 import androidx.recyclerview.widget.DiffUtil
 import com.github.tvbox.osc.api.ApiConfig
 import com.github.tvbox.osc.api.DanmakuApi
@@ -152,6 +155,7 @@ class SettingActivity : ComposeActivity() {
     override fun Content() {
         val ui = LocalBlinkTheme.current.prefs
         var showThemePicker by remember { mutableStateOf(false) }
+        var showBrandColor by remember { mutableStateOf(false) }
         Box(modifier = Modifier.fillMaxSize()) {
             LazyColumn(
                 modifier = Modifier
@@ -317,9 +321,7 @@ class SettingActivity : ComposeActivity() {
                             title = "品牌色",
                             value = getAccentName(ui.themeAccent),
                             iconRes = R.drawable.icon_filter_color,
-                            onClick = {
-                                showUiOption("品牌色", ACCENT_NAMES, ui.themeAccent) { ui.setThemeAccent(it) }
-                            }
+                            onClick = { showBrandColor = true }
                         )
                         SettingsRow(
                             title = "玻璃模糊",
@@ -485,6 +487,22 @@ class SettingActivity : ComposeActivity() {
                     onDismiss = { showThemePicker = false }
                 )
             }
+            if (showBrandColor) {
+                BrandColorDialog(
+                    current = ui.themeAccent,
+                    customHex = ui.customAccentHex,
+                    onPick = {
+                        ui.setThemeAccent(it)
+                        showBrandColor = false
+                    },
+                    onPickCustom = { hex ->
+                        ui.setCustomAccent(hex)
+                        ui.setThemeAccent(BlinkAccents.ID_CUSTOM)
+                        showBrandColor = false
+                    },
+                    onDismiss = { showBrandColor = false }
+                )
+            }
         }
     }
 
@@ -497,7 +515,14 @@ class SettingActivity : ComposeActivity() {
     }
 
     private fun getAccentName(index: Int): String {
-        return ACCENT_NAMES.getOrElse(index) { ACCENT_NAMES[0] }
+        if (BlinkAccents.isCustom(index)) {
+            return if (UiPrefs.shared.customAccentHex.isNotEmpty()) {
+                "#${UiPrefs.shared.customAccentHex}"
+            } else {
+                "自定义"
+            }
+        }
+        return BlinkAccents.of(index).name
     }
 
     private fun showUiOption(tip: String, options: List<String>, current: Int, onPick: (Int) -> Unit) {
@@ -975,7 +1000,6 @@ class SettingActivity : ComposeActivity() {
     private fun getSearchViewName(type: Int): String = if (type == 0) "文字列表" else "缩略图"
 }
 
-private val ACCENT_NAMES = listOf("青 #22D3EE", "紫 #A78BFA", "跟随海报")
 private val BG_MODE_NAMES = listOf("主题背景", "自定义壁纸")
 private val HOME_LAYOUT_NAMES = listOf("Hero 大图", "纯网格", "多行推荐")
 private val DENSITY_NAMES = listOf("标准 3 列", "大卡 2 列", "紧凑 4 列")

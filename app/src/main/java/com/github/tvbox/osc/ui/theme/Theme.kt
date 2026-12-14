@@ -9,9 +9,11 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 
 data class BlinkThemeState(
     val accent: Color,
+    val accentGradient: List<Color>,
     val blur: Boolean,
     val motion: BlinkMotion,
     val spanCount: Int,
@@ -33,14 +35,31 @@ fun TvBoxTheme(
     prefs: UiPrefs = UiPrefs.shared,
     content: @Composable () -> Unit
 ) {
-    val accent = when (prefs.themeAccent) {
-        1 -> BlinkColors.BrandSecondary
-        2 -> if (prefs.dynamicColor) prefs.posterAccent ?: BlinkColors.Brand else BlinkColors.Brand
-        else -> BlinkColors.Brand
+    val accentEntry = BlinkAccents.of(prefs.themeAccent)
+    val accent = when {
+        BlinkAccents.isCustom(prefs.themeAccent) ->
+            BlinkAccents.parseHex(prefs.customAccentHex) ?: BlinkColors.Brand
+        BlinkAccents.isFollowPoster(prefs.themeAccent) ->
+            if (prefs.dynamicColor) prefs.posterAccent ?: BlinkColors.Brand else BlinkColors.Brand
+        else -> accentEntry.color
+    }
+    val accentGradient = when {
+        BlinkAccents.isCustom(prefs.themeAccent) -> listOf(
+            accent,
+            lerp(accent, BlinkColors.TextPrimary, 0.25f),
+            BlinkColors.BrandSecondary
+        )
+        BlinkAccents.isFollowPoster(prefs.themeAccent) -> listOf(
+            accent,
+            BlinkColors.BrandGradientMiddle,
+            BlinkColors.BrandSecondary
+        )
+        else -> listOf(accent, accentEntry.gradientMiddle, accentEntry.gradientEnd)
     }
     val type = remember(prefs.fontScale) { blinkTypography(prefs.fontScale) }
     val blinkTheme = BlinkThemeState(
         accent = accent,
+        accentGradient = accentGradient,
         blur = prefs.blur && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S,
         motion = remember(prefs.motionLevel) { BlinkMotion(prefs.motionLevel) },
         spanCount = prefs.spanCount,
