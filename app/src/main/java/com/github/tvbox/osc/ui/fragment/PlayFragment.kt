@@ -1983,8 +1983,8 @@ class PlayFragment : BaseLazyFragment() {
         } else {
             if (playUrl.startsWith("json:")) {
                 val bean = ParseBean()
-                bean.setType(1)
-                bean.setUrl(playUrl.substring(5))
+                bean.type = 1
+                bean.url = playUrl.substring(5)
                 parseBean = bean
             } else if (playUrl.startsWith("parse:")) {
                 val parseRedirect = playUrl.substring(6)
@@ -1997,8 +1997,8 @@ class PlayFragment : BaseLazyFragment() {
             }
             if (parseBean == null) {
                 val bean = ParseBean()
-                bean.setType(0)
-                bean.setUrl(playUrl)
+                bean.type = 0
+                bean.url = playUrl
                 parseBean = bean
             }
         }
@@ -2365,12 +2365,12 @@ class PlayFragment : BaseLazyFragment() {
         var extendName = ""
         for (p in ApiConfig.get().getParseBeanList()) {
             val data = HashMap<String, String>()
-            data["url"] = p.url
+            data["url"] = p.url ?: ""
             if (p.url == pb.url) {
                 extendName = p.name
             }
             data["type"] = p.type.toString() + ""
-            data["ext"] = p.getExt()
+            data["ext"] = p.ext ?: ""
             jxs[p.name] = data
 
             if (p.type == 1) {

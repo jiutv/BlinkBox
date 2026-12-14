@@ -1938,8 +1938,8 @@ class LivePlayActivity : ComposeActivity() {
             return
         }
         initLiveObj()
-        if (list.size == 1 && list[0].groupName.startsWith("http://127.0.0.1")) {
-            loadProxyLives(list[0].groupName)
+        if (list.size == 1 && list[0].groupName?.startsWith("http://127.0.0.1") == true) {
+            loadProxyLives(list[0].groupName ?: "")
         } else {
             applyLiveChannelGroups(list)
         }

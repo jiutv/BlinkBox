@@ -15,7 +15,7 @@ class LivePlayerManager {
 
     private var currentPlayerConfig: JSONObject? = null
 
-    fun init(videoView: VideoView) {
+    fun init(videoView: VideoView<*>) {
         try {
             defaultPlayerConfig.put(
                 "pl",
@@ -33,7 +33,7 @@ class LivePlayerManager {
         getDefaultLiveChannelPlayer(videoView)
     }
 
-    fun getDefaultLiveChannelPlayer(videoView: VideoView) {
+    fun getDefaultLiveChannelPlayer(videoView: VideoView<*>) {
         PlayerHelper.updateCfg(videoView, defaultPlayerConfig)
         try {
             currentPlayerConfig = JSONObject(defaultPlayerConfig.toString())
@@ -66,7 +66,7 @@ class LivePlayerManager {
         return 0
     }
 
-    fun changeLivePlayerType(videoView: VideoView, playerType: Int) {
+    fun changeLivePlayerType(videoView: VideoView<*>, playerType: Int) {
         val playerConfig = currentPlayerConfig!!
         try {
             when (playerType) {
@@ -100,7 +100,7 @@ class LivePlayerManager {
         currentPlayerConfig = playerConfig
     }
 
-    fun switchLivePlayer(videoView: VideoView): Boolean {
+    fun switchLivePlayer(videoView: VideoView<*>): Boolean {
         val playerConfig = currentPlayerConfig
         if (playerConfig == null) {
             LOG.i("echo-liveSwitchPlayer: skip empty player config")
@@ -125,7 +125,7 @@ class LivePlayerManager {
         return true
     }
 
-    fun changeLivePlayerScale(@NonNull videoView: VideoView, playerScale: Int) {
+    fun changeLivePlayerScale(@NonNull videoView: VideoView<*>, playerScale: Int) {
         videoView.setScreenScaleType(playerScale)
         Hawk.put(HawkConfig.LIVE_PLAY_SCALE, playerScale)
 
