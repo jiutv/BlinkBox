@@ -5,13 +5,17 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -37,6 +41,101 @@ data class SheetAction(
     val destructive: Boolean = false,
     val onClick: () -> Unit
 )
+
+/** 选集浮层：4 列剧集 chip，供播放器控制层使用 */
+@Composable
+fun EpisodeSheet(
+    title: String,
+    episodes: List<String>,
+    selected: Int,
+    onSelect: (Int) -> Unit,
+    onDismiss: () -> Unit
+) {
+    if (episodes.isEmpty()) return
+    val typography = LocalBlinkTypography.current
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(BlinkDimens.Space12),
+            verticalArrangement = Arrangement.Bottom
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(BlinkDimens.SheetRadius))
+                    .background(BlinkColors.OverlayElevated)
+                    .padding(
+                        start = BlinkDimens.Space16,
+                        end = BlinkDimens.Space16,
+                        top = BlinkDimens.Space16,
+                        bottom = BlinkDimens.Space12
+                    )
+            ) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.CenterHorizontally)
+                        .width(BlinkComponent.SheetHandleWidth)
+                        .height(BlinkComponent.SheetHandleHeight)
+                        .clip(BlinkShapes.Capsule)
+                        .background(BlinkColors.Stroke)
+                )
+                Text(
+                    text = title,
+                    color = BlinkColors.TextSecondary,
+                    style = typography.caption,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(
+                        top = BlinkDimens.Space12,
+                        bottom = BlinkDimens.Space12
+                    )
+                )
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(4),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 320.dp),
+                    horizontalArrangement = Arrangement.spacedBy(BlinkDimens.Space8),
+                    verticalArrangement = Arrangement.spacedBy(BlinkDimens.Space8),
+                    contentPadding = PaddingValues(bottom = BlinkDimens.Space4)
+                ) {
+                    items(count = episodes.size, key = { it }) { index ->
+                        EpisodeChip(
+                            text = episodes[index],
+                            selected = index == selected,
+                            onClick = {
+                                onDismiss()
+                                onSelect(index)
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+            }
+            Box(
+                modifier = Modifier
+                    .padding(top = BlinkDimens.Space8)
+                    .fillMaxWidth()
+                    .height(BlinkComponent.SheetItemHeight)
+                    .clip(RoundedCornerShape(BlinkDimens.SheetRadius))
+                    .background(BlinkColors.Overlay)
+                    .clickable(onClick = onDismiss),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "取消",
+                    color = BlinkColors.TextSecondary,
+                    style = typography.sub
+                )
+            }
+        }
+    }
+}
 
 /** 长按菜单：20dp 圆角底部浮层 */
 @Composable

@@ -90,6 +90,8 @@ public class VodController extends BaseController {
     private static final float PORTRAIT_EPISODE_SWIPE_DP = 80f;
     private static final long PORTRAIT_EPISODE_TITLE_SHOW_MS = 3000L;
     private boolean portraitEpisodeSwipeTriggered;
+    /** 由 Compose 控制层接管界面时，隐藏原生电视风格控制面板 */
+    private boolean composeOsd = false;
     private final Runnable portraitEpisodeTitleRunnable = new Runnable() {
         @Override
         public void run() {
@@ -114,6 +116,10 @@ public class VodController extends BaseController {
                     case 1002: { // 显示底部菜单
                         updateDanmuSearchUiBtn();
                         hidePauseRoot();
+                        if (composeOsd) {
+                            hideNativeControls();
+                            break;
+                        }
                         mPlayTitle.setVisibility(GONE);
                         mBottomRoot.setVisibility(VISIBLE);
                         mTopRoot1.setVisibility(VISIBLE);
@@ -132,6 +138,10 @@ public class VodController extends BaseController {
                         break;
                     }
                     case 1003: { // 隐藏底部菜单
+                        if (composeOsd) {
+                            hideNativeControls();
+                            break;
+                        }
                         mBottomRoot.setVisibility(GONE);
                         mTopRoot1.setVisibility(GONE);
                         mPlayLoadNetSpeedRightTop.setVisibility(GONE);
@@ -315,6 +325,37 @@ public class VodController extends BaseController {
     public void setPreviewMode(boolean previewMode) {
         this.previewMode = previewMode;
         mHandler.removeCallbacks(lockRunnable);
+        if (mLockView != null) {
+            mLockView.setVisibility(INVISIBLE);
+        }
+    }
+
+    public void setComposeOsd(boolean composeOsd) {
+        this.composeOsd = composeOsd;
+    }
+
+    /** Compose 控制层自带暂停态，原生暂停浮层不再显示 */
+    @Override
+    public void showPauseRoot() {
+        if (composeOsd) {
+            hidePauseRoot();
+            return;
+        }
+        super.showPauseRoot();
+    }
+
+    private void hideNativeControls() {
+        mPlayTitle.setVisibility(GONE);
+        mBottomRoot.setVisibility(GONE);
+        mTopRoot1.setVisibility(GONE);
+        mTopRoot2.setVisibility(GONE);
+        mPlayLoadNetSpeedRightTop.setVisibility(GONE);
+        tv_screen_display.setVisibility(GONE);
+        seekTime.setVisibility(GONE);
+        mPlayPauseTime.setVisibility(GONE);
+        net_play_speed.setVisibility(GONE);
+        backBtn.setVisibility(INVISIBLE);
+        hidePauseRoot();
         if (mLockView != null) {
             mLockView.setVisibility(INVISIBLE);
         }

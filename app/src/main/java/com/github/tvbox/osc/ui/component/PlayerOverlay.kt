@@ -6,16 +6,31 @@ import android.content.ContextWrapper
 import android.media.AudioManager
 import android.provider.Settings
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -25,10 +40,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -58,6 +78,13 @@ fun PlayerOverlay(
     videoViewProvider: () -> VideoView<*>?,
     controllerProvider: () -> BaseController?,
     previewModeProvider: () -> Boolean,
+    titleProvider: () -> String = { "" },
+    speedProvider: () -> String = { "倍速" },
+    onNextEpisode: () -> Unit = {},
+    onShowEpisodes: () -> Unit = {},
+    onShowSpeed: () -> Unit = {},
+    onFullscreenToggle: () -> Unit = {},
+    onShowMore: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -70,6 +97,25 @@ fun PlayerOverlay(
     var locked by remember { mutableStateOf(false) }
     var inPreview by remember { mutableStateOf(previewModeProvider()) }
     var hint by remember { mutableStateOf<String?>(null) }
+    var position by remember { mutableStateOf(0L) }
+    var duration by remember { mutableStateOf(0L) }
+    var playing by remember { mutableStateOf(false) }
+    var dragging by remember { mutableStateOf(false) }
+    var dragValue by remember { mutableStateOf(0f) }
+
+    // 控制条可见时轮询播放进度，供 Compose 控制层显示
+    LaunchedEffect(controllerVisible) {
+        if (!controllerVisible) return@LaunchedEffect
+        while (isActive) {
+            val videoView = videoViewProvider()
+            if (videoView != null) {
+                duration = videoView.duration.coerceAtLeast(0L)
+                if (!dragging) position = videoView.currentPosition.coerceAtLeast(0L)
+                playing = videoView.isPlaying
+            }
+            delay(400L)
+        }
+    }
 
     LaunchedEffect(Unit) {
         while (isActive) {
@@ -220,6 +266,45 @@ fun PlayerOverlay(
             )
         }
 
+        if (controllerVisible && !locked) {
+            PlayerOsd(
+                title = titleProvider(),
+                speedText = speedProvider(),
+                playing = playing,
+                position = position,
+                duration = duration,
+                dragging = dragging,
+                dragValue = dragValue,
+                previewMode = inPreview,
+                onDismiss = { controllerProvider()?.hide() },
+                onPlayToggle = {
+                    val videoView = videoViewProvider()
+                    if (videoView != null) {
+                        if (videoView.isPlaying) videoView.pause() else videoView.start()
+                        playing = videoView.isPlaying
+                    }
+                },
+                onDrag = {
+                    dragging = true
+                    dragValue = it
+                },
+                onDragFinished = {
+                    val videoView = videoViewProvider()
+                    if (videoView != null && duration > 0L) {
+                        val target = (dragValue * duration).toLong()
+                        videoView.seekTo(target)
+                        position = target
+                    }
+                    dragging = false
+                },
+                onSpeed = onShowSpeed,
+                onEpisodes = onShowEpisodes,
+                onNext = onNextEpisode,
+                onFullscreen = onFullscreenToggle,
+                onMore = onShowMore
+            )
+        }
+
         if (controllerVisible || locked) {
             LockButton(
                 locked = locked,
@@ -326,4 +411,180 @@ private fun formatTime(milliseconds: Long): String {
     val minutes = totalSeconds / 60
     val seconds = totalSeconds % 60
     return String.format("%02d:%02d", minutes, seconds)
+}
+
+/** 播放器控制层：顶部标题、中间播放键、底部进度与操作 */
+@Composable
+private fun PlayerOsd(
+    title: String,
+    speedText: String,
+    playing: Boolean,
+    position: Long,
+    duration: Long,
+    dragging: Boolean,
+    dragValue: Float,
+    previewMode: Boolean,
+    onDismiss: () -> Unit,
+    onPlayToggle: () -> Unit,
+    onDrag: (Float) -> Unit,
+    onDragFinished: () -> Unit,
+    onSpeed: () -> Unit,
+    onEpisodes: () -> Unit,
+    onNext: () -> Unit,
+    onFullscreen: () -> Unit,
+    onMore: () -> Unit
+) {
+    val theme = LocalBlinkTheme.current
+    val typography = LocalBlinkTypography.current
+    val progress = if (duration > 0L) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f
+    val displayed = if (dragging) (dragValue * duration).toLong() else position
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(
+                Brush.verticalGradient(
+                    colorStops = arrayOf(
+                        0f to BlinkColors.Scrim.copy(alpha = 0.60f),
+                        0.30f to Color.Transparent,
+                        0.70f to Color.Transparent,
+                        1f to BlinkColors.Scrim.copy(alpha = 0.82f)
+                    )
+                )
+            )
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onDismiss
+            )
+    ) {
+        if (title.isNotEmpty()) {
+            Text(
+                text = title,
+                color = BlinkColors.TextPrimary,
+                style = typography.sub,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .fillMaxWidth()
+                    .padding(
+                        start = BlinkDimens.Space16,
+                        end = BlinkDimens.Space16,
+                        top = BlinkDimens.Space12
+                    )
+            )
+        }
+
+        Box(
+            modifier = Modifier
+                .align(Alignment.Center)
+                .size(54.dp)
+                .clip(CircleShape)
+                .background(BlinkColors.Scrim.copy(alpha = 0.35f))
+                .border(BlinkComponent.BorderWidth, BlinkColors.Stroke, CircleShape)
+                .clickable(onClick = onPlayToggle),
+            contentAlignment = Alignment.Center
+        ) {
+            if (playing) {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    repeat(2) {
+                        Box(
+                            modifier = Modifier
+                                .width(4.dp)
+                                .height(16.dp)
+                                .clip(RoundedCornerShape(1.dp))
+                                .background(BlinkColors.TextPrimary)
+                        )
+                    }
+                }
+            } else {
+                Icon(
+                    painter = painterResource(id = R.drawable.icon_play),
+                    contentDescription = "播放",
+                    tint = BlinkColors.TextPrimary,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+        }
+
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(
+                    start = BlinkDimens.Space16,
+                    end = BlinkDimens.Space16,
+                    top = BlinkDimens.Space24,
+                    bottom = BlinkDimens.Space12
+                ),
+            verticalArrangement = Arrangement.spacedBy(BlinkDimens.Space4)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = formatTime(displayed),
+                    color = BlinkColors.TextSecondary,
+                    style = typography.caption,
+                    textAlign = TextAlign.End,
+                    modifier = Modifier.width(44.dp)
+                )
+                Slider(
+                    value = if (dragging) dragValue else progress,
+                    onValueChange = onDrag,
+                    onValueChangeFinished = onDragFinished,
+                    colors = SliderDefaults.colors(
+                        thumbColor = theme.accent,
+                        activeTrackColor = theme.accent,
+                        inactiveTrackColor = BlinkColors.Stroke
+                    ),
+                    modifier = Modifier.weight(1f)
+                )
+                Text(
+                    text = formatTime(duration),
+                    color = BlinkColors.TextSecondary,
+                    style = typography.caption,
+                    modifier = Modifier.width(44.dp)
+                )
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(BlinkDimens.Space8)
+            ) {
+                OsdChip(text = speedText, highlighted = speedText != "倍速", onClick = onSpeed)
+                OsdChip(text = "选集", onClick = onEpisodes)
+                OsdChip(text = "下一集", onClick = onNext)
+                OsdChip(text = if (previewMode) "全屏" else "退出全屏", onClick = onFullscreen)
+                OsdChip(text = "更多", onClick = onMore)
+            }
+        }
+    }
+}
+
+@Composable
+private fun OsdChip(text: String, highlighted: Boolean = false, onClick: () -> Unit) {
+    val theme = LocalBlinkTheme.current
+    val typography = LocalBlinkTypography.current
+    Box(
+        modifier = Modifier
+            .height(30.dp)
+            .clip(BlinkShapes.Capsule)
+            .background(if (highlighted) theme.accent.copy(alpha = 0.16f) else BlinkColors.Glass)
+            .border(
+                BlinkComponent.BorderWidth,
+                if (highlighted) theme.accent else BlinkColors.Stroke,
+                BlinkShapes.Capsule
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = BlinkDimens.Space12),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = text,
+            color = if (highlighted) theme.accent else BlinkColors.TextPrimary,
+            style = typography.caption,
+            maxLines = 1
+        )
+    }
 }

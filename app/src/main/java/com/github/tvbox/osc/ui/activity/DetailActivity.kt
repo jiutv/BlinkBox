@@ -1076,6 +1076,11 @@ class DetailActivity : ComposeActivity() {
 
     private fun enterFullPreview() = setFullPreview(true)
 
+    /** 播放器控制层用：预览 / 全屏切换 */
+    fun toggleFullPreview() {
+        if (fullWindows) exitFullPreview() else enterFullPreview()
+    }
+
     private fun exitFullPreview() {
         val needRefreshSeries = previewOrientationChanged
         setFullPreview(false)

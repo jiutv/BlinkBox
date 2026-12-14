@@ -34,6 +34,10 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.lifecycle.Observer
 import androidx.lifecycle.ViewModelProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.ComposeView
 import androidx.recyclerview.widget.DiffUtil
 import com.github.tvbox.osc.R
@@ -59,7 +63,11 @@ import com.github.tvbox.osc.player.danmu.DanmuLoadController
 import com.github.tvbox.osc.server.ControlManager
 import com.github.tvbox.osc.ui.activity.DetailActivity
 import com.github.tvbox.osc.ui.adapter.SelectDialogAdapter
+import com.github.tvbox.osc.ui.activity.DetailActivity
+import com.github.tvbox.osc.ui.component.BlinkActionSheet
+import com.github.tvbox.osc.ui.component.EpisodeSheet
 import com.github.tvbox.osc.ui.component.PlayerOverlay
+import com.github.tvbox.osc.ui.component.SheetAction
 import com.github.tvbox.osc.ui.theme.TvBoxTheme
 import com.github.tvbox.osc.ui.dialog.CastDeviceDialog
 import com.github.tvbox.osc.ui.dialog.DanmuSettingDialog
@@ -295,6 +303,8 @@ class PlayFragment : BaseLazyFragment() {
         mPlayLoadErr = findViewById<ImageView>(R.id.play_load_error)
 
         mController = VodController(requireContext())
+        // 手机端由 Compose 控制层接管界面，原生电视风格面板不再显示
+        mController!!.setComposeOsd(true)
         val passThroughTouch = View.OnTouchListener { _, event ->
             mController?.onTouchEvent(event) ?: false
         }
@@ -465,11 +475,58 @@ class PlayFragment : BaseLazyFragment() {
         mVideoView!!.setVideoController(mController)
         findViewById<ComposeView>(R.id.player_overlay)?.setContent {
             TvBoxTheme {
+                var moreVisible by remember { mutableStateOf(false) }
+                var episodesVisible by remember { mutableStateOf(false) }
                 PlayerOverlay(
                     videoViewProvider = { mVideoView },
                     controllerProvider = { mController },
-                    previewModeProvider = { previewMode }
+                    previewModeProvider = { previewMode },
+                    titleProvider = { currentPlayTitle() },
+                    speedProvider = { currentSpeedLabel() },
+                    onNextEpisode = { playNext(false) },
+                    onShowEpisodes = { episodesVisible = true },
+                    onShowSpeed = { performControlClick(R.id.play_speed) },
+                    onFullscreenToggle = { (activity as? DetailActivity)?.toggleFullPreview() },
+                    onShowMore = { moreVisible = true }
                 )
+                if (moreVisible) {
+                    BlinkActionSheet(
+                        title = "更多",
+                        actions = listOf(
+                            SheetAction("播放器") { performControlClick(R.id.play_player) },
+                            SheetAction("画面比例") { performControlClick(R.id.play_scale) },
+                            SheetAction("字幕") { performControlClick(R.id.zimu_select) },
+                            SheetAction("弹幕设置") { performControlClick(R.id.danmu_setting) },
+                            SheetAction("硬解码") { performControlClick(R.id.play_ijk) },
+                            SheetAction("投屏") { performControlClick(R.id.play_cast) },
+                            SheetAction("刷新") { performControlClick(R.id.play_refresh) }
+                        ),
+                        onDismiss = { moreVisible = false }
+                    )
+                }
+                if (episodesVisible) {
+                    val info = mVodInfo
+                    val flag = info?.playFlag
+                    val episodes = if (info != null && flag != null) {
+                        info.seriesMap?.get(flag) ?: emptyList()
+                    } else {
+                        emptyList()
+                    }
+                    EpisodeSheet(
+                        title = currentPlayTitle().ifEmpty { "选集" },
+                        episodes = episodes.map { it.name ?: "" },
+                        selected = (info?.playIndex ?: 0).coerceIn(0, (episodes.size - 1).coerceAtLeast(0)),
+                        onSelect = { index ->
+                            if (info != null && index != info.playIndex) {
+                                triedLineFlags.clear()
+                                info.playIndex = index
+                                reusePlayerOnSwitch = true
+                                play(false)
+                            }
+                        },
+                        onDismiss = { episodesVisible = false }
+                    )
+                }
             }
         }
     }
@@ -501,6 +558,38 @@ class PlayFragment : BaseLazyFragment() {
         } catch (e: Exception) {
             if (TextUtils.isEmpty(info.name)) "BlinkBox" else info.name.orEmpty()
         }
+    }
+
+    /** Compose 控制层用：当前播放标题（剧名 + 集名） */
+    fun currentPlayTitle(): String {
+        val info = mVodInfo ?: return ""
+        val series = try {
+            info.seriesMap?.get(info.playFlag)?.getOrNull(info.playIndex)
+        } catch (ignored: Throwable) {
+            null
+        }
+        val name = info.name.orEmpty()
+        val note = series?.name.orEmpty()
+        return when {
+            name.isEmpty() -> note
+            note.isEmpty() -> name
+            else -> "$name · $note"
+        }
+    }
+
+    /** Compose 控制层用：当前倍速文案 */
+    fun currentSpeedLabel(): String {
+        val speed = try {
+            mVodPlayerCfg?.optDouble("sp", 1.0) ?: 1.0
+        } catch (ignored: Throwable) {
+            1.0
+        }
+        return if (Math.abs(speed - 1.0) < 0.01) "倍速" else "${speed}x"
+    }
+
+    /** Compose 控制层用：复用原生控制项的点击逻辑（倍速/选集/字幕/弹幕等） */
+    fun performControlClick(idRes: Int) {
+        mController?.findViewById<View>(idRes)?.performClick()
     }
 
     private fun getCastPosition(): Long {
@@ -1571,7 +1660,7 @@ class PlayFragment : BaseLazyFragment() {
         play(false)
     }
 
-    private fun showEpisodeDialog() {
+    fun showEpisodeDialog() {
         if (!isAdded || mVodInfo == null || mVodInfo!!.seriesMap == null || TextUtils.isEmpty(mVodInfo!!.playFlag)) return
         val episodes = mVodInfo!!.seriesMap!!.get(mVodInfo!!.playFlag)
         if (episodes == null || episodes.isEmpty()) return
