@@ -48,6 +48,11 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.github.tvbox.osc.ui.component.BlinkButton
+import com.github.tvbox.osc.ui.component.BlinkComponent
+import com.github.tvbox.osc.ui.theme.BlinkColors
+import com.github.tvbox.osc.ui.theme.BlinkDimens
+import com.github.tvbox.osc.ui.theme.BlinkShapes
 import androidx.lifecycle.ViewModelProvider
 import com.github.catvod.crawler.JsLoader
 import com.github.tvbox.osc.api.ApiConfig
@@ -799,36 +804,32 @@ private fun SearchTopBar(
                 value = keyword,
                 onValueChange = onKeywordChange,
                 singleLine = true,
-                textStyle = TextStyle(color = Color.White, fontSize = 13.sp),
+                textStyle = TextStyle(color = BlinkColors.TextPrimary, fontSize = 13.sp),
                 placeholder = {
-                    Text(text = "输入片名", color = Color(0x66FFFFFF), fontSize = 13.sp)
+                    Text(text = "输入片名", color = BlinkColors.TextTertiary, fontSize = 13.sp)
                 },
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { onSearch() }),
                 colors = TextFieldDefaults.textFieldColors(
-                    containerColor = Color(0x1AFFFFFF),
+                    containerColor = BlinkColors.Glass,
                     focusedIndicatorColor = Color.Transparent,
                     unfocusedIndicatorColor = Color.Transparent,
                     cursorColor = MaterialTheme.colorScheme.primary
                 ),
-                shape = RoundedCornerShape(10.dp),
+                shape = BlinkShapes.Capsule,
                 modifier = Modifier
                     .weight(1f)
-                    .height(46.dp)
+                    .height(BlinkComponent.TouchTarget)
             )
-            Spacer(modifier = Modifier.width(8.dp))
-            Surface(
+            Spacer(modifier = Modifier.width(BlinkDimens.Space8))
+            BlinkButton(
+                text = "搜索",
                 onClick = onSearch,
-                shape = RoundedCornerShape(12.dp),
-                color = MaterialTheme.colorScheme.primary
-            ) {
-                Text(
-                    text = "搜索",
-                    color = Color.Black,
-                    fontSize = 12.sp,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                contentPadding = PaddingValues(
+                    horizontal = BlinkDimens.Space16,
+                    vertical = BlinkDimens.Space8
                 )
-            }
+            )
         }
         Row(
             modifier = Modifier

@@ -138,6 +138,7 @@ class ConfigManagerActivity : ComposeActivity() {
         Hawk.put(HawkConfig.LIVE_API_URL, newApi)
         loadData()
         EventBus.getDefault().post(RefreshEvent(RefreshEvent.TYPE_LIVE_API_URL_CHANGE, newApi))
+        EventBus.getDefault().post(RefreshEvent(RefreshEvent.TYPE_LIVE_SOURCE_CHANGE))
     }
 
     private fun scheduleReload() {

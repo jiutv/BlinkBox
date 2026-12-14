@@ -33,6 +33,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.github.tvbox.osc.ui.component.SettingsRow
+import com.github.tvbox.osc.ui.component.SettingsSectionTitle
+import com.github.tvbox.osc.ui.theme.BlinkColors
+import com.github.tvbox.osc.ui.theme.BlinkDimens
+import com.github.tvbox.osc.ui.theme.LocalBlinkTheme
 import androidx.recyclerview.widget.DiffUtil
 import com.github.tvbox.osc.api.ApiConfig
 import com.github.tvbox.osc.api.DanmakuApi
@@ -145,11 +150,12 @@ class SettingActivity : ComposeActivity() {
 
     @Composable
     override fun Content() {
+        val ui = LocalBlinkTheme.current.prefs
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+                .padding(horizontal = BlinkDimens.PageHorizontal),
+            verticalArrangement = Arrangement.spacedBy(BlinkDimens.Space8)
         ) {
             if (debugVisible) {
                 item {
@@ -160,44 +166,8 @@ class SettingActivity : ComposeActivity() {
                     }
                 }
             }
-            item {
-                SettingCard {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        SettingItem("配置管理", api, Modifier.weight(2f)) {
-                            jumpActivity(ConfigManagerActivity::class.java)
-                        }
-                        if (apiLineShown) {
-                            SettingItem("线路选择", apiLineName, Modifier.weight(1f)) { showApiLineDialog() }
-                        }
-                    }
-                }
-            }
-            item {
-                SettingCard {
-                    SettingItem("首页站源", homeSiteName) { showHomeSiteDialog() }
-                    SettingItem("下次进入", if (defaultLoadLive) "直播" else "点播") { toggleDefaultLoadLive() }
-                }
-            }
-            item {
-                SettingCard {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        SettingItem("首页推荐", getHomeRecName(homeRec), Modifier.weight(1f)) {
-                            showHomeRecDialog()
-                        }
-                        SettingItem("首页多行", if (homeRecStyle) "是" else "否", Modifier.weight(1f)) {
-                            toggleHomeRecStyle()
-                        }
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        SettingItem("搜索展示", getSearchViewName(searchView), Modifier.weight(1f)) {
-                            showSearchViewDialog()
-                        }
-                        SettingItem("聚合搜索", if (fastSearch) "开启" else "关闭", Modifier.weight(1f)) {
-                            toggleFastSearch()
-                        }
-                    }
-                }
-            }
+            // 播放
+            item { SettingsSectionTitle("播放") }
             item {
                 SettingCard {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -223,8 +193,19 @@ class SettingActivity : ComposeActivity() {
                         SettingItem("渲染方式", PlayerHelper.getRenderName(renderType), Modifier.weight(1f)) {
                             showRenderDialog()
                         }
+                        SettingItem("画面缩放", PlayerHelper.getScaleName(scaleType), Modifier.weight(1f)) {
+                            showScaleDialog()
+                        }
                         SettingItem("自动换线", if (autoSwitchLine) "开启" else "关闭", Modifier.weight(1f)) {
                             toggleAutoSwitchLine()
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SettingItem("IJK缓存", if (ijkCachePlay) "开启" else "关闭", Modifier.weight(1f)) {
+                            toggleIjkCachePlay()
+                        }
+                        SettingItem("窗口预览", if (showPreview) "开启" else "关闭", Modifier.weight(1f)) {
+                            toggleShowPreview()
                         }
                         SettingItem(
                             "安全DNS",
@@ -234,11 +215,137 @@ class SettingActivity : ComposeActivity() {
                     }
                 }
             }
+            // 外观
+            item { SettingsSectionTitle("外观") }
             item {
                 SettingCard {
-                    SettingItem("嗅探Webview", if (parseWebView) "系统自带" else "XWalkView") {
-                        toggleParseWebView()
+                    SettingsRow(
+                        title = "动态取色",
+                        subtitle = "按海报主色生成主题",
+                        iconRes = R.drawable.icon_setting,
+                        checked = ui.dynamicColor,
+                        onCheckedChange = { ui.setDynamicColor(it) }
+                    )
+                    SettingsRow(
+                        title = "品牌色",
+                        subtitle = getAccentName(ui.themeAccent),
+                        iconRes = R.drawable.icon_filter_color,
+                        onClick = {
+                            showUiOption("品牌色", ACCENT_NAMES, ui.themeAccent) { ui.setThemeAccent(it) }
+                        }
+                    )
+                    SettingsRow(
+                        title = "玻璃模糊",
+                        subtitle = "关闭后滚动更顺，低版本系统为纯半透明",
+                        iconRes = R.drawable.icon_setting,
+                        checked = ui.blur,
+                        onCheckedChange = { ui.setBlur(it) }
+                    )
+                    SettingsRow(
+                        title = "背景",
+                        subtitle = if (ui.bgMode == 0) "跟随当前影片" else "自定义壁纸",
+                        iconRes = R.drawable.icon_push,
+                        onClick = {
+                            showUiOption("背景", BG_MODE_NAMES, ui.bgMode) { index ->
+                                ui.setBgMode(index)
+                                if (index == 1) downloadWallpaper()
+                            }
+                        }
+                    )
+                    SettingsRow(
+                        title = "首页布局",
+                        subtitle = HOME_LAYOUT_NAMES.getOrElse(ui.homeLayout) { "" },
+                        iconRes = R.drawable.icon_live,
+                        onClick = {
+                            showUiOption("首页布局", HOME_LAYOUT_NAMES.toList(), ui.homeLayout) {
+                                ui.setHomeLayout(it)
+                                Hawk.put(HawkConfig.HOME_REC_STYLE, it == 2)
+                                homeRecStyle = it == 2
+                            }
+                        }
+                    )
+                    SettingsRow(
+                        title = "卡片密度",
+                        subtitle = DENSITY_NAMES.getOrElse(ui.cardDensity) { "" },
+                        iconRes = R.drawable.icon_collect,
+                        onClick = {
+                            showUiOption("卡片密度", DENSITY_NAMES.toList(), ui.cardDensity) {
+                                ui.setCardDensity(it)
+                            }
+                        }
+                    )
+                    SettingsRow(
+                        title = "字号缩放",
+                        subtitle = FONT_SCALE_NAMES.getOrElse(ui.fontScaleIndex) { "" },
+                        iconRes = R.drawable.icon_search,
+                        onClick = {
+                            showUiOption("字号缩放", FONT_SCALE_NAMES.toList(), ui.fontScaleIndex) {
+                                ui.setFontScale(it)
+                            }
+                        }
+                    )
+                    SettingsRow(
+                        title = "动效",
+                        subtitle = MOTION_NAMES.getOrElse(ui.motionLevel) { "" },
+                        iconRes = R.drawable.icon_transfer,
+                        onClick = {
+                            showUiOption("动效", MOTION_NAMES.toList(), ui.motionLevel) {
+                                ui.setMotionLevel(it)
+                            }
+                        }
+                    )
+                    SettingsRow(
+                        title = "重置壁纸",
+                        subtitle = "恢复默认背景",
+                        iconRes = R.drawable.icon_clear,
+                        onClick = { resetWallpaper() }
+                    )
+                    Text(
+                        text = "字号缩放仅作用于应用内页面，部分旧版弹窗不跟随",
+                        color = BlinkColors.TextTertiary,
+                        fontSize = 11.sp,
+                        modifier = Modifier.padding(
+                            start = BlinkDimens.Space12,
+                            top = BlinkDimens.Space4,
+                            bottom = BlinkDimens.Space4
+                        )
+                    )
+                }
+            }
+            // 内容
+            item { SettingsSectionTitle("内容") }
+            item {
+                SettingCard {
+                    SettingItem("首页站源", homeSiteName) { showHomeSiteDialog() }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SettingItem("首页推荐", getHomeRecName(homeRec), Modifier.weight(1f)) {
+                            showHomeRecDialog()
+                        }
+                        SettingItem("下次进入", if (defaultLoadLive) "直播" else "点播", Modifier.weight(1f)) {
+                            toggleDefaultLoadLive()
+                        }
+                        if (apiLineShown) {
+                            SettingItem("线路选择", apiLineName, Modifier.weight(1f)) { showApiLineDialog() }
+                        }
                     }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SettingItem("搜索展示", getSearchViewName(searchView), Modifier.weight(1f)) {
+                            showSearchViewDialog()
+                        }
+                        SettingItem("聚合搜索", if (fastSearch) "开启" else "关闭", Modifier.weight(1f)) {
+                            toggleFastSearch()
+                        }
+                        SettingItem("嗅探Webview", if (parseWebView) "系统" else "XWalk", Modifier.weight(1f)) {
+                            toggleParseWebView()
+                        }
+                    }
+                }
+            }
+            // 数据
+            item { SettingsSectionTitle("数据") }
+            item {
+                SettingCard {
+                    SettingItem("配置管理", api) { jumpActivity(ConfigManagerActivity::class.java) }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         SettingItem("历史合并", if (historyMerge) "开启" else "关闭", Modifier.weight(1f)) {
                             toggleHistoryMerge()
@@ -249,34 +356,18 @@ class SettingActivity : ComposeActivity() {
                             Modifier.weight(1f)
                         ) { showHistoryNumDialog() }
                     }
-                }
-            }
-            item {
-                SettingCard {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        SettingItem("换张壁纸", "", Modifier.weight(1f)) { downloadWallpaper() }
-                        SettingItem("重置壁纸", "", Modifier.weight(1f)) { resetWallpaper() }
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        SettingItem("画面缩放", PlayerHelper.getScaleName(scaleType), Modifier.weight(1f)) {
-                            showScaleDialog()
-                        }
-                        SettingItem("窗口预览", if (showPreview) "开启" else "关闭", Modifier.weight(1f)) {
-                            toggleShowPreview()
-                        }
-                    }
-                }
-            }
-            item {
-                SettingCard {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        SettingItem("IJK缓存", if (ijkCachePlay) "开启" else "关闭", Modifier.weight(1f)) {
-                            toggleIjkCachePlay()
-                        }
                         SettingItem("清空缓存", "", Modifier.weight(1f)) { clearCache() }
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         SettingItem("数据备份", "", Modifier.weight(1f)) { showBackupDialog() }
+                    }
+                }
+            }
+            // 关于
+            item { SettingsSectionTitle("关于") }
+            item {
+                SettingCard {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SettingItem("版本", getVersionName(), Modifier.weight(1f)) { }
                         SettingItem("关于", "", Modifier.weight(1f)) { showAboutDialog() }
                     }
                 }
@@ -284,16 +375,43 @@ class SettingActivity : ComposeActivity() {
         }
     }
 
+    private fun getVersionName(): String {
+        return try {
+            packageManager.getPackageInfo(packageName, 0).versionName.orEmpty()
+        } catch (th: Throwable) {
+            ""
+        }
+    }
+
+    private fun getAccentName(index: Int): String {
+        return ACCENT_NAMES.getOrElse(index) { ACCENT_NAMES[0] }
+    }
+
+    private fun showUiOption(tip: String, options: List<String>, current: Int, onPick: (Int) -> Unit) {
+        val indexes = ArrayList<Int>()
+        options.indices.forEach { indexes.add(it) }
+        val dialog = SelectDialog<Int>(this)
+        dialog.setTip(tip)
+        dialog.setAdapter(object : SelectDialogAdapter.SelectDialogInterface<Int> {
+            override fun click(value: Int, pos: Int) {
+                onPick(pos)
+            }
+
+            override fun getDisplay(value: Int): String = options.getOrElse(value) { "" }
+        }, intDiff, indexes, current.coerceIn(0, (options.size - 1).coerceAtLeast(0)))
+        dialog.show()
+    }
+
     @Composable
     private fun SettingCard(content: @Composable ColumnScope.() -> Unit) {
         Surface(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(10.dp),
-            color = Color(0xCC353744)
+            shape = RoundedCornerShape(16.dp),
+            color = BlinkColors.Card
         ) {
             Column(
-                modifier = Modifier.padding(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.padding(BlinkDimens.Space8),
+                verticalArrangement = Arrangement.spacedBy(BlinkDimens.Space4),
                 content = content
             )
         }
@@ -309,18 +427,18 @@ class SettingActivity : ComposeActivity() {
         Surface(
             modifier = modifier.height(48.dp),
             onClick = { guard(onClick) },
-            shape = RoundedCornerShape(8.dp),
-            color = MaterialTheme.colorScheme.surfaceVariant
+            shape = RoundedCornerShape(12.dp),
+            color = BlinkColors.Overlay
         ) {
             Row(
                 modifier = Modifier.padding(horizontal = 12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(text = label, color = Color.White, fontSize = 13.sp, maxLines = 1)
+                Text(text = label, color = BlinkColors.TextPrimary, fontSize = 13.sp, maxLines = 1)
                 Spacer(modifier = Modifier.width(10.dp))
                 Text(
                     text = value,
-                    color = Color.White,
+                    color = BlinkColors.TextSecondary,
                     fontSize = 13.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -329,7 +447,7 @@ class SettingActivity : ComposeActivity() {
                 )
                 Text(
                     text = ">",
-                    color = Color.White,
+                    color = BlinkColors.TextTertiary,
                     fontSize = 13.sp,
                     modifier = Modifier.padding(start = 8.dp)
                 )
@@ -786,3 +904,11 @@ class SettingActivity : ComposeActivity() {
 
     private fun getSearchViewName(type: Int): String = if (type == 0) "文字列表" else "缩略图"
 }
+
+private val ACCENT_NAMES = listOf("青 #22D3EE", "紫 #A78BFA", "跟随海报")
+private val BG_MODE_NAMES = listOf("跟随当前影片", "自定义壁纸")
+private val HOME_LAYOUT_NAMES = listOf("Hero 大图", "纯网格", "多行推荐")
+private val DENSITY_NAMES = listOf("标准 3 列", "大卡 2 列", "紧凑 4 列")
+private val FONT_SCALE_NAMES = listOf("小 0.9x", "标准 1.0x", "大 1.1x")
+private val MOTION_NAMES = listOf("完整", "精简", "关闭")
+

@@ -62,6 +62,7 @@ import com.github.tvbox.osc.bean.LiveEpgDate
 import com.github.tvbox.osc.bean.LivePlayerManager
 import com.github.tvbox.osc.bean.LiveSettingGroup
 import com.github.tvbox.osc.bean.LiveSettingItem
+import com.github.tvbox.osc.event.RefreshEvent
 import com.github.tvbox.osc.player.controller.LiveController
 import com.github.tvbox.osc.ui.dialog.LivePasswordDialog
 import com.github.tvbox.osc.util.DefaultConfig
@@ -74,6 +75,9 @@ import com.github.tvbox.osc.util.OkGoHelper
 import com.github.tvbox.osc.util.PlayerHelper
 import com.github.tvbox.osc.util.live.TxtSubscribe
 import com.google.gson.JsonArray
+import org.greenrobot.eventbus.EventBus
+import org.greenrobot.eventbus.Subscribe
+import org.greenrobot.eventbus.ThreadMode
 import com.google.gson.JsonObject
 import com.lzy.okgo.OkGo
 import com.lzy.okgo.callback.AbsCallback
@@ -293,6 +297,9 @@ class LivePlayActivity : ComposeActivity() {
         nowday = Date()
         initEpgDateView()
         initDayList()
+        if (!EventBus.getDefault().isRegistered(this)) {
+            EventBus.getDefault().register(this)
+        }
         super.init()
         handler.post { startLiveInit(0) }
     }
@@ -321,6 +328,9 @@ class LivePlayActivity : ComposeActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        if (EventBus.getDefault().isRegistered(this)) {
+            EventBus.getDefault().unregister(this)
+        }
         Hawk.put(HawkConfig.PLAYER_IS_LIVE, false)
         hideSwitchChannelSnapshot()
         mVideoView?.release()
@@ -1945,8 +1955,40 @@ class LivePlayActivity : ComposeActivity() {
         }
     }
 
-    private fun loadLiveConfigOnEnter() {
-        if (loadingLiveConfigOnEnter) return
+    /** 直播源切换/删除后即时重建频道列表：当前频道仍在则保留，否则回第一组第一个 */
+    @Subscribe(threadMode = ThreadMode.MAIN)
+    fun onLiveSourceChange(event: RefreshEvent) {
+        if (event.type != RefreshEvent.TYPE_LIVE_SOURCE_CHANGE) return
+        val keepName = currentLiveChannelItem?.channelName
+        if (!keepName.isNullOrEmpty()) {
+            Hawk.put(HawkConfig.LIVE_CHANNEL, keepName)
+        }
+        loadingLive = true
+        ApiConfig.get().loadLiveConfig(true, object : ApiConfig.LoadConfigCallback {
+            override fun success() {
+                handler.post {
+                    val groups = ApiConfig.get().channelGroupList
+                    if (groups.isEmpty()) {
+                        setEmptyLiveChannelList()
+                    } else {
+                        applyLiveChannelGroups(groups)
+                    }
+                }
+            }
+
+            override fun error(msg: String) {
+                handler.post { setEmptyLiveChannelList() }
+            }
+
+            override fun notice(msg: String) {
+                handler.post {
+                    Toast.makeText(this@LivePlayActivity, msg, Toast.LENGTH_SHORT).show()
+                }
+            }
+        })
+    }
+
+    private fun loadLiveConfigOnEnter() {        if (loadingLiveConfigOnEnter) return
         loadingLiveConfigOnEnter = true
         loadingLive = true
         emptyLive = false

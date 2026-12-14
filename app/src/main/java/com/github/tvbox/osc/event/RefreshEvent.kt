@@ -42,5 +42,6 @@ class RefreshEvent {
         const val TYPE_SET_DANMU_SETTINGS = 18
         const val TYPE_DANMU_REFRESH = 19
         const val TYPE_PLAY_QUALITY = 20
+        const val TYPE_LIVE_SOURCE_CHANGE = 21
     }
 }
