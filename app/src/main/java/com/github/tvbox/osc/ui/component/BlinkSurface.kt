@@ -57,6 +57,14 @@ internal object BlinkComponent {
     val DockHeight = 58.dp
     val ContinueCoverWidth = 64.dp
     val ContinueCoverHeight = 86.dp
+    val SettingRowHeight = 56.dp
+    val SettingDividerIndent = 62.dp
+    val SwitchTrackWidth = 44.dp
+    val SwitchTrackHeight = 26.dp
+    val SwitchThumb = 20.dp
+    val SwitchInset = 3.dp
+    val SectionBarWidth = 3.dp
+    val SectionBarHeight = 12.dp
 }
 
 private const val GradientAngleDegrees = 120.0

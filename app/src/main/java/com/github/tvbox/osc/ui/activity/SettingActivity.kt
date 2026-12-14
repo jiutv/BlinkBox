@@ -7,22 +7,17 @@ import android.os.Looper
 import android.os.SystemClock
 import android.view.KeyEvent
 import android.widget.Toast
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -30,11 +25,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.compose.ui.draw.clip
 import com.github.tvbox.osc.R
 import com.github.tvbox.osc.ui.component.BlinkComponent
 import com.github.tvbox.osc.ui.component.HomeBottomNav
@@ -43,7 +34,9 @@ import com.github.tvbox.osc.ui.component.SettingsRow
 import com.github.tvbox.osc.ui.component.SettingsSectionTitle
 import com.github.tvbox.osc.ui.theme.BlinkColors
 import com.github.tvbox.osc.ui.theme.BlinkDimens
+import com.github.tvbox.osc.ui.theme.BlinkShapes
 import com.github.tvbox.osc.ui.theme.LocalBlinkTheme
+import com.github.tvbox.osc.ui.theme.LocalBlinkTypography
 import androidx.recyclerview.widget.DiffUtil
 import com.github.tvbox.osc.api.ApiConfig
 import com.github.tvbox.osc.api.DanmakuApi
@@ -158,6 +151,11 @@ class SettingActivity : ComposeActivity() {
     override fun Content() {
         val ui = LocalBlinkTheme.current.prefs
         Box(modifier = Modifier.fillMaxSize()) {
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .background(BlinkColors.Background.copy(alpha = 0.86f))
+            )
             LazyColumn(
                 modifier = Modifier
                     .fillMaxSize()
@@ -169,9 +167,17 @@ class SettingActivity : ComposeActivity() {
             ) {
             if (debugVisible) {
                 item {
-                    SettingCard {
-                        SettingItem("调试模式", if (debugOpen) "已打开" else "已关闭") {
-                            toggleDebug()
+                    Column {
+                        SettingsSectionTitle("调试")
+                        SettingCard {
+                            SettingsRow(
+                                title = "调试模式",
+                                value = if (debugOpen) "已打开" else "已关闭",
+                                iconRes = R.drawable.icon_setting,
+                                checked = debugOpen,
+                                onCheckedChange = { toggleDebug() },
+                                showDivider = false
+                            )
                         }
                     }
                 }
@@ -180,144 +186,173 @@ class SettingActivity : ComposeActivity() {
             item { SettingsSectionTitle("播放") }
             item {
                 SettingCard {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        SettingItem("播放器", PlayerHelper.getPlayerName(playerType), Modifier.weight(1f)) {
-                            showPlayerDialog()
-                        }
-                        SettingItem("IJK解码方式", ijkCodec, Modifier.weight(1f)) { showIjkCodecDialog() }
-                        SettingItem("去广告", if (m3u8Purify) "开启" else "关闭", Modifier.weight(1f)) {
-                            toggleM3u8Purify()
-                        }
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        SettingItem("弹幕", if (danmuOpen) "开启" else "关闭", Modifier.weight(1f)) {
-                            toggleDanmu()
-                        }
-                        SettingItem("弹幕地址", danmuApiText, Modifier.weight(1f)) { showDanmuApiDialog() }
-                    }
-                }
-            }
-            item {
-                SettingCard {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        SettingItem("渲染方式", PlayerHelper.getRenderName(renderType), Modifier.weight(1f)) {
-                            showRenderDialog()
-                        }
-                        SettingItem("画面缩放", PlayerHelper.getScaleName(scaleType), Modifier.weight(1f)) {
-                            showScaleDialog()
-                        }
-                        SettingItem("自动换线", if (autoSwitchLine) "开启" else "关闭", Modifier.weight(1f)) {
-                            toggleAutoSwitchLine()
-                        }
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        SettingItem("IJK缓存", if (ijkCachePlay) "开启" else "关闭", Modifier.weight(1f)) {
-                            toggleIjkCachePlay()
-                        }
-                        SettingItem("窗口预览", if (showPreview) "开启" else "关闭", Modifier.weight(1f)) {
-                            toggleShowPreview()
-                        }
-                        SettingItem(
-                            "安全DNS",
-                            OkGoHelper.dnsHttpsList.getOrElse(dnsIndex) { "" },
-                            Modifier.weight(1f)
-                        ) { showDnsDialog() }
-                    }
+                    SettingsRow(
+                        title = "播放器",
+                        value = PlayerHelper.getPlayerName(playerType),
+                        iconRes = R.drawable.icon_video,
+                        onClick = { guard { showPlayerDialog() } }
+                    )
+                    SettingsRow(
+                        title = "IJK 解码方式",
+                        value = ijkCodec,
+                        iconRes = R.drawable.icon_setting,
+                        onClick = { guard { showIjkCodecDialog() } }
+                    )
+                    SettingsRow(
+                        title = "去广告",
+                        value = if (m3u8Purify) "已开启" else "已关闭",
+                        iconRes = R.drawable.icon_clear,
+                        checked = m3u8Purify,
+                        onCheckedChange = { toggleM3u8Purify() }
+                    )
+                    SettingsRow(
+                        title = "弹幕",
+                        value = if (danmuOpen) "已开启" else "已关闭",
+                        iconRes = R.drawable.icon_transfer,
+                        checked = danmuOpen,
+                        onCheckedChange = { toggleDanmu() }
+                    )
+                    SettingsRow(
+                        title = "弹幕地址",
+                        value = danmuApiText,
+                        iconRes = R.drawable.icon_push,
+                        onClick = { guard { showDanmuApiDialog() } }
+                    )
+                    SettingsRow(
+                        title = "渲染方式",
+                        value = PlayerHelper.getRenderName(renderType),
+                        iconRes = R.drawable.icon_filter,
+                        onClick = { guard { showRenderDialog() } }
+                    )
+                    SettingsRow(
+                        title = "画面缩放",
+                        value = PlayerHelper.getScaleName(scaleType),
+                        iconRes = R.drawable.icon_video,
+                        onClick = { guard { showScaleDialog() } }
+                    )
+                    SettingsRow(
+                        title = "自动换线",
+                        value = if (autoSwitchLine) "已开启" else "已关闭",
+                        iconRes = R.drawable.icon_transfer,
+                        checked = autoSwitchLine,
+                        onCheckedChange = { toggleAutoSwitchLine() }
+                    )
+                    SettingsRow(
+                        title = "IJK 缓存",
+                        value = if (ijkCachePlay) "已开启" else "已关闭",
+                        iconRes = R.drawable.icon_clear,
+                        checked = ijkCachePlay,
+                        onCheckedChange = { toggleIjkCachePlay() }
+                    )
+                    SettingsRow(
+                        title = "窗口预览",
+                        value = if (showPreview) "已开启" else "已关闭",
+                        iconRes = R.drawable.icon_live,
+                        checked = showPreview,
+                        onCheckedChange = { toggleShowPreview() }
+                    )
+                    SettingsRow(
+                        title = "安全 DNS",
+                        value = OkGoHelper.dnsHttpsList.getOrElse(dnsIndex) { "默认" },
+                        iconRes = R.drawable.icon_setting,
+                        onClick = { guard { showDnsDialog() } },
+                        showDivider = false
+                    )
                 }
             }
             // 外观
             item { SettingsSectionTitle("外观") }
             item {
-                SettingCard {
-                    SettingsRow(
-                        title = "动态取色",
-                        subtitle = "按海报主色生成主题",
-                        iconRes = R.drawable.icon_setting,
-                        checked = ui.dynamicColor,
-                        onCheckedChange = { ui.setDynamicColor(it) }
-                    )
-                    SettingsRow(
-                        title = "品牌色",
-                        subtitle = getAccentName(ui.themeAccent),
-                        iconRes = R.drawable.icon_filter_color,
-                        onClick = {
-                            showUiOption("品牌色", ACCENT_NAMES, ui.themeAccent) { ui.setThemeAccent(it) }
-                        }
-                    )
-                    SettingsRow(
-                        title = "玻璃模糊",
-                        subtitle = "关闭后滚动更顺，低版本系统为纯半透明",
-                        iconRes = R.drawable.icon_setting,
-                        checked = ui.blur,
-                        onCheckedChange = { ui.setBlur(it) }
-                    )
-                    SettingsRow(
-                        title = "背景",
-                        subtitle = if (ui.bgMode == 0) "跟随当前影片" else "自定义壁纸",
-                        iconRes = R.drawable.icon_push,
-                        onClick = {
-                            showUiOption("背景", BG_MODE_NAMES, ui.bgMode) { index ->
-                                ui.setBgMode(index)
-                                if (index == 1) downloadWallpaper()
+                Column {
+                    SettingCard {
+                        SettingsRow(
+                            title = "动态取色",
+                            value = if (ui.dynamicColor) "按海报主色生成主题" else "已关闭",
+                            iconRes = R.drawable.icon_filter_color,
+                            checked = ui.dynamicColor,
+                            onCheckedChange = { ui.setDynamicColor(it) }
+                        )
+                        SettingsRow(
+                            title = "品牌色",
+                            value = getAccentName(ui.themeAccent),
+                            iconRes = R.drawable.icon_filter_color,
+                            onClick = {
+                                showUiOption("品牌色", ACCENT_NAMES, ui.themeAccent) { ui.setThemeAccent(it) }
                             }
-                        }
-                    )
-                    SettingsRow(
-                        title = "首页布局",
-                        subtitle = HOME_LAYOUT_NAMES.getOrElse(ui.homeLayout) { "" },
-                        iconRes = R.drawable.icon_live,
-                        onClick = {
-                            showUiOption("首页布局", HOME_LAYOUT_NAMES.toList(), ui.homeLayout) {
-                                ui.setHomeLayout(it)
-                                Hawk.put(HawkConfig.HOME_REC_STYLE, it == 2)
-                                homeRecStyle = it == 2
+                        )
+                        SettingsRow(
+                            title = "玻璃模糊",
+                            value = if (ui.blur) "已开启" else "纯半透明",
+                            iconRes = R.drawable.icon_setting,
+                            checked = ui.blur,
+                            onCheckedChange = { ui.setBlur(it) }
+                        )
+                        SettingsRow(
+                            title = "背景",
+                            value = BG_MODE_NAMES.getOrElse(ui.bgMode) { "" },
+                            iconRes = R.drawable.icon_push,
+                            onClick = {
+                                showUiOption("背景", BG_MODE_NAMES + "恢复默认背景", ui.bgMode) { index ->
+                                    if (index >= BG_MODE_NAMES.size) {
+                                        resetWallpaper()
+                                    } else {
+                                        ui.setBgMode(index)
+                                        if (index == 1) downloadWallpaper()
+                                    }
+                                }
                             }
-                        }
-                    )
-                    SettingsRow(
-                        title = "卡片密度",
-                        subtitle = DENSITY_NAMES.getOrElse(ui.cardDensity) { "" },
-                        iconRes = R.drawable.icon_collect,
-                        onClick = {
-                            showUiOption("卡片密度", DENSITY_NAMES.toList(), ui.cardDensity) {
-                                ui.setCardDensity(it)
+                        )
+                        SettingsRow(
+                            title = "首页布局",
+                            value = HOME_LAYOUT_NAMES.getOrElse(ui.homeLayout) { "" },
+                            iconRes = R.drawable.icon_live,
+                            onClick = {
+                                showUiOption("首页布局", HOME_LAYOUT_NAMES, ui.homeLayout) {
+                                    ui.setHomeLayout(it)
+                                    Hawk.put(HawkConfig.HOME_REC_STYLE, it == 2)
+                                    homeRecStyle = it == 2
+                                }
                             }
-                        }
-                    )
-                    SettingsRow(
-                        title = "字号缩放",
-                        subtitle = FONT_SCALE_NAMES.getOrElse(ui.fontScaleIndex) { "" },
-                        iconRes = R.drawable.icon_search,
-                        onClick = {
-                            showUiOption("字号缩放", FONT_SCALE_NAMES.toList(), ui.fontScaleIndex) {
-                                ui.setFontScale(it)
+                        )
+                        SettingsRow(
+                            title = "卡片密度",
+                            value = DENSITY_NAMES.getOrElse(ui.cardDensity) { "" },
+                            iconRes = R.drawable.icon_collect,
+                            onClick = {
+                                showUiOption("卡片密度", DENSITY_NAMES, ui.cardDensity) {
+                                    ui.setCardDensity(it)
+                                }
                             }
-                        }
-                    )
-                    SettingsRow(
-                        title = "动效",
-                        subtitle = MOTION_NAMES.getOrElse(ui.motionLevel) { "" },
-                        iconRes = R.drawable.icon_transfer,
-                        onClick = {
-                            showUiOption("动效", MOTION_NAMES.toList(), ui.motionLevel) {
-                                ui.setMotionLevel(it)
+                        )
+                        SettingsRow(
+                            title = "字号缩放",
+                            value = FONT_SCALE_NAMES.getOrElse(ui.fontScaleIndex) { "" },
+                            iconRes = R.drawable.icon_search,
+                            onClick = {
+                                showUiOption("字号缩放", FONT_SCALE_NAMES, ui.fontScaleIndex) {
+                                    ui.setFontScale(it)
+                                }
                             }
-                        }
-                    )
-                    SettingsRow(
-                        title = "重置壁纸",
-                        subtitle = "恢复默认背景",
-                        iconRes = R.drawable.icon_clear,
-                        onClick = { resetWallpaper() }
-                    )
+                        )
+                        SettingsRow(
+                            title = "动效",
+                            value = MOTION_NAMES.getOrElse(ui.motionLevel) { "" },
+                            iconRes = R.drawable.icon_transfer,
+                            onClick = {
+                                showUiOption("动效", MOTION_NAMES, ui.motionLevel) {
+                                    ui.setMotionLevel(it)
+                                }
+                            },
+                            showDivider = false
+                        )
+                    }
                     Text(
-                        text = "字号缩放仅作用于应用内页面，部分旧版弹窗不跟随",
+                        text = "字号缩放仅作用于应用内页面，部分旧版弹窗不跟随；关闭模糊与动效后滚动更顺。",
                         color = BlinkColors.TextTertiary,
-                        fontSize = 11.sp,
+                        style = LocalBlinkTypography.current.caption,
                         modifier = Modifier.padding(
-                            start = BlinkDimens.Space12,
-                            top = BlinkDimens.Space4,
-                            bottom = BlinkDimens.Space4
+                            start = BlinkDimens.Space4,
+                            top = BlinkDimens.Space8
                         )
                     )
                 }
@@ -326,60 +361,108 @@ class SettingActivity : ComposeActivity() {
             item { SettingsSectionTitle("内容") }
             item {
                 SettingCard {
-                    SettingItem("首页站源", homeSiteName) { showHomeSiteDialog() }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        SettingItem("首页推荐", getHomeRecName(homeRec), Modifier.weight(1f)) {
-                            showHomeRecDialog()
-                        }
-                        SettingItem("下次进入", if (defaultLoadLive) "直播" else "点播", Modifier.weight(1f)) {
-                            toggleDefaultLoadLive()
-                        }
-                        if (apiLineShown) {
-                            SettingItem("线路选择", apiLineName, Modifier.weight(1f)) { showApiLineDialog() }
-                        }
+                    SettingsRow(
+                        title = "首页站源",
+                        value = homeSiteName,
+                        iconRes = R.drawable.icon_home,
+                        onClick = { guard { showHomeSiteDialog() } }
+                    )
+                    SettingsRow(
+                        title = "首页推荐",
+                        value = getHomeRecName(homeRec),
+                        iconRes = R.drawable.icon_collect,
+                        onClick = { guard { showHomeRecDialog() } }
+                    )
+                    SettingsRow(
+                        title = "搜索展示",
+                        value = getSearchViewName(searchView),
+                        iconRes = R.drawable.icon_search,
+                        onClick = { guard { showSearchViewDialog() } }
+                    )
+                    SettingsRow(
+                        title = "聚合搜索",
+                        value = if (fastSearch) "已开启" else "已关闭",
+                        iconRes = R.drawable.icon_search,
+                        checked = fastSearch,
+                        onCheckedChange = { toggleFastSearch() }
+                    )
+                    SettingsRow(
+                        title = "下次进入",
+                        value = if (defaultLoadLive) "直播" else "点播",
+                        iconRes = R.drawable.icon_play,
+                        onClick = { toggleDefaultLoadLive() }
+                    )
+                    if (apiLineShown) {
+                        SettingsRow(
+                            title = "线路选择",
+                            value = apiLineName,
+                            iconRes = R.drawable.icon_transfer,
+                            onClick = { guard { showApiLineDialog() } }
+                        )
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        SettingItem("搜索展示", getSearchViewName(searchView), Modifier.weight(1f)) {
-                            showSearchViewDialog()
-                        }
-                        SettingItem("聚合搜索", if (fastSearch) "开启" else "关闭", Modifier.weight(1f)) {
-                            toggleFastSearch()
-                        }
-                        SettingItem("嗅探Webview", if (parseWebView) "系统" else "XWalk", Modifier.weight(1f)) {
-                            toggleParseWebView()
-                        }
-                    }
+                    SettingsRow(
+                        title = "嗅探 Webview",
+                        value = if (parseWebView) "系统" else "XWalk",
+                        iconRes = R.drawable.icon_setting,
+                        onClick = { guard { toggleParseWebView() } },
+                        showDivider = false
+                    )
                 }
             }
             // 数据
             item { SettingsSectionTitle("数据") }
             item {
                 SettingCard {
-                    SettingItem("配置管理", api) { jumpActivity(ConfigManagerActivity::class.java) }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        SettingItem("历史合并", if (historyMerge) "开启" else "关闭", Modifier.weight(1f)) {
-                            toggleHistoryMerge()
-                        }
-                        SettingItem(
-                            "历史记录",
-                            HistoryHelper.getHistoryNumName(historyNum),
-                            Modifier.weight(1f)
-                        ) { showHistoryNumDialog() }
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        SettingItem("清空缓存", "", Modifier.weight(1f)) { clearCache() }
-                        SettingItem("数据备份", "", Modifier.weight(1f)) { showBackupDialog() }
-                    }
+                    SettingsRow(
+                        title = "配置管理",
+                        value = api,
+                        iconRes = R.drawable.icon_setting,
+                        onClick = { guard { jumpActivity(ConfigManagerActivity::class.java) } }
+                    )
+                    SettingsRow(
+                        title = "历史合并",
+                        value = if (historyMerge) "已开启" else "已关闭",
+                        iconRes = R.drawable.icon_history,
+                        checked = historyMerge,
+                        onCheckedChange = { toggleHistoryMerge() }
+                    )
+                    SettingsRow(
+                        title = "历史记录",
+                        value = HistoryHelper.getHistoryNumName(historyNum),
+                        iconRes = R.drawable.icon_history,
+                        onClick = { guard { showHistoryNumDialog() } }
+                    )
+                    SettingsRow(
+                        title = "清空缓存",
+                        value = "清理缓存文件",
+                        iconRes = R.drawable.icon_delete,
+                        onClick = { guard { clearCache() } }
+                    )
+                    SettingsRow(
+                        title = "数据备份",
+                        value = "导出或恢复配置",
+                        iconRes = R.drawable.icon_push,
+                        onClick = { guard { showBackupDialog() } },
+                        showDivider = false
+                    )
                 }
             }
             // 关于
             item { SettingsSectionTitle("关于") }
             item {
                 SettingCard {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        SettingItem("版本", getVersionName(), Modifier.weight(1f)) { }
-                        SettingItem("关于", "", Modifier.weight(1f)) { showAboutDialog() }
-                    }
+                    SettingsRow(
+                        title = "版本",
+                        value = "v${getVersionName()}",
+                        iconRes = R.drawable.icon_setting
+                    )
+                    SettingsRow(
+                        title = "关于",
+                        value = "开源说明与致谢",
+                        iconRes = R.drawable.icon_collect,
+                        onClick = { guard { showAboutDialog() } },
+                        showDivider = false
+                    )
                 }
             }
             }
@@ -421,55 +504,14 @@ class SettingActivity : ComposeActivity() {
 
     @Composable
     private fun SettingCard(content: @Composable ColumnScope.() -> Unit) {
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(16.dp),
-            color = BlinkColors.Card
-        ) {
-            Column(
-                modifier = Modifier.padding(BlinkDimens.Space8),
-                verticalArrangement = Arrangement.spacedBy(BlinkDimens.Space4),
-                content = content
-            )
-        }
-    }
-
-    @Composable
-    private fun SettingItem(
-        label: String,
-        value: String,
-        modifier: Modifier = Modifier,
-        onClick: () -> Unit
-    ) {
-        Surface(
-            modifier = modifier.height(48.dp),
-            onClick = { guard(onClick) },
-            shape = RoundedCornerShape(12.dp),
-            color = BlinkColors.Overlay
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 12.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(text = label, color = BlinkColors.TextPrimary, fontSize = 13.sp, maxLines = 1)
-                Spacer(modifier = Modifier.width(10.dp))
-                Text(
-                    text = value,
-                    color = BlinkColors.TextSecondary,
-                    fontSize = 13.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.End,
-                    modifier = Modifier.weight(1f)
-                )
-                Text(
-                    text = ">",
-                    color = BlinkColors.TextTertiary,
-                    fontSize = 13.sp,
-                    modifier = Modifier.padding(start = 8.dp)
-                )
-            }
-        }
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(BlinkShapes.Card)
+                .background(BlinkColors.Card)
+                .border(BlinkComponent.BorderWidth, BlinkColors.Stroke, BlinkShapes.Card),
+            content = content
+        )
     }
 
     private fun guard(action: () -> Unit) {
