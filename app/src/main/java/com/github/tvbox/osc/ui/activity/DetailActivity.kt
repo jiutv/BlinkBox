@@ -57,7 +57,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import com.github.tvbox.osc.ui.component.BlinkChip
 import com.github.tvbox.osc.ui.component.DetailSkeleton
+import com.github.tvbox.osc.ui.component.EpisodeChip
 import com.github.tvbox.osc.ui.component.PosterImage
 import com.github.tvbox.osc.ui.theme.BlinkColors
 import com.github.tvbox.osc.ui.theme.BlinkDimens
@@ -1721,20 +1723,13 @@ private fun FlagRow(flags: List<VodInfo.VodSeriesFlag>, onSelect: (Int) -> Unit)
             .padding(top = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        items(count = flags.size) { index ->
+        items(count = flags.size, key = { flags[it].name ?: it.toString() }) { index ->
             val flag = flags[index]
-            Surface(
-                onClick = { onSelect(index) },
-                shape = RoundedCornerShape(12.dp),
-                color = if (flag.selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant
-            ) {
-                Text(
-                    text = flag.name ?: "",
-                    color = if (flag.selected) Color.Black else Color.White,
-                    fontSize = 11.sp,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                )
-            }
+            BlinkChip(
+                text = flag.name ?: "",
+                selected = flag.selected,
+                onClick = { onSelect(index) }
+            )
         }
     }
 }
@@ -1747,21 +1742,12 @@ private fun GroupRow(options: List<String>, selected: Int, onSelect: (Int) -> Un
             .padding(top = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        items(count = options.size) { index ->
-            val option = options[index]
-            val active = index == selected
-            Surface(
-                onClick = { onSelect(index) },
-                shape = RoundedCornerShape(12.dp),
-                color = if (active) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.surfaceVariant
-            ) {
-                Text(
-                    text = option,
-                    color = if (active) Color.Black else Color.White,
-                    fontSize = 10.sp,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                )
-            }
+        items(count = options.size, key = { options[it] }) { index ->
+            BlinkChip(
+                text = options[index],
+                selected = index == selected,
+                onClick = { onSelect(index) }
+            )
         }
     }
 }
@@ -1774,21 +1760,12 @@ private fun QualityRow(options: List<String>, selected: Int, onSelect: (Int) -> 
             .padding(top = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        items(count = options.size) { index ->
-            val option = options[index]
-            val active = index == selected
-            Surface(
-                onClick = { onSelect(index) },
-                shape = RoundedCornerShape(12.dp),
-                color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant
-            ) {
-                Text(
-                    text = option,
-                    color = if (active) Color.Black else Color.White,
-                    fontSize = 10.sp,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                )
-            }
+        items(count = options.size, key = { options[it] }) { index ->
+            BlinkChip(
+                text = options[index],
+                selected = index == selected,
+                onClick = { onSelect(index) }
+            )
         }
     }
 }
@@ -1824,39 +1801,18 @@ private fun EpisodeGrid(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            items(count = series.size) { index ->
+            items(
+                count = series.size,
+                key = { index -> series[index].name ?: index.toString() },
+                contentType = { "episode" }
+            ) { index ->
                 val item = series[index]
-                EpisodeCell(
-                    name = item.name ?: "",
+                EpisodeChip(
+                    text = item.name ?: "",
                     selected = index == playIndex,
                     onClick = { onSelect(index) }
                 )
             }
-        }
-    }
-}
-
-@Composable
-private fun EpisodeCell(name: String, selected: Boolean, onClick: () -> Unit) {
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(8.dp),
-        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
-        modifier = Modifier
-            .height(34.dp)
-            .then(
-                if (selected) Modifier else Modifier.border(0.5.dp, Color(0x22FFFFFF), RoundedCornerShape(8.dp))
-            )
-    ) {
-        Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-            Text(
-                text = name,
-                color = if (selected) Color.Black else Color.White,
-                fontSize = 10.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(horizontal = 2.dp)
-            )
         }
     }
 }

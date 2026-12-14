@@ -49,7 +49,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.github.tvbox.osc.ui.component.BlinkButton
+import com.github.tvbox.osc.ui.component.BlinkChip
 import com.github.tvbox.osc.ui.component.BlinkComponent
+import com.github.tvbox.osc.ui.component.BlinkSearchBar
 import com.github.tvbox.osc.ui.theme.BlinkColors
 import com.github.tvbox.osc.ui.theme.BlinkDimens
 import com.github.tvbox.osc.ui.theme.BlinkShapes
@@ -63,6 +65,7 @@ import com.github.tvbox.osc.bean.SourceBean
 import com.github.tvbox.osc.event.RefreshEvent
 import com.github.tvbox.osc.event.ServerEvent
 import com.github.tvbox.osc.ui.component.VodGridCard
+import com.github.tvbox.osc.ui.component.vodKey
 import com.github.tvbox.osc.ui.dialog.SearchCheckboxDialog
 import com.github.tvbox.osc.util.HawkConfig
 import com.github.tvbox.osc.util.HistoryHelper
@@ -703,24 +706,16 @@ class SearchActivity : ComposeActivity() {
                     contentPadding = PaddingValues(horizontal = 12.dp),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    items(count = words.size) { index ->
+                    items(count = words.size, key = { words[it] }) { index ->
                         val word = words[index]
-                        Surface(
+                        BlinkChip(
+                            text = word,
+                            selected = false,
                             onClick = {
                                 keyword = word
                                 startSearch(word)
-                            },
-                            shape = RoundedCornerShape(12.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant
-                        ) {
-                            Text(
-                                text = word,
-                                color = Color.White,
-                                fontSize = 11.sp,
-                                maxLines = 1,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                            )
-                        }
+                            }
+                        )
                     }
                 }
             }
@@ -741,7 +736,14 @@ class SearchActivity : ComposeActivity() {
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        items(count = results.size) { index ->
+                        items(
+                            count = results.size,
+                            key = { index ->
+                                val video = results[index]
+                                vodKey(video.id, video.sourceKey, video.name, video.pic)
+                            },
+                            contentType = { "poster" }
+                        ) { index ->
                             val video = results[index]
                             VodGridCard(
                                 pic = video.pic,
@@ -758,7 +760,14 @@ class SearchActivity : ComposeActivity() {
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        items(count = results.size) { index ->
+                        items(
+                            count = results.size,
+                            key = { index ->
+                                val video = results[index]
+                                vodKey(video.id, video.sourceKey, video.name, video.pic)
+                            },
+                            contentType = { "poster" }
+                        ) { index ->
                             val video = results[index]
                             SearchResultRow(video = video, onClick = { openSearchVideo(video) })
                         }
@@ -800,26 +809,12 @@ private fun SearchTopBar(
                     .clickable(onClick = onBack)
                     .padding(end = 10.dp)
             )
-            TextField(
+            BlinkSearchBar(
+                placeholder = "输入片名",
                 value = keyword,
                 onValueChange = onKeywordChange,
-                singleLine = true,
-                textStyle = TextStyle(color = BlinkColors.TextPrimary, fontSize = 13.sp),
-                placeholder = {
-                    Text(text = "输入片名", color = BlinkColors.TextTertiary, fontSize = 13.sp)
-                },
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { onSearch() }),
-                colors = TextFieldDefaults.textFieldColors(
-                    containerColor = BlinkColors.Glass,
-                    focusedIndicatorColor = Color.Transparent,
-                    unfocusedIndicatorColor = Color.Transparent,
-                    cursorColor = MaterialTheme.colorScheme.primary
-                ),
-                shape = BlinkShapes.Capsule,
-                modifier = Modifier
-                    .weight(1f)
-                    .height(BlinkComponent.TouchTarget)
+                onSearch = onSearch,
+                modifier = Modifier.weight(1f)
             )
             Spacer(modifier = Modifier.width(BlinkDimens.Space8))
             BlinkButton(
