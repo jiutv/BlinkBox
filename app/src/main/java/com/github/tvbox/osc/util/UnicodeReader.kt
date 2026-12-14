@@ -9,28 +9,27 @@ import java.io.InputStreamReader
 import java.io.PushbackInputStream
 import java.io.Reader
 
-class UnicodeReader : Reader() {
+class UnicodeReader @Throws(IOException::class) constructor(input: InputStream, defaultEncoding: String?) : Reader() {
     private var internalIn: InputStreamReader? = null
 
     var encoding: String? = null
         private set
 
-    @Throws(IOException::class, FileNotFoundException::class, SecurityException::class)
-    constructor(file: String) : this(File(file))
+    init {
+        initReader(input, defaultEncoding)
+    }
 
     @Throws(IOException::class, FileNotFoundException::class, SecurityException::class)
-    constructor(file: File) : this(FileInputStream(file))
+    constructor(file: String) : this(FileInputStream(File(file)), null)
+
+    @Throws(IOException::class, FileNotFoundException::class, SecurityException::class)
+    constructor(file: File) : this(FileInputStream(file), null)
 
     @Throws(IOException::class, FileNotFoundException::class, SecurityException::class)
     constructor(file: File, defaultEncoding: String?) : this(FileInputStream(file), defaultEncoding)
 
     @Throws(IOException::class)
     constructor(input: InputStream) : this(input, null)
-
-    @Throws(IOException::class)
-    constructor(input: InputStream, defaultEncoding: String?) {
-        initReader(input, defaultEncoding)
-    }
 
     @Throws(IOException::class)
     override fun close() {

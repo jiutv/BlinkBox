@@ -1,7 +1,5 @@
 package com.github.tvbox.osc.util
 
-import java.lang.reflect.Array
-
 object StringUtils {
 
     @JvmStatic
@@ -30,7 +28,7 @@ object StringUtils {
         else if (obj is CharSequence) return obj.length == 0
         else if (obj is Collection<*>) return obj.isEmpty()
         else if (obj is Map<*, *>) return obj.isEmpty()
-        else if (obj.javaClass.isArray) return Array.getLength(obj) == 0
+        else if (obj.javaClass.isArray) return java.lang.reflect.Array.getLength(obj) == 0
 
         return false
     }

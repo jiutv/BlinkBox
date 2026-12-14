@@ -6,8 +6,8 @@ import com.orhanobut.hawk.Hawk
 object SubtitleHelper {
 
     @JvmStatic
-    fun getSubtitleTextAutoSize(activity: Activity): Int {
-        val screenSqrt = ScreenUtils.getSqrt(activity)
+    fun getSubtitleTextAutoSize(activity: Activity?): Int {
+        val screenSqrt = if (activity != null) ScreenUtils.getSqrt(activity) else 0.0
         var subtitleTextSize = 16
         if (screenSqrt > 7.0 && screenSqrt <= 13.0) {
             subtitleTextSize = 24
@@ -20,7 +20,7 @@ object SubtitleHelper {
     }
 
     @JvmStatic
-    fun getTextSize(activity: Activity): Int {
+    fun getTextSize(activity: Activity?): Int {
         val autoSize = getSubtitleTextAutoSize(activity)
         return Hawk.get(HawkConfig.SUBTITLE_TEXT_SIZE, autoSize)
     }
