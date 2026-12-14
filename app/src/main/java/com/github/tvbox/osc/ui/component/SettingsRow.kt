@@ -19,7 +19,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -35,11 +34,6 @@ import com.github.tvbox.osc.ui.theme.BlinkDimens
 import com.github.tvbox.osc.ui.theme.BlinkShapes
 import com.github.tvbox.osc.ui.theme.LocalBlinkTheme
 import com.github.tvbox.osc.ui.theme.LocalBlinkTypography
-
-/**
- * 设置页专用强调色：跟随当前主题推荐色，未设置时回落到全局品牌色。
- */
-val LocalSettingsAccent = compositionLocalOf<Color?> { null }
 
 /**
  * 设置行：图标块 + 标题 + 「当前值 · 说明」，右侧箭头或开关。
@@ -61,7 +55,7 @@ fun SettingsRow(
 ) {
     val theme = LocalBlinkTheme.current
     val typography = LocalBlinkTypography.current
-    val accent = LocalSettingsAccent.current ?: theme.accent
+    val accent = theme.accent
     val detail = listOfNotNull(
         value?.takeIf { it.isNotEmpty() },
         subtitle?.takeIf { it.isNotEmpty() }

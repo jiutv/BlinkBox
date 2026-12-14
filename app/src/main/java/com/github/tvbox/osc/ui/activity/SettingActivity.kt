@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -29,7 +28,6 @@ import com.github.tvbox.osc.R
 import com.github.tvbox.osc.ui.component.BlinkComponent
 import com.github.tvbox.osc.ui.component.GlassSurface
 import com.github.tvbox.osc.ui.component.HomeBottomNav
-import com.github.tvbox.osc.ui.component.LocalSettingsAccent
 import com.github.tvbox.osc.ui.component.MainNav
 import com.github.tvbox.osc.ui.component.SettingsRow
 import com.github.tvbox.osc.ui.component.SettingsSectionTitle
@@ -155,10 +153,7 @@ class SettingActivity : ComposeActivity() {
         val ui = LocalBlinkTheme.current.prefs
         var showThemePicker by remember { mutableStateOf(false) }
         Box(modifier = Modifier.fillMaxSize()) {
-            CompositionLocalProvider(
-                LocalSettingsAccent provides LocalBlinkTheme.current.pack.accent
-            ) {
-                LazyColumn(
+            LazyColumn(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(horizontal = BlinkDimens.PageHorizontal),
@@ -472,7 +467,6 @@ class SettingActivity : ComposeActivity() {
                         showDivider = false
                     )
                 }
-            }
             }
             }
             HomeBottomNav(

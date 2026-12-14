@@ -27,7 +27,6 @@ import com.github.tvbox.osc.ui.theme.BlinkDimens
 import com.github.tvbox.osc.ui.theme.BlinkShapes
 import com.github.tvbox.osc.ui.theme.BlinkThemePack
 import com.github.tvbox.osc.ui.theme.BlinkThemePacks
-import com.github.tvbox.osc.ui.theme.LocalBlinkTheme
 import com.github.tvbox.osc.ui.theme.LocalBlinkTypography
 
 /** 主题选择弹层：3 列渐变预览卡，点击立即生效 */
@@ -37,7 +36,6 @@ fun ThemePickerDialog(
     onPick: (Int) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val theme = LocalBlinkTheme.current
     val typography = LocalBlinkTypography.current
     Dialog(onDismissRequest = onDismiss) {
         Column(
@@ -81,7 +79,6 @@ fun ThemePickerDialog(
 
 @Composable
 private fun ThemePreview(pack: BlinkThemePack, selected: Boolean, onClick: () -> Unit) {
-    val accent = LocalBlinkTheme.current.accent
     val typography = LocalBlinkTypography.current
     Column(
         modifier = Modifier
@@ -99,7 +96,7 @@ private fun ThemePreview(pack: BlinkThemePack, selected: Boolean, onClick: () ->
                 .background(Brush.linearGradient(pack.colors))
                 .border(
                     width = if (selected) BlinkComponent.ThemePreviewBorder else BlinkComponent.BorderWidth,
-                    color = if (selected) accent else BlinkColors.Stroke,
+                    color = if (selected) pack.accent else BlinkColors.Stroke,
                     shape = RoundedCornerShape(BlinkComponent.ThemePreviewRadius)
                 )
         ) {
@@ -116,7 +113,7 @@ private fun ThemePreview(pack: BlinkThemePack, selected: Boolean, onClick: () ->
         }
         Text(
             text = pack.name,
-            color = if (selected) accent else BlinkColors.TextSecondary,
+            color = if (selected) pack.accent else BlinkColors.TextSecondary,
             style = typography.caption,
             modifier = Modifier.padding(top = BlinkDimens.Space4)
         )
