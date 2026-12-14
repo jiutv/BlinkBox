@@ -3,6 +3,7 @@ package com.github.tvbox.osc.ui.theme
 import androidx.compose.ui.unit.dp
 
 object BlinkDimens {
+    val Space2 = 2.dp
     val Space4 = 4.dp
     val Space8 = 8.dp
     val Space12 = 12.dp
@@ -18,4 +19,9 @@ object BlinkDimens {
     val ModuleGapLarge = Space32
     val Stroke = 1.dp
     val ProgressHeight = 3.dp
+
+    /** 品牌色 14% 底 */
+    const val TagAlpha = 0.14f
+
+    val SheetRadius = 20.dp
 }

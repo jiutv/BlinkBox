@@ -4,8 +4,10 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.RectF
+import android.graphics.Shader
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.text.TextUtils
@@ -35,6 +37,11 @@ import java.net.URLDecoder
 import java.util.HashMap
 
 object ImgUtil {
+
+    private const val PLACEHOLDER_GRADIENT_START = 0xFF222836.toInt()
+    private const val PLACEHOLDER_GRADIENT_END = 0xFF12151C.toInt()
+    private const val PLACEHOLDER_TEXT_COLOR = 0x99F5F7FA.toInt()
+    private const val PLACEHOLDER_ICON_ALPHA = 96
 
     private val drawableCache = HashMap<String, Drawable>()
 
@@ -214,16 +221,16 @@ object ImgUtil {
         val key = text + "_" + width + "x" + height + "_" + cornerRadius.toInt()
         text = text!!.substring(0, 1)
         if (drawableCache.containsKey(key)) return drawableCache[key]!!
-        val randomColor = getRandomColor()
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-        paint.color = randomColor
         paint.style = Paint.Style.FILL
+        paint.shader = placeholderGradient(width, height)
         val rectF = RectF(0f, 0f, width.toFloat(), height.toFloat())
         canvas.drawRoundRect(rectF, cornerRadius, cornerRadius, paint)
-        paint.color = Color.WHITE
-        paint.textSize = 60f
+        paint.shader = null
+        paint.color = PLACEHOLDER_TEXT_COLOR
+        paint.textSize = Math.min(width, height) * 0.22f
         paint.textAlign = Paint.Align.CENTER
         val fontMetrics = paint.fontMetrics
         val x = width / 2f
@@ -246,17 +253,35 @@ object ImgUtil {
 
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        paint.shader = placeholderGradient(width, height)
+        canvas.drawRoundRect(RectF(0f, 0f, width.toFloat(), height.toFloat()), cornerRadius, cornerRadius, paint)
+        paint.shader = null
 
         val icon = BitmapFactory.decodeResource(App.getInstance().resources, com.github.tvbox.osc.R.drawable.icon_img_placeholder)
         if (icon != null) {
+            paint.alpha = PLACEHOLDER_ICON_ALPHA
             val left = (width - icon.width) / 2f
             val top = (height - icon.height) / 2f
-            canvas.drawBitmap(icon, left, top, null)
+            canvas.drawBitmap(icon, left, top, paint)
         }
 
         val drawable: Drawable = BitmapDrawable(App.getInstance().resources, bitmap)
         drawableCache[key] = drawable
         return drawable
+    }
+
+    /** 占位统一为暗色渐变，避免空黑块 */
+    private fun placeholderGradient(width: Int, height: Int): LinearGradient {
+        return LinearGradient(
+            0f,
+            0f,
+            width.toFloat(),
+            height.toFloat(),
+            intArrayOf(PLACEHOLDER_GRADIENT_START, PLACEHOLDER_GRADIENT_END),
+            null,
+            Shader.TileMode.CLAMP
+        )
     }
 
     @JvmStatic

@@ -34,7 +34,7 @@ class BlinkMotion internal constructor(val level: Int) {
         else -> tween(durationMillis = durationMillis)
     }
 
-    fun <T> tween(delayMillis: Int = 0) = tween<T>(
+    fun <T> enterSpec(delayMillis: Int = 0): AnimationSpec<T> = tween(
         durationMillis = durationMillis,
         delayMillis = if (level == 2) 0 else delayMillis
     )

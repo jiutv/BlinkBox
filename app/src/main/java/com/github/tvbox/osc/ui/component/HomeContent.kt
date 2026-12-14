@@ -47,6 +47,7 @@ import androidx.compose.ui.window.Dialog
 import com.github.tvbox.osc.R
 import com.github.tvbox.osc.bean.Movie
 import com.github.tvbox.osc.bean.MovieSort
+import com.github.tvbox.osc.ui.theme.LocalBlinkTheme
 
 /**
  * 首页分类页状态（数据由 HomeActivity 持有，Compose 只负责渲染）
@@ -223,8 +224,7 @@ fun HomeGridContent(
     onItemClick: (Movie.Video) -> Unit,
     onItemLongClick: (Movie.Video) -> Unit
 ) {
-    val configuration = LocalConfiguration.current
-    val spanCount = (configuration.screenWidthDp / 112).coerceIn(2, 5)
+    val spanCount = LocalBlinkTheme.current.density
 
     Column(modifier = Modifier.fillMaxSize()) {
         Row(
@@ -266,7 +266,14 @@ fun HomeGridContent(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    items(count = state.videos.size) { index ->
+                    items(
+                        count = state.videos.size,
+                        key = { index ->
+                            val video = state.videos[index]
+                            vodKey(video.id, video.sourceKey, video.name, video.pic)
+                        },
+                        contentType = { "poster" }
+                    ) { index ->
                         val video = state.videos[index]
                         VodGridCard(
                             pic = video.pic,
@@ -326,8 +333,7 @@ fun HomeUserContent(
         if (videos.isEmpty()) {
             CenterTip("暂无数据", showProgress = false)
         } else if (gridStyle) {
-            val configuration = LocalConfiguration.current
-            val spanCount = (configuration.screenWidthDp / 112).coerceIn(2, 5)
+            val spanCount = LocalBlinkTheme.current.density
             LazyVerticalGrid(
                 columns = GridCells.Fixed(spanCount),
                 modifier = Modifier.fillMaxSize(),
@@ -335,7 +341,14 @@ fun HomeUserContent(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                items(count = videos.size) { index ->
+                items(
+                    count = videos.size,
+                    key = { index ->
+                        val video = videos[index]
+                        vodKey(video.id, video.sourceKey, video.name, video.pic)
+                    },
+                    contentType = { "poster" }
+                ) { index ->
                     val video = videos[index]
                     VodGridCard(
                         pic = video.pic,
@@ -353,7 +366,11 @@ fun HomeUserContent(
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                items(videos) { video ->
+                items(
+                    items = videos,
+                    key = { video -> vodKey(video.id, video.sourceKey, video.name, video.pic) },
+                    contentType = { "poster" }
+                ) { video ->
                     VodGridCard(
                         pic = video.pic,
                         title = video.name,

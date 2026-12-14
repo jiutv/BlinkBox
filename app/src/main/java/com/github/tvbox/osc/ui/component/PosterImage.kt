@@ -1,0 +1,50 @@
+package com.github.tvbox.osc.ui.component
+
+import android.widget.ImageView
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import com.github.tvbox.osc.util.PosterLoader
+
+private const val POSTER_RATIO_HINT = 4f / 3f
+
+/** 统一封面：按实际像素尺寸请求，尺寸与地址未变化时不重复加载 */
+@Composable
+fun PosterImage(
+    url: String?,
+    label: String?,
+    modifier: Modifier = Modifier,
+    cornerRadius: Dp = BlinkComponent.CardRadius
+) {
+    val density = LocalDensity.current
+    val shape = RoundedCornerShape(cornerRadius)
+    BoxWithConstraints(modifier = modifier.clip(shape)) {
+        val widthPx = with(density) { maxWidth.roundToPx() }.coerceAtLeast(1)
+        val heightPx = with(density) {
+            if (maxHeight.value.isFinite()) maxHeight.roundToPx() else (maxWidth * POSTER_RATIO_HINT).roundToPx()
+        }.coerceAtLeast(1)
+        val radiusPx = with(density) { cornerRadius.roundToPx() }
+        AndroidView(
+            factory = { context ->
+                ImageView(context).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
+            },
+            update = { view ->
+                PosterLoader.load(view, url, label, widthPx, heightPx, radiusPx)
+            },
+            modifier = Modifier.fillMaxSize()
+        )
+    }
+}
+
+/** 3:4 封面比例 */
+internal val PosterAspectRatio: Float = 3f / 4f
+
+/** 主卡片圆角 */
+internal val PosterCorner: Dp = 16.dp

@@ -1,9 +1,10 @@
 package com.github.tvbox.osc.ui.component
 
-import android.widget.ImageView
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.aspectRatio
@@ -11,26 +12,23 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.compose.ui.viewinterop.AndroidView
 import com.github.tvbox.osc.R
-import com.github.tvbox.osc.util.ImgUtil
+import com.github.tvbox.osc.ui.theme.BlinkColors
+import com.github.tvbox.osc.ui.theme.BlinkDimens
+import com.github.tvbox.osc.ui.theme.LocalBlinkTypography
 
 /**
  * 通用影视卡片：封面 + 角标 + 备注 + 标题，支持删除模式。
- * 供历史记录、收藏夹等网格页复用。
+ * 供历史记录、收藏夹等网格页复用；图片按卡片像素尺寸请求。
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -44,70 +42,53 @@ fun VodGridCard(
     onLongClick: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    val typography = LocalBlinkTypography.current
+    val interaction = remember { MutableInteractionSource() }
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(6.dp))
-            .background(MaterialTheme.colorScheme.surface)
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .pressScale(interaction)
+            .clip(PosterCorner)
+            .combinedClickable(
+                interactionSource = interaction,
+                indication = null,
+                onClick = onClick,
+                onLongClick = onLongClick
+            ),
+        verticalArrangement = Arrangement.spacedBy(BlinkDimens.Space4)
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .aspectRatio(214f / 280f)
-                .clip(RoundedCornerShape(6.dp))
-                .background(Color(0x6632364E))
+                .aspectRatio(PosterAspectRatio)
+                .clip(PosterCorner)
+                .background(BlinkColors.Card)
         ) {
-            if (!pic.isNullOrEmpty()) {
-                // 复用现有 Glide 封装，保持加载策略一致
-                AndroidView(
-                    factory = { ctx ->
-                        ImageView(ctx).apply { scaleType = ImageView.ScaleType.FIT_XY }
-                    },
-                    update = { imageView ->
-                        ImgUtil.load(
-                            pic,
-                            imageView,
-                            0,
-                            ImgUtil.defaultWidth,
-                            ImgUtil.defaultHeight,
-                            title
-                        )
-                    },
-                    modifier = Modifier.fillMaxSize()
-                )
-            } else {
-                Text(
-                    text = title ?: "",
-                    color = Color.White,
-                    fontSize = 12.sp,
-                    modifier = Modifier.align(Alignment.Center)
-                )
-            }
+            PosterImage(
+                url = pic,
+                label = title,
+                modifier = Modifier.fillMaxSize(),
+                cornerRadius = PosterCorner
+            )
             if (!badge.isNullOrEmpty()) {
-                Text(
+                Tag(
                     text = badge,
-                    color = Color.White,
-                    fontSize = 10.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier
-                        .padding(3.dp)
-                        .background(Color(0xCC000000), RoundedCornerShape(4.dp))
-                        .padding(horizontal = 4.dp, vertical = 1.dp)
+                        .align(Alignment.TopStart)
+                        .padding(BlinkDimens.Space8)
                 )
             }
             if (deleteMode) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(Color(0x66000000)),
+                        .background(BlinkColors.Scrim),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         painter = painterResource(id = R.drawable.icon_delete),
                         contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(26.dp)
+                        tint = BlinkColors.TextPrimary,
+                        modifier = Modifier.size(BlinkComponent.IconRow)
                     )
                 }
             }
@@ -115,20 +96,20 @@ fun VodGridCard(
         if (!note.isNullOrEmpty()) {
             Text(
                 text = note,
-                color = Color(0xBBFFFFFF),
-                fontSize = 10.sp,
+                color = BlinkColors.TextSecondary,
+                style = typography.caption,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
+                modifier = Modifier.padding(horizontal = BlinkDimens.Space2)
             )
         }
         Text(
-            text = title ?: "",
-            color = Color.White,
-            fontSize = 12.sp,
+            text = title.orEmpty(),
+            color = BlinkColors.TextPrimary,
+            style = typography.caption,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(horizontal = 4.dp, vertical = 3.dp)
+            modifier = Modifier.padding(horizontal = BlinkDimens.Space2)
         )
     }
 }
