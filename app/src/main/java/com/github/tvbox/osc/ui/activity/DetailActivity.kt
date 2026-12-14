@@ -33,13 +33,16 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -52,18 +55,23 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.github.tvbox.osc.ui.component.BlinkChip
+import com.github.tvbox.osc.ui.component.BlinkComponent
 import com.github.tvbox.osc.ui.component.DetailSkeleton
 import com.github.tvbox.osc.ui.component.EpisodeChip
 import com.github.tvbox.osc.ui.component.PosterImage
+import com.github.tvbox.osc.ui.component.brandGradientBackground
 import com.github.tvbox.osc.ui.theme.BlinkColors
 import com.github.tvbox.osc.ui.theme.BlinkDimens
 import com.github.tvbox.osc.ui.theme.BlinkShapes
+import com.github.tvbox.osc.ui.theme.LocalBlinkTheme
+import com.github.tvbox.osc.ui.theme.LocalBlinkTypography
 import androidx.lifecycle.ViewModelProvider
 import com.github.tvbox.osc.api.ApiConfig
 import com.github.tvbox.osc.base.App
@@ -1369,6 +1377,7 @@ class DetailActivity : ComposeActivity() {
 
     @Composable
     override fun Content() {
+        val typography = LocalBlinkTypography.current
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -1396,108 +1405,142 @@ class DetailActivity : ComposeActivity() {
                 )
             }
             Column(modifier = Modifier.fillMaxSize()) {
-                Spacer(modifier = Modifier.weight(0.34f))
+                Spacer(modifier = Modifier.weight(0.32f))
 
-                // 信息区：顶部 28dp 圆角玻璃面板
+                // 信息面板：自下而上铺满，内容整页滚动
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .weight(0.9f)
+                        .weight(1f)
                         .clip(BlinkShapes.OverlayTop)
-                        .background(BlinkColors.Overlay.copy(alpha = 0.92f))
-                        .verticalScroll(rememberScrollState())
-                        .padding(
-                            horizontal = BlinkDimens.PageHorizontal,
-                            vertical = BlinkDimens.Space16
-                        )
+                        .background(BlinkColors.Overlay.copy(alpha = 0.94f))
                 ) {
-                    DetailHeader(
-                        title = titleText,
-                        collectText = collectText,
-                        onCollect = { toggleCollect() }
-                    )
-                    if (metaText.isNotEmpty()) {
-                        Text(
-                            text = metaText.joinToString("  "),
-                            color = BlinkColors.TextSecondary,
-                            fontSize = 11.sp,
-                            lineHeight = 16.sp,
-                            modifier = Modifier.padding(top = 4.dp)
-                        )
-                    }
-                    if (descText.isNotEmpty()) {
-                        Text(
-                            text = descText,
-                            color = BlinkColors.TextTertiary,
-                            fontSize = 11.sp,
-                            lineHeight = 16.sp,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier
-                                .padding(top = 6.dp)
-                                .clickable { openDesc() }
-                        )
-                    }
-                    ActionRow(
-                        onPlay = { onPlayClick() },
-                        reverseText = if (isReverse) "倒序" else "正序",
-                        onReverse = { toggleReverse() },
-                        onQuickSearch = { openQuickSearch() },
-                        onChangeSource = { startDetailFallbackFromMenu() },
-                        onCopyUrl = { copyPlayUrl() }
-                    )
-                    if (playUrlText.isNotEmpty()) {
-                        Text(
-                            text = "播放地址：$playUrlText",
-                            color = Color(0x66FFFFFF),
-                            fontSize = 10.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(top = 4.dp)
-                        )
-                    }
-                    version // 订阅剧集数据变化
-                    if (seriesVisible) {
-                        FlagRow(
-                            flags = vodInfo?.seriesFlags ?: emptyList(),
-                            onSelect = { selectFlag(it) }
-                        )
-                        if (groupOptions.isNotEmpty()) {
-                            GroupRow(
-                                options = groupOptions,
-                                selected = selectedGroupPosition,
-                                onSelect = { selectedGroupPosition = it }
+                    val series = currentSeriesList()
+                    val seriesVersion = version // 订阅剧集数据变化
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(
+                            start = BlinkDimens.PageHorizontal,
+                            end = BlinkDimens.PageHorizontal,
+                            top = BlinkDimens.Space20,
+                            bottom = BlinkDimens.Space32
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(BlinkDimens.Space12)
+                    ) {
+                        item(key = "detail_header") {
+                            DetailHeader(
+                                title = titleText,
+                                meta = detailMetaLine(),
+                                collectText = collectText,
+                                collected = collectText == "取消收藏",
+                                onCollect = { toggleCollect() }
                             )
                         }
-                        if (qualityList.isNotEmpty()) {
-                            QualityRow(
-                                options = qualityList,
-                                selected = qualityPosition,
-                                onSelect = { position ->
-                                    if (position == qualityPosition) {
-                                        if (showPreview && !fullWindows && playerFragment?.player?.isPlaying == true) enterFullPreview()
-                                        return@QualityRow
+                        if (descText.isNotEmpty()) {
+                            item(key = "detail_desc") {
+                                Text(
+                                    text = descText,
+                                    color = BlinkColors.TextTertiary,
+                                    style = typography.caption,
+                                    lineHeight = 17.sp,
+                                    maxLines = 3,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { openDesc() }
+                                )
+                            }
+                        }
+                        item(key = "detail_play") {
+                            PlayCtaRow(
+                                onPlay = { onPlayClick() },
+                                onChangeSource = { startDetailFallbackFromMenu() }
+                            )
+                        }
+                        item(key = "detail_actions") {
+                            SecondaryActionRow(
+                                reverseText = if (isReverse) "倒序" else "正序",
+                                onReverse = { toggleReverse() },
+                                onQuickSearch = { openQuickSearch() },
+                                onCopyUrl = { copyPlayUrl() }
+                            )
+                        }
+                        if (seriesVisible) {
+                            val flags = vodInfo?.seriesFlags ?: emptyList()
+                            if (flags.isNotEmpty()) {
+                                item(key = "detail_flags_$seriesVersion") {
+                                    FlagRow(flags = flags, onSelect = { selectFlag(it) })
+                                }
+                            }
+                            if (groupOptions.isNotEmpty()) {
+                                item(key = "detail_group_$seriesVersion") {
+                                    GroupRow(
+                                        options = groupOptions,
+                                        selected = selectedGroupPosition,
+                                        onSelect = { selectedGroupPosition = it }
+                                    )
+                                }
+                            }
+                            if (qualityList.isNotEmpty()) {
+                                item(key = "detail_quality_$seriesVersion") {
+                                    QualityRow(
+                                        options = qualityList,
+                                        selected = qualityPosition,
+                                        onSelect = { position ->
+                                            if (position == qualityPosition) {
+                                                if (showPreview && !fullWindows && playerFragment?.player?.isPlaying == true) enterFullPreview()
+                                                return@QualityRow
+                                            }
+                                            if (playerFragment?.selectQuality(position) == true) {
+                                                qualityPosition = position
+                                                version++
+                                            }
+                                        }
+                                    )
+                                }
+                            }
+                            item(key = "series_head_$seriesVersion") {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        text = "选集",
+                                        color = BlinkColors.TextPrimary,
+                                        style = typography.body.copy(fontWeight = FontWeight.Bold)
+                                    )
+                                    Text(
+                                        text = "共 ${series.size} 集",
+                                        color = BlinkColors.TextTertiary,
+                                        style = typography.caption,
+                                        modifier = Modifier.padding(start = BlinkDimens.Space8)
+                                    )
+                                }
+                            }
+                            val rows = series.chunked(SERIES_SPAN_COUNT)
+                            items(
+                                count = rows.size,
+                                key = { index -> "series_${seriesVersion}_$index" },
+                                contentType = { "series_row" }
+                            ) { rowIndex ->
+                                val row = rows[rowIndex]
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(BlinkDimens.Space8)
+                                ) {
+                                    row.forEachIndexed { column, item ->
+                                        val index = rowIndex * SERIES_SPAN_COUNT + column
+                                        EpisodeChip(
+                                            text = item.name ?: "",
+                                            selected = index == (vodInfo?.playIndex ?: 0),
+                                            onClick = { selectSeries(index) },
+                                            modifier = Modifier.weight(1f)
+                                        )
                                     }
-                                    if (playerFragment?.selectQuality(position) == true) {
-                                        qualityPosition = position
-                                        version++
+                                    repeat(SERIES_SPAN_COUNT - row.size) {
+                                        Spacer(modifier = Modifier.weight(1f))
                                     }
                                 }
-                            )
+                            }
                         }
                     }
-                }
-
-                // 剧集列表
-                if (seriesVisible) {
-                    EpisodeGrid(
-                        series = currentSeriesList(),
-                        playIndex = vodInfo?.playIndex ?: 0,
-                        onSelect = { selectSeries(it) },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1.1f)
-                    )
                 }
             }
 
@@ -1592,6 +1635,19 @@ class DetailActivity : ComposeActivity() {
         return info.seriesMap?.get(flag) ?: emptyList()
     }
 
+    /** 简介上方的元信息：年份 · 地区 · 语言 · 类型 */
+    private fun detailMetaLine(): String {
+        val wanted = metaText.mapNotNull { raw ->
+            val key = raw.substringBefore("：")
+            if (key == "年份" || key == "地区" || key == "语言" || key == "类型") {
+                raw.substringAfter("：").takeIf { it.isNotBlank() }
+            } else {
+                null
+            }
+        }
+        return wanted.joinToString(" · ")
+    }
+
     private fun onPlayClick() {
         if (showPreview) {
             enterFullPreview()
@@ -1650,86 +1706,169 @@ class DetailActivity : ComposeActivity() {
 // ================= 子组件 =================
 
 @Composable
-private fun DetailHeader(title: String, collectText: String, onCollect: () -> Unit) {
+private fun DetailHeader(
+    title: String,
+    meta: String,
+    collectText: String,
+    collected: Boolean,
+    onCollect: () -> Unit
+) {
+    val theme = LocalBlinkTheme.current
+    val typography = LocalBlinkTypography.current
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-        Text(
-            text = title,
-            color = Color.White,
-            fontSize = 16.sp,
-            fontWeight = FontWeight.Bold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f)
-        )
-        Surface(
-            onClick = onCollect,
-            shape = RoundedCornerShape(14.dp),
-            color = MaterialTheme.colorScheme.surfaceVariant
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                color = BlinkColors.TextPrimary,
+                style = typography.headline,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (meta.isNotEmpty()) {
+                Text(
+                    text = meta,
+                    color = BlinkColors.TextSecondary,
+                    style = typography.caption,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = BlinkDimens.Space4)
+                )
+            }
+        }
+        Box(
+            modifier = Modifier
+                .height(BlinkComponent.TouchTarget)
+                .clip(BlinkShapes.Capsule)
+                .background(if (collected) theme.accent.copy(alpha = BlinkDimens.TagAlpha) else BlinkColors.GhostFill)
+                .border(
+                    BlinkComponent.BorderWidth,
+                    if (collected) theme.accent else BlinkColors.Stroke,
+                    BlinkShapes.Capsule
+                )
+                .clickable(onClick = onCollect)
+                .padding(horizontal = BlinkDimens.Space12),
+            contentAlignment = Alignment.Center
         ) {
             Text(
                 text = collectText,
-                color = Color.White,
-                fontSize = 11.sp,
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                color = if (collected) theme.accent else BlinkColors.TextPrimary,
+                style = typography.caption.copy(fontWeight = FontWeight.SemiBold),
+                maxLines = 1
             )
         }
     }
 }
 
+/** 主播放按钮 + 换源 */
 @Composable
-private fun ActionRow(
-    onPlay: () -> Unit,
+private fun PlayCtaRow(onPlay: () -> Unit, onChangeSource: () -> Unit) {
+    val typography = LocalBlinkTypography.current
+    Row(horizontalArrangement = Arrangement.spacedBy(BlinkDimens.Space8)) {
+        Row(
+            modifier = Modifier
+                .weight(1f)
+                .height(46.dp)
+                .brandGradientBackground(BlinkShapes.Capsule)
+                .clickable(onClick = onPlay),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center
+        ) {
+            Icon(
+                painter = painterResource(id = R.drawable.icon_play),
+                contentDescription = null,
+                tint = BlinkColors.OnBrand,
+                modifier = Modifier.size(16.dp)
+            )
+            Text(
+                text = "立即播放",
+                color = BlinkColors.OnBrand,
+                style = typography.body.copy(fontWeight = FontWeight.SemiBold),
+                modifier = Modifier.padding(start = BlinkDimens.Space8)
+            )
+        }
+        Box(
+            modifier = Modifier
+                .height(46.dp)
+                .clip(BlinkShapes.Capsule)
+                .background(BlinkColors.GhostFill)
+                .border(BlinkComponent.BorderWidth, BlinkColors.Stroke, BlinkShapes.Capsule)
+                .clickable(onClick = onChangeSource)
+                .padding(horizontal = BlinkDimens.Space20),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = "换源",
+                color = BlinkColors.TextPrimary,
+                style = typography.sub,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+/** 次级操作：正序 / 快搜 / 复制地址 */
+@Composable
+private fun SecondaryActionRow(
     reverseText: String,
     onReverse: () -> Unit,
     onQuickSearch: () -> Unit,
-    onChangeSource: () -> Unit,
     onCopyUrl: () -> Unit
 ) {
-    LazyRow(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(BlinkDimens.Space8)
     ) {
-        item { ActionChip(text = "播放", primary = true, onClick = onPlay) }
-        item { ActionChip(text = reverseText, onClick = onReverse) }
-        item { ActionChip(text = "快搜", onClick = onQuickSearch) }
-        item { ActionChip(text = "换源", onClick = onChangeSource) }
-        item { ActionChip(text = "复制地址", onClick = onCopyUrl) }
+        ActionTile(text = reverseText, onClick = onReverse, modifier = Modifier.weight(1f))
+        ActionTile(text = "快搜", onClick = onQuickSearch, modifier = Modifier.weight(1f))
+        ActionTile(text = "复制地址", onClick = onCopyUrl, modifier = Modifier.weight(1f))
     }
 }
 
 @Composable
-private fun ActionChip(text: String, primary: Boolean = false, onClick: () -> Unit) {
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(14.dp),
-        color = if (primary) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant
+private fun ActionTile(text: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val typography = LocalBlinkTypography.current
+    Box(
+        modifier = modifier
+            .height(40.dp)
+            .clip(BlinkShapes.Radius12)
+            .background(BlinkColors.GhostFill)
+            .border(BlinkComponent.BorderWidth, BlinkColors.Stroke, BlinkShapes.Radius12)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
     ) {
         Text(
             text = text,
-            color = if (primary) Color.Black else Color.White,
-            fontSize = 11.sp,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
+            color = BlinkColors.TextSecondary,
+            style = typography.caption,
+            maxLines = 1
         )
     }
 }
 
+/** 简介上方的元信息：年份 · 地区 · 语言 · 类型 */
+
 @Composable
 private fun FlagRow(flags: List<VodInfo.VodSeriesFlag>, onSelect: (Int) -> Unit) {
-    LazyRow(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = 6.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp)
-    ) {
-        items(count = flags.size, key = { flags[it].name ?: it.toString() }) { index ->
-            val flag = flags[index]
-            BlinkChip(
-                text = flag.name ?: "",
-                selected = flag.selected,
-                onClick = { onSelect(index) }
-            )
+    val typography = LocalBlinkTypography.current
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Text(
+            text = "线路",
+            color = BlinkColors.TextTertiary,
+            style = typography.caption,
+            modifier = Modifier.padding(bottom = BlinkDimens.Space8)
+        )
+        LazyRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(BlinkDimens.Space8)
+        ) {
+            items(count = flags.size, key = { flags[it].name ?: it.toString() }) { index ->
+                val flag = flags[index]
+                BlinkChip(
+                    text = flag.name ?: "",
+                    selected = flag.selected,
+                    onClick = { onSelect(index) }
+                )
+            }
         }
     }
 }
@@ -1766,53 +1905,6 @@ private fun QualityRow(options: List<String>, selected: Int, onSelect: (Int) -> 
                 selected = index == selected,
                 onClick = { onSelect(index) }
             )
-        }
-    }
-}
-
-@Composable
-private fun EpisodeGrid(
-    series: List<VodInfo.VodSeries>,
-    playIndex: Int,
-    onSelect: (Int) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Column(modifier = modifier.padding(horizontal = 12.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = "选集",
-                color = Color.White,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Bold
-            )
-            Text(
-                text = "共 ${series.size} 集",
-                color = Color(0x88FFFFFF),
-                fontSize = 10.sp,
-                modifier = Modifier.padding(start = 6.dp)
-            )
-        }
-        LazyVerticalGrid(
-            columns = GridCells.Fixed(4),
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(top = 6.dp),
-            contentPadding = PaddingValues(bottom = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            items(
-                count = series.size,
-                key = { index -> series[index].name ?: index.toString() },
-                contentType = { "episode" }
-            ) { index ->
-                val item = series[index]
-                EpisodeChip(
-                    text = item.name ?: "",
-                    selected = index == playIndex,
-                    onClick = { onSelect(index) }
-                )
-            }
         }
     }
 }

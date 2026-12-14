@@ -5,10 +5,10 @@
             <solid android:color="#FFFFFF" />
             <stroke
                 android:width="2dp"
-                android:color="#FF4081"/>
+                android:color="#22D3EE"/>
             <size
-                android:width="12dp"
-                android:height="12dp"/>
+                android:width="10dp"
+                android:height="10dp"/>
         </shape>
     </item>
 </selector>
