@@ -1,29 +1,93 @@
 package com.github.tvbox.osc.ui.theme
 
+import android.os.Build
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 
-private val TvBoxColorScheme = darkColorScheme(
-    primary = Color(0xFF0CADE2),
-    onPrimary = Color.Black,
-    secondary = Color(0xFFCBF46A),
-    onSecondary = Color.Black,
-    background = Color.Transparent,
-    onBackground = Color.White,
-    surface = Color(0xCC353744),
-    onSurface = Color.White,
-    surfaceVariant = Color(0x6632364E),
-    onSurfaceVariant = Color(0xBBFFFFFF),
-    outline = Color(0x33FFFFFF),
-    error = Color(0xFFFF0057),
+data class BlinkThemeState(
+    val accent: Color,
+    val blur: Boolean,
+    val motion: BlinkMotion,
+    val density: Int,
+    val fontScale: Float,
+    val backgroundMode: Int,
+    val homeLayout: Int,
+    val showProgressOnCard: Boolean,
+    val prefs: UiPrefs
 )
 
+val LocalBlinkTheme = compositionLocalOf<BlinkThemeState> {
+    error("BlinkTheme is not present")
+}
+val LocalBlinkTypography = compositionLocalOf { blinkTypography(UiPrefs.DEFAULT_FONT_SCALE.toFloat()) }
+
 @Composable
-fun TvBoxTheme(content: @Composable () -> Unit) {
-    MaterialTheme(
-        colorScheme = TvBoxColorScheme,
-        content = content
+fun TvBoxTheme(
+    prefs: UiPrefs = UiPrefs.shared,
+    content: @Composable () -> Unit
+) {
+    val accent = when (prefs.themeAccent) {
+        1 -> BlinkColors.BrandSecondary
+        2 -> if (prefs.dynamicColor) prefs.posterAccent ?: BlinkColors.Brand else BlinkColors.Brand
+        else -> BlinkColors.Brand
+    }
+    val type = remember(prefs.fontScale) { blinkTypography(prefs.fontScale) }
+    val blinkTheme = BlinkThemeState(
+        accent = accent,
+        blur = prefs.blur && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S,
+        motion = remember(prefs.motionLevel) { BlinkMotion(prefs.motionLevel) },
+        density = prefs.cardDensity,
+        fontScale = prefs.fontScale,
+        backgroundMode = prefs.bgMode,
+        homeLayout = prefs.homeLayout,
+        showProgressOnCard = prefs.showProgressOnCard,
+        prefs = prefs
     )
+    val colorScheme = remember(accent) {
+        darkColorScheme(
+            primary = accent,
+            onPrimary = BlinkColors.OnBrand,
+            secondary = BlinkColors.BrandSecondary,
+            onSecondary = BlinkColors.OnBrand,
+            background = Color.Transparent,
+            onBackground = BlinkColors.TextPrimary,
+            surface = BlinkColors.Card,
+            onSurface = BlinkColors.TextPrimary,
+            surfaceVariant = BlinkColors.Overlay,
+            onSurfaceVariant = BlinkColors.TextSecondary,
+            outline = BlinkColors.Stroke,
+            error = BlinkColors.Error,
+            onError = BlinkColors.TextPrimary
+        )
+    }
+    CompositionLocalProvider(
+        LocalBlinkTheme provides blinkTheme,
+        LocalBlinkTypography provides type
+    ) {
+        MaterialTheme(
+            colorScheme = colorScheme,
+            typography = materialTypography(type),
+            shapes = BlinkMaterialShapes,
+            content = content
+        )
+    }
+}
+
+@Composable
+fun UpdateThemeFromPoster(url: String?) {
+    val prefs = LocalBlinkTheme.current.prefs
+    LaunchedEffect(url, prefs.themeAccent, prefs.dynamicColor) {
+        val color = if (prefs.themeAccent == 2 && prefs.dynamicColor) {
+            PosterPalette.accent(url)
+        } else {
+            null
+        }
+        prefs.updatePosterAccent(color)
+    }
 }
