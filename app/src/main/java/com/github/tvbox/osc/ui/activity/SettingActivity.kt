@@ -34,7 +34,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.github.tvbox.osc.R
-import com.github.tvbox.osc.ui.component.SettingsRowimport com.github.tvbox.osc.ui.component.SettingsSectionTitle
+import com.github.tvbox.osc.ui.component.SettingsRow
+import com.github.tvbox.osc.ui.component.SettingsSectionTitle
 import com.github.tvbox.osc.ui.theme.BlinkColors
 import com.github.tvbox.osc.ui.theme.BlinkDimens
 import com.github.tvbox.osc.ui.theme.LocalBlinkTheme
