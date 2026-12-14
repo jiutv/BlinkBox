@@ -132,9 +132,9 @@ fun PlayerOverlay(
                         var orientation = 0
                         var accumulatedX = 0f
                         var accumulatedY = 0f
-                        var startPosition = 0
-                        var duration = 0
-                        var targetPosition = 0
+                        var startPosition = 0L
+                        var duration = 0L
+                        var targetPosition = 0L
                         var baseBrightness = 0f
                         var baseVolume = 0
                         var maxVolume = 1
@@ -156,7 +156,7 @@ fun PlayerOverlay(
                             },
                             onDragEnd = {
                                 if (orientation == 1 && duration > 0) {
-                                    videoViewProvider()?.seekTo(targetPosition.toLong())
+                                    videoViewProvider()?.seekTo(targetPosition)
                                 }
                                 hint = null
                             },
@@ -173,8 +173,8 @@ fun PlayerOverlay(
                                 }
                                 when (orientation) {
                                     1 -> if (duration > 0) {
-                                        val delta = (accumulatedX / size.width * 300_000f).toInt()
-                                        targetPosition = (startPosition + delta).coerceIn(0, duration)
+                                        val delta = (accumulatedX / size.width * 300_000f).toLong()
+                                        targetPosition = (startPosition + delta).coerceIn(0L, duration)
                                         hint = "${formatTime(targetPosition)} / ${formatTime(duration)}"
                                     }
                                     2 -> {
@@ -321,8 +321,8 @@ private fun applyBrightness(activity: Activity?, value: Float) {
     activity.window.attributes = attributes
 }
 
-private fun formatTime(milliseconds: Int): String {
-    val totalSeconds = (milliseconds / 1000).coerceAtLeast(0)
+private fun formatTime(milliseconds: Long): String {
+    val totalSeconds = (milliseconds / 1000).coerceAtLeast(0L)
     val minutes = totalSeconds / 60
     val seconds = totalSeconds % 60
     return String.format("%02d:%02d", minutes, seconds)
