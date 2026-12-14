@@ -239,7 +239,7 @@ fun HomeBannerCarousel(
     if (videos.isEmpty()) return
     val typography = LocalBlinkTypography.current
     val motion = LocalBlinkTheme.current.motion
-    val pagerState = rememberPagerState(pageCount = { videos.size })
+    val pagerState = rememberPagerState()
     if (videos.size > 1 && motion.level != 2) {
         LaunchedEffect(pagerState, videos.size) {
             while (true) {
@@ -256,7 +256,11 @@ fun HomeBannerCarousel(
             .height(BlinkComponent.BannerHeight)
             .background(BlinkColors.Card)
     ) {
-        HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize()) { page ->
+        HorizontalPager(
+            pageCount = videos.size,
+            state = pagerState,
+            modifier = Modifier.fillMaxSize()
+        ) { page ->
             val video = videos[page]
             Box(
                 modifier = Modifier
