@@ -1,0 +1,947 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BlinkBox · UI 方案参考 v1</title>
+<style>
+:root {
+  --bg: #0A0C10;
+  --bg-2: #0E1117;
+  --surface: #12151C;
+  --surface-2: #1A1F28;
+  --surface-3: #222836;
+  --line: rgba(255, 255, 255, 0.08);
+  --line-strong: rgba(255, 255, 255, 0.14);
+  --text: #F5F7FA;
+  --text-2: #9BA3AF;
+  --text-3: #6B7280;
+  --brand: #22D3EE;
+  --brand-2: #A78BFA;
+  --brand-ink: #04141A;
+  --warn: #F5A524;
+  --danger: #F2555A;
+  --r-1: 8px;
+  --r-2: 12px;
+  --r-3: 16px;
+  --r-4: 20px;
+  --r-5: 28px;
+  --r-full: 999px;
+  --s-1: 4px;
+  --s-2: 8px;
+  --s-3: 12px;
+  --s-4: 16px;
+  --s-5: 20px;
+  --s-6: 24px;
+  --s-7: 32px;
+  --font: -apple-system, "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei", system-ui, sans-serif;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background:
+    radial-gradient(900px 500px at 12% -8%, rgba(34, 211, 238, 0.10), transparent 60%),
+    radial-gradient(800px 500px at 92% 4%, rgba(167, 139, 250, 0.10), transparent 62%),
+    var(--bg);
+  color: var(--text);
+  font-family: var(--font);
+  -webkit-font-smoothing: antialiased;
+}
+.wrap { max-width: 1180px; margin: 0 auto; padding: 56px 24px 96px; }
+.eyebrow { font-size: 12px; letter-spacing: .18em; color: var(--brand); text-transform: uppercase; }
+h1 { font-size: 40px; line-height: 1.15; margin: 12px 0 10px; letter-spacing: -.02em; }
+h2 { font-size: 22px; margin: 0 0 6px; letter-spacing: -.01em; }
+h3 { font-size: 15px; margin: 0 0 4px; font-weight: 600; }
+p { margin: 0; color: var(--text-2); font-size: 14px; line-height: 1.75; }
+.lead { font-size: 15px; max-width: 760px; }
+.section { margin-top: 56px; }
+.section-head { display: flex; align-items: baseline; gap: 12px; margin-bottom: 20px; flex-wrap: wrap; }
+.section-head .idx { font-size: 12px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.section-head .note { font-size: 12px; color: var(--text-3); margin-left: auto; }
+.grid { display: grid; gap: 16px; }
+.g2 { grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); }
+.g3 { grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
+.g4 { grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); }
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-3); padding: 20px; }
+.panel-title { font-size: 13px; color: var(--text-2); margin-bottom: 14px; }
+.tag { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: var(--r-full);
+  background: rgba(34, 211, 238, 0.12); color: var(--brand); font-size: 12px; border: 1px solid rgba(34, 211, 238, 0.24); }
+.tag-muted { background: var(--surface-2); color: var(--text-2); border-color: var(--line); }
+
+/* ---------- 方向对比缩略 ---------- */
+.styles { display: flex; gap: 20px; flex-wrap: wrap; }
+.style { flex: 1 1 230px; min-width: 230px; }
+.style-frame { border-radius: var(--r-3); border: 1px solid var(--line); overflow: hidden; background: var(--surface); height: 260px; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+.style-frame.rec { border-color: rgba(34, 211, 238, 0.45); box-shadow: 0 0 0 1px rgba(34, 211, 238, 0.18), 0 24px 60px -30px rgba(34, 211, 238, 0.5); }
+.style-label { margin-top: 10px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.style-label b { font-size: 13px; }
+.style-label span { font-size: 11px; color: var(--text-3); }
+.style-copy { margin-top: 6px; font-size: 12px; color: var(--text-3); line-height: 1.6; }
+.mini-bar { height: 8px; border-radius: var(--r-full); background: rgba(255,255,255,.07); }
+.mini-hero { border-radius: var(--r-2); flex: 1; }
+.mini-row { display: flex; gap: 6px; }
+.mini-cell { height: 44px; border-radius: 6px; background: rgba(255,255,255,.06); flex: 1; }
+
+/* ---------- 令牌 ---------- */
+.swatches { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px; }
+.swatch { border-radius: var(--r-2); border: 1px solid var(--line); overflow: hidden; }
+.swatch .chip-color { height: 46px; }
+.swatch .meta { padding: 8px 10px; font-size: 11px; color: var(--text-3); background: var(--surface); }
+.swatch .meta b { display: block; color: var(--text-2); font-size: 12px; margin-bottom: 2px; font-weight: 500; }
+.type-row { display: flex; align-items: baseline; gap: 14px; padding: 10px 0; border-top: 1px solid var(--line); }
+.type-row:first-child { border-top: 0; }
+.type-row .sample { flex: 1; color: var(--text); }
+.type-row .spec { font-size: 11px; color: var(--text-3); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.radius-row { display: flex; gap: 12px; flex-wrap: wrap; }
+.radius-box { width: 72px; height: 72px; background: var(--surface-2); border: 1px solid var(--line-strong); display: flex; align-items: flex-end; justify-content: center; padding-bottom: 6px; font-size: 11px; color: var(--text-3); }
+.spacer-row { display: flex; align-items: flex-end; gap: 12px; height: 64px; }
+.spacer-bar { width: 10px; background: linear-gradient(180deg, rgba(34,211,238,.55), rgba(34,211,238,.15)); border-radius: 3px; }
+.spacer-bar span { display: block; transform: translateY(20px); font-size: 10px; color: var(--text-3); text-align: center; }
+
+/* ---------- 组件库 ---------- */
+.kit { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
+.kit-card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-3); padding: 18px; }
+.kit-card .label { font-size: 11px; color: var(--text-3); margin-top: 14px; letter-spacing: .04em; }
+.kit-card .demo { margin-top: 12px; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.btn { border: 0; cursor: default; font-family: inherit; font-size: 13px; font-weight: 600; padding: 11px 18px; border-radius: var(--r-full); }
+.btn-primary { background: linear-gradient(120deg, var(--brand), #4CC9F0 40%, var(--brand-2)); color: var(--brand-ink); }
+.btn-ghost { background: rgba(255,255,255,.06); color: var(--text); border: 1px solid var(--line-strong); }
+.btn-text { background: transparent; color: var(--brand); padding: 11px 6px; }
+.chip { display: inline-flex; align-items: center; gap: 6px; padding: 7px 14px; border-radius: var(--r-full); font-size: 13px;
+  background: rgba(255,255,255,.06); color: var(--text-2); border: 1px solid var(--line); }
+.chip.active { background: var(--text); color: #0A0C10; border-color: transparent; font-weight: 600; }
+.chip .dot { font-size: 11px; color: var(--brand); }
+.chip.active .dot { color: rgba(10,12,16,.55); }
+.search { display: flex; align-items: center; gap: 10px; padding: 11px 16px; border-radius: var(--r-full);
+  background: rgba(255,255,255,.06); border: 1px solid var(--line); color: var(--text-3); font-size: 13px; flex: 1; min-width: 160px; }
+.icon { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.poster { border-radius: var(--r-2); position: relative; overflow: hidden; background: var(--surface-3); }
+.poster::after { content: attr(data-t); position: absolute; left: 8px; right: 8px; bottom: 8px; font-size: 11px; color: rgba(255,255,255,.92); text-shadow: 0 1px 6px rgba(0,0,0,.6); }
+.poster .badge { position: absolute; top: 6px; left: 6px; z-index: 2; font-size: 10px; padding: 2px 6px; border-radius: 5px; background: rgba(6,10,14,.72); color: #fff; backdrop-filter: blur(6px); }
+.ratio-3-4 { aspect-ratio: 3 / 4; }
+.list-row { display: flex; align-items: center; gap: 12px; padding: 12px 0; border-top: 1px solid var(--line); }
+.list-row:first-child { border-top: 0; }
+.ico-box { width: 34px; height: 34px; border-radius: 10px; display: flex; align-items: center; justify-content: center; flex: none; }
+.list-row .grow { flex: 1; min-width: 0; }
+.list-row .t { font-size: 13px; }
+.list-row .s { font-size: 11px; color: var(--text-3); margin-top: 2px; }
+.chev { width: 14px; height: 14px; color: var(--text-3); stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; }
+.dock { display: flex; align-items: center; justify-content: space-around; padding: 8px 10px; border-radius: var(--r-full);
+  background: rgba(16, 20, 27, 0.78); border: 1px solid var(--line-strong); backdrop-filter: blur(16px); }
+.dock .item { display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 9px; color: var(--text-3); padding: 4px 10px; border-radius: var(--r-full); }
+.dock .item.on { color: var(--text); background: rgba(255,255,255,.10); }
+.skel { border-radius: var(--r-2); background: linear-gradient(100deg, rgba(255,255,255,.05) 20%, rgba(255,255,255,.11) 40%, rgba(255,255,255,.05) 60%);
+  background-size: 220% 100%; animation: shimmer 1.6s linear infinite; }
+@keyframes shimmer { from { background-position: 120% 0; } to { background-position: -120% 0; } }
+@media (prefers-reduced-motion: reduce) { .skel { animation: none; } }
+.empty { text-align: center; padding: 22px 12px; border: 1px dashed var(--line-strong); border-radius: var(--r-3); }
+.empty .ring { width: 44px; height: 44px; border-radius: 50%; border: 1px solid var(--line-strong); margin: 0 auto 10px; display: flex; align-items: center; justify-content: center; color: var(--text-3); }
+.empty .e1 { font-size: 13px; color: var(--text-2); }
+.empty .e2 { font-size: 11px; color: var(--text-3); margin-top: 4px; }
+.progress { height: 3px; border-radius: var(--r-full); background: rgba(255,255,255,.14); overflow: hidden; }
+.progress i { display: block; height: 100%; width: 42%; background: var(--brand); border-radius: var(--r-full); }
+.osd { border-radius: var(--r-3); background: rgba(14,17,24,.72); border: 1px solid var(--line-strong); padding: 14px 16px; backdrop-filter: blur(16px); }
+.osd .line { display: flex; align-items: center; gap: 12px; }
+.osd .time { font-size: 11px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.osd .play { width: 42px; height: 42px; border-radius: 50%; background: var(--text); color: #0A0C10; display: flex; align-items: center; justify-content: center; }
+.dialog { border-radius: var(--r-4); background: var(--surface-2); border: 1px solid var(--line-strong); padding: 20px; max-width: 340px; }
+.dialog .dt { font-size: 15px; font-weight: 600; margin-bottom: 6px; }
+.dialog .dd { font-size: 12px; color: var(--text-2); line-height: 1.7; }
+.dialog .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
+.switch { width: 42px; height: 24px; border-radius: var(--r-full); background: rgba(255,255,255,.16); position: relative; flex: none; }
+.switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; }
+.switch.on { background: var(--brand); }
+.switch.on::after { left: 21px; background: var(--brand-ink); }
+
+/* ---------- 手机样机 ---------- */
+.screens { display: flex; gap: 28px; flex-wrap: wrap; justify-content: center; }
+.screen { width: 320px; }
+.frame { width: 320px; height: 660px; border-radius: 34px; border: 1px solid rgba(255,255,255,.14); background: var(--bg);
+  overflow: hidden; position: relative; box-shadow: 0 40px 90px -50px rgba(0,0,0,.9), inset 0 1px 0 rgba(255,255,255,.06); }
+.statusbar { height: 26px; display: flex; align-items: center; justify-content: space-between; padding: 0 18px; font-size: 10px; color: rgba(255,255,255,.8); }
+.statusbar .dots { display: flex; gap: 4px; align-items: center; }
+.statusbar .dots i { width: 4px; height: 4px; border-radius: 50%; background: rgba(255,255,255,.7); }
+.statusbar .dots .bat { width: 16px; height: 8px; border: 1px solid rgba(255,255,255,.55); border-radius: 2px; position: relative; }
+.statusbar .dots .bat::after { content: ""; position: absolute; inset: 1px; right: 4px; background: rgba(255,255,255,.7); border-radius: 1px; }
+.pad { padding: 0 14px; }
+.glass { background: rgba(22, 26, 34, 0.72); border: 1px solid rgba(255, 255, 255, 0.08); backdrop-filter: blur(14px); }
+.scroll-area { height: calc(100% - 26px); display: flex; flex-direction: column; gap: 12px; padding: 10px 14px 14px; overflow: hidden; }
+.hero { position: relative; border-radius: var(--r-3); overflow: hidden; height: 190px; flex: none; }
+.hero .art { position: absolute; inset: 0; }
+.hero .scrim { position: absolute; inset: 0; background: linear-gradient(180deg, rgba(10,12,16,.05) 20%, rgba(10,12,16,.86) 100%); }
+.hero .body { position: absolute; left: 14px; right: 14px; bottom: 12px; }
+.hero .kicker { font-size: 10px; color: var(--brand); letter-spacing: .14em; }
+.hero .name { font-size: 24px; font-weight: 700; letter-spacing: -.02em; margin: 4px 0 2px; }
+.hero .meta { font-size: 10px; color: rgba(255,255,255,.72); }
+.hero .acts { display: flex; gap: 8px; margin-top: 10px; }
+.hero .acts .btn { padding: 8px 14px; font-size: 12px; }
+.sect-head { display: flex; align-items: baseline; justify-content: space-between; }
+.sect-head b { font-size: 14px; }
+.sect-head span { font-size: 10px; color: var(--text-3); }
+.pgrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.pgrid .poster { aspect-ratio: 3 / 4.2; }
+.floating-dock { position: absolute; left: 14px; right: 14px; bottom: 12px; }
+.detail-bg { position: absolute; inset: 0; }
+.detail-scrim { position: absolute; inset: 0; background: linear-gradient(180deg, rgba(10,12,16,.25) 0%, rgba(10,12,16,.72) 42%, rgba(10,12,16,.98) 72%); }
+.detail-content { position: relative; height: 100%; display: flex; flex-direction: column; padding: 10px 14px 0; }
+.sheet { margin-top: auto; background: rgba(16,20,27,.82); border: 1px solid var(--line); border-radius: var(--r-5) var(--r-5) 0 0; padding: 12px 16px 16px; backdrop-filter: blur(18px); }
+.handle { width: 34px; height: 4px; border-radius: 2px; background: rgba(255,255,255,.22); margin: 0 auto 12px; }
+.episode { display: flex; gap: 8px; overflow: hidden; }
+.ep { flex: none; width: 46px; height: 34px; border-radius: var(--r-1); background: rgba(255,255,255,.06); border: 1px solid var(--line); display: flex; align-items: center; justify-content: center; font-size: 12px; color: var(--text-2); }
+.ep.on { background: rgba(34,211,238,.14); border-color: rgba(34,211,238,.45); color: var(--brand); }
+.live-split { display: flex; gap: 10px; height: 100%; }
+.live-groups { width: 84px; flex: none; border-radius: var(--r-3); padding: 8px; background: rgba(22,26,34,.6); border: 1px solid var(--line); }
+.live-groups .g { font-size: 11px; color: var(--text-3); padding: 8px 8px; border-radius: var(--r-1); }
+.live-groups .g.on { background: rgba(255,255,255,.1); color: var(--text); }
+.channels { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.ch { border-radius: var(--r-2); border: 1px solid var(--line); background: var(--surface); padding: 10px; }
+.ch.on { border-color: rgba(34,211,238,.4); background: rgba(34,211,238,.07); }
+.ch .n { font-size: 12px; font-weight: 600; }
+.ch .p { font-size: 10px; color: var(--text-3); margin-top: 3px; }
+.legend { font-size: 11px; color: var(--text-3); margin-top: 10px; line-height: 1.6; }
+.screen-name { text-align: center; font-size: 12px; color: var(--text-2); margin-top: 12px; }
+.screen-desc { text-align: center; font-size: 11px; color: var(--text-3); margin-top: 2px; }
+
+/* ---------- 落地表 ---------- */
+table { width: 100%; border-collapse: collapse; font-size: 13px; }
+th, td { text-align: left; padding: 12px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font-size: 11px; color: var(--text-3); font-weight: 500; letter-spacing: .04em; }
+td code { font-size: 12px; color: var(--brand); background: rgba(34,211,238,.08); padding: 2px 6px; border-radius: 5px; }
+.foot { margin-top: 64px; padding-top: 20px; border-top: 1px solid var(--line); font-size: 12px; color: var(--text-3); display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+
+/* 画布色块（仅示意海报） */
+.art-a { background: linear-gradient(160deg, #1B3A57 0%, #2E5C74 42%, #C9863F 100%); }
+.art-b { background: linear-gradient(150deg, #2A1B3D 0%, #5B2A55 55%, #C2475A 100%); }
+.art-c { background: linear-gradient(160deg, #102A2E 0%, #1E5F5A 55%, #7FC8A9 100%); }
+.art-d { background: linear-gradient(160deg, #22303F 0%, #38506B 50%, #8AA6C0 100%); }
+.art-e { background: linear-gradient(160deg, #3A2418 0%, #6B4226 55%, #D9A066 100%); }
+.art-f { background: linear-gradient(160deg, #1C1C2B 0%, #3C3A5E 55%, #8E7CC3 100%); }
+.art-g { background: linear-gradient(160deg, #2B1A1A 0%, #5C2C2C 55%, #B85C5C 100%); }
+.art-h { background: linear-gradient(160deg, #15251A 0%, #2F5138 55%, #86B98A 100%); }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="eyebrow">BlinkBox · UI Direction v1</div>
+  <h1>深色玻璃 · 沉浸流</h1>
+  <p class="lead">
+    海报作为主视觉，UI 退到玻璃浮层后面；圆角、留白、字重对比和轻微回弹组成统一质感。
+    本页是静态视觉稿，用来定方向和组件外观，不包含业务逻辑。
+  </p>
+
+  <div style="margin-top:18px;display:flex;gap:10px;flex-wrap:wrap">
+    <span class="tag">暗色优先</span>
+    <span class="tag tag-muted">海报驱动</span>
+    <span class="tag tag-muted">玻璃浮层</span>
+    <span class="tag tag-muted">统一组件库</span>
+    <span class="tag tag-muted">微动效</span>
+  </div>
+
+  <!-- 1. 方向 -->
+  <section class="section">
+    <div class="section-head">
+      <span class="idx">01</span>
+      <h2>三个方向，同一套内容</h2>
+      <span class="note">只有第一个需要全站改，另外两个代价更高</span>
+    </div>
+    <div class="styles">
+      <div class="style">
+        <div class="style-frame rec">
+          <div style="display:flex;justify-content:space-between;align-items:center">
+            <div class="mini-bar" style="width:64px"></div>
+            <div class="mini-bar" style="width:18px;height:18px;border-radius:50%"></div>
+          </div>
+          <div class="mini-hero art-a" style="border-radius:14px"></div>
+          <div class="mini-row">
+            <div class="mini-bar" style="width:42px;height:22px;background:rgba(255,255,255,.9)"></div>
+            <div class="mini-bar" style="width:42px;height:22px"></div>
+            <div class="mini-bar" style="width:42px;height:22px"></div>
+          </div>
+          <div class="mini-row">
+            <div class="mini-cell art-b"></div>
+            <div class="mini-cell art-c"></div>
+            <div class="mini-cell art-d"></div>
+          </div>
+        </div>
+        <div class="style-label"><b>深色玻璃 · 沉浸流</b><span>推荐</span></div>
+        <div class="style-copy">海报主导，玻璃浮层，观感最接近主流流媒体，改造成本可控。</div>
+      </div>
+
+      <div class="style">
+        <div class="style-frame">
+          <div style="display:flex;justify-content:space-between;align-items:center">
+            <div class="mini-bar" style="width:58px"></div>
+            <div class="mini-bar" style="width:18px;height:18px;border-radius:50%"></div>
+          </div>
+          <div class="mini-row" style="flex:none">
+            <div class="art-b" style="flex:2;height:74px;border-radius:10px"></div>
+            <div class="art-c" style="flex:1;height:74px;border-radius:10px"></div>
+          </div>
+          <div class="mini-row" style="flex:none">
+            <div class="art-d" style="flex:1;height:60px;border-radius:10px"></div>
+            <div class="art-e" style="flex:1;height:60px;border-radius:10px"></div>
+            <div class="art-f" style="flex:1;height:60px;border-radius:10px"></div>
+          </div>
+          <div class="mini-row" style="flex:none">
+            <div class="art-g" style="flex:3;height:44px;border-radius:10px"></div>
+            <div class="art-h" style="flex:2;height:44px;border-radius:10px"></div>
+          </div>
+        </div>
+        <div class="style-label"><b>Bento 模块拼贴</b><span>中高成本</span></div>
+        <div class="style-copy">大小模块拼贴，信息密度高，但首页要重排数据与运营位。</div>
+      </div>
+
+      <div class="style">
+        <div class="style-frame">
+          <div class="mini-bar" style="width:40px;height:6px"></div>
+          <div style="font-size:26px;font-weight:800;letter-spacing:-.03em;line-height:1.15">今日<br>推荐</div>
+          <div class="mini-bar" style="width:80%"></div>
+          <div class="mini-bar" style="width:56%"></div>
+          <div class="art-a" style="height:78px;border-radius:12px;margin-top:auto"></div>
+          <div class="mini-bar" style="width:70%"></div>
+        </div>
+        <div class="style-label"><b>极简编辑排版</b><span>低成本</span></div>
+        <div class="style-copy">大字号 + 大量留白，很高级，但依赖海报与文案质量。</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 2. 令牌 -->
+  <section class="section">
+    <div class="section-head">
+      <span class="idx">02</span>
+      <h2>设计令牌</h2>
+      <span class="note">所有页面只用这一套，禁止散落硬编码</span>
+    </div>
+
+    <div class="grid g2">
+      <div class="panel">
+        <div class="panel-title">色彩</div>
+        <div class="swatches">
+          <div class="swatch"><div class="chip-color" style="background:#0A0C10"></div><div class="meta"><b>背景</b>#0A0C10</div></div>
+          <div class="swatch"><div class="chip-color" style="background:#12151C"></div><div class="meta"><b>卡片</b>#12151C</div></div>
+          <div class="swatch"><div class="chip-color" style="background:#1A1F28"></div><div class="meta"><b>浮层</b>#1A1F28</div></div>
+          <div class="swatch"><div class="chip-color" style="background:linear-gradient(120deg,#22D3EE,#A78BFA)"></div><div class="meta"><b>品牌渐变</b>#22D3EE → #A78BFA</div></div>
+          <div class="swatch"><div class="chip-color" style="background:#F5F7FA"></div><div class="meta"><b>主文字</b>#F5F7FA</div></div>
+          <div class="swatch"><div class="chip-color" style="background:#9BA3AF"></div><div class="meta"><b>次文字</b>#9BA3AF</div></div>
+          <div class="swatch"><div class="chip-color" style="background:#6B7280"></div><div class="meta"><b>弱文字</b>#6B7280</div></div>
+          <div class="swatch"><div class="chip-color" style="background:#F5A524"></div><div class="meta"><b>提醒</b>#F5A524</div></div>
+        </div>
+        <div class="legend">强调色只出现一处（播放按钮 / 选中态 / 进度）；不再用大量 alpha 白堆层次。</div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-title">字号与字重</div>
+        <div class="type-row"><div class="sample" style="font-size:32px;font-weight:700;letter-spacing:-.03em">沙丘 2</div><div class="spec">Display 32 / 700</div></div>
+        <div class="type-row"><div class="sample" style="font-size:26px;font-weight:700;letter-spacing:-.02em">正在热播</div><div class="spec">Title 26 / 700</div></div>
+        <div class="type-row"><div class="sample" style="font-size:20px;font-weight:600">剧集列表</div><div class="spec">Headline 20 / 600</div></div>
+        <div class="type-row"><div class="sample" style="font-size:15px">简介正文与列表项</div><div class="spec">Body 15 / 400</div></div>
+        <div class="type-row"><div class="sample" style="font-size:13px;color:var(--text-2)">次要说明 · 更新至 08 集</div><div class="spec">Sub 13 / 400</div></div>
+        <div class="type-row"><div class="sample" style="font-size:11px;color:var(--text-3)">标签 · 角标 · 时间</div><div class="spec">Caption 11 / 400</div></div>
+        <div class="legend">层级靠字号 + 字重 + 明度差，不靠彩色。</div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-title">圆角</div>
+        <div class="radius-row">
+          <div class="radius-box" style="border-radius:8px">8</div>
+          <div class="radius-box" style="border-radius:12px">12</div>
+          <div class="radius-box" style="border-radius:16px">16</div>
+          <div class="radius-box" style="border-radius:20px">20</div>
+          <div class="radius-box" style="border-radius:28px">28</div>
+        </div>
+        <div class="legend">控件 8 / 卡片 16 / 大浮层 28 / chips 全圆。替换现在的 6dp 卡片与 14dp chips。</div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-title">间距节奏</div>
+        <div class="spacer-row">
+          <div class="spacer-bar" style="height:4px"><span>4</span></div>
+          <div class="spacer-bar" style="height:8px"><span>8</span></div>
+          <div class="spacer-bar" style="height:12px"><span>12</span></div>
+          <div class="spacer-bar" style="height:16px"><span>16</span></div>
+          <div class="spacer-bar" style="height:24px"><span>24</span></div>
+          <div class="spacer-bar" style="height:32px"><span>32</span></div>
+        </div>
+        <div class="legend">页面左右边距 16，卡片间距 8/12，模块之间 24/32。删掉 14dp、10dp 这类中间值。</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 3. 组件 -->
+  <section class="section">
+    <div class="section-head">
+      <span class="idx">03</span>
+      <h2>一套组件库</h2>
+      <span class="note">全站复用，先做这 12 个就够覆盖所有页面</span>
+    </div>
+
+    <div class="kit">
+      <div class="kit-card">
+        <h3>按钮</h3>
+        <p>主按钮用品牌渐变，次要按钮用玻璃描边，文字按钮只用于轻操作。</p>
+        <div class="demo">
+          <button class="btn btn-primary">立即播放</button>
+          <button class="btn btn-ghost">收藏</button>
+          <button class="btn btn-text">换线路</button>
+        </div>
+        <div class="label">Compose：Button / FilledTonalButton / TextButton + 统一 Shape</div>
+      </div>
+
+      <div class="kit-card">
+        <h3>分类 chips</h3>
+        <p>选中态用反白实心，比现在的高饱和青底更耐看。</p>
+        <div class="demo">
+          <span class="chip active">推荐</span>
+          <span class="chip">电影</span>
+          <span class="chip">剧集 <span class="dot">·3</span></span>
+          <span class="chip">综艺</span>
+        </div>
+        <div class="label">Compose：Surface + RoundedCornerShape(50%)，选中反色</div>
+      </div>
+
+      <div class="kit-card">
+        <h3>搜索框</h3>
+        <p>全圆玻璃胶囊，左侧图标，右侧可放语音 / 扫码。</p>
+        <div class="demo" style="width:100%">
+          <div class="search">
+            <svg class="icon" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"></circle><path d="M15.5 15.5 20 20"></path></svg>
+            搜索影片、演员、站点
+          </div>
+        </div>
+        <div class="label">Compose：TextField + 自定义容器，去掉默认底划线</div>
+      </div>
+
+      <div class="kit-card">
+        <h3>影视卡片</h3>
+        <p>3:4 封面 + 角标 + 标题；按压缩放 0.97，选中显示描边。</p>
+        <div class="demo" style="width:100%">
+          <div class="poster art-a ratio-3-4" data-t="沙丘 2" style="width:96px"><span class="badge">4K</span></div>
+          <div class="poster art-b ratio-3-4" data-t="繁花" style="width:96px"><span class="badge">更新至 18</span></div>
+          <div class="poster art-c ratio-3-4" data-t="三体" style="width:96px"></div>
+        </div>
+        <div class="label">Compose：Card(shape 16dp) + AsyncImage/AndroidView + animateFloatAsState</div>
+      </div>
+
+      <div class="kit-card">
+        <h3>剧集 chip</h3>
+        <p>小方块承载集数，当前集高亮，长按多选。</p>
+        <div class="demo" style="width:100%">
+          <div class="episode">
+            <div class="ep">01</div><div class="ep">02</div><div class="ep on">03</div><div class="ep">04</div><div class="ep">05</div><div class="ep">06</div>
+          </div>
+        </div>
+        <div class="label">Compose：LazyRow + 固定宽高 Surface</div>
+      </div>
+
+      <div class="kit-card">
+        <h3>设置列表</h3>
+        <p>彩色圆角图标块 + 标题副标题 + 右侧开关/箭头，按组卡片分隔。</p>
+        <div class="demo" style="width:100%;display:block">
+          <div class="list-row">
+            <div class="ico-box" style="background:rgba(34,211,238,.14);color:var(--brand)">
+              <svg class="icon" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"></rect><path d="M10 9v6l5-3z"></path></svg>
+            </div>
+            <div class="grow"><div class="t">播放器</div><div class="s">Exo · 硬解 · 自动</div></div>
+            <svg class="chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"></path></svg>
+          </div>
+          <div class="list-row">
+            <div class="ico-box" style="background:rgba(167,139,250,.14);color:var(--brand-2)">
+              <svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"></circle><path d="M12 8v8M8 12h8"></path></svg>
+            </div>
+            <div class="grow"><div class="t">动态取色</div><div class="s">跟随海报主色</div></div>
+            <div class="switch on"></div>
+          </div>
+        </div>
+        <div class="label">Compose：Column + 分组 Card + Switch</div>
+      </div>
+
+      <div class="kit-card">
+        <h3>底部 dock</h3>
+        <p>悬浮玻璃条，当前项高亮胶囊，替换现在的贴底黑条。</p>
+        <div class="demo" style="width:100%">
+          <div class="dock" style="width:100%">
+            <div class="item on">
+              <svg class="icon" viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5V21H3z"></path></svg>
+              首页
+            </div>
+            <div class="item">
+              <svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"></circle><path d="M12 7v5l3 2"></path></svg>
+              历史
+            </div>
+            <div class="item">
+              <svg class="icon" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="13" rx="3"></rect><path d="M8 21h8"></path></svg>
+              直播
+            </div>
+            <div class="item">
+              <svg class="icon" viewBox="0 0 24 24"><path d="M12 4l2.4 5.1 5.6.7-4.1 3.9 1 5.6-4.9-2.8-4.9 2.8 1-5.6L4 9.8l5.6-.7z"></path></svg>
+              收藏
+            </div>
+            <div class="item">
+              <svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"></circle><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"></path></svg>
+              设置
+            </div>
+          </div>
+        </div>
+        <div class="label">Compose：自定义 Row + 选中动画，配 navigationBarsPadding</div>
+      </div>
+
+      <div class="kit-card">
+        <h3>骨架屏 / 空状态</h3>
+        <p>加载用微光骨架，空数据给一句原因 + 一个动作。</p>
+        <div class="demo" style="width:100%">
+          <div class="skel ratio-3-4" style="width:88px"></div>
+          <div style="flex:1;display:flex;flex-direction:column;gap:8px">
+            <div class="skel" style="height:12px;width:70%"></div>
+            <div class="skel" style="height:12px;width:45%"></div>
+            <div class="skel" style="height:12px;width:85%"></div>
+          </div>
+        </div>
+        <div class="demo" style="width:100%">
+          <div class="empty" style="width:100%">
+            <div class="ring">
+              <svg class="icon" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h10"></path></svg>
+            </div>
+            <div class="e1">这个站点暂时没有内容</div>
+            <div class="e2">换个站点，或下拉刷新试试</div>
+          </div>
+        </div>
+        <div class="label">Compose：infiniteTransition 微光 + 统一 EmptyState 组件</div>
+      </div>
+
+      <div class="kit-card">
+        <h3>弹窗</h3>
+        <p>统一 20dp 圆角、两段式按钮；逐步替换 19 个 XML 弹窗。</p>
+        <div class="demo" style="width:100%">
+          <div class="dialog" style="width:100%;max-width:none">
+            <div class="dt">切换直播源？</div>
+            <div class="dd">切换后会重新加载频道列表，当前播放会中断。</div>
+            <div class="actions">
+              <button class="btn btn-text">取消</button>
+              <button class="btn btn-primary" style="padding:9px 16px">切换</button>
+            </div>
+          </div>
+        </div>
+        <div class="label">Compose：AlertDialog / 自定义 Dialog + DialogProperties</div>
+      </div>
+
+      <div class="kit-card">
+        <h3>播放控制条</h3>
+        <p>玻璃 OSD：播放键居中，进度条细，右侧倍速与全屏。</p>
+        <div class="demo" style="width:100%">
+          <div class="osd" style="width:100%">
+            <div class="line">
+              <span class="time">00:32</span>
+              <div class="play">
+                <svg class="icon" viewBox="0 0 24 24" style="stroke:#0A0C10;fill:#0A0C10"><path d="M8 5l11 7-11 7z"></path></svg>
+              </div>
+              <span class="time">01:48</span>
+            </div>
+            <div style="margin-top:12px" class="progress"><i></i></div>
+          </div>
+        </div>
+        <div class="label">Compose：播放器仍是 View，用 AndroidView 包一层 Compose 覆盖层</div>
+      </div>
+
+      <div class="kit-card">
+        <h3>标签与角标</h3>
+        <p>类型、清晰度、更新状态统一用胶囊；角标压在封面左上。</p>
+        <div class="demo">
+          <span class="tag">4K</span>
+          <span class="tag tag-muted">科幻</span>
+          <span class="tag tag-muted">2024</span>
+          <span class="tag tag-muted">8.7 分</span>
+        </div>
+        <div class="label">Compose：AssistChip / 自绘胶囊</div>
+      </div>
+
+      <div class="kit-card">
+        <h3>进度与状态</h3>
+        <p>观看进度压在封面底部，状态色只用于失败/提醒。</p>
+        <div class="demo" style="width:100%;flex-direction:column;align-items:stretch">
+          <div class="poster art-d ratio-3-4" data-t="看到 32 分钟" style="width:100%;position:relative">
+            <div style="position:absolute;left:0;right:0;bottom:0;padding:6px"><div class="progress"><i></i></div></div>
+          </div>
+        </div>
+        <div class="label">Compose：LinearProgressIndicator(thumb 隐藏)</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 4. 页面 -->
+  <section class="section">
+    <div class="section-head">
+      <span class="idx">04</span>
+      <h2>六个页面样机</h2>
+      <span class="note">竖屏 360dp 基准</span>
+    </div>
+
+    <div class="screens">
+
+      <!-- 首页 -->
+      <div class="screen">
+        <div class="frame">
+          <div class="statusbar"><span>9:41</span><div class="dots"><i></i><i></i><i></i><div class="bat"></div></div></div>
+          <div class="scroll-area">
+            <div style="display:flex;align-items:center;gap:8px;padding:2px 2px 0">
+              <div style="font-size:14px;font-weight:700;flex:1">BlinkBox <span style="font-size:9px;color:var(--text-3);font-weight:400">· 站点 ▾</span></div>
+              <svg class="icon" viewBox="0 0 24 24" style="color:var(--text-2)"><circle cx="11" cy="11" r="6"></circle><path d="M15.5 15.5 20 20"></path></svg>
+            </div>
+
+            <div class="hero">
+              <div class="art art-a"></div>
+              <div class="scrim"></div>
+              <div class="body">
+                <div class="kicker">今日推荐</div>
+                <div class="name">沙丘 2</div>
+                <div class="meta">2024 · 科幻 / 冒险 · 8.7</div>
+                <div class="acts">
+                  <button class="btn btn-primary">播放</button>
+                  <button class="btn btn-ghost">详情</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="episode" style="gap:8px">
+              <span class="chip active">推荐</span>
+              <span class="chip">电影</span>
+              <span class="chip">剧集</span>
+              <span class="chip">综艺</span>
+            </div>
+
+            <div class="sect-head"><b>热播榜</b><span>查看全部</span></div>
+            <div class="pgrid">
+              <div class="poster art-b" data-t="繁花"><span class="badge">更新 18</span></div>
+              <div class="poster art-c" data-t="三体"></div>
+              <div class="poster art-d" data-t="漫长的季节"></div>
+              <div class="poster art-e" data-t="奥本海默"></div>
+              <div class="poster art-f" data-t="球状闪电"></div>
+              <div class="poster art-g" data-t="刀尖"></div>
+            </div>
+
+            <div class="floating-dock">
+              <div class="dock">
+                <div class="item on"><svg class="icon" viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5V21H3z"></path></svg>首页</div>
+                <div class="item"><svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"></circle><path d="M12 7v5l3 2"></path></svg>历史</div>
+                <div class="item"><svg class="icon" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="13" rx="3"></rect><path d="M8 21h8"></path></svg>直播</div>
+                <div class="item"><svg class="icon" viewBox="0 0 24 24"><path d="M12 4l2.4 5.1 5.6.7-4.1 3.9 1 5.6-4.9-2.8-4.9 2.8 1-5.6L4 9.8l5.6-.7z"></path></svg>收藏</div>
+                <div class="item"><svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"></circle><path d="M12 3v3M3 12h3M18 12h3M12 18v3"></path></svg>设置</div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="screen-name">首页</div>
+        <div class="screen-desc">hero + 胶囊分类 + 3 列海报 + 悬浮 dock</div>
+      </div>
+
+      <!-- 详情 -->
+      <div class="screen">
+        <div class="frame">
+          <div class="detail-bg art-a"></div>
+          <div class="detail-scrim"></div>
+          <div class="detail-content">
+            <div class="statusbar"><span>9:41</span><div class="dots"><i></i><i></i><i></i></div></div>
+            <div style="display:flex;align-items:center;gap:10px;padding:6px 0 0">
+              <svg class="icon" viewBox="0 0 24 24" style="color:#fff"><path d="M15 5l-7 7 7 7"></path></svg>
+              <span style="font-size:12px;color:rgba(255,255,255,.7)">返回</span>
+            </div>
+
+            <div class="sheet" style="margin-top:auto">
+              <div class="handle"></div>
+              <div style="font-size:24px;font-weight:800;letter-spacing:-.02em">沙丘 2</div>
+              <div style="font-size:11px;color:var(--text-3);margin-top:4px">2024 · 科幻 / 冒险 · 166 分钟</div>
+              <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">
+                <span class="tag">4K</span><span class="tag tag-muted">8.7 分</span><span class="tag tag-muted">杜比视界</span>
+              </div>
+              <button class="btn btn-primary" style="width:100%;margin-top:14px">继续观看 · 第 3 集 32:10</button>
+              <div style="display:flex;gap:8px;margin-top:10px">
+                <button class="btn btn-ghost" style="flex:1">收藏</button>
+                <button class="btn btn-ghost" style="flex:1">下载</button>
+                <button class="btn btn-ghost" style="flex:1">投屏</button>
+              </div>
+              <div class="sect-head" style="margin-top:16px"><b>选集</b><span>共 12 集</span></div>
+              <div class="episode" style="margin-top:8px">
+                <div class="ep">01</div><div class="ep">02</div><div class="ep on">03</div><div class="ep">04</div><div class="ep">05</div><div class="ep">06</div>
+              </div>
+              <div style="font-size:11px;color:var(--text-2);line-height:1.8;margin-top:14px">
+                保罗·厄崔迪在沙丘星与弗雷曼人结盟，向背叛家族的势力展开复仇。面对爱情与命运的抉择，他必须阻止一场席卷宇宙的战争。
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="screen-name">详情</div>
+        <div class="screen-desc">海报全屏 + 渐变遮罩 + 上滑玻璃面板</div>
+      </div>
+
+      <!-- 搜索 -->
+      <div class="screen">
+        <div class="frame">
+          <div class="statusbar"><span>9:41</span><div class="dots"><i></i><i></i><i></i></div></div>
+          <div class="scroll-area">
+            <div style="display:flex;gap:10px;align-items:center">
+              <svg class="icon" viewBox="0 0 24 24" style="color:var(--text-2)"><path d="M15 5l-7 7 7 7"></path></svg>
+              <div class="search" style="flex:1">
+                <svg class="icon" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"></circle><path d="M15.5 15.5 20 20"></path></svg>
+                沙丘
+              </div>
+            </div>
+
+            <div class="sect-head"><b>热门搜索</b><span>换一批</span></div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:2px">
+              <span class="chip">沙丘 2</span><span class="chip">繁花</span><span class="chip">三体</span><span class="chip">奥本海默</span><span class="chip">狂飙</span>
+            </div>
+
+            <div class="sect-head" style="margin-top:6px"><b>搜索结果</b><span>来自 6 个站点</span></div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+              <div>
+                <div class="poster art-a ratio-3-4" data-t="沙丘 2"><span class="badge">4K</span></div>
+                <div style="font-size:11px;margin-top:6px">沙丘 2</div>
+                <div style="font-size:10px;color:var(--text-3)">站酷 · 2024</div>
+              </div>
+              <div>
+                <div class="poster art-e ratio-3-4" data-t="沙丘"></div>
+                <div style="font-size:11px;margin-top:6px">沙丘</div>
+                <div style="font-size:10px;color:var(--text-3)">南瓜 · 2021</div>
+              </div>
+            </div>
+
+            <div class="sect-head" style="margin-top:4px"><b>聚合结果</b><span>全站</span></div>
+            <div class="list-row" style="border-top:0">
+              <div class="poster art-a" style="width:44px;height:56px;border-radius:8px"></div>
+              <div class="grow"><div class="t">沙丘 2 · 4K 原盘</div><div class="s">更新至 1 集 · 12 个来源</div></div>
+              <span class="tag">播放</span>
+            </div>
+            <div class="list-row">
+              <div class="poster art-b" style="width:44px;height:56px;border-radius:8px"></div>
+              <div class="grow"><div class="t">沙丘 2 · 国语</div><div class="s">线路 3 · 6 个来源</div></div>
+              <span class="tag tag-muted">切换</span>
+            </div>
+          </div>
+        </div>
+        <div class="screen-name">搜索</div>
+        <div class="screen-desc">胶囊输入 + 热门词 + 单站与聚合分区</div>
+      </div>
+
+      <!-- 历史收藏 -->
+      <div class="screen">
+        <div class="frame">
+          <div class="statusbar"><span>9:41</span><div class="dots"><i></i><i></i><i></i></div></div>
+          <div class="scroll-area">
+            <div style="display:flex;align-items:center;justify-content:space-between">
+              <div style="font-size:20px;font-weight:700">我的收藏</div>
+              <span class="chip" style="padding:5px 12px;font-size:11px">管理</span>
+            </div>
+            <div style="font-size:11px;color:var(--text-3)">共 18 部 · 长按可多选</div>
+
+            <div class="pgrid">
+              <div>
+                <div class="poster art-a ratio-3-4" data-t="沙丘 2"><span class="badge">4K</span></div>
+                <div style="font-size:10px;margin-top:5px">沙丘 2</div>
+              </div>
+              <div>
+                <div class="poster art-b ratio-3-4" data-t="繁花"></div>
+                <div style="font-size:10px;margin-top:5px">繁花</div>
+              </div>
+              <div>
+                <div class="poster art-c ratio-3-4" data-t="三体"></div>
+                <div style="font-size:10px;margin-top:5px">三体</div>
+              </div>
+              <div>
+                <div class="poster art-d ratio-3-4" data-t="漫长的季节"></div>
+                <div style="font-size:10px;margin-top:5px">漫长的季节</div>
+              </div>
+              <div>
+                <div class="poster art-e ratio-3-4" data-t="奥本海默"></div>
+                <div style="font-size:10px;margin-top:5px">奥本海默</div>
+              </div>
+              <div>
+                <div class="poster art-f ratio-3-4" data-t="球状闪电"></div>
+                <div style="font-size:10px;margin-top:5px">球状闪电</div>
+              </div>
+            </div>
+
+            <div style="margin-top:auto">
+              <div class="dock" style="justify-content:space-between">
+                <span style="font-size:11px;color:var(--text-2);padding-left:6px">已选 2 项</span>
+                <div style="display:flex;gap:6px">
+                  <span class="chip" style="padding:5px 12px;font-size:11px">取消</span>
+                  <span class="chip" style="padding:5px 12px;font-size:11px;background:rgba(242,85,90,.12);color:var(--danger);border-color:rgba(242,85,90,.3)">删除</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="screen-name">收藏 / 历史</div>
+        <div class="screen-desc">同款卡片 + 多选浮条 + 空状态</div>
+      </div>
+
+      <!-- 设置 -->
+      <div class="screen">
+        <div class="frame">
+          <div class="statusbar"><span>9:41</span><div class="dots"><i></i><i></i><i></i></div></div>
+          <div class="scroll-area">
+            <div style="display:flex;align-items:center;gap:10px">
+              <svg class="icon" viewBox="0 0 24 24" style="color:var(--text-2)"><path d="M15 5l-7 7 7 7"></path></svg>
+              <div style="font-size:20px;font-weight:700">设置</div>
+            </div>
+
+            <div style="font-size:11px;color:var(--text-3);margin-top:4px">播放</div>
+            <div class="panel" style="padding:6px 14px;border-radius:16px">
+              <div class="list-row">
+                <div class="ico-box" style="background:rgba(34,211,238,.14);color:var(--brand)">
+                  <svg class="icon" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"></rect><path d="M10 9v6l5-3z"></path></svg>
+                </div>
+                <div class="grow"><div class="t">播放器</div><div class="s">Exo · 硬解码</div></div>
+                <svg class="chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"></path></svg>
+              </div>
+              <div class="list-row">
+                <div class="ico-box" style="background:rgba(167,139,250,.14);color:var(--brand-2)">
+                  <svg class="icon" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h10"></path></svg>
+                </div>
+                <div class="grow"><div class="t">历史记录条数</div><div class="s">500 条</div></div>
+                <svg class="chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"></path></svg>
+              </div>
+              <div class="list-row">
+                <div class="ico-box" style="background:rgba(107,114,128,.18);color:var(--text-2)">
+                  <svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"></circle><path d="M12 7v5l3 2"></path></svg>
+                </div>
+                <div class="grow"><div class="t">跳过片头</div><div class="s">自动识别</div></div>
+                <div class="switch on"></div>
+              </div>
+            </div>
+
+            <div style="font-size:11px;color:var(--text-3);margin-top:6px">外观</div>
+            <div class="panel" style="padding:6px 14px;border-radius:16px">
+              <div class="list-row">
+                <div class="ico-box" style="background:rgba(245,165,36,.14);color:var(--warn)">
+                  <svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v3M12 19v3M2 12h3M19 12h3"></path></svg>
+                </div>
+                <div class="grow"><div class="t">动态取色</div><div class="s">跟随海报主色</div></div>
+                <div class="switch on"></div>
+              </div>
+              <div class="list-row">
+                <div class="ico-box" style="background:rgba(255,255,255,.08);color:var(--text-2)">
+                  <svg class="icon" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9z"></path></svg>
+                </div>
+                <div class="grow"><div class="t">深色模式</div><div class="s">始终</div></div>
+                <svg class="chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"></path></svg>
+              </div>
+            </div>
+
+            <div style="font-size:11px;color:var(--text-3);margin-top:6px">配置</div>
+            <div class="panel" style="padding:6px 14px;border-radius:16px">
+              <div class="list-row">
+                <div class="ico-box" style="background:rgba(34,211,238,.14);color:var(--brand)">
+                  <svg class="icon" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"></path></svg>
+                </div>
+                <div class="grow"><div class="t">配置管理</div><div class="s">点播 2 · 直播 1</div></div>
+                <svg class="chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"></path></svg>
+              </div>
+              <div class="list-row">
+                <div class="ico-box" style="background:rgba(255,255,255,.08);color:var(--text-2)">
+                  <svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"></circle><path d="M12 8v.01M12 12v4"></path></svg>
+                </div>
+                <div class="grow"><div class="t">关于 BlinkBox</div><div class="s">v1.6.9</div></div>
+                <svg class="chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"></path></svg>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="screen-name">设置</div>
+        <div class="screen-desc">分组卡片 + 彩色图标块 + 右侧控件</div>
+      </div>
+
+      <!-- 直播 -->
+      <div class="screen">
+        <div class="frame">
+          <div class="statusbar"><span>9:41</span><div class="dots"><i></i><i></i><i></i></div></div>
+          <div class="scroll-area" style="gap:10px">
+            <div style="display:flex;align-items:center;gap:10px">
+              <div style="font-size:20px;font-weight:700;flex:1">直播</div>
+              <svg class="icon" viewBox="0 0 24 24" style="color:var(--text-2)"><circle cx="11" cy="11" r="6"></circle><path d="M15.5 15.5 20 20"></path></svg>
+            </div>
+            <div class="episode" style="gap:8px">
+              <span class="chip active">全部</span><span class="chip">央视</span><span class="chip">卫视</span><span class="chip">地方</span>
+            </div>
+
+            <div class="live-split">
+              <div class="live-groups">
+                <div class="g on">央视</div>
+                <div class="g">卫视</div>
+                <div class="g">地方</div>
+                <div class="g">港澳</div>
+                <div class="g">体育</div>
+              </div>
+              <div class="channels">
+                <div class="ch on">
+                  <div class="n">CCTV-1 综合</div>
+                  <div class="p">19:00 新闻联播</div>
+                  <div class="progress" style="margin-top:8px"><i style="width:62%"></i></div>
+                </div>
+                <div class="ch">
+                  <div class="n">CCTV-5 体育</div>
+                  <div class="p">19:30 足球之夜</div>
+                  <div class="progress" style="margin-top:8px"><i style="width:24%"></i></div>
+                </div>
+                <div class="ch">
+                  <div class="n">CCTV-6 电影</div>
+                  <div class="p">20:15 佳片有约</div>
+                  <div class="progress" style="margin-top:8px"><i style="width:8%"></i></div>
+                </div>
+                <div class="ch">
+                  <div class="n">CCTV-13 新闻</div>
+                  <div class="p">19:00 共同关注</div>
+                  <div class="progress" style="margin-top:8px"><i style="width:48%"></i></div>
+                </div>
+              </div>
+            </div>
+
+            <div style="margin-top:auto" class="osd">
+              <div class="line">
+                <div class="play" style="width:34px;height:34px">
+                  <svg class="icon" viewBox="0 0 24 24" style="stroke:#0A0C10;fill:#0A0C10;width:14px;height:14px"><path d="M8 5l11 7-11 7z"></path></svg>
+                </div>
+                <div style="flex:1">
+                  <div style="font-size:11px">CCTV-1 综合</div>
+                  <div style="font-size:10px;color:var(--text-3)">新闻联播 · 19:00 - 19:30</div>
+                </div>
+                <span class="tag" style="font-size:10px">EPG</span>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="screen-name">直播</div>
+        <div class="screen-desc">玻璃分组 + 节目进度 + 底部当前播放条</div>
+      </div>
+
+    </div>
+  </section>
+
+  <!-- 5. 落地 -->
+  <section class="section">
+    <div class="section-head">
+      <span class="idx">05</span>
+      <h2>落地顺序</h2>
+      <span class="note">每一步都能单独发一版</span>
+    </div>
+    <div class="panel" style="padding:8px 20px">
+      <table>
+        <thead><tr><th style="width:120px">阶段</th><th>内容</th><th style="width:260px">对应代码</th></tr></thead>
+        <tbody>
+          <tr><td>1 · 令牌</td><td>拆 Color / Type / Shape / Dimens，清掉散落硬编码</td><td><code>ui/theme/Theme.kt</code></td></tr>
+          <tr><td>2 · 组件</td><td>卡片、chips、顶栏、dock、骨架屏、空状态、弹窗</td><td><code>ui/component/*</code></td></tr>
+          <tr><td>3 · 页面</td><td>首页 → 详情 → 搜索 → 历史收藏 → 设置 → 直播</td><td><code>ui/activity/*</code></td></tr>
+          <tr><td>4 · 动效</td><td>按压回弹、渐显、页面转场、播放器 OSD 覆盖层</td><td><code>ui/fragment/PlayFragment.kt</code></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <div class="foot">
+    <span>BlinkBox UI 方案 · 静态视觉稿 · 竖屏 360dp 基准</span>
+    <span>深色玻璃沉浸流 · v1</span>
+  </div>
+</div>
+</body>
+</html>
