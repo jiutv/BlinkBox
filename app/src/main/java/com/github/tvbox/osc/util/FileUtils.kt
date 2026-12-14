@@ -21,7 +21,6 @@ import java.io.InputStreamReader
 import java.util.HashMap
 import java.util.HashSet
 import java.util.Map
-import java.util.Set
 import java.util.regex.Matcher
 import java.util.regex.Pattern
 
@@ -314,7 +313,7 @@ object FileUtils {
                 )
             } else if (moduleName.startsWith("clan://")) {
                 val substring = moduleName.substring(7)
-                val indexOf = substring.indexOf(47)
+                val indexOf = substring.indexOf('/')
                 rel = get("http://" + substring.substring(0, indexOf) + "/file/" + substring.substring(indexOf + 1))
             }
         } catch (e: Exception) {
@@ -323,7 +322,7 @@ object FileUtils {
         return rel
     }
 
-    private val cachedDirFiles: MutableMap<String, Set<String>> = HashMap()
+    private val cachedDirFiles: MutableMap<String, MutableSet<String>> = HashMap()
 
     @JvmStatic
     fun isAsFile(name: String, dir: String): Boolean {
@@ -334,7 +333,7 @@ object FileUtils {
                 val list = App.getInstance().assets.list(dir) ?: emptyArray()
                 HashSet(list.toList())
             } catch (e: IOException) {
-                emptySet()
+                HashSet()
             }
         }
         // 2. 内存查找

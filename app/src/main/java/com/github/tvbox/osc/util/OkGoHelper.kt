@@ -396,7 +396,7 @@ object OkGoHelper {
     }
 
     private fun initPicasso(client: OkHttpClient) {
-        client.dispatcher.maxRequestsPerHost = 10
+        client.dispatcher().setMaxRequestsPerHost(10)
         val downloader = MyOkhttpDownLoader(client)
         val picasso = Picasso.Builder(App.getInstance())
             .downloader(downloader)
