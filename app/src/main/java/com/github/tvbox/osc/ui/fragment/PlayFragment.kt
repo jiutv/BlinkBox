@@ -2233,9 +2233,9 @@ class PlayFragment : BaseLazyFragment() {
     private fun doParse(pb: ParseBean) {
         stopParse()
         initParseLoadFound()
-        if (pb.getType() == 4) {
+        if (pb.type == 4) {
             parseMix(pb, true)
-        } else if (pb.getType() == 0) {
+        } else if (pb.type == 0) {
             setTip("正在嗅探播放地址", true, false)
             mHandler.removeMessages(MSG_PARSE_TIMEOUT)
             mHandler.sendEmptyMessageDelayed(MSG_PARSE_TIMEOUT, 20 * 1000L)
@@ -2260,7 +2260,7 @@ class PlayFragment : BaseLazyFragment() {
                 }
             }
             loadWebView(pb.url + webUrl)
-        } else if (pb.getType() == 1) { // json 解析
+        } else if (pb.type == 1) { // json 解析
             setTip("正在解析播放地址", true, false)
             // 解析ext
             val reqHeaders = HttpHeaders()
@@ -2316,12 +2316,12 @@ class PlayFragment : BaseLazyFragment() {
 //                            setTip("解析错误", false, true);
                     }
                 })
-        } else if (pb.getType() == 2) { // json 扩展
+        } else if (pb.type == 2) { // json 扩展
             setTip("正在解析播放地址", true, false)
             parseThreadPool = Executors.newSingleThreadExecutor()
             val jxs = LinkedHashMap<String, String>()
             for (p in ApiConfig.get().getParseBeanList()) {
-                if (p.getType() == 1) {
+                if (p.type == 1) {
                     jxs[p.name] = p.mixUrl()
                 }
             }
@@ -2352,7 +2352,7 @@ class PlayFragment : BaseLazyFragment() {
                     }
                 }
             })
-        } else if (pb.getType() == 3) { // json 聚合
+        } else if (pb.type == 3) { // json 聚合
             parseMix(pb, false)
         }
     }
@@ -2369,11 +2369,11 @@ class PlayFragment : BaseLazyFragment() {
             if (p.url == pb.url) {
                 extendName = p.name
             }
-            data["type"] = p.getType().toString() + ""
+            data["type"] = p.type.toString() + ""
             data["ext"] = p.getExt()
             jxs[p.name] = data
 
-            if (p.getType() == 1) {
+            if (p.type == 1) {
                 jsonJxs[p.name] = p.mixUrl()
             }
         }
