@@ -100,17 +100,19 @@ fun HomeTopBar(
     )
 }
 
-/** 首页底部导航栏：历史 / 直播 / 收藏 / 设置（TV 端还有传输） */
+/** 主页面底部导航栏：首页 / 直播 / 记录 / 设置（TV 端还有传输） */
 @Composable
 fun HomeBottomNav(
     actions: List<HomeAction>,
-    onAction: (String) -> Unit
+    onAction: (String) -> Unit,
+    selectedKey: String = "",
+    modifier: Modifier = Modifier
 ) {
     BlinkDock(
         items = actions.map { DockItem(it.key, it.label, it.icon) },
-        selectedKey = "",
+        selectedKey = selectedKey,
         onSelect = onAction,
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .navigationBarsPadding()
             .padding(horizontal = BlinkDimens.PageHorizontal, vertical = BlinkDimens.Space8)

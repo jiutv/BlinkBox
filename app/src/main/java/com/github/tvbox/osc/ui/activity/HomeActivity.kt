@@ -48,6 +48,7 @@ import com.github.tvbox.osc.ui.component.EmptyState
 import com.github.tvbox.osc.ui.component.FolderFrame
 import com.github.tvbox.osc.ui.component.HomeAction
 import com.github.tvbox.osc.ui.component.HomeBottomNav
+import com.github.tvbox.osc.ui.component.MainNav
 import com.github.tvbox.osc.ui.component.HomeGridContent
 import com.github.tvbox.osc.ui.component.HomeGridState
 import com.github.tvbox.osc.ui.component.HomeHero
@@ -697,28 +698,13 @@ class HomeActivity : ComposeActivity() {
         startActivity(intent)
     }
 
-    private fun userActions(): List<HomeAction> {
-        val actions = ArrayList<HomeAction>()
-        actions.add(HomeAction("history", "历史", R.drawable.icon_history))
-        actions.add(HomeAction("live", "直播", R.drawable.icon_live))
-        actions.add(HomeAction("collect", "收藏", R.drawable.icon_collect))
-        actions.add(HomeAction("setting", "设置", R.drawable.icon_setting))
-        if (ScreenUtils.isTv(this)) {
-            actions.add(HomeAction("transfer", "传输", R.drawable.icon_transfer))
-        }
-        return actions
-    }
+    private fun userActions(): List<HomeAction> = MainNav.items(this)
 
     private fun onUserAction(key: String) {
+        if (key == MainNav.KEY_HOME) return
         HawkConfig.hotVodDelete = false
         hotDeleteMode = false
-        when (key) {
-            "history" -> jumpActivity(HistoryActivity::class.java)
-            "live" -> jumpActivity(LivePlayActivity::class.java)
-            "collect" -> jumpActivity(CollectActivity::class.java)
-            "setting" -> jumpActivity(SettingActivity::class.java)
-            "transfer" -> jumpActivity(TransferActivity::class.java)
-        }
+        MainNav.navigate(this, key, MainNav.KEY_HOME)
     }
 
     private fun refreshHome(restart: Boolean) {
@@ -994,7 +980,8 @@ class HomeActivity : ComposeActivity() {
             }
             HomeBottomNav(
                 actions = userActions(),
-                onAction = { onUserAction(it) }
+                onAction = { onUserAction(it) },
+                selectedKey = MainNav.KEY_HOME
             )
         }
         if (sheetActions.isNotEmpty()) {

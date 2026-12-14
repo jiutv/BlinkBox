@@ -8,8 +8,10 @@ import android.os.SystemClock
 import android.view.KeyEvent
 import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -34,6 +36,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.github.tvbox.osc.R
+import com.github.tvbox.osc.ui.component.BlinkComponent
+import com.github.tvbox.osc.ui.component.HomeBottomNav
+import com.github.tvbox.osc.ui.component.MainNav
 import com.github.tvbox.osc.ui.component.SettingsRow
 import com.github.tvbox.osc.ui.component.SettingsSectionTitle
 import com.github.tvbox.osc.ui.theme.BlinkColors
@@ -152,12 +157,16 @@ class SettingActivity : ComposeActivity() {
     @Composable
     override fun Content() {
         val ui = LocalBlinkTheme.current.prefs
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = BlinkDimens.PageHorizontal),
-            verticalArrangement = Arrangement.spacedBy(BlinkDimens.Space8)
-        ) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = BlinkDimens.PageHorizontal),
+                contentPadding = PaddingValues(
+                    bottom = BlinkComponent.DockHeight + BlinkDimens.Space24
+                ),
+                verticalArrangement = Arrangement.spacedBy(BlinkDimens.Space8)
+            ) {
             if (debugVisible) {
                 item {
                     SettingCard {
@@ -373,6 +382,13 @@ class SettingActivity : ComposeActivity() {
                     }
                 }
             }
+            }
+            HomeBottomNav(
+                actions = MainNav.items(this@SettingActivity),
+                onAction = { MainNav.navigate(this@SettingActivity, it, MainNav.KEY_SETTING) },
+                selectedKey = MainNav.KEY_SETTING,
+                modifier = Modifier.align(Alignment.BottomCenter)
+            )
         }
     }
 

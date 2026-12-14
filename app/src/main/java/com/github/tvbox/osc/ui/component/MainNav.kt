@@ -1,0 +1,63 @@
+package com.github.tvbox.osc.ui.component
+
+import android.app.Activity
+import android.content.Context
+import android.content.Intent
+import com.github.tvbox.osc.R
+import com.github.tvbox.osc.ui.activity.HomeActivity
+import com.github.tvbox.osc.ui.activity.LivePlayActivity
+import com.github.tvbox.osc.ui.activity.RecordActivity
+import com.github.tvbox.osc.ui.activity.SettingActivity
+import com.github.tvbox.osc.ui.activity.TransferActivity
+import com.github.tvbox.osc.util.ScreenUtils
+
+/** 主页面底部导航：首页 / 直播 / 记录 / 设置 /（TV 传输） */
+object MainNav {
+    const val KEY_HOME = "home"
+    const val KEY_LIVE = "live"
+    const val KEY_RECORD = "record"
+    const val KEY_SETTING = "setting"
+    const val KEY_TRANSFER = "transfer"
+
+    fun items(context: Context): List<HomeAction> {
+        val actions = ArrayList<HomeAction>()
+        actions.add(HomeAction(KEY_HOME, "首页", R.drawable.icon_home))
+        actions.add(HomeAction(KEY_LIVE, "直播", R.drawable.icon_live))
+        actions.add(HomeAction(KEY_RECORD, "记录", R.drawable.icon_collect))
+        actions.add(HomeAction(KEY_SETTING, "设置", R.drawable.icon_setting))
+        if (ScreenUtils.isTv(context)) {
+            actions.add(HomeAction(KEY_TRANSFER, "传输", R.drawable.icon_transfer))
+        }
+        return actions
+    }
+
+    /**
+     * 主页面间跳转：
+     * 回首页用 CLEAR_TOP|SINGLE_TOP 清掉中间页；从二级页去其他主页面时先压栈再结束自己，
+     * 保证返回栈始终是「首页 → 当前页」。首页本身不结束自己。
+     */
+    fun navigate(activity: Activity, key: String, currentKey: String) {
+        if (key == currentKey) return
+        val intent = intentOf(activity, key) ?: return
+        if (key == KEY_HOME) {
+            intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            activity.startActivity(intent)
+            if (currentKey != KEY_HOME) activity.finish()
+            return
+        }
+        activity.startActivity(intent)
+        if (currentKey != KEY_HOME) activity.finish()
+    }
+
+    private fun intentOf(context: Context, key: String): Intent? {
+        val target = when (key) {
+            KEY_HOME -> HomeActivity::class.java
+            KEY_LIVE -> LivePlayActivity::class.java
+            KEY_RECORD -> RecordActivity::class.java
+            KEY_SETTING -> SettingActivity::class.java
+            KEY_TRANSFER -> TransferActivity::class.java
+            else -> return null
+        }
+        return Intent(context, target)
+    }
+}
