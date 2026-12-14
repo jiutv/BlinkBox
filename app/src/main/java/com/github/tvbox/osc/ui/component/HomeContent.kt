@@ -304,9 +304,11 @@ fun HomeUserContent(
     deleteMode: Boolean,
     gridStyle: Boolean,
     onItemClick: (Movie.Video) -> Unit,
-    onItemLongClick: (Movie.Video) -> Unit
+    onItemLongClick: (Movie.Video) -> Unit,
+    header: (@Composable () -> Unit)? = null
 ) {
     Column(modifier = Modifier.fillMaxSize()) {
+        if (!gridStyle) header?.invoke()
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -324,6 +326,7 @@ fun HomeUserContent(
             }
         }
         if (videos.isEmpty()) {
+            if (gridStyle) header?.invoke()
             EmptyState(
                 title = "这里还是空的",
                 description = "去首页挑一部影片，收藏后会出现在这里"
@@ -337,6 +340,11 @@ fun HomeUserContent(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                header?.let { h ->
+                    item(span = { GridItemSpan(maxLineSpan) }, key = "user_banner") {
+                        h()
+                    }
+                }
                 items(
                     count = videos.size,
                     key = { index ->

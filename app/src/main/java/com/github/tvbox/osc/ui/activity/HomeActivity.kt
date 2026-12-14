@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -839,79 +840,106 @@ class HomeActivity : ComposeActivity() {
         val blink = LocalBlinkTheme.current
         val hasApi = Hawk.get(HawkConfig.API_URL, "").isNotEmpty()
         val hasBanner = blink.homeLayout == 0 && hotVideos.isNotEmpty()
-        Column(modifier = Modifier.fillMaxSize()) {
-            HomeTopBar(
-                name = sourceName,
-                onNameClick = { showSiteSwitch() },
-                onNameLongClick = { refreshHomeSort() },
-                onSearch = { jumpActivity(SearchActivity::class.java) }
-            )
-            if (tabs.isNotEmpty()) {
-                HomeTabRow(
-                    titles = tabs.map { it.title },
-                    filterCounts = tabs.map { it.grid?.filterCount ?: 0 },
-                    selected = selectedTab,
-                    onSelect = { selectTab(it) }
-                )
-            }
-            Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
-                val tab = tabs.getOrNull(selectedTab)
-                when {
-                    loadingHome && tabs.isEmpty() && loadError == null ->
-                        HomeSkeleton(columns = blink.spanCount)
-
-                    !hasApi && tabs.isEmpty() -> AddSiteGuideCard(
-                        onConfig = { jumpActivity(ConfigManagerActivity::class.java) },
-                        onImport = { jumpActivity(ConfigManagerActivity::class.java) },
-                        modifier = Modifier.padding(BlinkDimens.PageHorizontal)
+        val feedHeader: (@Composable () -> Unit)? = if (hasBanner) {
+            {
+                Column {
+                    HomeBannerCarousel(
+                        videos = hotVideos.take(5),
+                        onOpen = { onHotClick(it) }
                     )
-
-                    loadError != null -> EmptyState(
-                        title = "加载失败",
-                        description = loadError.orEmpty(),
-                        actionText = "重试",
-                        onAction = { initData() }
-                    )
-
-                    tab == null -> EmptyState(
-                        title = "暂无分类",
-                        description = "切换站点后重试",
-                        actionText = "刷新",
-                        onAction = { refreshHomeSort() }
-                    )
-
-                    tab.isUser -> HomeUserContent(
-                        label = hotLabel,
-                        videos = hotVideos,
-                        deleteMode = hotDeleteMode,
-                        gridStyle = blink.homeLayout != 2,
-                        onItemClick = { onHotClick(it) },
-                        onItemLongClick = { onHotLongClick(it) }
-                    )
-
-                    tab.grid != null -> HomeGridContent(
-                        state = tab.grid!!,
-                        onRefresh = { loadGrid(tab, true) },
-                        onLoadMore = { loadGrid(tab, false) },
-                        onFilterToggle = { key, value -> onFilterToggle(tab.grid!!, key, value) },
-                        onItemClick = { onVideoClick(tab, it) },
-                        onItemLongClick = { onVideoLongClick(it) },
-                        header = if (hasBanner) {
-                            {
-                                HomeBannerCarousel(
-                                    videos = hotVideos.take(5),
-                                    onOpen = { onHotClick(it) }
-                                )
-                            }
-                        } else null
-                    )
+                    if (tabs.isNotEmpty()) {
+                        HomeTabRow(
+                            titles = tabs.map { it.title },
+                            filterCounts = tabs.map { it.grid?.filterCount ?: 0 },
+                            selected = selectedTab,
+                            onSelect = { selectTab(it) }
+                        )
+                    }
                 }
             }
-            HomeBottomNav(
-                actions = userActions(),
-                onAction = { onUserAction(it) },
-                selectedKey = MainNav.KEY_HOME
-            )
+        } else null
+        Box(modifier = Modifier.fillMaxSize()) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                if (!hasBanner) {
+                    HomeTopBar(
+                        name = sourceName,
+                        onNameClick = { showSiteSwitch() },
+                        onNameLongClick = { refreshHomeSort() },
+                        onSearch = { jumpActivity(SearchActivity::class.java) }
+                    )
+                    if (tabs.isNotEmpty()) {
+                        HomeTabRow(
+                            titles = tabs.map { it.title },
+                            filterCounts = tabs.map { it.grid?.filterCount ?: 0 },
+                            selected = selectedTab,
+                            onSelect = { selectTab(it) }
+                        )
+                    }
+                }
+                Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                    val tab = tabs.getOrNull(selectedTab)
+                    when {
+                        loadingHome && tabs.isEmpty() && loadError == null ->
+                            HomeSkeleton(columns = blink.spanCount)
+
+                        !hasApi && tabs.isEmpty() -> AddSiteGuideCard(
+                            onConfig = { jumpActivity(ConfigManagerActivity::class.java) },
+                            onImport = { jumpActivity(ConfigManagerActivity::class.java) },
+                            modifier = Modifier.padding(BlinkDimens.PageHorizontal)
+                        )
+
+                        loadError != null -> EmptyState(
+                            title = "加载失败",
+                            description = loadError.orEmpty(),
+                            actionText = "重试",
+                            onAction = { initData() }
+                        )
+
+                        tab == null -> EmptyState(
+                            title = "暂无分类",
+                            description = "切换站点后重试",
+                            actionText = "刷新",
+                            onAction = { refreshHomeSort() }
+                        )
+
+                        tab.isUser -> HomeUserContent(
+                            label = hotLabel,
+                            videos = hotVideos,
+                            deleteMode = hotDeleteMode,
+                            gridStyle = blink.homeLayout != 2,
+                            onItemClick = { onHotClick(it) },
+                            onItemLongClick = { onHotLongClick(it) },
+                            header = feedHeader
+                        )
+
+                        tab.grid != null -> HomeGridContent(
+                            state = tab.grid!!,
+                            onRefresh = { loadGrid(tab, true) },
+                            onLoadMore = { loadGrid(tab, false) },
+                            onFilterToggle = { key, value -> onFilterToggle(tab.grid!!, key, value) },
+                            onItemClick = { onVideoClick(tab, it) },
+                            onItemLongClick = { onVideoLongClick(it) },
+                            header = feedHeader
+                        )
+                    }
+                }
+                HomeBottomNav(
+                    actions = userActions(),
+                    onAction = { onUserAction(it) },
+                    selectedKey = MainNav.KEY_HOME
+                )
+            }
+            if (hasBanner) {
+                HomeTopBar(
+                    name = sourceName,
+                    onNameClick = { showSiteSwitch() },
+                    onNameLongClick = { refreshHomeSort() },
+                    onSearch = { jumpActivity(SearchActivity::class.java) },
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .statusBarsPadding()
+                )
+            }
         }
         if (sheetActions.isNotEmpty()) {
             BlinkActionSheet(
