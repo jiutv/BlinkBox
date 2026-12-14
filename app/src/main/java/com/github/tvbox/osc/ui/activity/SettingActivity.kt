@@ -642,7 +642,10 @@ class SettingActivity : ComposeActivity() {
     }
 
     private fun showHistoryNumDialog() {
-        val types = arrayListOf(0, 1, 2)
+        val types = arrayListOf<Int>()
+        for (i in 0 until HistoryHelper.getHistoryOptionCount()) {
+            types.add(i)
+        }
         val dialog = SelectDialog<Int>(this)
         dialog.setTip("保留历史记录数量")
         dialog.setAdapter(object : SelectDialogAdapter.SelectDialogInterface<Int> {

@@ -50,7 +50,7 @@ class HistoryActivity : ComposeActivity() {
     }
 
     private fun loadData() {
-        records = RoomDataManger.getAllVodRecord(100).map { vodInfo ->
+        records = RoomDataManger.getAllVodRecord(Int.MAX_VALUE).map { vodInfo ->
             if (!vodInfo.playNote.isNullOrEmpty()) {
                 vodInfo.note = "上次看到" + vodInfo.playNote
             }

@@ -4,8 +4,13 @@ import com.orhanobut.hawk.Hawk
 import java.util.ArrayList
 
 object HistoryHelper {
-    private val hisNumArray = arrayOf(30, 50, 100)
+    private val hisNumArray = arrayOf(30, 50, 100, 200, 500)
     private const val API_LINE_SPLIT = "\t"
+
+    @JvmStatic
+    fun getHistoryOptionCount(): Int {
+        return hisNumArray.size
+    }
 
     @JvmStatic
     fun getHistoryNumName(index: Int): String {
