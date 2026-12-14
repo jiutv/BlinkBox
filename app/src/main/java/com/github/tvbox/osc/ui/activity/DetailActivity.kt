@@ -298,7 +298,7 @@ class DetailActivity : ComposeActivity() {
                 info.reverseSort = record.reverseSort
             } else {
                 info.playIndex = 0
-                info.playFlag = null
+                info.playFlag = ""
                 info.playerCfg = ""
                 info.reverseSort = false
             }
@@ -912,7 +912,7 @@ class DetailActivity : ComposeActivity() {
 
     private fun getPlayingSeries(playingVodInfo: VodInfo?, flag: String?): VodInfo.VodSeries? {
         if (playingVodInfo == null || flag.isNullOrEmpty()) return null
-        val playingList = playingVodInfo.seriesMap?.get(flag) ?: return null
+        val playingList = playingVodInfo.seriesMap?.get(flag ?: return null) ?: return null
         if (playingList.isEmpty()) return null
         val safeIndex = Math.max(0, Math.min(playingVodInfo.playIndex, playingList.size - 1))
         return playingList[safeIndex]

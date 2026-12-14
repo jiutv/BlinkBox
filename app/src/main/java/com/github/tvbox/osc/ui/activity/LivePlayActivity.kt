@@ -1250,7 +1250,7 @@ class LivePlayActivity : ComposeActivity() {
         shiyiActive = false
         shiyiEpgIndex = -1
         shiyiEpgDate = null
-        item.setinclude_back(canCurrentChannelCatchup())
+        item.include_back = canCurrentChannelCatchup()
         updateCurrentChannelIcon()
         showBottomEpg()
         showTimeshiftBar = false
@@ -1723,7 +1723,7 @@ class LivePlayActivity : ComposeActivity() {
     private fun switchLiveSource(position: Int) {
         val item = currentLiveChannelItem ?: return
         if (position < 0 || position >= item.sourceNum) return
-        item.setSourceIndex(position)
+        item.sourceIndex = position
         playChannel(currentChannelGroupIndex, currentLiveChannelIndex, true)
     }
 
@@ -2136,7 +2136,7 @@ class LivePlayActivity : ComposeActivity() {
             }
         }
         if (lastLiveChannelItem != null && sourceIndex >= 0 && lastLiveChannelItem.sourceNum > 0) {
-            lastLiveChannelItem.setSourceIndex(Math.min(sourceIndex, lastLiveChannelItem.sourceNum - 1))
+            lastLiveChannelItem.sourceIndex = Math.min(sourceIndex, lastLiveChannelItem.sourceNum - 1)
         }
 
         mVideoView?.let { livePlayerManager.init(it) }

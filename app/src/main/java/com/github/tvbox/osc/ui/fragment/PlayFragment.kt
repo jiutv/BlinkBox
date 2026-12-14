@@ -1330,7 +1330,7 @@ class PlayFragment : BaseLazyFragment() {
         }
         try {
             if (!mVodPlayerCfg!!.has("pl")) {
-                mVodPlayerCfg!!.put("pl", if (sourceBean!!.getPlayerType() == -1) Hawk.get(HawkConfig.PLAY_TYPE, 2) else sourceBean!!.getPlayerType())
+                mVodPlayerCfg!!.put("pl", if (sourceBean!!.playerType == -1) Hawk.get(HawkConfig.PLAY_TYPE, 2) else sourceBean!!.playerType)
             }
             if (mVodPlayerCfg!!.optInt("pl", 2) == 0) {
                 mVodPlayerCfg!!.put("pl", 2)
@@ -1754,7 +1754,7 @@ class PlayFragment : BaseLazyFragment() {
         if (flag == null || mVodInfo == null || mVodInfo!!.seriesMap == null) {
             return null
         }
-        val currentList = mVodInfo!!.seriesMap!!.get(flag)
+        val currentList = mVodInfo!!.seriesMap!!.get(flag ?: return null)
         if (currentList == null || currentList.isEmpty()) {
             return null
         }
@@ -2612,7 +2612,7 @@ class PlayFragment : BaseLazyFragment() {
             if (url.contains("url=http") || url.contains(".html")) {
                 return false
             }
-            if (sourceBean!!.getType() == 3) {
+            if (sourceBean!!.type == 3) {
                 val sp = ApiConfig.get().getCSP(sourceBean)
                 if (sp != null && sp.manualVideoCheck()) {
                     return sp.isVideoFormat(url)
