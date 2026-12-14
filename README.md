@@ -6,7 +6,7 @@
 - 包名：`com.github.tvbox.osc.jun`
 - 版本：`1.0.0`
 - minSdk 21 / compileSdk 33 / targetSdk 28
-- APK 产物：`java`、`java32`、`java64`、`python`、`python32`、`python64` 六个 flavor
+- APK 产物：单一 `universal` flavor（armeabi-v7a + arm64-v8a 双 ABI，含 Python 桥接），一次构建只产出一个 APK
 
 ---
 
@@ -52,9 +52,8 @@
 # 需要本地 Android SDK（platforms;android-33、build-tools;30.0.3）
 echo "sdk.dir=/path/to/Android/Sdk" > local.properties
 
-./gradlew assembleJavaDebug      # 点播/直播 Java 爬虫版（armv7 + arm64）
-./gradlew assembleJava64Debug    # 仅 arm64
-./gradlew assembleRelease        # 六个 flavor 全量
+./gradlew assembleUniversalDebug   # 调试包（armv7 + arm64）
+./gradlew assembleRelease          # 单 universal 包（armv7 + arm64 + Python 桥接）
 ```
 
 Release 签名可通过 `-PRELEASE_STORE_FILE/-PRELEASE_STORE_PASSWORD/-PRELEASE_KEY_ALIAS/-PRELEASE_KEY_PASSWORD` 传入。
@@ -109,37 +108,34 @@ app/src/main/java/com/github/tvbox/osc/
 - 适配器 9：`BackupAdapter`、`ButtonAdapter`、`CheckboxSearchAdapter`、`ParseAdapter`、`QuickSearchAdapter`、`SearchDanmuAdapter`、`SearchSubtitleAdapter`、`SearchWordAdapter`、`SelectDialogAdapter`
 - 自定义控件 3：`QRCodeGen`、`AudioWaveView`、`MarqueeTextView`（无引用的 `SearchKeyboard` 已删除）
 
-### 剩余 Java：**181 个（main）+ 7 个（flavor）**
+### 剩余 Java：**114 个（main）+ 6 个（flavor）**
 
 | 模块 | 数量 | 说明 | 优先级 |
 | --- | --- | --- | --- |
-| `util/` | 41 | 工具类（文件、MD5、EPG、M3U8、解析规则等） | P1 |
-| `com/`（catvod、p2p 等） | 26 | 内嵌爬虫引擎、JS/RSA、P2P | P3 |
-| `bean/` | 24 | 数据模型 | P1 |
+| `com/`（catvod、p2p 等） | 29 | 内嵌爬虫引擎、JS/RSA、P2P | P3 |
 | `subtitle/` | 22 | 字幕解析/渲染引擎 | P2 |
 | `player/` | 19 | 播放器、Controller、弹幕、渲染、第三方播放器 | P2 |
 | `server/` | 8 | Web 配置/推送服务 | P2 |
 | `cache/` | 8 | Room 实体、DAO、缓存管理 | P1 |
 | `dlna/` | 7 | 投屏 | P2 |
-| `event/` | 4 | EventBus 事件 | P1 |
 | `receiver/` | 3 | 广播接收 | P2 |
-| `okhttp3/`（dnsoverhttps） | 3 | DoH 实现 | P3 |
 | `glide/` | 3 | 图片加载扩展 | P2 |
 | `base/` | 3 | `App`、`BaseActivity`、`BaseLazyFragment` | P1 |
 | `viewmodel/` | 2 | 点播/字幕 ViewModel | P1 |
 | `picasso/` | 2 | 图片加载扩展 | P2 |
 | `data/` | 2 | 数据库与数据管理 | P1 |
 | `callback/` | 2 | LoadSir 回调 | P1 |
+| `bean/` | 2 | `AbsJson`、`AbsSortJson` 转换器 | P1 |
 | `api/` | 2 | `ApiConfig`、`DanmakuApi` | P1 |
-| flavor `python/normal` | 7 | Chaquopy 桥接 | P2 |
+| flavor `python` | 6 | Chaquopy 桥接（`src/python/java`） | P2 |
 
-**合计：188 个 Java 文件待迁移；`ui/` 目录已实现 0 Java。**
+**合计：120 个 Java 文件待迁移；`util/`、`ui/` 目录已实现 0 Java。**
 
 ### 建议迁移顺序
 
 1. ~~**P0 — UI 层（32）**：弹窗 / 适配器 / 自定义控件~~ ✅ 已完成。
-2. **P1 — 基础层（88）**：`bean` → `event` → `base` → `cache`/`data` → `callback`/`api`/`viewmodel` → `util`。
-3. **P2 — 播放与服务（73）**：`player` → `server` → `dlna` → `receiver` → `glide`/`picasso` → `subtitle` → flavor 桥接（7）。
+2. ~~**P1 — 基础层（88）**：`bean` → `event` → `base` → `cache`/`data` → `callback`/`api`/`viewmodel` → `util`~~ ✅ 已完成（`util` 已零 Java）。
+3. **P2 — 播放与服务（73）**：`player` → `server` → `dlna` → `receiver` → `glide`/`picasso` → `subtitle` → flavor 桥接（6）。
 4. **P3 — 内嵌第三方（29）**：`com.catvod.*`、`okhttp3.dnsoverhttps`、`com.p2p`。这部分与上游保持一致更安全，建议最后处理，迁移时同步上游并做完整回归。
 
 > 迁移方式：逐文件 `Rename` 为 `.kt` → 编译修复 → 删除旧 `.java` → 推送 CI 验证。每批完成后更新本节的统计数字。
@@ -151,7 +147,7 @@ app/src/main/java/com/github/tvbox/osc/
 - **不再新增任何 `.java` 文件**；新页面、新组件、新工具类一律 Kotlin。
 - 已有 Java 文件只允许"语言迁移后删除"，不允许在 Java 里继续堆新逻辑。
 - 最终目标：`find app/src -name "*.java" | wc -l` 为 **0**（含内嵌第三方，按 P3 逐步处理）。
-- 迁移完成的判定：CI 六个 flavor 全部编译通过 + 相关页面真机回归无崩溃。
+- 迁移完成的判定：CI universal flavor 编译通过 + 相关页面真机回归无崩溃。
 
 ### Compose / Kotlin 注意事项（踩过的坑）
 
@@ -191,7 +187,7 @@ app/src/main/java/com/github/tvbox/osc/
 - [ ] 尚有 38 个 layout XML，多数服务于未迁移的 Java 弹窗/播放器，迁移后需逐批清理死资源。
 - [ ] `PlayFragment` 只完成语言迁移，播放器 UI（`VodController` / `LiveController`）、字幕、弹幕仍为 Java View 体系。
 - [ ] `DetailActivity` 内嵌 `PlayFragment` 通过 `FrameLayout` + `AndroidView` 承载，返回栈/全屏状态需持续回归。
-- [ ] Python flavor 的 7 个 Chaquopy 桥接 Java 文件迁移需确认 Kotlin 与 Chaquopy 注解/反射的兼容性。
+- [ ] Python 桥接的 6 个 Chaquopy Java 文件迁移需确认 Kotlin 与 Chaquopy 注解/反射的兼容性。
 
 ---
 
