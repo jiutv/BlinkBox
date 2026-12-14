@@ -307,22 +307,25 @@ fun HomeUserContent(
     onItemLongClick: (Movie.Video) -> Unit,
     header: (@Composable () -> Unit)? = null
 ) {
+    val hasHeader = header != null
     Column(modifier = Modifier.fillMaxSize()) {
         if (!gridStyle) header?.invoke()
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(text = label, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-            if (deleteMode) {
-                Text(
-                    text = "长按可退出删除模式",
-                    color = Color(0xBBFFFFFF),
-                    fontSize = 11.sp,
-                    modifier = Modifier.padding(start = 8.dp)
-                )
+        if (!hasHeader || deleteMode) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(text = label, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                if (deleteMode) {
+                    Text(
+                        text = "长按可退出删除模式",
+                        color = Color(0xBBFFFFFF),
+                        fontSize = 11.sp,
+                        modifier = Modifier.padding(start = 8.dp)
+                    )
+                }
             }
         }
         if (videos.isEmpty()) {
@@ -336,7 +339,12 @@ fun HomeUserContent(
             LazyVerticalGrid(
                 columns = GridCells.Fixed(spanCount),
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                contentPadding = if (hasHeader) {
+                    // header（轮播 + 分类）需要全宽出血，卡片页边距在下面按列补齐
+                    PaddingValues(bottom = 6.dp)
+                } else {
+                    PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                },
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
@@ -354,14 +362,27 @@ fun HomeUserContent(
                     contentType = { "poster" }
                 ) { index ->
                     val video = videos[index]
-                    VodGridCard(
-                        pic = video.pic,
-                        title = video.name,
-                        note = video.note,
-                        deleteMode = deleteMode,
-                        onClick = { onItemClick(video) },
-                        onLongClick = { onItemLongClick(video) }
-                    )
+                    val column = index % spanCount
+                    val rowLast = column == spanCount - 1 || index == videos.size - 1
+                    Box(
+                        modifier = if (hasHeader) {
+                            Modifier.padding(
+                                start = if (column == 0) 12.dp else 0.dp,
+                                end = if (rowLast) 12.dp else 0.dp
+                            )
+                        } else {
+                            Modifier
+                        }
+                    ) {
+                        VodGridCard(
+                            pic = video.pic,
+                            title = video.name,
+                            note = video.note,
+                            deleteMode = deleteMode,
+                            onClick = { onItemClick(video) },
+                            onLongClick = { onItemLongClick(video) }
+                        )
+                    }
                 }
             }
         } else {
