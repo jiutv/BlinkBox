@@ -1,136 +1,144 @@
 package com.github.tvbox.osc.cache
 
+import android.text.TextUtils
 import com.github.tvbox.osc.bean.VodInfo
 import com.github.tvbox.osc.data.AppDataManager
+import com.github.tvbox.osc.util.HawkConfig
+import com.github.tvbox.osc.util.HistoryHelper
+import com.google.gson.ExclusionStrategy
+import com.google.gson.FieldAttributes
 import com.google.gson.Gson
+import com.google.gson.GsonBuilder
 import com.google.gson.reflect.TypeToken
+import com.orhanobut.hawk.Hawk
 import java.util.ArrayList
+import java.util.HashSet
 
 class RoomDataManger {
     companion object {
-        @JvmStatic
-        fun saveVod(sourceKey: String, vodInfo: VodInfo) {
-            val dataManager = AppDataManager.get()
-            val vodRecord = VodRecord()
-            vodRecord.updateTime = System.currentTimeMillis()
-            vodRecord.sourceKey = sourceKey
-            vodRecord.vodId = vodInfo.id
-            vodInfo.sourceKey = sourceKey
-            vodRecord.dataJson = Gson().toJson(vodInfo)
-            val oldVodRecord = dataManager.vodRecordDao()
-                .getVodRecord(sourceKey, vodInfo.id)
-            if (oldVodRecord != null) {
-                vodRecord.id = oldVodRecord.id
-                dataManager.vodRecordDao().insert(vodRecord)
-            } else {
-                try {
-                    dataManager.vodRecordDao().insert(vodRecord)
-                    val count = dataManager.vodRecordDao().count()
-                    val countLimit = 2000
-                    if (count > countLimit) dataManager.vodRecordDao().reserver(countLimit)
-                } catch (e: Throwable) {
-                    e.printStackTrace()
-                }
+        private val vodInfoStrategy = object : ExclusionStrategy {
+            override fun shouldSkipField(field: FieldAttributes): Boolean {
+                if (field.declaringClass == VodInfo::class.java && field.name == "seriesFlags") return true
+                if (field.declaringClass == VodInfo::class.java && field.name == "seriesMap") return true
+                return false
             }
+            override fun shouldSkipClass(clazz: Class<*>): Boolean = false
         }
 
+        private fun getVodInfoGson(): Gson =
+            GsonBuilder().addSerializationExclusionStrategy(vodInfoStrategy).create()
+
         @JvmStatic
-        fun saveVod(sourceKey: String, vodInfo: VodInfo, limit: Int) {
-            val dataManager = AppDataManager.get()
-            val vodRecord = VodRecord()
-            vodRecord.updateTime = System.currentTimeMillis()
-            vodRecord.sourceKey = sourceKey
-            vodRecord.vodId = vodInfo.id
-            vodInfo.sourceKey = sourceKey
-            vodRecord.dataJson = Gson().toJson(vodInfo)
-            val oldVodRecord = dataManager.vodRecordDao()
-                .getVodRecord(sourceKey, vodInfo.id)
-            if (oldVodRecord != null) {
-                vodRecord.id = oldVodRecord.id
-                dataManager.vodRecordDao().insert(vodRecord)
-            } else {
-                dataManager.vodRecordDao().insert(vodRecord)
-                dataManager.vodRecordDao().reserver(limit)
-            }
+        fun insertVodRecord(sourceKey: String, vodInfo: VodInfo) {
+            val dao = AppDataManager.get().getVodRecordDao()
+            if (Hawk.get(HawkConfig.HISTORY_MERGE, false)) removeSameNameVodRecords(dao, sourceKey, vodInfo)
+            var record = dao.getVodRecord(sourceKey, vodInfo.id)
+            if (record == null) record = VodRecord()
+            record.sourceKey = sourceKey
+            record.vodId = vodInfo.id
+            record.updateTime = System.currentTimeMillis()
+            record.dataJson = getVodInfoGson().toJson(vodInfo)
+            dao.insert(record)
         }
 
         @JvmStatic
         fun getVodInfo(sourceKey: String, vodId: String): VodInfo? {
-            val vodRecord = AppDataManager.get().vodRecordDao().getVodRecord(sourceKey, vodId)
-                ?: return null
-            val vodInfo: VodInfo = Gson().fromJson(vodRecord.dataJson, object : TypeToken<VodInfo>() {}.type)
-            vodInfo.sourceKey = sourceKey
-            return vodInfo
+            val record = AppDataManager.get().getVodRecordDao().getVodRecord(sourceKey, vodId)
+            return try {
+                if (record != null && record.dataJson != null && !TextUtils.isEmpty(record.dataJson)) {
+                    val vodInfo = getVodInfoGson().fromJson<VodInfo>(record.dataJson, object : TypeToken<VodInfo>() {}.type)
+                    if (vodInfo.name == null) null else vodInfo
+                } else null
+            } catch (e: Exception) {
+                e.printStackTrace(); null
+            }
         }
 
         @JvmStatic
-        fun getHistoryVodInfos(sourceKey: String?): List<VodInfo> {
+        fun deleteVodRecord(sourceKey: String, vodInfo: VodInfo) {
+            val record = AppDataManager.get().getVodRecordDao().getVodRecord(sourceKey, vodInfo.id) ?: return
+            AppDataManager.get().getVodRecordDao().delete(record)
+        }
+
+        @JvmStatic
+        fun getAllVodRecord(limit: Int): List<VodInfo> {
+            val dao = AppDataManager.get().getVodRecordDao()
+            val index = Hawk.get(HawkConfig.HISTORY_NUM, 0)
+            val hisNum = HistoryHelper.getHisNum(index)
+            val recordList = dao.getAll(Int.MAX_VALUE)
             val vodInfoList = ArrayList<VodInfo>()
-            val recordList = AppDataManager.get().vodRecordDao().allRecords
-            for (vodRecord in recordList) {
-                val vodInfo: VodInfo = Gson().fromJson(vodRecord.dataJson, object : TypeToken<VodInfo>() {}.type)
-                vodInfo.sourceKey = vodRecord.sourceKey
-                vodInfo.updateTime = vodRecord.updateTime
-                if (sourceKey == null) {
-                    vodInfoList.add(vodInfo)
-                } else if (sourceKey == vodInfo.sourceKey) {
-                    vodInfoList.add(vodInfo)
+            val historyMerge = Hawk.get(HawkConfig.HISTORY_MERGE, false)
+            val historyNames: HashSet<String>? = if (historyMerge) HashSet() else null
+            if (recordList != null) {
+                for (record in recordList) {
+                    var info: VodInfo? = null
+                    try {
+                        if (record.dataJson != null && !TextUtils.isEmpty(record.dataJson)) {
+                            info = getVodInfoGson().fromJson<VodInfo>(record.dataJson, object : TypeToken<VodInfo>() {}.type)
+                            info?.sourceKey = record.sourceKey
+                            if (info?.name == null) info = null
+                        }
+                    } catch (e: Exception) { e.printStackTrace() }
+                    val name = getVodRecordName(info)
+                    if (info != null && (!historyMerge || TextUtils.isEmpty(name) || historyNames!!.add(name))) {
+                        vodInfoList.add(info)
+                    }
                 }
             }
-            return vodInfoList
+            if (dao.getCount() > hisNum) dao.reserver(hisNum)
+            val size = minOf(vodInfoList.size, minOf(limit, hisNum))
+            return ArrayList(vodInfoList.subList(0, size))
+        }
+
+        private fun removeSameNameVodRecords(dao: VodRecordDao, sourceKey: String, vodInfo: VodInfo) {
+            val name = getVodRecordName(vodInfo)
+            if (TextUtils.isEmpty(name)) return
+            for (record in dao.getAll(Int.MAX_VALUE)) {
+                if (TextUtils.equals(sourceKey, record.sourceKey) && TextUtils.equals(vodInfo.id, record.vodId)) continue
+                try {
+                    val history = getVodInfoGson().fromJson<VodInfo>(record.dataJson, object : TypeToken<VodInfo>() {}.type)
+                    if (TextUtils.equals(name, getVodRecordName(history))) dao.delete(record)
+                } catch (_: Exception) {}
+            }
+        }
+
+        private fun getVodRecordName(vodInfo: VodInfo?): String =
+            if (vodInfo == null || vodInfo.name == null) "" else vodInfo.name!!.trim { it <= ' ' }
+
+        @JvmStatic
+        fun insertVodCollect(sourceKey: String, vodInfo: VodInfo) {
+            val existing = AppDataManager.get().getVodCollectDao().getVodCollect(sourceKey, vodInfo.id)
+            if (existing != null) return
+            val record = VodCollect()
+            record.sourceKey = sourceKey
+            record.vodId = vodInfo.id
+            record.updateTime = System.currentTimeMillis()
+            record.name = vodInfo.name
+            record.pic = vodInfo.pic
+            AppDataManager.get().getVodCollectDao().insert(record)
         }
 
         @JvmStatic
-        fun delHistoryVodInfos(sourceKey: String, vodId: String) {
-            val vodRecord = AppDataManager.get().vodRecordDao().getVodRecord(sourceKey, vodId)
-                ?: return
-            AppDataManager.get().vodRecordDao().delete(vodRecord)
+        fun deleteVodCollect(id: Int) { AppDataManager.get().getVodCollectDao().delete(id) }
+
+        @JvmStatic
+        fun deleteVodCollect(sourceKey: String, vodInfo: VodInfo) {
+            val record = AppDataManager.get().getVodCollectDao().getVodCollect(sourceKey, vodInfo.id) ?: return
+            AppDataManager.get().getVodCollectDao().delete(record)
         }
 
         @JvmStatic
-        fun delHistoryVodInfosAll() {
-            AppDataManager.get().vodRecordDao().deleteAll()
-        }
+        fun deleteVodCollectAll() { AppDataManager.get().getVodCollectDao().deleteAll() }
 
         @JvmStatic
-        fun getVodCollect(sourceKey: String, vodId: String): VodCollect? {
-            return AppDataManager.get().vodCollectDao().getVodCollect(sourceKey, vodId)
-        }
+        fun deleteVodRecordAll() { AppDataManager.get().getVodRecordDao().deleteAll() }
 
         @JvmStatic
         fun isVodCollect(sourceKey: String, vodId: String): Boolean {
-            return AppDataManager.get().vodCollectDao().getVodCollect(sourceKey, vodId) != null
+            return AppDataManager.get().getVodCollectDao().getVodCollect(sourceKey, vodId) != null
         }
 
         @JvmStatic
-        fun getVodCollects(sourceKey: String?): List<VodCollect> {
-            val collectList = AppDataManager.get().vodCollectDao().allCollect
-            return if (sourceKey == null) collectList
-            else collectList.filter { it.sourceKey == sourceKey }
-        }
-
-        @JvmStatic
-        fun saveVodCollect(sourceKey: String, vodInfo: VodInfo) {
-            val collect = VodCollect()
-            collect.vodId = vodInfo.id
-            collect.name = vodInfo.name
-            collect.pic = vodInfo.pic
-            collect.sourceKey = sourceKey
-            collect.updateTime = System.currentTimeMillis()
-            val oldCollect = AppDataManager.get().vodCollectDao().getVodCollect(sourceKey, vodInfo.id)
-            if (oldCollect != null) collect.id = oldCollect.id
-            AppDataManager.get().vodCollectDao().insert(collect)
-        }
-
-        @JvmStatic
-        fun delVodCollect(sourceKey: String, vodId: String) {
-            val oldCollect = AppDataManager.get().vodCollectDao().getVodCollect(sourceKey, vodId) ?: return
-            AppDataManager.get().vodCollectDao().delete(oldCollect.id)
-        }
-
-        @JvmStatic
-        fun delVodCollectAll() {
-            AppDataManager.get().vodCollectDao().deleteAll()
-        }
+        fun getAllVodCollect(): List<VodCollect> = AppDataManager.get().getVodCollectDao().getAll()
     }
 }
