@@ -153,9 +153,9 @@ object SuperParse {
     }
 
     @JvmStatic
-    fun loadHtml(flag: String, urlRaw: String): Array<Any?>? {
+    fun loadHtml(flag: String, urlRaw: String?): Array<Any?>? {
         try {
-            var url = urlRaw
+            var url = urlRaw ?: return null
             url = String(Base64.decode(url, Base64.DEFAULT or Base64.URL_SAFE or Base64.NO_WRAP), charset("UTF-8"))
             var html = "\n" +
                     "<!doctype html>\n" +
