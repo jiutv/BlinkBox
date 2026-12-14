@@ -11,14 +11,15 @@ import java.net.InetSocketAddress
 class ProxyAuthenticator(private val selector: OkProxySelector?) : Authenticator {
 
     override fun authenticate(route: Route?, response: Response): Request? {
-        if (route == null || response.request.header("Proxy-Authorization") != null) return null
-        val address = route.proxy.address()
+        if (route == null || response.request().header("Proxy-Authorization") != null) return null
+        val address = route.proxy().address()
         if (address !is InetSocketAddress) return null
-        val userInfo = findUserInfo(response.request.url.host, address.hostName)
+        val request = response.request()
+        val userInfo = findUserInfo(request.url().host(), address.hostName)
         if (userInfo == null || !userInfo.contains(":")) return null
         val index = userInfo.indexOf(':')
         if (index <= 0 || index >= userInfo.length - 1) return null
-        return response.request.newBuilder()
+        return request.newBuilder()
             .header("Proxy-Authorization", Credentials.basic(userInfo.substring(0, index), userInfo.substring(index + 1)))
             .build()
     }
@@ -35,7 +36,7 @@ class ProxyAuthenticator(private val selector: OkProxySelector?) : Authenticator
     }
 
     private fun matchesHost(item: ProxyRule, requestHost: String): Boolean {
-        for (host in item.hosts) {
+        for (host in item.getHosts()) {
             if (containOrMatch(requestHost, host)) return true
         }
         return false

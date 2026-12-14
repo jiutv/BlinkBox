@@ -10,21 +10,11 @@ object RegexUtils {
 
     @JvmStatic
     fun getPattern(regex: String): Pattern {
-        var pattern = patternCache[regex]
-        if (pattern == null) {
-            pattern = Pattern.compile(regex)
-            patternCache[regex] = pattern
-        }
-        return pattern
+        return patternCache.getOrPut(regex) { Pattern.compile(regex) }
     }
 
     @JvmStatic
     fun getPattern(regex: String, flag: Int): Pattern {
-        var pattern = patternCache[regex]
-        if (pattern == null) {
-            pattern = Pattern.compile(regex, flag)
-            patternCache[regex] = pattern
-        }
-        return pattern
+        return patternCache.getOrPut(regex) { Pattern.compile(regex, flag) }
     }
 }

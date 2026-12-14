@@ -40,9 +40,9 @@ class OkProxySelector : ProxySelector() {
         val host = uri.host!!
         if ("127.0.0.1" == host || "localhost".equals(host, ignoreCase = true)) return fallback(uri)
         for (item in proxy) {
-            for (rule in item.hosts) {
+            for (rule in item.getHosts()) {
                 if (containOrMatch(host, rule)) {
-                    val proxies = item.proxies
+                    val proxies = item.getProxies()
                     return if (proxies.isEmpty()) fallback(uri) else proxies.toMutableList()
                 }
             }
