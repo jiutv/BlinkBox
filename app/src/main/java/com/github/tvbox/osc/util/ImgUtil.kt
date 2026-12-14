@@ -122,7 +122,7 @@ object ImgUtil {
         var roundingRadius = roundingRadiusRaw
         view.setScaleType(scaleType)
         if (roundingRadius <= 0) roundingRadius = 1
-        val fallback = createTextDrawable(if (TextUtils.isEmpty(label)) "TVBox" else label, newWidth, newHeight, roundingRadius.toFloat())
+        val fallback = createTextDrawable(if (TextUtils.isEmpty(label)) "BlinkBox" else label, newWidth, newHeight, roundingRadius.toFloat())
         val placeholder = createImagePlaceholderDrawable(newWidth, newHeight, roundingRadius.toFloat())
         if (isInvalidImageUrl(url)) {
             view.setImageDrawable(fallback)
@@ -151,7 +151,7 @@ object ImgUtil {
         var roundingRadius = roundingRadiusRaw
         view.setScaleType(ImageView.ScaleType.CENTER_CROP)
         if (roundingRadius <= 0) roundingRadius = 1
-        val fallback = createTextDrawable(if (TextUtils.isEmpty(label)) "TVBox" else label, newWidth, newHeight, roundingRadius.toFloat())
+        val fallback = createTextDrawable(if (TextUtils.isEmpty(label)) "BlinkBox" else label, newWidth, newHeight, roundingRadius.toFloat())
         val placeholder = createImagePlaceholderDrawable(newWidth, newHeight, roundingRadius.toFloat())
         if (isInvalidImageUrl(url)) {
             view.setImageDrawable(fallback)
@@ -207,7 +207,7 @@ object ImgUtil {
         var width = widthRaw
         var height = heightRaw
         var cornerRadius = cornerRadiusRaw
-        if (TextUtils.isEmpty(text)) text = "TVBox"
+        if (TextUtils.isEmpty(text)) text = "BlinkBox"
         if (width <= 0) width = 180
         if (height <= 0) height = 240
         if (cornerRadius <= 0) cornerRadius = 1f

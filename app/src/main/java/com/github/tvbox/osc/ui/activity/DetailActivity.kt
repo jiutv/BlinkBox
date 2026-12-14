@@ -253,7 +253,7 @@ class DetailActivity : ComposeActivity() {
         mVideo = video
         video.id = vodId
         if (TextUtils.isEmpty(video.name)) video.name = vodName
-        if (TextUtils.isEmpty(video.name)) video.name = "TVBox"
+        if (TextUtils.isEmpty(video.name)) video.name = "BlinkBox"
         if (TextUtils.isEmpty(video.pic) && vodPicture.isNotEmpty()) {
             video.pic = vodPicture
         }

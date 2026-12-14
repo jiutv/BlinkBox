@@ -3,8 +3,8 @@
 影视聚合客户端（点播 + 直播），基于原 TVBox OSC 代码重构。
 当前 UI 已整体迁移到 **Kotlin + Jetpack Compose + Material3**，并按**手机竖屏**重新适配；播放内核仍复用成熟的 `VideoView` / `PlayFragment`（通过 `AndroidView` 承载）。
 
-- 包名：`com.github.tvbox.osc.jun`
-- 版本：`1.0.0`
+- 包名：`com.github.tvbox.osc.jun`（仅 applicationId 保留，应用显示名已是 BlinkBox）
+- 版本：`1.<十位>.<个位>`，每次 CI 打包自动 +1（1.0.9 → 1.1.0 → 1.1.1），由 `github.run_number` 映射
 - minSdk 21 / compileSdk 33 / targetSdk 28
 - APK 产物：单一 `universal` flavor（armeabi-v7a + arm64-v8a 双 ABI，含 Python 桥接），一次构建只产出一个 APK
 
@@ -61,8 +61,9 @@ Release 签名可通过 `-PRELEASE_STORE_FILE/-PRELEASE_STORE_PASSWORD/-PRELEASE
 ### CI 与发布
 
 - 触发：推送到 `main`（`**.md`、`LICENSE` 变更不触发）、PR、手动 `workflow_dispatch`
-- 流程：安装 SDK → `assembleRelease`（失败自动重试 3 次）→ 收集 APK → 上传 artifact → 发布 Release
-- 产物命名：`TVBox_<flavor>_v1.0.0-build.<run_number>.apk`
+- 流程：安装 SDK → `assembleRelease -PbuildNumber=<run_number>`（失败自动重试 3 次）→ 收集 APK → 上传 artifact → 发布 Release
+- 版本号：`1.${run_number/10}.${run_number%10}`，即每次打包 +1，`1.0.9 → 1.1.0`；`versionCode = 1000 + run_number`
+- 产物命名：`BlinkBox_universal_v1.<十位>.<个位>.apk`（Release tag 同名）
 - Release 说明自动写入最近 10 条提交
 
 ---

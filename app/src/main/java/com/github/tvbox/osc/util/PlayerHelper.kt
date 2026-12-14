@@ -170,7 +170,7 @@ object PlayerHelper {
             playersInfo[10] = "MX播放器"
             playersInfo[11] = "Reex播放器"
             playersInfo[12] = "Kodi播放器"
-            playersInfo[13] = "附近TVBox"
+            playersInfo[13] = "附近BlinkBox"
             playersInfo[14] = "VLC播放器"
             mPlayersInfo = playersInfo
         }

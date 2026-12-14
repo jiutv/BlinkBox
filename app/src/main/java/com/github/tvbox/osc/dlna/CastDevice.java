@@ -13,7 +13,7 @@ public class CastDevice {
     private final String name;
 
     public static CastDevice tvbox(String host) {
-        return new CastDevice(TYPE_TVBOX, host, "TVBox " + host);
+        return new CastDevice(TYPE_TVBOX, host, "BlinkBox " + host);
     }
 
     public static CastDevice dlna(RemoteDevice device) {
@@ -41,7 +41,7 @@ public class CastDevice {
     }
 
     public String getDisplayName() {
-        return (type == TYPE_DLNA ? "DLNA  " : "TVBox  ") + name;
+        return (type == TYPE_DLNA ? "DLNA  " : "BlinkBox  ") + name;
     }
 
     @Override

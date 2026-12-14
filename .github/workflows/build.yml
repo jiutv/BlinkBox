@@ -82,6 +82,7 @@ jobs:
         run: |
           for i in 1 2 3; do
             ./gradlew assembleRelease --parallel --stacktrace \
+              -PbuildNumber=${{ github.run_number }} \
               -PRELEASE_STORE_FILE="${{ github.workspace }}/.github/workflows/TVBoxOSC.jks" \
               -PRELEASE_STORE_PASSWORD=TVBoxOSC \
               -PRELEASE_KEY_ALIAS=tvboxosc \
@@ -93,13 +94,13 @@ jobs:
 
       - name: Collect APK
         run: |
-          TAG="v1.0.0-build.${{ github.run_number }}"
+          TAG="v1.$(( ${{ github.run_number }} / 10 )).$(( ${{ github.run_number }} % 10 ))"
           echo "TAG=$TAG" >> "$GITHUB_ENV"
           mkdir -p dist
           for apk in app/build/outputs/apk/*/release/*.apk; do
             [ -f "$apk" ] || continue
             flavor=$(basename "$(dirname "$(dirname "$apk")")")
-            cp "$apk" "dist/TVBox_${flavor}_${TAG}.apk"
+            cp "$apk" "dist/BlinkBox_${flavor}_${TAG}.apk"
           done
           ls -lh dist
           {
@@ -112,7 +113,7 @@ jobs:
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: TVBox-${{ env.TAG }}
+          name: BlinkBox-${{ env.TAG }}
           path: dist/*
           retention-days: 14
 
@@ -123,7 +124,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ env.TAG }}
-          name: TVBox ${{ env.TAG }}
+          name: BlinkBox ${{ env.TAG }}
           body_path: dist/RELEASE.md
           files: dist/*.apk
           fail_on_unmatched_files: true

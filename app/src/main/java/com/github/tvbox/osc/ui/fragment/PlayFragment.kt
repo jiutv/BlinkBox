@@ -482,12 +482,12 @@ class PlayFragment : BaseLazyFragment() {
     }
 
     private fun getCastTitle(): String {
-        val info = mVodInfo ?: return "TVBox"
+        val info = mVodInfo ?: return "BlinkBox"
         return try {
             val series = info.seriesMap!!.get(info.playFlag)!!.get(info.playIndex)
             info.name.orEmpty() + " " + series.name.orEmpty()
         } catch (e: Exception) {
-            if (TextUtils.isEmpty(info.name)) "TVBox" else info.name.orEmpty()
+            if (TextUtils.isEmpty(info.name)) "BlinkBox" else info.name.orEmpty()
         }
     }
 
@@ -1413,7 +1413,7 @@ class PlayFragment : BaseLazyFragment() {
         val currentSeries = getCurrentSeries(mVodInfo!!.playFlag, mVodInfo!!.playIndex)
         val episode = if (currentSeries == null || TextUtils.isEmpty(currentSeries.name)) "" else currentSeries.name
         MusicPlaybackService.update(context, this,
-            if (TextUtils.isEmpty(mVodInfo!!.name)) "TVBox" else mVodInfo!!.name,
+            if (TextUtils.isEmpty(mVodInfo!!.name)) "BlinkBox" else mVodInfo!!.name,
             episode, mVodInfo!!.pic, mVideoView!!.getCurrentPosition(),
             mVideoView!!.getDuration(), mVideoView!!.isPlaying())
     }

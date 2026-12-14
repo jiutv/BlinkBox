@@ -161,7 +161,7 @@ class CastDeviceDialog(context: Context, private val video: CastVideo) : BaseDia
             params["url"] = url
             RemoteTVBox.post("http://" + device.id + "/action", params, object : okhttp3.Callback {
                 override fun onFailure(call: Call, e: IOException) {
-                    handler.post { handleCastResult(false, "TVBox投屏失败") }
+                    handler.post { handleCastResult(false, "BlinkBox投屏失败") }
                 }
 
                 override fun onResponse(call: Call, response: Response) {
@@ -171,11 +171,11 @@ class CastDeviceDialog(context: Context, private val video: CastVideo) : BaseDia
                     } finally {
                         response.close()
                     }
-                    handler.post { handleCastResult(ok, if (ok) "" else "TVBox投屏失败") }
+                    handler.post { handleCastResult(ok, if (ok) "" else "BlinkBox投屏失败") }
                 }
             })
         } catch (e: Exception) {
-            handleCastResult(false, "TVBox投屏失败")
+            handleCastResult(false, "BlinkBox投屏失败")
         }
     }
 
@@ -230,7 +230,7 @@ class CastDeviceDialog(context: Context, private val video: CastVideo) : BaseDia
             val name = holder.itemView.findViewById<TextView>(R.id.tvDeviceName)
             val ip = holder.itemView.findViewById<TextView>(R.id.tvDeviceIp)
             name.text = device.name
-            ip.text = (if (device.type == CastDevice.TYPE_DLNA) "DLNA  " else "TVBox  ") + device.id
+            ip.text = (if (device.type == CastDevice.TYPE_DLNA) "DLNA  " else "BlinkBox  ") + device.id
             holder.itemView.setOnClickListener { castToDevice(device) }
         }
 
