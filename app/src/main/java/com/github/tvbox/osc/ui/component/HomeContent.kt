@@ -17,7 +17,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -29,9 +31,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -45,8 +49,10 @@ import androidx.compose.ui.window.Dialog
 import com.github.tvbox.osc.R
 import com.github.tvbox.osc.bean.Movie
 import com.github.tvbox.osc.bean.MovieSort
+import com.github.tvbox.osc.ui.theme.BlinkColors
 import com.github.tvbox.osc.ui.theme.BlinkDimens
 import com.github.tvbox.osc.ui.theme.LocalBlinkTheme
+import kotlinx.coroutines.flow.distinctUntilChanged
 
 /**
  * 首页分类页状态（数据由 HomeActivity 持有，Compose 只负责渲染）
@@ -157,73 +163,115 @@ fun HomeGridContent(
     onLoadMore: () -> Unit,
     onFilterToggle: (String, String) -> Unit,
     onItemClick: (Movie.Video) -> Unit,
-    onItemLongClick: (Movie.Video) -> Unit
+    onItemLongClick: (Movie.Video) -> Unit,
+    header: (@Composable () -> Unit)? = null
 ) {
     val spanCount = LocalBlinkTheme.current.spanCount
+    val gridState = rememberLazyGridState()
 
-    Column(modifier = Modifier.fillMaxSize()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = state.sortData.name.orEmpty(),
-                color = Color.White,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1
-            )
-            Spacer(modifier = Modifier.weight(1f))
-            TextButtonChip(text = "刷新", onClick = onRefresh)
-            if (state.sortData.filters.isNotEmpty()) {
-                IconButton(onClick = { state.filterVisible = true }) {
-                    Icon(
-                        painter = painterResource(
-                            id = if (state.filterCount > 0) R.drawable.icon_filter_color else R.drawable.icon_filter
-                        ),
-                        contentDescription = "筛选",
-                        tint = if (state.filterCount > 0) MaterialTheme.colorScheme.primary else Color.White,
-                        modifier = Modifier.size(20.dp)
-                    )
+    LaunchedEffect(state) {
+        gridState.scrollToItem(0)
+    }
+    LaunchedEffect(state.sortData, spanCount) {
+        snapshotFlow { gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1 }
+            .distinctUntilChanged()
+            .collect { last ->
+                if (last >= 0 && state.videos.isNotEmpty() &&
+                    !state.loading && !state.noMore && last >= state.videos.size - 4
+                ) {
+                    onLoadMore()
+                }
+            }
+    }
+
+    LazyVerticalGrid(
+        columns = GridCells.Fixed(spanCount),
+        state = gridState,
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(bottom = BlinkDimens.Space24),
+        horizontalArrangement = Arrangement.spacedBy(BlinkDimens.CardGap),
+        verticalArrangement = Arrangement.spacedBy(BlinkDimens.CardGap)
+    ) {
+        header?.let { banner ->
+            item(span = { GridItemSpan(maxLineSpan) }, key = "feed_banner") {
+                banner()
+            }
+        }
+        item(span = { GridItemSpan(maxLineSpan) }, key = "feed_sort") {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(
+                        start = BlinkDimens.PageHorizontal,
+                        end = BlinkDimens.PageHorizontal,
+                        top = BlinkDimens.Space8
+                    ),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = state.sortData.name.orEmpty(),
+                    color = BlinkColors.TextPrimary,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1
+                )
+                Spacer(modifier = Modifier.weight(1f))
+                if (state.sortData.filters.isNotEmpty()) {
+                    IconButton(onClick = { state.filterVisible = true }) {
+                        Icon(
+                            painter = painterResource(
+                                id = if (state.filterCount > 0) R.drawable.icon_filter_color else R.drawable.icon_filter
+                            ),
+                            contentDescription = "筛选",
+                            tint = if (state.filterCount > 0) MaterialTheme.colorScheme.primary else BlinkColors.TextPrimary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
                 }
             }
         }
-        Box(modifier = Modifier.fillMaxSize()) {
-            when {
-                state.videos.isEmpty() && !state.loadedOnce -> PosterSkeletonGrid(
+        when {
+            state.videos.isEmpty() && !state.loadedOnce -> item(
+                span = { GridItemSpan(maxLineSpan) },
+                key = "feed_skeleton"
+            ) {
+                PosterSkeletonGrid(
                     columns = spanCount,
                     rows = 3,
-                    modifier = Modifier.padding(
-                        horizontal = BlinkDimens.PageHorizontal,
-                        vertical = BlinkDimens.Space12
-                    )
+                    modifier = Modifier.padding(horizontal = BlinkDimens.PageHorizontal)
                 )
+            }
 
-                state.videos.isEmpty() && state.loadedOnce -> EmptyState(
+            state.videos.isEmpty() -> item(
+                span = { GridItemSpan(maxLineSpan) },
+                key = "feed_empty"
+            ) {
+                EmptyState(
                     title = "暂无内容",
-                    description = "换个分类或刷新试试",
+                    description = "换个分类或稍后重试",
                     actionText = "刷新",
                     onAction = onRefresh
                 )
+            }
 
-                else -> LazyVerticalGrid(
-                    columns = GridCells.Fixed(spanCount),
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    items(
-                        count = state.videos.size,
-                        key = { index ->
-                            val video = state.videos[index]
-                            vodKey(video.id, video.sourceKey, video.name, video.pic)
-                        },
-                        contentType = { "poster" }
-                    ) { index ->
+            else -> {
+                items(
+                    count = state.videos.size,
+                    key = { index ->
                         val video = state.videos[index]
+                        vodKey(video.id, video.sourceKey, video.name, video.pic)
+                    },
+                    contentType = { "poster" }
+                ) { index ->
+                    val video = state.videos[index]
+                    val column = index % spanCount
+                    val rowLast = column == spanCount - 1 || index == state.videos.size - 1
+                    Box(
+                        modifier = Modifier.padding(
+                            start = if (column == 0) BlinkDimens.PageHorizontal else 0.dp,
+                            end = if (rowLast) BlinkDimens.PageHorizontal else 0.dp
+                        )
+                    ) {
                         VodGridCard(
                             pic = video.pic,
                             title = video.name,
@@ -232,13 +280,9 @@ fun HomeGridContent(
                             onLongClick = { onItemLongClick(video) }
                         )
                     }
-                    item {
-                        LoadMoreFooter(
-                            loading = state.loading,
-                            noMore = state.noMore,
-                            onClick = onLoadMore
-                        )
-                    }
+                }
+                item(span = { GridItemSpan(maxLineSpan) }, key = "feed_footer") {
+                    LoadMoreFooter(loading = state.loading, noMore = state.noMore)
                 }
             }
         }
@@ -400,7 +444,7 @@ private fun HomeFilterDialog(
 }
 
 @Composable
-private fun LoadMoreFooter(loading: Boolean, noMore: Boolean, onClick: () -> Unit) {
+private fun LoadMoreFooter(loading: Boolean, noMore: Boolean) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -410,18 +454,7 @@ private fun LoadMoreFooter(loading: Boolean, noMore: Boolean, onClick: () -> Uni
         when {
             loading -> CircularProgressIndicator(modifier = Modifier.size(18.dp))
             noMore -> Text(text = "没有更多了", color = Color(0x88FFFFFF), fontSize = 12.sp)
-            else -> Surface(
-                onClick = onClick,
-                shape = RoundedCornerShape(12.dp),
-                color = Color(0x6632364E)
-            ) {
-                Text(
-                    text = "加载更多",
-                    color = Color.White,
-                    fontSize = 12.sp,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
-                )
-            }
+            else -> Text(text = "继续上滑自动加载", color = Color(0x66FFFFFF), fontSize = 12.sp)
         }
     }
 }

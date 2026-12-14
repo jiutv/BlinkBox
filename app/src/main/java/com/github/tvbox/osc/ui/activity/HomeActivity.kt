@@ -14,17 +14,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -46,8 +43,6 @@ import com.github.tvbox.osc.ui.adapter.SelectDialogAdapter
 import com.github.tvbox.osc.ui.component.BlinkActionSheet
 import com.github.tvbox.osc.ui.component.SheetAction
 import com.github.tvbox.osc.ui.component.AddSiteGuideCard
-import com.github.tvbox.osc.ui.component.ContinueItem
-import com.github.tvbox.osc.ui.component.ContinueWatchingCard
 import com.github.tvbox.osc.ui.component.EmptyState
 import com.github.tvbox.osc.ui.component.FolderFrame
 import com.github.tvbox.osc.ui.component.HomeAction
@@ -61,9 +56,7 @@ import com.github.tvbox.osc.ui.component.HomeTab
 import com.github.tvbox.osc.ui.component.HomeTabRow
 import com.github.tvbox.osc.ui.component.HomeTopBar
 import com.github.tvbox.osc.ui.component.HomeUserContent
-import com.github.tvbox.osc.util.PlayProgressStore
 import com.github.tvbox.osc.util.DetailPrefetcher
-import com.github.tvbox.osc.ui.theme.BlinkColors
 import com.github.tvbox.osc.ui.theme.BlinkDimens
 import com.github.tvbox.osc.ui.theme.LocalBlinkTheme
 import com.github.tvbox.osc.ui.dialog.SelectDialog
@@ -101,7 +94,6 @@ class HomeActivity : ComposeActivity() {
     private var hotVideos by mutableStateOf<List<Movie.Video>>(emptyList())
     private var hotLabel by mutableStateOf("豆瓣热播")
     private var hotDeleteMode by mutableStateOf(false)
-    private var continueItem by mutableStateOf<ContinueItem?>(null)
     private var sheetTitle by mutableStateOf("")
     private var sheetActions by mutableStateOf<List<SheetAction>>(emptyList())
 
@@ -136,56 +128,6 @@ class HomeActivity : ComposeActivity() {
         useCacheConfig = intent?.extras?.getBoolean("useCache", false) ?: false
         showPendingCrashIfAny()
         initData()
-        loadContinue()
-    }
-
-    /** 继续观看：最近一条历史 + 已存档进度，无历史则为空 */
-    private fun loadContinue() {
-        handler.post {
-            val info = try {
-                RoomDataManger.getAllVodRecord(1).firstOrNull()
-            } catch (th: Throwable) {
-                null
-            }
-            if (info == null) {
-                continueItem = null
-                return@post
-            }
-            val entry = PlayProgressStore.get(info.sourceKey, info.id)
-            val progressText = when {
-                entry != null -> "看到 " + PlayProgressStore.formatTime(entry.position)
-                !info.playNote.isNullOrEmpty() -> "看到 " + info.playNote
-                else -> "继续观看"
-            }
-            continueItem = ContinueItem(
-                pic = info.pic,
-                title = info.name.orEmpty(),
-                progressText = progressText,
-                progress = entry?.ratio ?: 0f,
-                onClick = { openContinue(info) }
-            )
-        }
-    }
-
-    private fun openContinue(info: VodInfo) {
-        val bundle = Bundle().apply {
-            putString("id", info.id)
-            putString("sourceKey", info.sourceKey)
-            putString("title", info.name)
-            putString("picture", info.pic)
-        }
-        if (ApiConfig.get().getSource(info.sourceKey) != null) {
-            jumpActivity(DetailActivity::class.java, bundle)
-        } else if (Hawk.get(HawkConfig.FAST_SEARCH_MODE, true)) {
-            jumpActivity(FastSearchActivity::class.java, bundle)
-        } else {
-            jumpActivity(SearchActivity::class.java, bundle)
-        }
-    }
-
-    override fun onResume() {
-        super.onResume()
-        loadContinue()
     }
 
     /** 上次崩溃如果没来得及展示（或崩溃页未能拉起），这次启动时补上 */
@@ -369,7 +311,12 @@ class HomeActivity : ComposeActivity() {
         if (index !in tabs.indices) return
         selectedTab = index
         sortRecIndex = index
-        tabs[index].let { loadTab(it) }
+        val tab = tabs[index]
+        if (tab.isUser) {
+            loadHotVod()
+        } else {
+            loadGrid(tab, true)
+        }
     }
 
     private fun currentGridTab(): HomeTab? = tabs.getOrNull(selectedTab)?.takeIf { !it.isUser }
@@ -892,64 +839,13 @@ class HomeActivity : ComposeActivity() {
         val blink = LocalBlinkTheme.current
         val hasApi = Hawk.get(HawkConfig.API_URL, "").isNotEmpty()
         val hasBanner = blink.homeLayout == 0 && hotVideos.isNotEmpty()
-        var bannerTint by remember { mutableStateOf<Color?>(null) }
-        val wash: Brush? = if (hasBanner) {
-            bannerTint?.let { tint ->
-                Brush.verticalGradient(
-                    colorStops = arrayOf(
-                        0f to BlinkColors.Background,
-                        0.10f to tint.copy(alpha = 0.18f),
-                        0.34f to tint.copy(alpha = 0.06f),
-                        0.62f to Color.Transparent
-                    )
-                )
-            }
-        } else null
         Column(modifier = Modifier.fillMaxSize()) {
-            if (hasBanner) {
-                Box(modifier = Modifier.fillMaxWidth()) {
-                    HomeBannerCarousel(
-                        videos = hotVideos.take(5),
-                        onOpen = { onHotClick(it) },
-                        onAmbientChange = { bannerTint = it }
-                    )
-                    HomeTopBar(
-                        name = sourceName,
-                        onNameClick = { showSiteSwitch() },
-                        onNameLongClick = { refreshHomeSort() },
-                        onSearch = { jumpActivity(SearchActivity::class.java) },
-                        modifier = Modifier
-                            .align(Alignment.TopCenter)
-                            .statusBarsPadding()
-                    )
-                }
-            } else {
-                HomeTopBar(
-                    name = sourceName,
-                    onNameClick = { showSiteSwitch() },
-                    onNameLongClick = { refreshHomeSort() },
-                    onSearch = { jumpActivity(SearchActivity::class.java) }
-                )
-            }
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-                    .then(if (wash != null) Modifier.background(wash) else Modifier)
-            ) {
-            continueItem?.let { item ->
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(
-                            start = BlinkDimens.PageHorizontal,
-                            end = BlinkDimens.PageHorizontal,
-                            bottom = BlinkDimens.Space12
-                        )
-                ) {
-                    ContinueWatchingCard(item = item)
-                }
-            }
+            HomeTopBar(
+                name = sourceName,
+                onNameClick = { showSiteSwitch() },
+                onNameLongClick = { refreshHomeSort() },
+                onSearch = { jumpActivity(SearchActivity::class.java) }
+            )
             if (tabs.isNotEmpty()) {
                 HomeTabRow(
                     titles = tabs.map { it.title },
@@ -979,7 +875,7 @@ class HomeActivity : ComposeActivity() {
 
                     tab == null -> EmptyState(
                         title = "暂无分类",
-                        description = "切换站点或下拉刷新后重试",
+                        description = "切换站点后重试",
                         actionText = "刷新",
                         onAction = { refreshHomeSort() }
                     )
@@ -999,10 +895,17 @@ class HomeActivity : ComposeActivity() {
                         onLoadMore = { loadGrid(tab, false) },
                         onFilterToggle = { key, value -> onFilterToggle(tab.grid!!, key, value) },
                         onItemClick = { onVideoClick(tab, it) },
-                        onItemLongClick = { onVideoLongClick(it) }
+                        onItemLongClick = { onVideoLongClick(it) },
+                        header = if (hasBanner) {
+                            {
+                                HomeBannerCarousel(
+                                    videos = hotVideos.take(5),
+                                    onOpen = { onHotClick(it) }
+                                )
+                            }
+                        } else null
                     )
                 }
-            }
             }
             HomeBottomNav(
                 actions = userActions(),
