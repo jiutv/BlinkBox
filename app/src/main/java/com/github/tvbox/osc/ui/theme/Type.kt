@@ -9,6 +9,7 @@ import androidx.compose.ui.unit.sp
 data class BlinkTypography(
     val display: TextStyle,
     val title: TextStyle,
+    val hero: TextStyle,
     val headline: TextStyle,
     val body: TextStyle,
     val sub: TextStyle,
@@ -23,6 +24,7 @@ internal fun blinkTypography(scale: Float): BlinkTypography {
             letterSpacing = (-0.03).em
         ),
         title = TextStyle(fontSize = 26.sp * scale, fontWeight = FontWeight.Bold),
+        hero = TextStyle(fontSize = 24.sp * scale, fontWeight = FontWeight.Bold),
         headline = TextStyle(fontSize = 20.sp * scale, fontWeight = FontWeight.SemiBold),
         body = TextStyle(fontSize = 15.sp * scale, fontWeight = FontWeight.Normal),
         sub = TextStyle(

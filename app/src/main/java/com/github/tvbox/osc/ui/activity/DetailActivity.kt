@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -48,12 +49,19 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import com.github.tvbox.osc.ui.component.DetailSkeleton
+import com.github.tvbox.osc.ui.component.PosterImage
+import com.github.tvbox.osc.ui.theme.BlinkColors
+import com.github.tvbox.osc.ui.theme.BlinkDimens
+import com.github.tvbox.osc.ui.theme.BlinkShapes
 import androidx.lifecycle.ViewModelProvider
 import com.github.tvbox.osc.api.ApiConfig
 import com.github.tvbox.osc.base.App
@@ -1362,52 +1370,44 @@ class DetailActivity : ComposeActivity() {
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color(0xE6080910))
+                .background(BlinkColors.Background)
         ) {
-            Column(modifier = Modifier.fillMaxSize()) {
-                // 预览播放占位
+            if (thumbPic.isNotEmpty()) {
+                PosterImage(
+                    url = thumbPic,
+                    label = titleText,
+                    modifier = Modifier.fillMaxSize(),
+                    cornerRadius = 0.dp
+                )
                 Box(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .aspectRatio(16f / 9f)
-                        .background(Color.Black)
-                ) {
-                    if (!showPreview) {
-                        if (thumbPic.isNotEmpty()) {
-                            AndroidView(
-                                factory = { ctx ->
-                                    ImageView(ctx).apply { scaleType = ImageView.ScaleType.FIT_CENTER }
-                                },
-                                update = { imageView ->
-                                    ImgUtil.load(
-                                        DefaultConfig.checkReplaceProxy(thumbPic),
-                                        imageView,
-                                        0,
-                                        ImgUtil.defaultWidth,
-                                        ImgUtil.defaultHeight,
-                                        titleText
-                                    )
-                                },
-                                modifier = Modifier.fillMaxSize()
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                colorStops = arrayOf(
+                                    0.12f to Color.Transparent,
+                                    0.72f to BlinkColors.Background.copy(alpha = 0.88f),
+                                    1f to BlinkColors.Background
+                                )
                             )
-                        } else {
-                            Text(
-                                text = titleText,
-                                color = Color(0x99FFFFFF),
-                                fontSize = 13.sp,
-                                modifier = Modifier.align(Alignment.Center)
-                            )
-                        }
-                    }
-                }
+                        )
+                )
+            }
+            Column(modifier = Modifier.fillMaxSize()) {
+                Spacer(modifier = Modifier.weight(0.34f))
 
-                // 信息区
+                // 信息区：顶部 28dp 圆角玻璃面板
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(0.9f)
+                        .clip(BlinkShapes.OverlayTop)
+                        .background(BlinkColors.Overlay.copy(alpha = 0.92f))
                         .verticalScroll(rememberScrollState())
-                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                        .padding(
+                            horizontal = BlinkDimens.PageHorizontal,
+                            vertical = BlinkDimens.Space16
+                        )
                 ) {
                     DetailHeader(
                         title = titleText,
@@ -1417,7 +1417,7 @@ class DetailActivity : ComposeActivity() {
                     if (metaText.isNotEmpty()) {
                         Text(
                             text = metaText.joinToString("  "),
-                            color = Color(0xCCFFFFFF),
+                            color = BlinkColors.TextSecondary,
                             fontSize = 11.sp,
                             lineHeight = 16.sp,
                             modifier = Modifier.padding(top = 4.dp)
@@ -1426,7 +1426,7 @@ class DetailActivity : ComposeActivity() {
                     if (descText.isNotEmpty()) {
                         Text(
                             text = descText,
-                            color = Color(0x99FFFFFF),
+                            color = BlinkColors.TextTertiary,
                             fontSize = 11.sp,
                             lineHeight = 16.sp,
                             maxLines = 2,
@@ -1497,6 +1497,28 @@ class DetailActivity : ComposeActivity() {
                             .weight(1.1f)
                     )
                 }
+            }
+
+            // 返回
+            Text(
+                text = "‹",
+                color = BlinkColors.TextPrimary,
+                fontSize = 26.sp,
+                modifier = Modifier
+                    .statusBarsPadding()
+                    .padding(
+                        start = BlinkDimens.PageHorizontal,
+                        top = BlinkDimens.Space8
+                    )
+                    .clip(BlinkShapes.Capsule)
+                    .background(BlinkColors.Glass)
+                    .clickable { finish() }
+                    .padding(horizontal = BlinkDimens.Space16, vertical = BlinkDimens.Space4)
+            )
+
+            // 详情数据未回来前的骨架，避免白屏
+            if (loading) {
+                DetailSkeleton()
             }
 
             // 预览/全屏播放器

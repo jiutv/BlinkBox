@@ -39,15 +39,27 @@ import com.github.tvbox.osc.cache.RoomDataManger
 import com.github.tvbox.osc.event.RefreshEvent
 import com.github.tvbox.osc.server.ControlManager
 import com.github.tvbox.osc.ui.adapter.SelectDialogAdapter
+import com.github.tvbox.osc.ui.component.BlinkActionSheet
+import com.github.tvbox.osc.ui.component.SheetAction
+import com.github.tvbox.osc.ui.component.AddSiteGuideCard
+import com.github.tvbox.osc.ui.component.ContinueItem
+import com.github.tvbox.osc.ui.component.ContinueWatchingCard
+import com.github.tvbox.osc.ui.component.EmptyState
 import com.github.tvbox.osc.ui.component.FolderFrame
 import com.github.tvbox.osc.ui.component.HomeAction
 import com.github.tvbox.osc.ui.component.HomeBottomNav
 import com.github.tvbox.osc.ui.component.HomeGridContent
 import com.github.tvbox.osc.ui.component.HomeGridState
+import com.github.tvbox.osc.ui.component.HomeHero
+import com.github.tvbox.osc.ui.component.HomeSkeleton
 import com.github.tvbox.osc.ui.component.HomeTab
 import com.github.tvbox.osc.ui.component.HomeTabRow
 import com.github.tvbox.osc.ui.component.HomeTopBar
 import com.github.tvbox.osc.ui.component.HomeUserContent
+import com.github.tvbox.osc.util.PlayProgressStore
+import com.github.tvbox.osc.util.DetailPrefetcher
+import com.github.tvbox.osc.ui.theme.BlinkDimens
+import com.github.tvbox.osc.ui.theme.LocalBlinkTheme
 import com.github.tvbox.osc.ui.dialog.SelectDialog
 import com.github.tvbox.osc.ui.dialog.TipDialog
 import com.github.tvbox.osc.util.AppManager
@@ -83,6 +95,9 @@ class HomeActivity : ComposeActivity() {
     private var hotVideos by mutableStateOf<List<Movie.Video>>(emptyList())
     private var hotLabel by mutableStateOf("豆瓣热播")
     private var hotDeleteMode by mutableStateOf(false)
+    private var continueItem by mutableStateOf<ContinueItem?>(null)
+    private var sheetTitle by mutableStateOf("")
+    private var sheetActions by mutableStateOf<List<SheetAction>>(emptyList())
 
     private val handler = Handler(Looper.getMainLooper())
     private var useCacheConfig = false
@@ -115,6 +130,56 @@ class HomeActivity : ComposeActivity() {
         useCacheConfig = intent?.extras?.getBoolean("useCache", false) ?: false
         showPendingCrashIfAny()
         initData()
+        loadContinue()
+    }
+
+    /** 继续观看：最近一条历史 + 已存档进度，无历史则为空 */
+    private fun loadContinue() {
+        handler.post {
+            val info = try {
+                RoomDataManger.getAllVodRecord(1).firstOrNull()
+            } catch (th: Throwable) {
+                null
+            }
+            if (info == null) {
+                continueItem = null
+                return@post
+            }
+            val entry = PlayProgressStore.get(info.sourceKey, info.id)
+            val progressText = when {
+                entry != null -> "看到 " + PlayProgressStore.formatTime(entry.position)
+                !info.playNote.isNullOrEmpty() -> "看到 " + info.playNote
+                else -> "继续观看"
+            }
+            continueItem = ContinueItem(
+                pic = info.pic,
+                title = info.name.orEmpty(),
+                progressText = progressText,
+                progress = entry?.ratio ?: 0f,
+                onClick = { openContinue(info) }
+            )
+        }
+    }
+
+    private fun openContinue(info: VodInfo) {
+        val bundle = Bundle().apply {
+            putString("id", info.id)
+            putString("sourceKey", info.sourceKey)
+            putString("title", info.name)
+            putString("picture", info.pic)
+        }
+        if (ApiConfig.get().getSource(info.sourceKey) != null) {
+            jumpActivity(DetailActivity::class.java, bundle)
+        } else if (Hawk.get(HawkConfig.FAST_SEARCH_MODE, true)) {
+            jumpActivity(FastSearchActivity::class.java, bundle)
+        } else {
+            jumpActivity(SearchActivity::class.java, bundle)
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        loadContinue()
     }
 
     /** 上次崩溃如果没来得及展示（或崩溃页未能拉起），这次启动时补上 */
@@ -387,6 +452,7 @@ class HomeActivity : ComposeActivity() {
     }
 
     private fun openVideo(video: Movie.Video) {
+        DetailPrefetcher.prefetch(video.sourceKey, video.pic)
         val bundle = Bundle()
         bundle.putString("id", video.id)
         bundle.putString("sourceKey", video.sourceKey)
@@ -404,16 +470,61 @@ class HomeActivity : ComposeActivity() {
     }
 
     private fun onVideoLongClick(video: Movie.Video) {
-        val bundle = Bundle()
-        bundle.putString("id", video.id)
-        bundle.putString("sourceKey", video.sourceKey)
-        bundle.putString("title", video.name)
-        if (video.id?.startsWith("msearch:") == true) {
-            bundle.putString("picture", video.pic)
-            jumpActivity(DetailActivity::class.java, bundle)
-        } else {
-            jumpActivity(FastSearchActivity::class.java, bundle)
+        showVideoSheet(video)
+    }
+
+    /** 长按菜单：收藏/取消收藏、复制链接、同名搜索 */
+    private fun showVideoSheet(video: Movie.Video) {
+        val sourceKey = video.sourceKey
+        val vodId = video.id
+        val collected = !vodId.isNullOrEmpty() && RoomDataManger.isVodCollect(sourceKey, vodId)
+        sheetTitle = video.name.orEmpty()
+        sheetActions = listOf(
+            SheetAction(
+                label = if (collected) "取消收藏" else "收藏",
+                iconRes = R.drawable.icon_collect,
+                onClick = {
+                    if (!vodId.isNullOrEmpty()) {
+                        if (collected) {
+                            RoomDataManger.deleteVodCollect(sourceKey, video.toVodInfo())
+                        } else {
+                            RoomDataManger.insertVodCollect(sourceKey, video.toVodInfo())
+                        }
+                    }
+                }
+            ),
+            SheetAction(
+                label = "复制链接",
+                iconRes = R.drawable.icon_transfer,
+                onClick = { copyVideoLink(video) }
+            ),
+            SheetAction(
+                label = "同名搜索",
+                iconRes = R.drawable.icon_search,
+                onClick = { jumpSearch(video) }
+            )
+        )
+    }
+
+    private fun copyVideoLink(video: Movie.Video) {
+        val link = video.id.orEmpty()
+        if (link.isEmpty()) return
+        try {
+            val manager = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
+            manager.setPrimaryClip(android.content.ClipData.newPlainText(video.name ?: "BlinkBox", link))
+            Toast.makeText(this, "已复制链接", Toast.LENGTH_SHORT).show()
+        } catch (th: Throwable) {
         }
+    }
+
+    private fun Movie.Video.toVodInfo(): VodInfo {
+        val vodInfo = VodInfo()
+        vodInfo.id = id
+        vodInfo.name = name
+        vodInfo.pic = pic
+        vodInfo.note = note
+        vodInfo.sourceKey = sourceKey
+        return vodInfo
     }
 
     private fun onFilterToggle(state: HomeGridState, key: String, value: String) {
@@ -787,13 +898,47 @@ class HomeActivity : ComposeActivity() {
 
     @Composable
     override fun Content() {
+        val blink = LocalBlinkTheme.current
+        val hasApi = Hawk.get(HawkConfig.API_URL, "").isNotEmpty()
+        val heroVideo = hotVideos.firstOrNull()
         Column(modifier = Modifier.fillMaxSize()) {
             HomeTopBar(
                 name = sourceName,
                 onNameClick = { showSiteSwitch() },
                 onNameLongClick = { refreshHomeSort() },
-                onSearch = { jumpActivity(SearchActivity::class.java) }
+                onSearch = { jumpActivity(SearchActivity::class.java) },
+                onAddSite = { jumpActivity(ConfigManagerActivity::class.java) }
             )
+            if (blink.homeLayout == 0 && heroVideo != null) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(
+                            start = BlinkDimens.PageHorizontal,
+                            end = BlinkDimens.PageHorizontal,
+                            bottom = BlinkDimens.Space12
+                        )
+                ) {
+                    HomeHero(
+                        video = heroVideo,
+                        onPlay = { onHotClick(heroVideo) },
+                        onDetail = { onHotClick(heroVideo) }
+                    )
+                }
+            }
+            continueItem?.let { item ->
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(
+                            start = BlinkDimens.PageHorizontal,
+                            end = BlinkDimens.PageHorizontal,
+                            bottom = BlinkDimens.Space12
+                        )
+                ) {
+                    ContinueWatchingCard(item = item)
+                }
+            }
             if (tabs.isNotEmpty()) {
                 HomeTabRow(
                     titles = tabs.map { it.title },
@@ -805,14 +950,34 @@ class HomeActivity : ComposeActivity() {
             Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
                 val tab = tabs.getOrNull(selectedTab)
                 when {
-                    loadingHome && tabs.isEmpty() -> LoadingTip(loadError ?: "正在加载配置...")
-                    loadError != null -> LoadingTip(loadError!!)
-                    tab == null -> LoadingTip("暂无分类")
+                    loadingHome && tabs.isEmpty() && loadError == null ->
+                        HomeSkeleton(columns = blink.density)
+
+                    !hasApi && tabs.isEmpty() -> AddSiteGuideCard(
+                        onConfig = { jumpActivity(ConfigManagerActivity::class.java) },
+                        onImport = { jumpActivity(ConfigManagerActivity::class.java) },
+                        modifier = Modifier.padding(BlinkDimens.PageHorizontal)
+                    )
+
+                    loadError != null -> EmptyState(
+                        title = "加载失败",
+                        description = loadError.orEmpty(),
+                        actionText = "重试",
+                        onAction = { initData() }
+                    )
+
+                    tab == null -> EmptyState(
+                        title = "暂无分类",
+                        description = "切换站点或下拉刷新后重试",
+                        actionText = "刷新",
+                        onAction = { refreshHomeSort() }
+                    )
+
                     tab.isUser -> HomeUserContent(
                         label = hotLabel,
                         videos = hotVideos,
                         deleteMode = hotDeleteMode,
-                        gridStyle = Hawk.get(HawkConfig.HOME_REC_STYLE, false),
+                        gridStyle = blink.homeLayout != 2,
                         onItemClick = { onHotClick(it) },
                         onItemLongClick = { onHotLongClick(it) }
                     )
@@ -830,6 +995,13 @@ class HomeActivity : ComposeActivity() {
             HomeBottomNav(
                 actions = userActions(),
                 onAction = { onUserAction(it) }
+            )
+        }
+        if (sheetActions.isNotEmpty()) {
+            BlinkActionSheet(
+                title = sheetTitle,
+                actions = sheetActions,
+                onDismiss = { sheetActions = emptyList() }
             )
         }
     }

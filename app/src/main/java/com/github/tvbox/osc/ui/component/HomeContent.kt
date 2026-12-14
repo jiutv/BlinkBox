@@ -47,6 +47,7 @@ import androidx.compose.ui.window.Dialog
 import com.github.tvbox.osc.R
 import com.github.tvbox.osc.bean.Movie
 import com.github.tvbox.osc.bean.MovieSort
+import com.github.tvbox.osc.ui.theme.BlinkDimens
 import com.github.tvbox.osc.ui.theme.LocalBlinkTheme
 
 /**
@@ -87,47 +88,16 @@ fun HomeTopBar(
     name: String,
     onNameClick: () -> Unit,
     onNameLongClick: () -> Unit,
-    onSearch: () -> Unit
+    onSearch: () -> Unit,
+    onAddSite: () -> Unit = {}
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Row(
-            modifier = Modifier
-                .weight(1f)
-                .combinedClickable(onClick = onNameClick, onLongClick = onNameLongClick),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = name,
-                color = Color.White,
-                fontSize = 18.sp,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false)
-            )
-            Icon(
-                painter = painterResource(id = R.drawable.icon_chevron_down),
-                contentDescription = "选择站点",
-                tint = Color(0xCCFFFFFF),
-                modifier = Modifier
-                    .padding(start = 2.dp)
-                    .size(18.dp)
-            )
-        }
-        IconButton(onClick = onSearch) {
-            Icon(
-                painter = painterResource(id = R.drawable.icon_search),
-                contentDescription = "搜索",
-                tint = Color.White,
-                modifier = Modifier.size(20.dp)
-            )
-        }
-    }
+    BlinkTopBar(
+        name = name,
+        onNameClick = onNameClick,
+        onNameLongClick = onNameLongClick,
+        onAddSite = onAddSite,
+        onSearch = onSearch
+    )
 }
 
 /** 首页底部导航栏：历史 / 直播 / 收藏 / 设置（TV 端还有传输） */
@@ -136,38 +106,15 @@ fun HomeBottomNav(
     actions: List<HomeAction>,
     onAction: (String) -> Unit
 ) {
-    Row(
+    BlinkDock(
+        items = actions.map { DockItem(it.key, it.label, it.icon) },
+        selectedKey = "",
+        onSelect = onAction,
         modifier = Modifier
             .fillMaxWidth()
-            .background(Color(0xF2101219))
             .navigationBarsPadding()
-            .padding(vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        actions.forEach { action ->
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .clickable { onAction(action.key) }
-                    .padding(vertical = 4.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Icon(
-                    painter = painterResource(id = action.icon),
-                    contentDescription = action.label,
-                    tint = Color.White,
-                    modifier = Modifier.size(20.dp)
-                )
-                Text(
-                    text = action.label,
-                    color = Color(0xCCFFFFFF),
-                    fontSize = 10.sp,
-                    maxLines = 1,
-                    modifier = Modifier.padding(top = 3.dp)
-                )
-            }
-        }
-    }
+            .padding(horizontal = BlinkDimens.PageHorizontal, vertical = BlinkDimens.Space8)
+    )
 }
 
 @Composable
@@ -179,38 +126,19 @@ fun HomeTabRow(
 ) {
     LazyRow(
         modifier = Modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 2.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+        contentPadding = PaddingValues(
+            horizontal = BlinkDimens.PageHorizontal,
+            vertical = BlinkDimens.Space4
+        ),
+        horizontalArrangement = Arrangement.spacedBy(BlinkDimens.CardGap)
     ) {
         items(count = titles.size) { index ->
-            val title = titles[index]
-            val active = index == selected
-            val filterCount = filterCounts.getOrElse(index) { 0 }
-            Surface(
-                onClick = { onSelect(index) },
-                shape = RoundedCornerShape(14.dp),
-                color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = title,
-                        color = if (active) Color.Black else Color.White,
-                        fontSize = 13.sp,
-                        maxLines = 1
-                    )
-                    if (filterCount > 0) {
-                        Text(
-                            text = "·$filterCount",
-                            color = if (active) Color.Black else MaterialTheme.colorScheme.primary,
-                            fontSize = 11.sp,
-                            modifier = Modifier.padding(start = 2.dp)
-                        )
-                    }
-                }
-            }
+            BlinkChip(
+                text = titles[index],
+                selected = index == selected,
+                count = filterCounts.getOrElse(index) { 0 },
+                onClick = { onSelect(index) }
+            )
         }
     }
 }
@@ -257,8 +185,22 @@ fun HomeGridContent(
         }
         Box(modifier = Modifier.fillMaxSize()) {
             when {
-                state.videos.isEmpty() && !state.loadedOnce -> CenterTip("正在加载...", showProgress = true)
-                state.videos.isEmpty() && state.loadedOnce -> CenterTip("暂无数据", showProgress = false)
+                state.videos.isEmpty() && !state.loadedOnce -> PosterSkeletonGrid(
+                    columns = spanCount,
+                    rows = 3,
+                    modifier = Modifier.padding(
+                        horizontal = BlinkDimens.PageHorizontal,
+                        vertical = BlinkDimens.Space12
+                    )
+                )
+
+                state.videos.isEmpty() && state.loadedOnce -> EmptyState(
+                    title = "暂无内容",
+                    description = "换个分类或刷新试试",
+                    actionText = "刷新",
+                    onAction = onRefresh
+                )
+
                 else -> LazyVerticalGrid(
                     columns = GridCells.Fixed(spanCount),
                     modifier = Modifier.fillMaxSize(),
@@ -331,7 +273,10 @@ fun HomeUserContent(
             }
         }
         if (videos.isEmpty()) {
-            CenterTip("暂无数据", showProgress = false)
+            EmptyState(
+                title = "这里还是空的",
+                description = "去首页挑一部影片，收藏后会出现在这里"
+            )
         } else if (gridStyle) {
             val spanCount = LocalBlinkTheme.current.density
             LazyVerticalGrid(

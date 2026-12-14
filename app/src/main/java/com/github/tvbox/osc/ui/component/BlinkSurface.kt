@@ -55,6 +55,8 @@ internal object BlinkComponent {
     val OsdPlaySize = 44.dp
     val OsdHeight = 46.dp
     val DockHeight = 58.dp
+    val ContinueCoverWidth = 64.dp
+    val ContinueCoverHeight = 86.dp
 }
 
 private const val GradientAngleDegrees = 120.0
