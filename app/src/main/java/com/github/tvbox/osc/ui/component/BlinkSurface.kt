@@ -74,6 +74,13 @@ internal object BlinkComponent {
     val SectionTitleSize = 12.sp
     val AccentSwatch = 56.dp
     val AccentSwatchColumn = 84.dp
+    val BannerHeight = 400.dp
+    val BannerCorner = 0.dp
+    val BannerDot = 6.dp
+    val BannerDotActiveWidth = 16.dp
+    val BannerDotHeight = 4.dp
+    const val BannerGradientStart = 0.38f
+    const val BannerIntervalMs = 4000L
 }
 
 private const val GradientAngleDegrees = 120.0

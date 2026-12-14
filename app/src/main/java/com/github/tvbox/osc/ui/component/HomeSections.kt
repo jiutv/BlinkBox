@@ -1,7 +1,9 @@
 package com.github.tvbox.osc.ui.component
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -14,10 +16,14 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -34,175 +40,73 @@ import com.github.tvbox.osc.ui.theme.BlinkDimens
 import com.github.tvbox.osc.ui.theme.BlinkShapes
 import com.github.tvbox.osc.ui.theme.LocalBlinkTheme
 import com.github.tvbox.osc.ui.theme.LocalBlinkTypography
+import kotlinx.coroutines.delay
 
-/** 首页玻璃顶栏：站点名 + 添加站点 + 搜索 */
+/** 首页站点选择胶囊：站点名 + 下拉箭头，长按刷新分类 */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun BlinkTopBar(
+fun SitePill(
     name: String,
-    onNameClick: () -> Unit,
-    onNameLongClick: () -> Unit,
-    onAddSite: () -> Unit,
-    onSearch: () -> Unit,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val typography = LocalBlinkTypography.current
-    val theme = LocalBlinkTheme.current
     GlassSurface(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = BlinkDimens.PageHorizontal, vertical = BlinkDimens.Space8)
-            .height(BlinkComponent.TouchTarget),
+        modifier = modifier.height(BlinkComponent.TouchTarget),
         shape = BlinkShapes.Capsule
     ) {
         Row(
             modifier = Modifier
-                .fillMaxWidth()
                 .height(BlinkComponent.TouchTarget)
-                .padding(start = BlinkDimens.Space16, end = BlinkDimens.Space8),
+                .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+                .padding(horizontal = BlinkDimens.Space16),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(
+            Text(
+                text = name,
+                color = BlinkColors.TextPrimary,
+                style = typography.body,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false)
+            )
+            Icon(
+                painter = painterResource(id = R.drawable.icon_chevron_down),
+                contentDescription = "选择站点",
+                tint = BlinkColors.TextSecondary,
                 modifier = Modifier
-                    .weight(1f)
-                    .clickable(onClick = onNameClick),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = name,
-                    color = BlinkColors.TextPrimary,
-                    style = typography.body,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false)
-                )
-                Icon(
-                    painter = painterResource(id = R.drawable.icon_chevron_down),
-                    contentDescription = "选择站点",
-                    tint = BlinkColors.TextSecondary,
-                    modifier = Modifier
-                        .padding(start = BlinkDimens.Space2)
-                        .size(BlinkComponent.IconGlyph)
-                )
-            }
-            Box(
-                modifier = Modifier
-                    .size(BlinkComponent.IconTile)
-                    .clip(BlinkShapes.Capsule)
-                    .background(theme.accent.copy(alpha = BlinkDimens.TagAlpha))
-                    .clickable(onClick = onAddSite),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = "+",
-                    color = theme.accent,
-                    style = typography.headline
-                )
-            }
-            Box(
-                modifier = Modifier
-                    .size(BlinkComponent.IconTile)
-                    .clip(BlinkShapes.Capsule)
-                    .clickable(onClick = onSearch),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    painter = painterResource(id = R.drawable.icon_search),
-                    contentDescription = "搜索",
-                    tint = BlinkColors.TextPrimary,
-                    modifier = Modifier.size(BlinkComponent.IconGlyph)
-                )
-            }
+                    .padding(start = BlinkDimens.Space4)
+                    .size(BlinkComponent.IconGlyph)
+            )
         }
     }
 }
 
-private const val HERO_MASK_START = 0.18f
-private const val HERO_MASK_END = 0.86f
-private val HeroCorner = RoundedCornerShape(BlinkComponent.CardRadius)
-
-/** 首页 Hero 大图：海报 + 底部渐变遮罩 + 今日推荐 + 标题 + 操作 */
+/** 首页搜索入口：独立圆形玻璃按钮 */
 @Composable
-fun HomeHero(
-    video: Movie.Video,
-    onPlay: () -> Unit,
-    onDetail: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val typography = LocalBlinkTypography.current
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(BlinkComponent.HeroHeight)
-            .clip(HeroCorner)
-            .background(BlinkColors.Card)
+fun SearchFab(onClick: () -> Unit, modifier: Modifier = Modifier) {
+    GlassSurface(
+        modifier = modifier.size(BlinkComponent.TouchTarget),
+        shape = BlinkShapes.Capsule
     ) {
-        PosterImage(
-            url = video.pic,
-            label = video.name,
-            modifier = Modifier.fillMaxSize(),
-            cornerRadius = PosterCornerRadius
-        )
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        colorStops = arrayOf(
-                            HERO_MASK_START to Color.Transparent,
-                            HERO_MASK_END to BlinkColors.Background.copy(alpha = 0.92f),
-                            1f to BlinkColors.Background
-                        )
-                    )
-                )
-        )
-        Column(
-            modifier = Modifier
-                .align(Alignment.BottomStart)
-                .fillMaxWidth()
-                .padding(BlinkDimens.Space16),
-            verticalArrangement = Arrangement.spacedBy(BlinkDimens.Space8)
+                .clickable(onClick = onClick),
+            contentAlignment = Alignment.Center
         ) {
-            Tag(text = "今日推荐", highlighted = true)
-            Text(
-                text = video.name.orEmpty(),
-                color = BlinkColors.TextPrimary,
-                style = typography.hero,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+            Icon(
+                painter = painterResource(id = R.drawable.icon_search),
+                contentDescription = "搜索",
+                tint = BlinkColors.TextPrimary,
+                modifier = Modifier.size(BlinkComponent.IconGlyph)
             )
-            Text(
-                text = listOfNotNull(
-                    video.note.takeIf { it.isNotEmpty() },
-                    video.year.takeIf { it > 0 }?.toString(),
-                    video.area
-                ).joinToString(" · "),
-                color = BlinkColors.TextSecondary,
-                style = typography.caption,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(BlinkDimens.Space8)) {
-                BlinkButton(
-                    text = "播放",
-                    onClick = onPlay,
-                    contentPadding = androidx.compose.foundation.layout.PaddingValues(
-                        horizontal = BlinkDimens.Space20,
-                        vertical = BlinkDimens.Space8
-                    )
-                )
-                BlinkButton(
-                    text = "详情",
-                    onClick = onDetail,
-                    style = BlinkButtonStyle.Ghost,
-                    contentPadding = androidx.compose.foundation.layout.PaddingValues(
-                        horizontal = BlinkDimens.Space20,
-                        vertical = BlinkDimens.Space8
-                    )
-                )
-            }
         }
     }
 }
+
+private val HeroCorner = RoundedCornerShape(BlinkComponent.CardRadius)
 
 data class ContinueItem(
     val pic: String?,
@@ -321,3 +225,118 @@ fun HomeDockWrapper(
 }
 
 internal val HeroEdgePadding = 16.dp
+
+private const val BANNER_TOP_SCRIM_END = 0.20f
+
+/** 首页轮播 banner：全宽贴边、底部渐变、标题居中、圆点指示器 */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun HomeBannerCarousel(
+    videos: List<Movie.Video>,
+    onOpen: (Movie.Video) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    if (videos.isEmpty()) return
+    val typography = LocalBlinkTypography.current
+    val motion = LocalBlinkTheme.current.motion
+    val pagerState = rememberPagerState(pageCount = { videos.size })
+    if (videos.size > 1 && motion.level != 2) {
+        LaunchedEffect(pagerState, videos.size) {
+            while (true) {
+                delay(BlinkComponent.BannerIntervalMs)
+                if (!pagerState.isScrollInProgress) {
+                    pagerState.animateScrollToPage((pagerState.currentPage + 1) % videos.size)
+                }
+            }
+        }
+    }
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(BlinkComponent.BannerHeight)
+            .background(BlinkColors.Card)
+    ) {
+        HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize()) { page ->
+            val video = videos[page]
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clickable { onOpen(video) }
+            ) {
+                PosterImage(
+                    url = video.pic,
+                    label = video.name,
+                    modifier = Modifier.fillMaxSize(),
+                    cornerRadius = BlinkComponent.BannerCorner
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                colorStops = arrayOf(
+                                    0f to BlinkColors.Scrim.copy(alpha = 0.35f),
+                                    BANNER_TOP_SCRIM_END to Color.Transparent,
+                                    BlinkComponent.BannerGradientStart to Color.Transparent,
+                                    1f to BlinkColors.Background
+                                )
+                            )
+                        )
+                )
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .padding(
+                            start = BlinkDimens.PageHorizontal,
+                            end = BlinkDimens.PageHorizontal,
+                            bottom = BlinkDimens.Space24
+                        ),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(
+                        text = video.name.orEmpty(),
+                        color = BlinkColors.TextPrimary,
+                        style = typography.hero,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    val meta = listOfNotNull(
+                        video.note.takeIf { it.isNotEmpty() },
+                        video.year.takeIf { it > 0 }?.toString(),
+                        video.area
+                    ).joinToString(" · ")
+                    if (meta.isNotEmpty()) {
+                        Text(
+                            text = meta,
+                            color = BlinkColors.TextSecondary,
+                            style = typography.sub.copy(color = BlinkColors.TextSecondary),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(top = BlinkDimens.Space4)
+                        )
+                    }
+                }
+            }
+        }
+        Row(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = BlinkDimens.Space8),
+            horizontalArrangement = Arrangement.spacedBy(BlinkDimens.Space4)
+        ) {
+            repeat(videos.size) { index ->
+                val active = pagerState.currentPage == index
+                Box(
+                    modifier = Modifier
+                        .height(BlinkComponent.BannerDotHeight)
+                        .width(
+                            if (active) BlinkComponent.BannerDotActiveWidth else BlinkComponent.BannerDot
+                        )
+                        .clip(BlinkShapes.Capsule)
+                        .background(BlinkColors.TextPrimary.copy(alpha = if (active) 0.95f else 0.35f))
+                )
+            }
+        }
+    }
+}

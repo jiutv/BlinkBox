@@ -1,9 +1,7 @@
 package com.github.tvbox.osc.ui.component
 
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -82,22 +80,29 @@ class FolderFrame(
 
 data class HomeAction(val key: String, val label: String, val icon: Int)
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun HomeTopBar(
     name: String,
     onNameClick: () -> Unit,
     onNameLongClick: () -> Unit,
     onSearch: () -> Unit,
-    onAddSite: () -> Unit = {}
+    modifier: Modifier = Modifier
 ) {
-    BlinkTopBar(
-        name = name,
-        onNameClick = onNameClick,
-        onNameLongClick = onNameLongClick,
-        onAddSite = onAddSite,
-        onSearch = onSearch
-    )
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = BlinkDimens.PageHorizontal, vertical = BlinkDimens.Space8),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        SitePill(
+            name = name,
+            onClick = onNameClick,
+            onLongClick = onNameLongClick,
+            modifier = Modifier.weight(1f, fill = false)
+        )
+        SearchFab(onClick = onSearch)
+    }
 }
 
 /** 主页面底部导航栏：首页 / 直播 / 记录 / 设置（TV 端还有传输） */

@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -51,7 +52,7 @@ import com.github.tvbox.osc.ui.component.HomeBottomNav
 import com.github.tvbox.osc.ui.component.MainNav
 import com.github.tvbox.osc.ui.component.HomeGridContent
 import com.github.tvbox.osc.ui.component.HomeGridState
-import com.github.tvbox.osc.ui.component.HomeHero
+import com.github.tvbox.osc.ui.component.HomeBannerCarousel
 import com.github.tvbox.osc.ui.component.HomeSkeleton
 import com.github.tvbox.osc.ui.component.HomeTab
 import com.github.tvbox.osc.ui.component.HomeTabRow
@@ -886,31 +887,30 @@ class HomeActivity : ComposeActivity() {
     override fun Content() {
         val blink = LocalBlinkTheme.current
         val hasApi = Hawk.get(HawkConfig.API_URL, "").isNotEmpty()
-        val heroVideo = hotVideos.firstOrNull()
         Column(modifier = Modifier.fillMaxSize()) {
-            HomeTopBar(
-                name = sourceName,
-                onNameClick = { showSiteSwitch() },
-                onNameLongClick = { refreshHomeSort() },
-                onSearch = { jumpActivity(SearchActivity::class.java) },
-                onAddSite = { jumpActivity(ConfigManagerActivity::class.java) }
-            )
-            if (blink.homeLayout == 0 && heroVideo != null) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(
-                            start = BlinkDimens.PageHorizontal,
-                            end = BlinkDimens.PageHorizontal,
-                            bottom = BlinkDimens.Space12
-                        )
-                ) {
-                    HomeHero(
-                        video = heroVideo,
-                        onPlay = { onHotClick(heroVideo) },
-                        onDetail = { onHotClick(heroVideo) }
+            if (blink.homeLayout == 0 && hotVideos.isNotEmpty()) {
+                Box(modifier = Modifier.fillMaxWidth()) {
+                    HomeBannerCarousel(
+                        videos = hotVideos.take(5),
+                        onOpen = { onHotClick(it) }
+                    )
+                    HomeTopBar(
+                        name = sourceName,
+                        onNameClick = { showSiteSwitch() },
+                        onNameLongClick = { refreshHomeSort() },
+                        onSearch = { jumpActivity(SearchActivity::class.java) },
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .statusBarsPadding()
                     )
                 }
+            } else {
+                HomeTopBar(
+                    name = sourceName,
+                    onNameClick = { showSiteSwitch() },
+                    onNameLongClick = { refreshHomeSort() },
+                    onSearch = { jumpActivity(SearchActivity::class.java) }
+                )
             }
             continueItem?.let { item ->
                 Column(
