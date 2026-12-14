@@ -41,8 +41,8 @@
     <color name="color_text_primary">#FFFFFAE0</color>
 
     <!-- Unified dialog palette. Change these to update dialog surfaces globally. -->
-    <color name="dialog_panel_bg">#1A1F28</color>
-    <color name="dialog_panel_stroke">#14FFFFFF</color>
+    <color name="window_base">#0A0C10</color>
+    <color name="dialog_panel_bg">#1A1F28</color>    <color name="dialog_panel_stroke">#14FFFFFF</color>
     <color name="dialog_control_bg">#0FFFFFFF</color>
     <color name="dialog_control_bg_focused">#3D22D3EE</color>
     <color name="dialog_control_stroke">#14FFFFFF</color>

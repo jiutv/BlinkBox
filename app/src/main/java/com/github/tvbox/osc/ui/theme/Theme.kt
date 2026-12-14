@@ -19,6 +19,7 @@ data class BlinkThemeState(
     val backgroundMode: Int,
     val homeLayout: Int,
     val showProgressOnCard: Boolean,
+    val pack: BlinkThemePack,
     val prefs: UiPrefs
 )
 
@@ -47,6 +48,7 @@ fun TvBoxTheme(
         backgroundMode = prefs.bgMode,
         homeLayout = prefs.homeLayout,
         showProgressOnCard = prefs.showProgressOnCard,
+        pack = BlinkThemePacks.of(prefs.themePack),
         prefs = prefs
     )
     val colorScheme = remember(accent) {

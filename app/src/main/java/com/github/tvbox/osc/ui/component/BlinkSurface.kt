@@ -65,6 +65,11 @@ internal object BlinkComponent {
     val SwitchInset = 3.dp
     val SectionBarWidth = 3.dp
     val SectionBarHeight = 12.dp
+    val ThemeDialogWidth = 320.dp
+    val ThemePreviewWidth = 84.dp
+    val ThemePreviewHeight = 106.dp
+    val ThemePreviewRadius = 12.dp
+    val ThemePreviewBorder = 2.dp
 }
 
 private const val GradientAngleDegrees = 120.0

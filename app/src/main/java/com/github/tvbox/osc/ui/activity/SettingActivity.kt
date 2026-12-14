@@ -22,6 +22,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -32,9 +33,11 @@ import com.github.tvbox.osc.ui.component.HomeBottomNav
 import com.github.tvbox.osc.ui.component.MainNav
 import com.github.tvbox.osc.ui.component.SettingsRow
 import com.github.tvbox.osc.ui.component.SettingsSectionTitle
+import com.github.tvbox.osc.ui.component.ThemePickerDialog
 import com.github.tvbox.osc.ui.theme.BlinkColors
 import com.github.tvbox.osc.ui.theme.BlinkDimens
 import com.github.tvbox.osc.ui.theme.BlinkShapes
+import com.github.tvbox.osc.ui.theme.BlinkThemePacks
 import com.github.tvbox.osc.ui.theme.LocalBlinkTheme
 import com.github.tvbox.osc.ui.theme.LocalBlinkTypography
 import androidx.recyclerview.widget.DiffUtil
@@ -150,12 +153,8 @@ class SettingActivity : ComposeActivity() {
     @Composable
     override fun Content() {
         val ui = LocalBlinkTheme.current.prefs
+        var showThemePicker by remember { mutableStateOf(false) }
         Box(modifier = Modifier.fillMaxSize()) {
-            Box(
-                modifier = Modifier
-                    .matchParentSize()
-                    .background(BlinkColors.Background.copy(alpha = 0.86f))
-            )
             LazyColumn(
                 modifier = Modifier
                     .fillMaxSize()
@@ -265,6 +264,12 @@ class SettingActivity : ComposeActivity() {
             item {
                 Column {
                     SettingCard {
+                        SettingsRow(
+                            title = "主题",
+                            value = BlinkThemePacks.of(ui.themePack).name,
+                            iconRes = R.drawable.icon_filter_color,
+                            onClick = { showThemePicker = true }
+                        )
                         SettingsRow(
                             title = "动态取色",
                             value = if (ui.dynamicColor) "按海报主色生成主题" else "已关闭",
@@ -472,6 +477,16 @@ class SettingActivity : ComposeActivity() {
                 selectedKey = MainNav.KEY_SETTING,
                 modifier = Modifier.align(Alignment.BottomCenter)
             )
+            if (showThemePicker) {
+                ThemePickerDialog(
+                    current = ui.themePack,
+                    onPick = {
+                        ui.setThemePack(it)
+                        showThemePicker = false
+                    },
+                    onDismiss = { showThemePicker = false }
+                )
+            }
         }
     }
 
@@ -965,7 +980,7 @@ class SettingActivity : ComposeActivity() {
 }
 
 private val ACCENT_NAMES = listOf("青 #22D3EE", "紫 #A78BFA", "跟随海报")
-private val BG_MODE_NAMES = listOf("跟随当前影片", "自定义壁纸")
+private val BG_MODE_NAMES = listOf("主题背景", "自定义壁纸")
 private val HOME_LAYOUT_NAMES = listOf("Hero 大图", "纯网格", "多行推荐")
 private val DENSITY_NAMES = listOf("标准 3 列", "大卡 2 列", "紧凑 4 列")
 private val FONT_SCALE_NAMES = listOf("小 0.9x", "标准 1.0x", "大 1.1x")

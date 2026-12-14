@@ -73,6 +73,7 @@ object HawkConfig {
     const val THEME_DYNAMIC_COLOR = "theme_dynamic_color"
     const val THEME_BLUR = "theme_blur"
     const val BG_MODE = "bg_mode"
+    const val THEME_PACK = "theme_pack"
     const val HOME_LAYOUT = "home_layout"
     const val CARD_DENSITY = "card_density"
     const val MOTION_LEVEL = "motion_level"
