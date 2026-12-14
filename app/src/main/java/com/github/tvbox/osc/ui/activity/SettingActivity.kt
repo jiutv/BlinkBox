@@ -540,10 +540,10 @@ class SettingActivity : ComposeActivity() {
         dialog.setAdapter(object : SelectDialogAdapter.SelectDialogInterface<IJKCode> {
             override fun click(value: IJKCode, pos: Int) {
                 value.selected(true)
-                ijkCodec = value.name
+                ijkCodec = value.name ?: ""
             }
 
-            override fun getDisplay(value: IJKCode): String = value.name
+            override fun getDisplay(value: IJKCode): String = value.name ?: ""
         }, object : DiffUtil.ItemCallback<IJKCode>() {
             override fun areItemsTheSame(oldItem: IJKCode, newItem: IJKCode): Boolean {
                 return oldItem === newItem
