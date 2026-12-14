@@ -10,7 +10,7 @@ object HistoryHelper {
     @JvmStatic
     fun getHistoryNumName(index: Int): String {
         val value = getHisNum(index)
-        return "$value条"
+        return value.toString() + "条"
     }
 
     @JvmStatic
