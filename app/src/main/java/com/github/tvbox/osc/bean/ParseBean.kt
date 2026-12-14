@@ -15,7 +15,7 @@ class ParseBean {
     private var urlRaw: String? = null
 
     var url: String?
-        get() = DefaultConfig.checkReplaceProxy(urlRaw)
+        get() = urlRaw?.let { DefaultConfig.checkReplaceProxy(it) }
         set(value) {
             urlRaw = value
         }

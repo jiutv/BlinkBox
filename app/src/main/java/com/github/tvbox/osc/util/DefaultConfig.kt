@@ -178,8 +178,7 @@ object DefaultConfig {
     }
 
     @JvmStatic
-    fun checkReplaceProxy(urlOri: String?): String? {
-        if (urlOri == null) return null
+    fun checkReplaceProxy(urlOri: String): String {
         return if (urlOri.startsWith("proxy://")) urlOri.replace("proxy://", ControlManager.get().getAddress(true) + "proxy?") else urlOri
     }
 
