@@ -23,5 +23,8 @@ object BlinkDimens {
     /** 品牌色 14% 底 */
     const val TagAlpha = 0.14f
 
+    /** 设置行图标块 18% 底 */
+    const val IconTileAlpha = 0.18f
+
     val SheetRadius = 20.dp
 }

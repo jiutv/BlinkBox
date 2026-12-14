@@ -19,6 +19,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.github.tvbox.osc.ui.theme.BlinkColors
 import com.github.tvbox.osc.ui.theme.BlinkShapes
 import com.github.tvbox.osc.ui.theme.LocalBlinkTheme
@@ -70,6 +71,7 @@ internal object BlinkComponent {
     val ThemePreviewHeight = 106.dp
     val ThemePreviewRadius = 12.dp
     val ThemePreviewBorder = 2.dp
+    val SectionTitleSize = 12.sp
 }
 
 private const val GradientAngleDegrees = 120.0

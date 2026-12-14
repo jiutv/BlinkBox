@@ -19,6 +19,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -34,6 +35,11 @@ import com.github.tvbox.osc.ui.theme.BlinkDimens
 import com.github.tvbox.osc.ui.theme.BlinkShapes
 import com.github.tvbox.osc.ui.theme.LocalBlinkTheme
 import com.github.tvbox.osc.ui.theme.LocalBlinkTypography
+
+/**
+ * 设置页专用强调色：跟随当前主题推荐色，未设置时回落到全局品牌色。
+ */
+val LocalSettingsAccent = compositionLocalOf<Color?> { null }
 
 /**
  * 设置行：图标块 + 标题 + 「当前值 · 说明」，右侧箭头或开关。
@@ -55,6 +61,7 @@ fun SettingsRow(
 ) {
     val theme = LocalBlinkTheme.current
     val typography = LocalBlinkTypography.current
+    val accent = LocalSettingsAccent.current ?: theme.accent
     val detail = listOfNotNull(
         value?.takeIf { it.isNotEmpty() },
         subtitle?.takeIf { it.isNotEmpty() }
@@ -80,13 +87,13 @@ fun SettingsRow(
                     modifier = Modifier
                         .size(BlinkComponent.IconTile)
                         .clip(RoundedCornerShape(BlinkComponent.IconTileRadius))
-                        .background((iconTint ?: theme.accent).copy(alpha = BlinkDimens.TagAlpha)),
+                        .background((iconTint ?: accent).copy(alpha = BlinkDimens.IconTileAlpha)),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         painter = painterResource(id = iconRes),
                         contentDescription = null,
-                        tint = iconTint ?: theme.accent,
+                        tint = iconTint ?: accent,
                         modifier = Modifier.size(BlinkComponent.IconGlyph)
                     )
                 }
@@ -118,7 +125,8 @@ fun SettingsRow(
             when {
                 checked != null && onCheckedChange != null -> BlinkSwitch(
                     checked = checked,
-                    onCheckedChange = onCheckedChange
+                    onCheckedChange = onCheckedChange,
+                    accent = accent
                 )
 
                 onClick != null -> Icon(
@@ -137,7 +145,7 @@ fun SettingsRow(
                     .padding(start = BlinkComponent.SettingDividerIndent)
                     .fillMaxWidth()
                     .height(BlinkDimens.Stroke)
-                    .background(BlinkColors.Stroke)
+                    .background(BlinkColors.Divider)
             )
         }
     }
@@ -145,10 +153,9 @@ fun SettingsRow(
 
 /** 令牌化开关：开启为品牌色轨道 + 品牌色圆点 */
 @Composable
-private fun BlinkSwitch(checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
-    val accent = LocalBlinkTheme.current.accent
+private fun BlinkSwitch(checked: Boolean, onCheckedChange: (Boolean) -> Unit, accent: Color) {
     val trackColor by animateColorAsState(
-        targetValue = if (checked) accent.copy(alpha = 0.38f) else BlinkColors.GhostFill,
+        targetValue = if (checked) accent.copy(alpha = 0.45f) else BlinkColors.GhostFill,
         animationSpec = LocalBlinkTheme.current.motion.spec(),
         label = "switchTrack"
     )
@@ -196,7 +203,7 @@ fun SettingsSectionTitle(text: String, modifier: Modifier = Modifier) {
     Row(
         modifier = modifier.padding(
             start = BlinkDimens.Space4,
-            top = BlinkDimens.Space16,
+            top = BlinkDimens.Space24,
             bottom = BlinkDimens.Space8
         ),
         verticalAlignment = Alignment.CenterVertically
@@ -211,7 +218,11 @@ fun SettingsSectionTitle(text: String, modifier: Modifier = Modifier) {
         Text(
             text = text,
             color = BlinkColors.TextSecondary,
-            style = typography.caption.copy(color = BlinkColors.TextSecondary)
+            style = typography.caption.copy(
+                fontSize = BlinkComponent.SectionTitleSize,
+                fontWeight = FontWeight.Medium,
+                color = BlinkColors.TextSecondary
+            )
         )
     }
 }

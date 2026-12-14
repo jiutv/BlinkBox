@@ -7,8 +7,6 @@ import android.os.Looper
 import android.os.SystemClock
 import android.view.KeyEvent
 import android.widget.Toast
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,16 +18,18 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import com.github.tvbox.osc.R
 import com.github.tvbox.osc.ui.component.BlinkComponent
+import com.github.tvbox.osc.ui.component.GlassSurface
 import com.github.tvbox.osc.ui.component.HomeBottomNav
+import com.github.tvbox.osc.ui.component.LocalSettingsAccent
 import com.github.tvbox.osc.ui.component.MainNav
 import com.github.tvbox.osc.ui.component.SettingsRow
 import com.github.tvbox.osc.ui.component.SettingsSectionTitle
@@ -155,7 +155,10 @@ class SettingActivity : ComposeActivity() {
         val ui = LocalBlinkTheme.current.prefs
         var showThemePicker by remember { mutableStateOf(false) }
         Box(modifier = Modifier.fillMaxSize()) {
-            LazyColumn(
+            CompositionLocalProvider(
+                LocalSettingsAccent provides LocalBlinkTheme.current.pack.accent
+            ) {
+                LazyColumn(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(horizontal = BlinkDimens.PageHorizontal),
@@ -471,6 +474,7 @@ class SettingActivity : ComposeActivity() {
                 }
             }
             }
+            }
             HomeBottomNav(
                 actions = MainNav.items(this@SettingActivity),
                 onAction = { MainNav.navigate(this@SettingActivity, it, MainNav.KEY_SETTING) },
@@ -519,14 +523,12 @@ class SettingActivity : ComposeActivity() {
 
     @Composable
     private fun SettingCard(content: @Composable ColumnScope.() -> Unit) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(BlinkShapes.Card)
-                .background(BlinkColors.Card)
-                .border(BlinkComponent.BorderWidth, BlinkColors.Stroke, BlinkShapes.Card),
-            content = content
-        )
+        GlassSurface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = BlinkShapes.Dialog
+        ) {
+            Column(content = content)
+        }
     }
 
     private fun guard(action: () -> Unit) {

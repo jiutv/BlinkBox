@@ -8,6 +8,7 @@ object BlinkColors {
     val Overlay = Color(0xFF1A1F28)
     val OverlayElevated = Color(0xFF222836)
     val Stroke = Color(0x14FFFFFF)
+    val Divider = Color(0x1FFFFFFF)
     val TextPrimary = Color(0xFFF5F7FA)
     val TextSecondary = Color(0xFF9BA3AF)
     val TextTertiary = Color(0xFF6B7280)
