@@ -236,7 +236,7 @@ fun ContinueWatchingCard(
             label = item.title,
             modifier = Modifier
                 .size(BlinkComponent.ContinueCoverWidth, BlinkComponent.ContinueCoverHeight),
-            cornerRadius = BlinkShapes.Radius8
+            cornerRadius = BlinkDimens.Space8
         )
         Column(
             modifier = Modifier.weight(1f),
