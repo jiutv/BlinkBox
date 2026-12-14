@@ -951,7 +951,7 @@ class HomeActivity : ComposeActivity() {
                 val tab = tabs.getOrNull(selectedTab)
                 when {
                     loadingHome && tabs.isEmpty() && loadError == null ->
-                        HomeSkeleton(columns = blink.density)
+                        HomeSkeleton(columns = blink.spanCount)
 
                     !hasApi && tabs.isEmpty() -> AddSiteGuideCard(
                         onConfig = { jumpActivity(ConfigManagerActivity::class.java) },

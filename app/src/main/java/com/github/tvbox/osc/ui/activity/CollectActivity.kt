@@ -142,7 +142,7 @@ class CollectActivity : ComposeActivity() {
                 )
             } else {
                 LazyVerticalGrid(
-                    columns = GridCells.Fixed(blink.density),
+                    columns = GridCells.Fixed(blink.spanCount),
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(
                         horizontal = BlinkDimens.PageHorizontal,

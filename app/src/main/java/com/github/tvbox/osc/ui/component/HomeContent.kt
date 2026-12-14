@@ -152,7 +152,7 @@ fun HomeGridContent(
     onItemClick: (Movie.Video) -> Unit,
     onItemLongClick: (Movie.Video) -> Unit
 ) {
-    val spanCount = LocalBlinkTheme.current.density
+    val spanCount = LocalBlinkTheme.current.spanCount
 
     Column(modifier = Modifier.fillMaxSize()) {
         Row(
@@ -278,7 +278,7 @@ fun HomeUserContent(
                 description = "去首页挑一部影片，收藏后会出现在这里"
             )
         } else if (gridStyle) {
-            val spanCount = LocalBlinkTheme.current.density
+            val spanCount = LocalBlinkTheme.current.spanCount
             LazyVerticalGrid(
                 columns = GridCells.Fixed(spanCount),
                 modifier = Modifier.fillMaxSize(),
