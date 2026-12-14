@@ -7,6 +7,7 @@ class Subtitle {
     var url: String? = null
 
     @get:JvmName("getIsZip")
+    @set:JvmName("setIsZip")
     var isZip: Boolean = false
 
     override fun toString(): String {
