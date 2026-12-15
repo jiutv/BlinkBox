@@ -275,25 +275,26 @@ fun PlayerOverlay(
         }
 
         if (locked) {
-            // 锁屏态：全屏拦截触摸，但点击屏幕时显示锁头 3 秒
+            // 锁屏态：全屏拦截所有触摸事件防穿透，但单击屏幕时显示锁头 3 秒
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .pointerInput(Unit) {
-                        detectTapGestures(
-                            onTap = { lockButtonVisible = true },
-                            onLongPress = { /* 锁屏时不响应长按 */ }
-                        )
-                    }
-                    .pointerInput(Unit) {
                         awaitEachGesture {
-                            awaitFirstDown(requireUnconsumed = false).consume()
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            down.consume()
+                            var tapped = true
                             var pressed = true
                             while (pressed) {
                                 val event = awaitPointerEvent()
-                                event.changes.forEach { it.consume() }
+                                event.changes.forEach { change ->
+                                    if (change.consumed) tapped = false
+                                    if (change.pressed && change.positionChanged()) tapped = false
+                                    change.consume()
+                                }
                                 pressed = event.changes.any { it.pressed }
                             }
+                            if (tapped) lockButtonVisible = true
                         }
                     }
             )
