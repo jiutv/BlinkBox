@@ -13,53 +13,6 @@ import java.util.List
  */
 class ShellUtils private constructor() {
 
-    /**
-     * 运行结果
-     * <ul>
-     * <li>{@link CommandResult#result} means result of command, 0 means normal,
-     * else means error, same to excute in linux shell</li>
-     * <li>{@link CommandResult#successMsg} means success message of command
-     * result</li>
-     * <li>{@link CommandResult#errorMsg} means error message of command result</li>
-     * </ul>
-     *
-     * @author <a href="http://www.trinea.cn" target="_blank">Trinea</a>
-     * 2013-5-16
-     */
-    class CommandResult {
-
-        /**
-         * 运行结果
-         **/
-        var result: Int
-        /**
-         * 运行成功结果
-         **/
-        var successMsg: String?
-        /**
-         * 运行失败结果
-         **/
-        var errorMsg: String?
-
-        constructor(result: Int) {
-            this.result = result
-        }
-
-        constructor(result: Int, successMsg: String?, errorMsg: String?) {
-            this.result = result
-            this.successMsg = successMsg
-            this.errorMsg = errorMsg
-        }
-
-        override fun toString(): String {
-            return "CommandResult{" +
-                    "result=" + result +
-                    ", successMsg='" + successMsg + '\''.toString() +
-                    ", errorMsg='" + errorMsg + '\''.toString() +
-                    '}'
-        }
-    }
-
     companion object {
         const val COMMAND_SU = "su"
         const val COMMAND_SH = "sh"
@@ -97,8 +50,7 @@ class ShellUtils private constructor() {
          */
         @JvmStatic
         fun execCommand(commands: List<String>?, isRoot: Boolean): CommandResult {
-            return execCommand(if (commands == null) null else commands.toTypedArray(),
-                    isRoot, true)
+            return execCommand(commands?.toTypedArray(), isRoot, true)
         }
 
         /**
@@ -135,8 +87,7 @@ class ShellUtils private constructor() {
          */
         @JvmStatic
         fun execCommand(commands: List<String>?, isRoot: Boolean, isNeedResultMsg: Boolean): CommandResult {
-            return execCommand(if (commands == null) null else commands.toTypedArray(),
-                    isRoot, isNeedResultMsg)
+            return execCommand(commands?.toTypedArray(), isRoot, isNeedResultMsg)
         }
 
         /**
@@ -153,7 +104,7 @@ class ShellUtils private constructor() {
         @JvmStatic
         fun execCommand(commands: Array<String>?, isRoot: Boolean, isNeedResultMsg: Boolean): CommandResult {
             var result = -1
-            if (commands == null || commands.size == 0) {
+            if (commands == null || commands.isEmpty()) {
                 return CommandResult(result, null, null)
             }
             var process: Process? = null
@@ -164,7 +115,7 @@ class ShellUtils private constructor() {
             var os: DataOutputStream? = null
             try {
                 process = Runtime.getRuntime().exec(if (isRoot) COMMAND_SU else COMMAND_SH)
-                os = DataOutputStream(process!!.outputStream)
+                os = DataOutputStream(process.outputStream)
                 for (command in commands) {
                     if (command == null) {
                         continue
@@ -175,17 +126,17 @@ class ShellUtils private constructor() {
                 }
                 os.writeBytes(COMMAND_EXIT)
                 os.flush()
-                result = process!!.waitFor()
+                result = process.waitFor()
                 if (isNeedResultMsg) {
                     successMsg = StringBuilder()
                     errorMsg = StringBuilder()
-                    successResult = BufferedReader(InputStreamReader(process!!.inputStream))
-                    errorResult = BufferedReader(InputStreamReader(process!!.errorStream))
+                    successResult = BufferedReader(InputStreamReader(process.inputStream))
+                    errorResult = BufferedReader(InputStreamReader(process.errorStream))
                     var s: String?
-                    while (successResult!!.readLine().also { s = it } != null) {
+                    while (successResult.readLine().also { s = it } != null) {
                         successMsg.append(s)
                     }
-                    while (errorResult!!.readLine().also { s = it } != null) {
+                    while (errorResult.readLine().also { s = it } != null) {
                         errorMsg.append(s)
                     }
                 }
@@ -195,24 +146,64 @@ class ShellUtils private constructor() {
                 e.printStackTrace()
             } finally {
                 try {
-                    if (os != null) {
-                        os.close()
-                    }
-                    if (successResult != null) {
-                        successResult!!.close()
-                    }
-                    if (errorResult != null) {
-                        errorResult!!.close()
-                    }
+                    os?.close()
+                    successResult?.close()
+                    errorResult?.close()
                 } catch (e: IOException) {
                     e.printStackTrace()
                 }
-                if (process != null) {
-                    process!!.destroy()
-                }
+                process?.destroy()
             }
-            return CommandResult(result, if (successMsg == null) null else successMsg!!.toString(), if (errorMsg == null) null
-                    else errorMsg!!.toString())
+            return CommandResult(result, successMsg?.toString(), errorMsg?.toString())
+        }
+    }
+
+    /**
+     * 运行结果
+     * <ul>
+     * <li>{@link CommandResult#result} means result of command, 0 means normal,
+     * else means error, same to excute in linux shell</li>
+     * <li>{@link CommandResult#successMsg} means success message of command
+     * result</li>
+     * <li>{@link CommandResult#errorMsg} means error message of command result</li>
+     * </ul>
+     *
+     * @author <a href="http://www.trinea.cn" target="_blank">Trinea</a>
+     * 2013-5-16
+     */
+    class CommandResult {
+
+        /**
+         * 运行结果
+         **/
+        var result: Int
+        /**
+         * 运行成功结果
+         **/
+        var successMsg: String?
+        /**
+         * 运行失败结果
+         **/
+        var errorMsg: String?
+
+        constructor(result: Int) {
+            this.result = result
+            this.successMsg = null
+            this.errorMsg = null
+        }
+
+        constructor(result: Int, successMsg: String?, errorMsg: String?) {
+            this.result = result
+            this.successMsg = successMsg
+            this.errorMsg = errorMsg
+        }
+
+        override fun toString(): String {
+            return "CommandResult{" +
+                    "result=" + result +
+                    ", successMsg='" + successMsg + '\'' +
+                    ", errorMsg='" + errorMsg + '\'' +
+                    '}'
         }
     }
 }

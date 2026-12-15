@@ -23,7 +23,7 @@ interface RequestProcess {
      * @param fileName
      * @return
      */
-    fun isRequest(session: NanoHTTPD.IHTTPSession, fileName: String?): Boolean
+    fun isRequest(session: NanoHTTPD.IHTTPSession, fileName: String): Boolean
 
     /**
      * doResponse
@@ -34,5 +34,5 @@ interface RequestProcess {
      * @param files
      * @return
      */
-    fun doResponse(session: NanoHTTPD.IHTTPSession, fileName: String?, params: Map<String, String>?, files: Map<String, String>?): NanoHTTPD.Response
+    fun doResponse(session: NanoHTTPD.IHTTPSession, fileName: String, params: Map<String, String>?, files: Map<String, String>?): NanoHTTPD.Response
 }

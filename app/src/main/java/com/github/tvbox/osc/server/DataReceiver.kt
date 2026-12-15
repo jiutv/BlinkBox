@@ -12,6 +12,7 @@ interface DataReceiver {
      */
     fun onTextReceived(text: String)
 
+
     fun onApiReceived(url: String)
 
     fun onLiveApiReceived(url: String)

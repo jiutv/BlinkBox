@@ -20,12 +20,12 @@ class RawRequestProcess(
     private val mimeType: String
 ) : RequestProcess {
 
-    override fun isRequest(session: NanoHTTPD.IHTTPSession, fileName: String?): Boolean {
-        return session.method == NanoHTTPD.Method.GET && this.fileName.equalsIgnoreCase(fileName)
+    override fun isRequest(session: NanoHTTPD.IHTTPSession, fileName: String): Boolean {
+        return session.method == NanoHTTPD.Method.GET && this.fileName.equals(fileName, ignoreCase = true)
     }
 
-    override fun doResponse(session: NanoHTTPD.IHTTPSession, fileName: String?, params: Map<String, String>?, files: Map<String, String>?): NanoHTTPD.Response {
-        val inputStream: InputStream = mContext.resources.openRawResource(resourceId)
+    override fun doResponse(session: NanoHTTPD.IHTTPSession, fileName: String, params: Map<String, String>?, files: Map<String, String>?): NanoHTTPD.Response {
+        val inputStream: InputStream = mContext.resources.openRawResource(this.resourceId)
         try {
             return RemoteServer.newFixedLengthResponse(NanoHTTPD.Response.Status.OK, mimeType + "; charset=utf-8", inputStream, inputStream.available().toLong())
         } catch (IOExc: IOException) {

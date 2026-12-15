@@ -1,11 +1,11 @@
 package com.github.tvbox.osc.server
 
-import static com.github.tvbox.osc.util.RegexUtils.getPattern;
-
 import android.annotation.SuppressLint
 import android.content.Context
 import android.net.wifi.WifiManager
 import android.os.Environment
+import android.os.Handler
+import android.os.Looper
 import android.text.TextUtils
 import android.util.Base64
 
@@ -19,8 +19,10 @@ import com.github.tvbox.osc.receiver.PushReceiver
 import com.github.tvbox.osc.util.FileUtils
 import com.github.tvbox.osc.util.LOG
 import com.github.tvbox.osc.util.OkGoHelper
-import com.google.gson.Gson
+import com.github.tvbox.osc.util.Proxy
+import com.github.tvbox.osc.util.RegexUtils
 import com.google.gson.JsonArray
+import com.google.gson.Gson
 import com.google.gson.JsonObject
 
 import org.greenrobot.eventbus.EventBus
@@ -32,11 +34,13 @@ import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.IOException
 import java.io.InputStream
+import java.io.UnsupportedEncodingException
 import java.net.Inet4Address
 import java.net.InetAddress
 import java.net.NetworkInterface
 import java.net.SocketException
 import java.net.URLDecoder
+import java.net.URLEncoder
 import java.text.SimpleDateFormat
 import java.util.ArrayList
 import java.util.Arrays
@@ -46,6 +50,8 @@ import java.util.Date
 import java.util.Enumeration
 import java.util.HashMap
 import java.util.Map
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.regex.Matcher
 import java.util.regex.Pattern
 import java.util.zip.ZipEntry
@@ -58,26 +64,43 @@ import fi.iki.elonen.NanoHTTPD
  * @date :2021/1/5
  * @description:
  */
-class RemoteServer(port: Int, private val mContext: Context) : NanoHTTPD(port) {
+class RemoteServer : NanoHTTPD {
+
+    private var mContext: Context
     private var isStarted = false
     private var mDataReceiver: DataReceiver? = null
-    private val getRequestList = ArrayList<RequestProcess>()
-    private val postRequestList = ArrayList<RequestProcess>()
+    private val getRequestList: ArrayList<RequestProcess> = ArrayList()
+    private val postRequestList: ArrayList<RequestProcess> = ArrayList()
 
-    init {
+    constructor(port: Int, context: Context) : super(port) {
+        this.mContext = context
         addGetRequestProcess()
         addPostRequestProcess()
     }
 
+    companion object {
+        @JvmField
+        var serverPort = 9978
+
+        @JvmField
+        var m3u8Content: String? = null
+
+        @Volatile
+        private var transferProgress = 0
+
+        @Volatile
+        private var transferProgressName = ""
+    }
+
     private fun addGetRequestProcess() {
-        getRequestList.add(RawRequestProcess(mContext, "/", R.raw.index, NanoHTTPD.MIME_HTML))
-        getRequestList.add(RawRequestProcess(mContext, "/index.html", R.raw.index, NanoHTTPD.MIME_HTML))
-        getRequestList.add(RawRequestProcess(mContext, "/style.css", R.raw.style, "text/css"))
-        getRequestList.add(RawRequestProcess(mContext, "/ui.css", R.raw.ui, "text/css"))
-        getRequestList.add(RawRequestProcess(mContext, "/jquery.js", R.raw.jquery, "application/x-javascript"))
-        getRequestList.add(RawRequestProcess(mContext, "/script.js", R.raw.script, "application/x-javascript"))
-        getRequestList.add(RawRequestProcess(mContext, "/transfer.html", R.raw.transfer, NanoHTTPD.MIME_HTML))
-        getRequestList.add(RawRequestProcess(mContext, "/favicon.ico", R.drawable.app_icon, "image/x-icon"))
+        getRequestList.add(RawRequestProcess(this.mContext, "/", R.raw.index, NanoHTTPD.MIME_HTML))
+        getRequestList.add(RawRequestProcess(this.mContext, "/index.html", R.raw.index, NanoHTTPD.MIME_HTML))
+        getRequestList.add(RawRequestProcess(this.mContext, "/style.css", R.raw.style, "text/css"))
+        getRequestList.add(RawRequestProcess(this.mContext, "/ui.css", R.raw.ui, "text/css"))
+        getRequestList.add(RawRequestProcess(this.mContext, "/jquery.js", R.raw.jquery, "application/x-javascript"))
+        getRequestList.add(RawRequestProcess(this.mContext, "/script.js", R.raw.script, "application/x-javascript"))
+        getRequestList.add(RawRequestProcess(this.mContext, "/transfer.html", R.raw.transfer, NanoHTTPD.MIME_HTML))
+        getRequestList.add(RawRequestProcess(this.mContext, "/favicon.ico", R.drawable.app_icon, "image/x-icon"))
         getRequestList.add(CacheRequestProcess())
     }
 
@@ -108,16 +131,16 @@ class RemoteServer(port: Int, private val mContext: Context) : NanoHTTPD(port) {
             val code = rs[0] as Int
             val mime = rs[1] as String
             val stream = if (rs[2] != null) rs[2] as InputStream else null
-            val response = NanoHTTPD.newChunkedResponse(
-                    Response.Status.lookup(code),
-                    mime,
-                    stream
+            val response: Response = NanoHTTPD.newChunkedResponse(
+                Response.Status.lookup(code),
+                mime,
+                stream
             )
             // 添加头部信息
             if (rs.size >= 4 && rs[3] is Map<*, *>) {
                 @Suppress("UNCHECKED_CAST")
                 val mapHeader = rs[3] as Map<String, String>
-                if (!mapHeader.isEmpty()) {
+                if (mapHeader.isNotEmpty()) {
                     for (key in mapHeader.keys) {
                         response.addHeader(key, mapHeader[key])
                     }
@@ -132,8 +155,8 @@ class RemoteServer(port: Int, private val mContext: Context) : NanoHTTPD(port) {
 
     override fun serve(session: IHTTPSession): Response {
         EventBus.getDefault().post(ServerEvent(ServerEvent.SERVER_CONNECTION))
-        if (!session.uri.isEmpty()) {
-            var fileName = session.uri.trim { it <= ' ' }
+        if (session.uri.isNotEmpty()) {
+            var fileName = session.uri.trim()
             if (fileName.indexOf('?') >= 0) {
                 fileName = fileName.substring(0, fileName.indexOf('?'))
             }
@@ -186,8 +209,8 @@ class RemoteServer(port: Int, private val mContext: Context) : NanoHTTPD(port) {
                     var url = fileName.substring(6)
                     if (url.startsWith("b64:")) {
                         try {
-                            url = String(Base64.decode(url.substring(4), Base64.DEFAULT or Base64.URL_SAFE or Base64.NO_WRAP), "UTF-8")
-                        } catch (e: Exception) {
+                            url = String(Base64.decode(url.substring(4), Base64.DEFAULT or Base64.URL_SAFE or Base64.NO_WRAP), Charsets.UTF_8)
+                        } catch (e: UnsupportedEncodingException) {
                             e.printStackTrace()
                         }
                     } else {
@@ -205,11 +228,11 @@ class RemoteServer(port: Int, private val mContext: Context) : NanoHTTPD(port) {
                 } else if (fileName.startsWith("/dash/")) {
                     val dashData = App.getInstance().dashData
                     try {
-                        val data = String(Base64.decode(dashData, Base64.DEFAULT or Base64.NO_WRAP), "UTF-8")
+                        val data = String(Base64.decode(dashData, Base64.DEFAULT or Base64.NO_WRAP), Charsets.UTF_8)
                         return NanoHTTPD.newFixedLengthResponse(
-                                Response.Status.OK,
-                                "application/dash+xml",
-                                data
+                            Response.Status.OK,
+                            "application/dash+xml",
+                            data
                         )
                     } catch (th: Throwable) {
                         return NanoHTTPD.newFixedLengthResponse(NanoHTTPD.Response.Status.INTERNAL_ERROR, NanoHTTPD.MIME_PLAINTEXT, dashData)
@@ -223,7 +246,7 @@ class RemoteServer(port: Int, private val mContext: Context) : NanoHTTPD(port) {
                         if (hd != null) {
                             // cuke: 修正中文乱码问题
                             if (hd.toLowerCase().contains("multipart/form-data") && !hd.toLowerCase().contains("charset=")) {
-                                val matcher = getPattern("[ |\t]*(boundary[ |\t]*=[ |\t]*['|\"]?[^\"^'^;^,]*['|\"]?)", Pattern.CASE_INSENSITIVE).matcher(hd)
+                                val matcher: Matcher = RegexUtils.getPattern("[ |\t]*(boundary[ |\t]*=[ |\t]*['|\"]?[^\"^'^;^,]*['|\"]?)", Pattern.CASE_INSENSITIVE).matcher(hd)
                                 val boundary = if (matcher.find()) matcher.group(1) else null
                                 if (boundary != null) {
                                     session.headers["content-type"] = "multipart/form-data; charset=utf-8; " + boundary
@@ -246,18 +269,15 @@ class RemoteServer(port: Int, private val mContext: Context) : NanoHTTPD(port) {
                     val params = session.parms
                     if (fileName == "/transfer/progress") {
                         transferProgressName = safeTransferName(params["name"])
-                        try {
-                            transferProgress = Math.max(0, Math.min(100, Integer.parseInt(params["progress"])))
-                        } catch (ignored: Throwable) {
-                            transferProgress = 0
-                        }
+                        try { transferProgress = Math.max(0, Math.min(100, Integer.parseInt(params["progress"]))) }
+                        catch (ignored: Throwable) { transferProgress = 0 }
                         return NanoHTTPD.newFixedLengthResponse(Response.Status.OK, NanoHTTPD.MIME_PLAINTEXT, "OK")
                     } else if (fileName == "/transfer/upload") {
                         val name = safeTransferName(params["name"])
                         for (k in files.keys) {
                             if ("file" == k || k.startsWith("files-")) {
                                 val tmpFile = files[k]
-                                val tmp = File(tmpFile)
+                                val tmp = File(tmpFile!!)
                                 if (name.isNotEmpty() && tmp.exists()) {
                                     synchronized(RemoteServer::class.java) {
                                         val target = uniqueTransferFile(name)
@@ -283,13 +303,13 @@ class RemoteServer(port: Int, private val mContext: Context) : NanoHTTPD(port) {
                             if (k.startsWith("files-")) {
                                 val fn = params[k]
                                 val tmpFile = files[k]
-                                val tmp = File(tmpFile)
+                                val tmp = File(tmpFile!!)
                                 val root = Environment.getExternalStorageDirectory().absolutePath
                                 val file = File(root + "/" + path + "/" + fn)
                                 if (file.exists())
                                     file.delete()
                                 if (tmp.exists()) {
-                                    if (fn!!.lowercase().endsWith(".zip")) {
+                                    if (fn!!.toLowerCase().endsWith(".zip")) {
                                         unzip(tmp, root + "/" + path)
                                     } else {
                                         FileUtils.copyFile(tmp, file)
@@ -338,11 +358,43 @@ class RemoteServer(port: Int, private val mContext: Context) : NanoHTTPD(port) {
         return getRequestList[0].doResponse(session, "", null, null)
     }
 
+    @JvmStatic
+    fun getTransferDirectory(): File {
+        val dir = File(Environment.getExternalStorageDirectory(), "TVBox/Transfer")
+        if (!dir.exists()) dir.mkdirs()
+        return dir
+    }
+
+    private fun safeTransferName(value: String?): String {
+        if (value == null) return ""
+        var name = value.replace('\\', '/')
+        val slash = name.lastIndexOf('/')
+        if (slash >= 0) name = name.substring(slash + 1)
+        name = name.trim()
+        if (name.isEmpty() || "." == name || ".." == name) return ""
+        return name.replace("[^a-zA-Z0-9._\\-一-龥() ]".toRegex(), "_")
+    }
+
+    private @Synchronized fun uniqueTransferFile(name: String): File {
+        val directory = getTransferDirectory()
+        var target = File(directory, name)
+        if (!target.exists()) return target
+        val dot = name.lastIndexOf('.')
+        val base = if (dot > 0) name.substring(0, dot) else name
+        val extension = if (dot > 0) name.substring(dot) else ""
+        var index = 1
+        do {
+            target = File(directory, base + " (" + index + ")" + extension)
+            index++
+        } while (target.exists())
+        return target
+    }
+
     private fun transferFiles(): Response {
         val array = JsonArray()
         val files = getTransferDirectory().listFiles()
         if (files != null) {
-            Arrays.sort(files) { a: File, b: File -> a.name.compareToIgnoreCase(b.name) }
+            Arrays.sort(files, Comparator { a, b -> a.name.compareTo(b.name, ignoreCase = true) })
             for (file in files) {
                 if (!file.isFile) continue
                 val item = JsonObject()
@@ -372,7 +424,7 @@ class RemoteServer(port: Int, private val mContext: Context) : NanoHTTPD(port) {
             return getProxy(rs)
         }
         if (params.containsKey("go")) {
-            val rs = com.github.tvbox.osc.util.Proxy.proxy(params)
+            val rs = Proxy.proxy(params)
             return getProxy(rs)
         }
         return getProxy(null)
@@ -391,7 +443,7 @@ class RemoteServer(port: Int, private val mContext: Context) : NanoHTTPD(port) {
         val type = params["type"]
         if ("danmaku" == type) {
             val path = params["path"]
-            EventBus.getDefault().post(RefreshEvent(RefreshEvent.TYPE_DANMU_REFRESH, if (path == null) "" else path))
+            EventBus.getDefault().post(RefreshEvent(RefreshEvent.TYPE_DANMU_REFRESH, path ?: ""))
         }
     }
 
@@ -399,10 +451,10 @@ class RemoteServer(port: Int, private val mContext: Context) : NanoHTTPD(port) {
         try {
             val activity = App.getInstance().currentActivity
             if (activity == null) return createJSONResponse(Response.Status.OK, "{}")
-            val latch = java.util.concurrent.CountDownLatch(1)
+            val latch = CountDownLatch(1)
             val result = arrayOf(JsonObject())
             val act = activity
-            android.os.Handler(android.os.Looper.getMainLooper()).post(Runnable {
+            Handler(Looper.getMainLooper()).post(Runnable {
                 try {
                     if (act is com.github.tvbox.osc.ui.activity.DetailActivity) {
                         val detail = act
@@ -415,7 +467,7 @@ class RemoteServer(port: Int, private val mContext: Context) : NanoHTTPD(port) {
                     latch.countDown()
                 }
             })
-            latch.await(2, java.util.concurrent.TimeUnit.SECONDS)
+            latch.await(2, TimeUnit.SECONDS)
             return createJSONResponse(Response.Status.OK, result[0].toString())
         } catch (th: Throwable) {
             LOG.e("echo-media error: " + th.message)
@@ -427,10 +479,10 @@ class RemoteServer(port: Int, private val mContext: Context) : NanoHTTPD(port) {
         try {
             val vodInfo = App.getInstance().vodInfo
             if (vodInfo == null) return
-            if (!TextUtils.isEmpty(vodInfo.name)) params["vodName"] = vodInfo.name
+            if (!TextUtils.isEmpty(vodInfo.name)) params.put("vodName", vodInfo.name)
             if (!isNumeric(params["vodIndex"])) {
                 val episode = getCurrentEpisodeIndex(vodInfo)
-                if (!TextUtils.isEmpty(episode)) params["vodIndex"] = episode
+                if (!TextUtils.isEmpty(episode)) params.put("vodIndex", episode)
             }
         } catch (th: Throwable) {
             LOG.e("echo-proxy-danmu normalize error: " + th.message)
@@ -439,12 +491,12 @@ class RemoteServer(port: Int, private val mContext: Context) : NanoHTTPD(port) {
 
     private fun getCurrentEpisodeIndex(vodInfo: VodInfo): String {
         if (vodInfo.seriesMap != null && !TextUtils.isEmpty(vodInfo.playFlag)) {
-            val series = vodInfo.seriesMap[vodInfo.playFlag]
+            val series = vodInfo.seriesMap.get(vodInfo.playFlag)
             if (series != null && vodInfo.playIndex >= 0 && vodInfo.playIndex < series.size) {
-                val current = series[vodInfo.playIndex]
+                val current = series.get(vodInfo.playIndex)
                 if (current != null && !TextUtils.isEmpty(current.name)) {
-                    val number = extractNumber(current.name)
-                    return if (TextUtils.isEmpty(number)) current.name else number
+                    val number = extractNumber(current.name!!)
+                    return if (TextUtils.isEmpty(number)) current.name!! else number
                 }
             }
         }
@@ -455,9 +507,9 @@ class RemoteServer(port: Int, private val mContext: Context) : NanoHTTPD(port) {
         return !TextUtils.isEmpty(text) && text!!.matches("\\d+".toRegex())
     }
 
-    private fun extractNumber(text: String?): String {
+    private fun extractNumber(text: String): String {
         if (TextUtils.isEmpty(text)) return ""
-        val matcher = getPattern("\\d+").matcher(text)
+        val matcher = RegexUtils.getPattern("\\d+").matcher(text)
         return if (matcher.find()) matcher.group() else ""
     }
 
@@ -469,19 +521,60 @@ class RemoteServer(port: Int, private val mContext: Context) : NanoHTTPD(port) {
         return mDataReceiver
     }
 
-    val isStarting: Boolean
-        get() = isStarted
+    fun isStarting(): Boolean {
+        return isStarted
+    }
 
-    val serverAddress: String
-        get() {
-            val ipAddress = getLocalIPAddress(mContext)
-            return "http://$ipAddress:$serverPort/"
+    fun getServerAddress(): String {
+        val ipAddress = getLocalIPAddress(mContext)
+        return "http://" + ipAddress + ":" + serverPort + "/"
+    }
+
+    fun getLoadAddress(): String {
+        return "http://127.0.0.1:" + serverPort + "/"
+    }
+
+    @JvmStatic
+    fun createPlainTextResponse(status: Response.IStatus, text: String): Response {
+        return NanoHTTPD.newFixedLengthResponse(status, NanoHTTPD.MIME_PLAINTEXT, text)
+    }
+
+    @JvmStatic
+    fun createJSONResponse(status: Response.IStatus, text: String): Response {
+        return NanoHTTPD.newFixedLengthResponse(status, "application/json", text)
+    }
+
+    @SuppressLint("DefaultLocale")
+    @JvmStatic
+    fun getLocalIPAddress(context: Context): String {
+        val wifiManager = context.getSystemService(Context.WIFI_SERVICE) as WifiManager
+        val ipAddress = wifiManager.connectionInfo.ipAddress
+        if (ipAddress == 0) {
+            try {
+                val enumerationNi = NetworkInterface.getNetworkInterfaces()
+                while (enumerationNi.hasMoreElements()) {
+                    val networkInterface = enumerationNi.nextElement()
+                    val interfaceName = networkInterface.displayName
+                    if (interfaceName == "eth0" || interfaceName == "wlan0") {
+                        val enumIpAddr = networkInterface.inetAddresses
+                        while (enumIpAddr.hasMoreElements()) {
+                            val inetAddress = enumIpAddr.nextElement()
+                            if (!inetAddress.isLoopbackAddress && inetAddress is Inet4Address) {
+                                return inetAddress.hostAddress
+                            }
+                        }
+                    }
+                }
+            } catch (e: SocketException) {
+                e.printStackTrace()
+            }
+        } else {
+            return String.format("%d.%d.%d.%d", ipAddress and 0xff, ipAddress shr 8 and 0xff, ipAddress shr 16 and 0xff, ipAddress shr 24 and 0xff)
         }
+        return "0.0.0.0"
+    }
 
-    val loadAddress: String
-        get() = "http://127.0.0.1:$serverPort/"
-
-    private fun fileTime(time: Long, fmt: String): String {
+    fun fileTime(time: Long, fmt: String): String {
         val calendar = Calendar.getInstance()
         calendar.timeInMillis = time
         val date = calendar.time
@@ -489,26 +582,26 @@ class RemoteServer(port: Int, private val mContext: Context) : NanoHTTPD(port) {
         return sdf.format(date)
     }
 
-    private fun fileList(root: String, path: String): String {
+    fun fileList(root: String, path: String): String {
         val file = File(root + "/" + path)
         val list = file.listFiles()
         val info = JsonObject()
-        info.addProperty("remote", serverAddress.replace("http://", "clan://"))
+        info.addProperty("remote", getServerAddress().replace("http://", "clan://"))
         info.addProperty("del", 0)
         if (path.isEmpty()) {
             info.addProperty("parent", ".")
         } else {
-            info.addProperty("parent", file.parentFile!!.absolutePath.replace(root + "/", "").replace(root, ""))
+            info.addProperty("parent", file.parentFile.absolutePath.replace(root + "/", "").replace(root, ""))
         }
-        if (list == null || list.size == 0) {
+        if (list == null || list.isEmpty()) {
             info.add("files", JsonArray())
             return info.toString()
         }
-        Arrays.sort(list) { o1: File, o2: File ->
-            if (o1.isDirectory && o2.isFile) -1
-            else if (o1.isFile && o2.isDirectory) 1
-            else o1.name.compareTo(o2.name)
-        }
+        Arrays.sort(list, Comparator<File> { o1, o2 ->
+            if (o1.isDirectory && o2.isFile) return@Comparator -1
+            if (o1.isFile && o2.isDirectory) return@Comparator 1
+            o1.name.compareTo(o2.name)
+        })
         val result = JsonArray()
         for (f in list) {
             if (f.name.startsWith(".")) {
@@ -529,7 +622,7 @@ class RemoteServer(port: Int, private val mContext: Context) : NanoHTTPD(port) {
     }
 
     @Throws(Throwable::class)
-    private fun unzip(zipFilePath: File, destDirectory: String) {
+    fun unzip(zipFilePath: File, destDirectory: String) {
         val destDir = File(destDirectory)
         if (!destDir.exists()) {
             destDir.mkdirs()
@@ -554,7 +647,7 @@ class RemoteServer(port: Int, private val mContext: Context) : NanoHTTPD(port) {
     }
 
     @Throws(Throwable::class)
-    private fun extractFile(inputStream: InputStream, destFilePath: String) {
+    fun extractFile(inputStream: InputStream, destFilePath: String) {
         val dst = File(destFilePath)
         if (dst.exists())
             dst.delete()
@@ -566,93 +659,5 @@ class RemoteServer(port: Int, private val mContext: Context) : NanoHTTPD(port) {
             len = inputStream.read(bytesIn)
         }
         bos.close()
-    }
-
-    companion object {
-        @JvmField
-        var serverPort = 9978
-        @JvmField
-        var m3u8Content: String? = null
-        @JvmField
-        @Volatile
-        var transferProgress = 0
-        @JvmField
-        @Volatile
-        var transferProgressName = ""
-
-        @JvmStatic
-        fun getTransferDirectory(): File {
-            val dir = File(Environment.getExternalStorageDirectory(), "TVBox/Transfer")
-            if (!dir.exists()) dir.mkdirs()
-            return dir
-        }
-
-        @JvmStatic
-        private fun safeTransferName(value: String?): String {
-            if (value == null) return ""
-            var name = value.replace('\\', '/')
-            val slash = name.lastIndexOf('/')
-            if (slash >= 0) name = name.substring(slash + 1)
-            name = name.trim()
-            if (name.length == 0 || "." == name || ".." == name) return ""
-            return name.replace("[^a-zA-Z0-9._\\-一-龥() ]".toRegex(), "_")
-        }
-
-        @JvmStatic
-        @Synchronized
-        private fun uniqueTransferFile(name: String): File {
-            val directory = getTransferDirectory()
-            var target = File(directory, name)
-            if (!target.exists()) return target
-            val dot = name.lastIndexOf('.')
-            val base = if (dot > 0) name.substring(0, dot) else name
-            val extension = if (dot > 0) name.substring(dot) else ""
-            var index = 1
-            do {
-                target = File(directory, base + " (" + index + ")" + extension)
-                index++
-            } while (target.exists())
-            return target
-        }
-
-        @JvmStatic
-        fun createPlainTextResponse(status: Response.IStatus, text: String): Response {
-            return newFixedLengthResponse(status, NanoHTTPD.MIME_PLAINTEXT, text)
-        }
-
-        @JvmStatic
-        fun createJSONResponse(status: Response.IStatus, text: String): Response {
-            return newFixedLengthResponse(status, "application/json", text)
-        }
-
-        @SuppressLint("DefaultLocale")
-        @JvmStatic
-        fun getLocalIPAddress(context: Context): String {
-            val wifiManager = context.getSystemService(Context.WIFI_SERVICE) as WifiManager
-            val ipAddress = wifiManager.connectionInfo.ipAddress
-            if (ipAddress == 0) {
-                try {
-                    val enumerationNi = NetworkInterface.getNetworkInterfaces()
-                    while (enumerationNi.hasMoreElements()) {
-                        val networkInterface = enumerationNi.nextElement()
-                        val interfaceName = networkInterface.displayName
-                        if (interfaceName == "eth0" || interfaceName == "wlan0") {
-                            val enumIpAddr = networkInterface.inetAddresses
-                            while (enumIpAddr.hasMoreElements()) {
-                                val inetAddress = enumIpAddr.nextElement()
-                                if (!inetAddress.isLoopbackAddress && inetAddress is Inet4Address) {
-                                    return inetAddress.hostAddress
-                                }
-                            }
-                        }
-                    }
-                } catch (e: SocketException) {
-                    e.printStackTrace()
-                }
-            } else {
-                return String.format("%d.%d.%d.%d", ipAddress and 0xff, ipAddress shr 8 and 0xff, ipAddress shr 16 and 0xff, ipAddress shr 24 and 0xff)
-            }
-            return "0.0.0.0"
-        }
     }
 }

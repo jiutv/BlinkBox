@@ -10,9 +10,9 @@ import fi.iki.elonen.NanoHTTPD
  * @description: 响应按键和输入
  */
 
-class InputRequestProcess(private val remoteServer: RemoteServer) : RequestProcess {
+class InputRequestProcess constructor(private val remoteServer: RemoteServer) : RequestProcess {
 
-    override fun isRequest(session: NanoHTTPD.IHTTPSession, fileName: String?): Boolean {
+    override fun isRequest(session: NanoHTTPD.IHTTPSession, fileName: String): Boolean {
         if (session.method == NanoHTTPD.Method.POST) {
             when (fileName) {
                 "/action" -> return true
@@ -21,12 +21,12 @@ class InputRequestProcess(private val remoteServer: RemoteServer) : RequestProce
         return false
     }
 
-    override fun doResponse(session: NanoHTTPD.IHTTPSession, fileName: String?, params: Map<String, String>?, files: Map<String, String>?): NanoHTTPD.Response {
+    override fun doResponse(session: NanoHTTPD.IHTTPSession, fileName: String, params: Map<String, String>?, files: Map<String, String>?): NanoHTTPD.Response {
         val mDataReceiver = remoteServer.dataReceiver
         when (fileName) {
             "/action" -> {
-                if (params?.get("do") != null && mDataReceiver != null) {
-                    val action = params["do"]
+                if (params["do"] != null && mDataReceiver != null) {
+                    val action = params["do"]!!
 
                     when (action) {
                         "search" -> {
@@ -43,7 +43,7 @@ class InputRequestProcess(private val remoteServer: RemoteServer) : RequestProce
                         }
                         "push" -> {
                             val url = params["url"]
-                            if (url != null && url.trim { it <= ' ' }.length > 0) {
+                            if (url != null && url.trim().isNotEmpty()) {
                                 mDataReceiver.onPushReceived(url.trim())
                             }
                         }
@@ -51,7 +51,9 @@ class InputRequestProcess(private val remoteServer: RemoteServer) : RequestProce
                 }
                 return RemoteServer.createPlainTextResponse(NanoHTTPD.Response.Status.OK, "ok")
             }
-            else -> return RemoteServer.createPlainTextResponse(NanoHTTPD.Response.Status.NOT_FOUND, "Error 404, file not found.")
+            else -> {
+                return RemoteServer.createPlainTextResponse(NanoHTTPD.Response.Status.NOT_FOUND, "Error 404, file not found.")
+            }
         }
     }
 }

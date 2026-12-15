@@ -25,35 +25,61 @@ import tv.danmaku.ijk.media.player.IjkMediaPlayer
  * @description:
  */
 class ControlManager private constructor() {
+
     private var mServer: RemoteServer? = null
 
+    companion object {
+        @JvmField
+        var mContext: Context? = null
+
+        @Volatile
+        private var instance: ControlManager? = null
+
+        @JvmStatic
+        fun get(): ControlManager {
+            if (instance == null) {
+                synchronized(ControlManager::class.java) {
+                    if (instance == null) {
+                        instance = ControlManager()
+                    }
+                }
+            }
+            return instance!!
+        }
+
+        @JvmStatic
+        fun init(context: Context) {
+            mContext = context
+        }
+    }
+
     fun getAddress(local: Boolean): String {
-        if (mServer == null || !mServer!!.isStarting) {
+        if (mServer == null || !mServer!!.isStarting()) {
             startServer()
         }
-        if (mServer == null || !mServer!!.isStarting) {
+        if (mServer == null || !mServer!!.isStarting()) {
             return ""
         }
         return if (local) mServer!!.loadAddress else mServer!!.serverAddress
     }
 
     fun startServer() {
-        if (mServer != null && mServer!!.isStarting) {
+        if (mServer != null && mServer!!.isStarting()) {
             return
         }
         do {
-            mServer = RemoteServer(RemoteServer.serverPort, mContext)
+            mServer = RemoteServer(RemoteServer.serverPort, mContext!!)
             mServer!!.setDataReceiver(object : DataReceiver {
                 override fun onTextReceived(text: String) {
                     if (!TextUtils.isEmpty(text)) {
                         val intent = Intent()
                         val bundle = Bundle()
                         bundle.putString("title", text)
-                        intent.action = SearchReceiver.action
-                        intent.setPackage(mContext.packageName)
-                        intent.component = ComponentName(mContext, SearchReceiver::class.java)
+                        intent.action = SearchReceiver.ACTION
+                        intent.setPackage(mContext!!.packageName)
+                        intent.component = ComponentName(mContext!!, SearchReceiver::class.java)
                         intent.putExtras(bundle)
-                        mContext.sendBroadcast(intent)
+                        mContext!!.sendBroadcast(intent)
                     }
                 }
 
@@ -75,7 +101,7 @@ class ControlManager private constructor() {
                 }
 
                 override fun onPushReceived(url: String) {
-                    PushReceiver.send(mContext, url)
+                    PushReceiver.send(mContext!!, url)
                 }
             })
             try {
@@ -91,32 +117,9 @@ class ControlManager private constructor() {
     }
 
     fun stopServer() {
-        if (mServer != null && mServer!!.isStarting) {
+        if (mServer != null && mServer!!.isStarting()) {
             mServer!!.stop()
         }
         mServer = null
-    }
-
-    companion object {
-        private var instance: ControlManager? = null
-        @JvmField
-        var mContext: Context? = null
-
-        @JvmStatic
-        fun get(): ControlManager {
-            if (instance == null) {
-                synchronized(ControlManager::class.java) {
-                    if (instance == null) {
-                        instance = ControlManager()
-                    }
-                }
-            }
-            return instance!!
-        }
-
-        @JvmStatic
-        fun init(context: Context) {
-            mContext = context
-        }
     }
 }

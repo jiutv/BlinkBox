@@ -10,22 +10,22 @@ import fi.iki.elonen.NanoHTTPD
 
 class CacheRequestProcess : RequestProcess {
 
-    override fun isRequest(session: NanoHTTPD.IHTTPSession, fileName: String?): Boolean {
+    override fun isRequest(session: NanoHTTPD.IHTTPSession, fileName: String): Boolean {
         return fileName != null && fileName.startsWith("/cache")
     }
 
-    override fun doResponse(session: NanoHTTPD.IHTTPSession, fileName: String?, params: Map<String, String>?, files: Map<String, String>?): NanoHTTPD.Response {
-        var params = params
-        if (params == null) params = session.parms
-        if (files != null && !files.isEmpty()) params.putAll(files)
-        val action = params["do"]
-        val key = params["key"]
+    override fun doResponse(session: NanoHTTPD.IHTTPSession, fileName: String, params: Map<String, String>?, files: Map<String, String>?): NanoHTTPD.Response {
+        var mutableParams = params
+        if (mutableParams == null) mutableParams = session.parms
+        if (files != null && !files.isEmpty()) mutableParams.putAll(files)
+        val action = mutableParams["do"]
+        val key = mutableParams["key"]
         if (TextUtils.isEmpty(key)) return RemoteServer.createPlainTextResponse(NanoHTTPD.Response.Status.OK, "")
-        val cacheKey = getKey(params["rule"], key!!)
+        val cacheKey = getKey(mutableParams["rule"], key!!)
         if ("get" == action) return RemoteServer.createPlainTextResponse(NanoHTTPD.Response.Status.OK, Hawk.get(cacheKey, ""))
         if ("set" == action) {
-            val value = params["value"]
-            Hawk.put(cacheKey, if (value == null) "" else value)
+            val value = mutableParams["value"]
+            Hawk.put(cacheKey, value ?: "")
         }
         if ("del" == action) Hawk.delete(cacheKey)
         return RemoteServer.createPlainTextResponse(NanoHTTPD.Response.Status.OK, "OK")
