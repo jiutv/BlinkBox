@@ -1,22 +1,35 @@
 # BlinkBox（TVBox OSC · Kotlin + Compose 重构版）
 
 影视聚合客户端（点播 + 直播），基于原 TVBox OSC 代码重构。
-当前 UI 已整体迁移到 **Kotlin + Jetpack Compose + Material3**，并按**手机竖屏**重新适配；播放内核仍复用成熟的 `VideoView` / `PlayFragment`（通过 `AndroidView` 承载）。
 
-- 包名：`com.github.tvbox.osc.jun`（仅 applicationId 保留，应用显示名已是 BlinkBox）
-- 版本：`1.<十位>.<个位>`，每次 CI 打包自动 +1（1.0.9 → 1.1.0 → 1.1.1），由 `github.run_number` 映射
+- UI 已整体迁移到 **Kotlin + Jetpack Compose + Material3**，按**手机竖屏**重新适配
+- 播放内核沿用成熟的 Doikki `VideoView` + `PlayFragment`，控制层已改为 **Compose 覆盖层**（`PlayerOverlay`）
+- 包名 `com.github.tvbox.osc.jun`（仅 `applicationId` 保留旧名，应用显示名为 BlinkBox）
 - minSdk 21 / compileSdk 33 / targetSdk 28
-- APK 产物：单一 `universal` flavor（armeabi-v7a + arm64-v8a 双 ABI，含 Python 桥接），一次构建只产出一个 APK
+- APK 产物：单一 `universal` flavor（armeabi-v7a + arm64-v8a + Python 桥接），一次构建只出一个包
+
+### 版本号规则
+
+由 CI 的 `github.run_number` 推导，每次打包自增：
+
+```
+major = 1 + run_number / 100
+minor = (run_number / 10) % 10
+patch = run_number % 10
+versionCode = 1000 + run_number
+```
+
+产物命名 `BlinkBox_universal_v<major>.<minor>.<patch>.apk`，Release tag 同名。
 
 ---
 
 ## 一、当前功能
 
 ### 点播
-- 首页：站点名（点击切换站点 / 长按刷新）+ 搜索入口 + 分类 Tab + 筛选 + 网格列表 + 分页加载
-- 详情页：影片信息、线路切换、剧集选择、快速搜索、预览播放、全屏播放
-- 搜索：普通搜索 + 聚合搜索（FastSearch）、搜索词历史、多站勾选
-- 收藏 / 观看历史：网格展示、删除模式、清空、跳转详情
+- 首页：站点名（点击切换 / 长按刷新）+ 搜索入口 + 分类 Tab + 筛选 + 网格列表 + 分页
+- 详情页：影片信息、线路切换、剧集选择（分页 + 正序/倒序）、快速搜索、内嵌预览、全屏播放
+- 搜索：普通搜索 + 聚合搜索（FastSearch）、搜索历史、多站勾选
+- 收藏 / 观看历史 / 播放记录：网格展示、删除模式、清空、跳转详情
 - 播放：Exo / IJK / 系统播放器、线路自动切换、字幕、弹幕、倍速、投屏（DLNA）
 
 ### 直播
@@ -25,11 +38,19 @@
 - 时移（左右键唤出进度条，±10s）
 - 直播源密码组、多源切换、分辨率与网速状态、换台快照
 
+### 播放器交互（Compose OSD）
+- 顶栏：返回 / 标题 / 选集 / 倍速 / 横竖屏切换（仅全屏）/ 更多
+- 底栏：播放暂停、当前时间、进度条、总时长、全屏切换
+- 手势：单击唤出控制条、双击左 1/3 快退 10s / 右 1/3 快进 10s / 中间播放暂停、
+  横滑进度、左 1/4 亮度、右 1/4 音量、长按锁屏
+- 锁屏：锁头居中右侧，锁定后 3 秒自动隐藏；点屏重新唤出，点锁头解锁
+- 全屏与方向：跟随系统自动旋转、手动旋转、旋转锁定、沉浸式系统栏补偿
+
 ### 配置与系统
-- **配置管理**（设置 → 配置管理）：点播 / 直播两个标签，历史列表支持启用（互斥单选）、复制、删除、新增；点播支持从本地文件导入
-- 崩溃定位页：全局捕获未处理异常，写出 `crash/crash-*.log`，并在独立进程展示异常类型、消息、崩溃位置、设备信息与完整堆栈（可复制 / 重启 / 退出；下次启动会补显上次崩溃）
+- 配置管理：点播 / 直播两个标签，历史列表支持启用（互斥单选）、复制、删除、新增；点播支持本地文件导入
+- 崩溃定位页：全局捕获未处理异常，写出 `crash/crash-*.log`，独立 `:crash` 进程展示异常类型、消息、位置、设备信息与完整堆栈
 - 手机竖屏：全部 Activity `screenOrientation="portrait"`，AutoSize 设计尺寸 600 × 1066
-- Web 配置服务：应用内 HTTP 服务（`api.html` / `push.html`）仍保留，可浏览器远程配置与推送
+- Web 配置服务：应用内 HTTP 服务（`api.html` / `push.html`），可浏览器远程配置与推送
 
 ---
 
@@ -37,14 +58,14 @@
 
 | 分类 | 使用 |
 | --- | --- |
-| 语言 | Kotlin（新代码全部）、Java（存量待迁移） |
-| UI | Jetpack Compose + Material3（`compose-bom 2023.06.01`，Kotlin 1.8.x，编译器扩展 1.4.8） |
-| 播放 | Doikki VideoView（Exo / IJK / 系统）、`PlayFragment` + `VodController` / `LiveController` |
+| 语言 | Kotlin 1.8.x（新代码全部）、Java（存量待迁移） |
+| UI | Jetpack Compose + Material3（`compose-bom 2023.06.01`，Material3 1.1.1，编译器扩展 1.4.8） |
+| 播放 | Doikki VideoView（Exo / IJK / 系统）、`PlayFragment` + `VodController` / `LiveController` + Compose `PlayerOverlay` |
 | 网络 | OkGo / OkHttp、DoH（dnsoverhttps） |
-| 数据 | Hawk（键值）、Room（历史 / 收藏） |
+| 数据 | Hawk（键值）、Room（历史 / 收藏 / 缓存） |
 | 爬虫 | catvod Spider（jar / js / python 三种模式） |
-| 适配 | AndroidAutoSize（设计尺寸 600 × 1066，竖屏） |
-| 构建 | Gradle + AGP，GitHub Actions 自动打包发布 |
+| 适配 | AndroidAutoSize（600 × 1066，竖屏） |
+| 构建 | Gradle 7.5 / AGP 7.2.2、GitHub Actions 自动打包发布 |
 
 ### 本地构建
 
@@ -56,14 +77,12 @@ echo "sdk.dir=/path/to/Android/Sdk" > local.properties
 ./gradlew assembleRelease          # 单 universal 包（armv7 + arm64 + Python 桥接）
 ```
 
-Release 签名可通过 `-PRELEASE_STORE_FILE/-PRELEASE_STORE_PASSWORD/-PRELEASE_KEY_ALIAS/-PRELEASE_KEY_PASSWORD` 传入。
+Release 签名通过 `-PRELEASE_STORE_FILE/-PRELEASE_STORE_PASSWORD/-PRELEASE_KEY_ALIAS/-PRELEASE_KEY_PASSWORD` 传入。
 
 ### CI 与发布
 
-- 触发：推送到 `main`（`**.md`、`LICENSE` 变更不触发）、PR、手动 `workflow_dispatch`
+- 触发：推送 `main`（`**.md`、`LICENSE` 变更不触发）、PR、手动 `workflow_dispatch`
 - 流程：安装 SDK → `assembleRelease -PbuildNumber=<run_number>`（失败自动重试 3 次）→ 收集 APK → 上传 artifact → 发布 Release
-- 版本号：`1.${run_number/10}.${run_number%10}`，即每次打包 +1，`1.0.9 → 1.1.0`；`versionCode = 1000 + run_number`
-- 产物命名：`BlinkBox_universal_v1.<十位>.<个位>.apk`（Release tag 同名）
 - Release 说明自动写入最近 10 条提交
 
 ---
@@ -72,127 +91,203 @@ Release 签名可通过 `-PRELEASE_STORE_FILE/-PRELEASE_STORE_PASSWORD/-PRELEASE
 
 ```
 app/src/main/java/com/github/tvbox/osc/
-├── base/                 BaseActivity、BaseLazyFragment、ComposeActivity(Kt)、App
+├── base/                 ComposeActivity.kt（会话基类，Kt）；App / BaseActivity / BaseLazyFragment（Java）
 ├── ui/
-│   ├── activity/         13 个页面，全部 Kotlin + Compose
-│   ├── component/        HomeContent、GridPage、VodGridCard（Compose 公共组件）
+│   ├── activity/         14 个页面，全部 Kotlin + Compose
+│   ├── component/        22 个 Compose 组件（Blink* 设计体系、PlayerOverlay、HomeContent …）
 │   ├── fragment/         PlayFragment.kt（播放核心，View 体系）
-│   ├── dialog/           19 个 Java 弹窗（待迁移）
-│   ├── adapter/          9 个 Java 列表适配器（待迁移）
-│   ├── tv/               二维码生成 + 3 个自定义 View（待迁移）
-│   └── theme/            Compose 主题
-├── player/               播放器封装、Controller、弹幕、渲染（Java）
-├── bean/                 数据模型（Java）
-├── cache/ data/          Hawk / Room 数据层（Java）
-├── server/               Web 配置与推送服务（Java）
-├── subtitle/             字幕解析与渲染（Java）
-├── dlna/                 投屏（Java）
-├── util/                 工具类（Java）
-├── viewmodel/            SourceViewModel / SubtitleViewModel（Java）
-└── com/github/catvod/    内嵌爬虫引擎（Java，第三方）
+│   ├── dialog/ adapter/ tv/   已全部 Kotlin（19 弹窗 / 9 适配器 / 3 自定义 View）
+│   └── theme/            BlinkColors / BlinkDimens / BlinkShapes / BlinkTypography、主题包
+├── player/               播放器封装（Java）；PlayerOrientation.kt（方向策略）
+│   ├── controller/       BaseController / VodController / LiveController（Java）
+│   └── danmu/ render/ thirdparty/
+├── server/               Web 配置与推送服务（7 Kt + RemoteServer.java）
+├── subtitle/             字幕解析与渲染（Java，22）
+├── dlna/                 投屏（Java，7）
+├── cache/ data/          Room 实体、DAO、缓存（Java）
+├── bean/ api/ callback/ viewmodel/  数据与回调（Java）
+└── com/github/catvod/    内嵌爬虫引擎（Java，第三方，29 含 com.p2p）
 ```
 
----
-
-## 四、Kotlin / Compose 迁移进度
-
-### 已完成（Kotlin，51 个文件）
-
-**页面（13 个，全部 Compose）**
-`HomeActivity`、`DetailActivity`、`SearchActivity`、`FastSearchActivity`、`HistoryActivity`、`CollectActivity`、`LocalFileActivity`、`PushActivity`、`TransferActivity`、`SettingActivity`、`ConfigManagerActivity`、`LivePlayActivity`、`CrashActivity`
-
-**基础与组件（7 个）**
-`ComposeActivity`、`HomeContent`、`GridPage`、`VodGridCard`、`PlayFragment`（仅语言迁移，仍为 View）、`CrashHandler`、`Theme`
-
-**弹窗 / 适配器 / 自定义控件（31 个）**
-- 弹窗 19：`BaseDialog`、`AboutDialog`、`BackupDialog`、`CastDeviceDialog`、`ConfirmClearDialog`、`DanmuApiDialog`、`DanmuSettingDialog`、`DescDialog`、`EpisodeDialog`、`LivePasswordDialog`、`QuickSearchDialog`、`RemoteDialog`、`SearchCheckboxDialog`、`SearchDanmuDialog`、`SearchSubtitleDialog`、`SelectDialog`、`SubtitleDialog`、`TipDialog`、`XWalkInitDialog`
-- 适配器 9：`BackupAdapter`、`ButtonAdapter`、`CheckboxSearchAdapter`、`ParseAdapter`、`QuickSearchAdapter`、`SearchDanmuAdapter`、`SearchSubtitleAdapter`、`SearchWordAdapter`、`SelectDialogAdapter`
-- 自定义控件 3：`QRCodeGen`、`AudioWaveView`、`MarqueeTextView`（无引用的 `SearchKeyboard` 已删除）
-
-### 剩余 Java：**114 个（main）+ 6 个（flavor）**
-
-| 模块 | 数量 | 说明 | 优先级 | 进度 |
-| --- | --- | --- | --- | --- |
-| `com/`（catvod、p2p 等） | 29 | 内嵌爬虫引擎、JS/RSA、P2P | P3 | - |
-| `subtitle/` | 22 | 字幕解析/渲染引擎 | P2 | - |
-| `player/` | 19 | 播放器、Controller、弹幕、渲染、第三方播放器 | P2 | - |
-| `server/` | 8 | Web 配置/推送服务 | P2 | **7/8**（剩 RemoteServer NanoHTTPD 继承层） |
-| `cache/` | 8 | Room 实体、DAO、缓存管理 | P1 | ✅ |
-| `dlna/` | 7 | 投屏 | P2 | - |
-| `receiver/` | 3 | 广播接收 | P2 | ✅ |
-| `glide/` | 3 | 图片加载扩展 | P2 | ✅ |
-| `base/` | 3 | `App`、`BaseActivity`、`BaseLazyFragment` | P1 | ✅ |
-| `viewmodel/` | 2 | 点播/字幕 ViewModel | P1 | ✅ |
-| `picasso/` | 2 | 图片加载扩展 | P2 | ✅ |
-| `data/` | 2 | 数据库与数据管理 | P1 | ✅ |
-| `callback/` | 2 | LoadSir 回调 | P1 | ✅ |
-| `bean/` | 2 | `AbsJson`、`AbsSortJson` 转换器 | P1 | ✅ |
-| `api/` | 2 | `ApiConfig`、`DanmakuApi` | P1 | ✅ |
-| flavor `python` | 6 | Chaquopy 桥接（`src/python/java`） | P2 | - |
-
-**已迁移：25 + server(7) = 32 / 120；P2 完成约 44%**
-
-### 建议迁移顺序
-
-1. ~~**P0 — UI 层（32）**：弹窗 / 适配器 / 自定义控件~~ ✅ 已完成。
-2. ~~**P1 — 基础层（88）**：`bean` → `event` → `base` → `cache`/`data` → `callback`/`api`/`viewmodel` → `util`~~ ✅ 已完成（`util` 已零 Java）。
-3. **P2 — 播放与服务（73）**：`player` → `server` → `dlna` → `receiver` → `glide`/`picasso` → `subtitle` → flavor 桥接（6）。
-4. **P3 — 内嵌第三方（29）**：`com.catvod.*`、`okhttp3.dnsoverhttps`、`com.p2p`。这部分与上游保持一致更安全，建议最后处理，迁移时同步上游并做完整回归。
-
-> 迁移方式：逐文件 `Rename` 为 `.kt` → 编译修复 → 删除旧 `.java` → 推送 CI 验证。每批完成后更新本节的统计数字。
+页面清单（14）：`HomeActivity`、`DetailActivity`、`SearchActivity`、`FastSearchActivity`、`HistoryActivity`、`CollectActivity`、`RecordActivity`、`LocalFileActivity`、`PushActivity`、`TransferActivity`、`SettingActivity`、`ConfigManagerActivity`、`LivePlayActivity`、`CrashActivity`。
 
 ---
 
-## 五、仓库强制约定
+## 四、播放层设计
 
-- **不再新增任何 `.java` 文件**；新页面、新组件、新工具类一律 Kotlin。
-- 已有 Java 文件只允许"语言迁移后删除"，不允许在 Java 里继续堆新逻辑。
-- 最终目标：`find app/src -name "*.java" | wc -l` 为 **0**（含内嵌第三方，按 P3 逐步处理）。
-- 迁移完成的判定：CI universal flavor 编译通过 + 相关页面真机回归无崩溃。
+### 1. 方向与全屏策略（`player/PlayerOrientation.kt`）
 
-### Compose / Kotlin 注意事项（踩过的坑）
+静态工具对象，收口所有 `requestedOrientation` 赋值，替代原先散落各处的手写代码：
 
-- `LazyRow` / `LazyColumn` / `LazyVerticalGrid` 内用成员函数 `item{}` / `items(count = n){}`，不要同时 import `lazy.items` 与 `lazy.grid.items`（同名冲突）。
-- Material3 `1.1.1` 下 `TextFieldDefaults.textFieldColors(...)` 需要 `@OptIn(ExperimentalMaterial3Api::class)`。
-- `Hawk.get(key, ArrayList())` 必须写 `ArrayList<String>()`，否则类型推断失败。
-- `SubtitleHelper.getTextSize()` 返回 `Int`，乘小数要 `(x * 0.6f).toInt()`。
-- 后台线程更新 Compose `mutableStateOf` 必须 `runOnUiThread`。
-- Java 静态方法供 Java 调用时需要 `@JvmStatic`。
-- 全屏切换等会重建 View 的场景，保持 `AndroidView` 调用点不变，用 `state` 驱动 `modifier`，避免播放器被重建。
+| 方法 | 行为 |
+| --- | --- |
+| `followSystem()` | `FULL_USER`，交还系统自动旋转 |
+| `enterFullscreen(activity, portraitVideo)` | 竖屏视频 `USER_PORTRAIT`，否则 `SENSOR_LANDSCAPE` |
+| `exitFullscreen()` | 回到 `PORTRAIT`（应用整体竖屏） |
+| `rotate()` | 手动横竖屏互换 |
+| `lock()` | 锁定当前方向 |
+| `isAutoRotateEnabled()` | 读 `Settings.System.ACCELEROMETER_ROTATION` |
+| `hideSystemBars()` | 沉浸式（沿用旧 `hideSysBar` 的 legacy flag，避免与新 API 双写冲突） |
+
+详情页行为：
+- 进入全屏预览 → `enterFullscreen` + 2 秒后 `followSystem`（给用户下一次物理旋转留出自动接管的窗口）
+- 物理横屏自动进全屏，**必须同时满足** `showPreview` 且播放器 `isPlaying`（与选集/清晰度入口保持一致，避免解析失败、缓冲中、关闭预览时切出空壳全屏）
+- 转回竖屏自动退出全屏；旋转锁定期间两者都不触发
+- `onConfigurationChanged` / `onWindowFocusChanged` 中补 `hideSystemBars`，规避部分 ROM 系统栏回弹
+- `onSaveInstanceState` 持久化 `fullWindows` 与 `rotateLocked`，重建后恢复
+
+### 2. Compose OSD（`ui/component/PlayerOverlay.kt`）
+
+覆盖在 `VideoView` 之上，只调用 `VideoView` / `BaseController` 已有 API，不改播放内核。
+
+- 控制条可见时覆盖层不消费触摸（选集/倍速/弹幕等原生按钮可用）；隐藏时接管手势
+- 手势边缘 24dp 让位给系统返回/侧滑，避免误触
+- 时间格式统一走 `PlayProgressStore.formatTime`，支持 `hh:mm:ss`
+- 时间文字 `fontFeatureSettings = "tnum"` + 最小宽度，进位时进度条不抖动
+- 横滑进度按总时长自适应：满屏 ≈ 总时长 1/4，限制 30s ~ 20min
+- 预览态（详情页 16:9 小窗）不叠加 `navigationBarsPadding()`，控制条不被导航栏顶起
+- 退出播放器归还窗口亮度（`BRIGHTNESS_OVERRIDE_NONE`），避免详情页残留偏暗
+
+### 3. 状态同步：事件驱动
+
+`BaseController` 新增回调接口，替代 200ms 轮询控制器状态：
+
+```java
+public interface OnControllerStateListener {
+    void onVisibilityChanged(boolean visible);
+    void onLockStateChanged(boolean locked);
+}
+```
+
+覆盖层挂载时注册、销毁时解绑；另保留 1s 低频兜底（预览态切换，以及内核 `STATE_IDLE` 会直接复位锁定状态、不触发回调的情况）。
 
 ---
 
-## 六、待改进 / 已知不足（TODO）
+## 五、Kotlin 迁移进度
+
+当前规模：**Kotlin 167 个**、**Java 105 个**（main 99 + flavor 6）。
+
+### 已完成（零 Java）
+
+| 范围 | 说明 |
+| --- | --- |
+| 页面（14） | 全部 Kotlin + Compose |
+| 弹窗 / 适配器 / 自定义控件（31） | `ui/dialog`、`ui/adapter`、`ui/tv` 零 Java |
+| 公共组件（22） | `ui/component` 全部 Compose |
+| `util/`、`event/` | 零 Java |
+| `glide/`（3）、`picasso/`（2） | 图片加载扩展 |
+| `receiver/`（3） | 广播接收 |
+| `server/`（7/8） | 仅剩 `RemoteServer.java`（NanoHTTPD 继承层，主动保留） |
+
+### 剩余 Java（main 99 + flavor 6）
+
+| 模块 | 数量 | 说明 | 优先级 |
+| --- | --- | --- | --- |
+| `com/`（catvod、p2p） | 29 | 内嵌爬虫引擎、JS/RSA、P2P | P3 |
+| `subtitle/` | 22 | 字幕解析 / 渲染引擎 | P2 |
+| `player/` | 19 | 播放器、Controller、弹幕、渲染、第三方播放器 | P2 |
+| `cache/` | 8 | Room 实体、DAO、缓存管理 | P1 |
+| `dlna/` | 7 | 投屏 | P2 |
+| `base/` | 3 | `App`、`BaseActivity`、`BaseLazyFragment` | P1 |
+| `server/` | 1 | `RemoteServer`（NanoHTTPD 继承层） | P2 |
+| `viewmodel/` `data/` `callback/` `bean/` `api/` | 各 2 | ViewModel、数据库、LoadSir 回调、JSON 转换器、配置 API | P1 |
+| flavor `python` | 6 | Chaquopy 桥接（`src/python/java`） | P2 |
+
+### 迁移顺序
+
+1. **P0 — UI 层**：弹窗 / 适配器 / 自定义控件 —— 已完成
+2. **P1 — 基础层**：`bean` / `cache` / `data` / `callback` / `api` / `viewmodel` / `base` 仍有 21 个
+3. **P2 — 播放与服务（70）**：`player`(19) → `server`(8) → `dlna`(7) → `receiver`(3) → `glide`(3)/`picasso`(2) → `subtitle`(22) → flavor 桥接(6)
+   - 已完成 15 个：`receiver`(3)、`glide`(3)、`picasso`(2)、`server`(7/8)；剩余 55 个
+4. **P3 — 内嵌第三方（29）**：`com.catvod.*`、`okhttp3.dnsoverhttps`、`com.p2p`。与上游保持一致更安全，最后处理并做完整回归
+
+> 方式：逐文件 `Rename` → 编译修复 → 删除旧 `.java` → 推送 CI 验证。每批完成后更新本节数字。
+
+---
+
+## 六、仓库强制约定
+
+- **不再新增任何 `.java` 文件**；新页面、新组件、新工具类一律 Kotlin
+- 已有 Java 文件只允许"语言迁移后删除"，不允许在 Java 里继续堆新逻辑
+- 最终目标：`find app/src -name "*.java" | wc -l` 为 **0**（含内嵌第三方，按 P3 逐步处理）
+- 迁移完成判定：CI universal flavor 编译通过 + 相关页面真机回归无崩溃
+- 颜色 / 间距 / 圆角 / 字体一律走主题 token（`BlinkColors` / `BlinkDimens` / `BlinkShapes` / `BlinkTypography`），禁止散落硬编码
+
+### 版本约束（升级前必须整体评估）
+
+- Gradle 7.5 / AGP 7.2.2 / Kotlin 1.8.22
+- Compose BOM 2023.06.01（Material3 1.1.1）
+- Pager 使用**旧 API**：`rememberPagerState()` 无参 + `HorizontalPager(pageCount = n, state = state)`
+
+### 踩过的坑
+
+- `LazyRow` / `LazyColumn` / `LazyVerticalGrid` 内用成员函数 `item{}` / `items(count = n){}`，不要同时 import `lazy.items` 与 `lazy.grid.items`
+- Material3 1.1.1 下 `TextFieldDefaults.textFieldColors(...)` 需要 `@OptIn(ExperimentalMaterial3Api::class)`
+- `Hawk.get(key, ArrayList())` 必须写 `ArrayList<String>()`
+- `SubtitleHelper.getTextSize()` 返回 `Int`，乘小数要 `(x * 0.6f).toInt()`
+- Java 调 Kotlin `companion` 成员：字段要 `@JvmField`、方法要 `@JvmStatic`（`receiver` 迁移时踩过）
+- Kotlin 里 `java.util.Map` 的 `forEach` 与 `kotlin.collections.Map` 签名不同，接口统一用 kotlin `Map`
+- 十六进制颜色常量（如 `0x99000000`）在 Kotlin 会推断为 `Long`，需要 `.toInt()`
+- 全屏切换等会重建 View 的场景，保持 `AndroidView` 调用点不变，用 `state` 驱动 `modifier`，避免播放器被重建
+- 锁屏拦截层只能有**一个** `pointerInput`：多个叠加时后声明的会先消费事件，导致前一个 `detectTapGestures` 永远收不到事件
+
+---
+
+## 七、最近更新（2026-12-15）
+
+**播放层**
+- 抽出 `PlayerOrientation` 统一方向策略，补自动旋转交接、旋转锁定、沉浸式补偿、状态保存恢复
+- 详情页横屏自动进全屏增加播放状态校验（`showPreview && isPlaying`）
+- 修复锁屏后点屏唤不醒锁头（单一 `pointerInput` 合并 tap 与拦截）
+- 修复锁头图标语义（锁定显示 `icon_lock`、未锁显示 `icon_unlock`）
+- 时间格式支持 `hh:mm:ss`；时间文字等宽，进度条不再抖动
+- 横滑进度按总时长自适应（满屏 ≈ 1/4，30s~20min）
+- 双击分区：左 1/3 快退 / 右 1/3 快进 10s，中间播放暂停
+- 控制器状态改事件驱动（`OnControllerStateListener`），移除 200ms 轮询
+- 退出播放器归还窗口亮度
+
+**详情页**
+- 选集分页与过滤；正序开关移至选集标题栏右侧；移除「立即播放」按钮
+- 移除返回键方向 hack（强制竖屏 → 强制横屏）
+
+**工程**
+- P2 首批 Java → Kotlin：`glide`(3)、`picasso`(2)、`receiver`(3)、`server`(7)
+- README 统计更新（Kotlin 167 / Java 105）
+
+---
+
+## 八、待改进 / 已知不足
 
 ### 功能与交互
-- [ ] 首页暂无「添加站点」入口；如需，可加「+」跳转配置管理页。
-- [ ] 配置管理中切换直播源只更新本地配置，**不会即时影响正在播放的直播页**（需退出重进）；可给直播页加 `TYPE_LIVE_API_URL_CHANGE` 监听。
-- [ ] 删除最后一条点播源后会清空 `API_URL`，首页呈空源状态（按"不内置默认源"设计，但体验需确认）。
-- [ ] 配置管理删除当前项会自动切到第一条并热重载，重载期间有约 1.5s 空窗。
-- [ ] 直播页的遥控/焦点导航是 Compose 自实现，和旧 RecyclerView 焦点顺序不完全一致，需真机回归。
-- [ ] 时移条由 `SeekBar` 改为 `Slider`，左右键唤出后需再按 ±10s，操作手感需验证。
-- [ ] EPG 节目单从"频道面板右栏"改为独立浮层，平板/大屏下的空间利用需再调整。
-- [ ] 已移除应用内「扫码配置」入口（Web 配置页仍可通过地址访问）；是否需要在配置管理里补一个入口待定。
-- [ ] 直播源不再支持"从本地文件选择"（按需求直播弹窗仅地址输入）。
+- [ ] 首页暂无「添加站点」入口；如需可跳转配置管理页
+- [ ] 配置管理切换直播源只更新本地配置，不即时影响正在播放的直播页（需退出重进）
+- [ ] 删除最后一条点播源会清空 `API_URL`，首页呈空源状态（按"不内置默认源"设计）
+- [ ] 配置管理删除当前项会自动切到第一条并热加载，重载期间约 1.5s 空窗
+- [ ] 直播页遥控/焦点导航为 Compose 自实现，与旧 RecyclerView 焦点顺序不完全一致
+- [ ] 时移条由 `SeekBar` 改为 `Slider`，左右键唤出后需再按 ±10s
+- [ ] EPG 节目单改为独立浮层，平板/大屏空间利用待调
+- [ ] 已移除应用内「扫码配置」入口（Web 配置页仍可访问）
+
+### 播放层
+- [ ] 竖屏视频（portraitVideo = true）入口尚未接入，目前一律按横屏视频处理
+- [ ] 返回键仍是 `onBackPressed()` 重写，未迁移 `OnBackPressedDispatcher`（targetSdk 28，暂无用户可见影响）
+- [ ] 播放内核仍在 Fragment 内，未抽成 Service + MediaController
+- [ ] `PlayFragment` 仅完成语言迁移，`VodController` / `LiveController`、字幕、弹幕仍为 Java View 体系
 
 ### 适配与视觉
-- [ ] 竖屏按 600 × 1066 适配，TV 横屏 / 平板布局尚未单独回归。
-- [x] UI 层（弹窗 / 适配器 / 自定义控件）已全部迁移 Kotlin，`ui/` 目录零 Java。
-- [ ] 弹窗虽然已是 Kotlin，但仍使用 XML 布局 + AutoSize `vs_*` 尺寸，与 Compose 字号体系混用，视觉一致性待统一。
-- [ ] 首页顶栏移除日期后，长期未回归"超长站点名 + 窄屏"的截断表现。
+- [ ] 竖屏按 600 × 1066 适配，TV 横屏 / 平板布局未单独回归
+- [ ] 弹窗虽已 Kotlin，但仍用 XML 布局 + AutoSize `vs_*` 尺寸，与 Compose 字号体系混用
+- [ ] 尚有 38 个 layout XML，多数服务于未迁移的播放器/字幕，迁移后逐批清理死资源
 
 ### 工程与质量
-- [ ] 无单元测试 / UI 测试；CI 只做 `assembleRelease` 编译验证，无 lint、无静态检查。
-- [ ] 崩溃日志仅写本地文件（内部存储 + 外部目录），无上报；独立 `:crash` 进程仅负责展示。
-- [ ] 依赖版本较旧（compileSdk 33、targetSdk 28、AGP/Gradle、Material3 1.1.1），升级需要兼容性验证。
-- [ ] 尚有 38 个 layout XML，多数服务于未迁移的 Java 弹窗/播放器，迁移后需逐批清理死资源。
-- [ ] `PlayFragment` 只完成语言迁移，播放器 UI（`VodController` / `LiveController`）、字幕、弹幕仍为 Java View 体系。
-- [ ] `DetailActivity` 内嵌 `PlayFragment` 通过 `FrameLayout` + `AndroidView` 承载，返回栈/全屏状态需持续回归。
-- [ ] Python 桥接的 6 个 Chaquopy Java 文件迁移需确认 Kotlin 与 Chaquopy 注解/反射的兼容性。
+- [ ] 无单元测试 / UI 测试；CI 只做 `assembleRelease` 编译验证，无 lint、无静态检查
+- [ ] 崩溃日志仅写本地文件，无上报
+- [ ] 依赖版本较旧（compileSdk 33、targetSdk 28、AGP/Gradle、Material3 1.1.1），升级需兼容性验证
+- [ ] Python 桥接的 6 个 Chaquopy Java 文件迁移需确认 Kotlin 与注解/反射兼容性
 
 ---
 
-## 七、配置文件示例（JSON 接口）
+## 九、配置文件示例（JSON 接口）
 
 ```jsonc
 // searchable: 搜索开关      0:关闭 1:启用
@@ -222,7 +317,7 @@ app/src/main/java/com/github/tvbox/osc/
 
 ---
 
-## 八、致谢
+## 十、致谢
 
 - [TVBox OSC](https://github.com/o0HalfLife0o/TVBoxOSC)：项目基础
 - [catvod](https://github.com/catvod)：Spider 爬虫接口
