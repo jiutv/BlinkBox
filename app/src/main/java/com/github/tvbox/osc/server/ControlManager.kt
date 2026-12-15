@@ -5,27 +5,17 @@ import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import android.text.TextUtils
-
 import com.github.tvbox.osc.event.RefreshEvent
 import com.github.tvbox.osc.receiver.PushReceiver
 import com.github.tvbox.osc.receiver.SearchReceiver
 import com.github.tvbox.osc.util.HawkConfig
 import com.github.tvbox.osc.util.HistoryHelper
 import com.orhanobut.hawk.Hawk
-
 import org.greenrobot.eventbus.EventBus
-
+import tv.danmaku.ijk.media.player.IjkMediaPlayer
 import java.io.IOException
 
-import tv.danmaku.ijk.media.player.IjkMediaPlayer
-
-/**
- * @author pj567
- * @date :2021/1/4
- * @description:
- */
 class ControlManager private constructor() {
-
     private var mServer: RemoteServer? = null
 
     companion object {
@@ -54,17 +44,17 @@ class ControlManager private constructor() {
     }
 
     fun getAddress(local: Boolean): String {
-        if (mServer == null || !mServer!!.isStarting()) {
+        if (mServer == null || !mServer!!.isStarting) {
             startServer()
         }
-        if (mServer == null || !mServer!!.isStarting()) {
+        if (mServer == null || !mServer!!.isStarting) {
             return ""
         }
         return if (local) mServer!!.loadAddress else mServer!!.serverAddress
     }
 
     fun startServer() {
-        if (mServer != null && mServer!!.isStarting()) {
+        if (mServer != null && mServer!!.isStarting) {
             return
         }
         do {
@@ -75,9 +65,9 @@ class ControlManager private constructor() {
                         val intent = Intent()
                         val bundle = Bundle()
                         bundle.putString("title", text)
-                        intent.action = SearchReceiver.ACTION
-                        intent.setPackage(mContext!!.packageName)
-                        intent.component = ComponentName(mContext!!, SearchReceiver::class.java)
+                        intent.action = SearchReceiver.action
+                        intent.packageName = mContext!!.packageName
+                        intent.component = ComponentName(mContext, SearchReceiver::class.java)
                         intent.putExtras(bundle)
                         mContext!!.sendBroadcast(intent)
                     }
@@ -107,7 +97,10 @@ class ControlManager private constructor() {
             try {
                 mServer!!.start()
                 com.github.catvod.Proxy.set(RemoteServer.serverPort)
-                IjkMediaPlayer.setDotPort(Hawk.get(HawkConfig.DOH_URL, 0) > 0, RemoteServer.serverPort)
+                IjkMediaPlayer.setDotPort(
+                    Hawk.get(HawkConfig.DOH_URL, 0) > 0,
+                    RemoteServer.serverPort
+                )
                 break
             } catch (ex: IOException) {
                 RemoteServer.serverPort++
@@ -117,7 +110,7 @@ class ControlManager private constructor() {
     }
 
     fun stopServer() {
-        if (mServer != null && mServer!!.isStarting()) {
+        if (mServer != null && mServer!!.isStarting) {
             mServer!!.stop()
         }
         mServer = null

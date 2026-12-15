@@ -4,13 +4,7 @@ import java.io.BufferedReader
 import java.io.DataOutputStream
 import java.io.IOException
 import java.io.InputStreamReader
-import java.util.List
 
-/**
- * @author pj567
- * @date :2021/1/4
- * @description:
- */
 class ShellUtils private constructor() {
 
     companion object {
@@ -19,90 +13,46 @@ class ShellUtils private constructor() {
         const val COMMAND_EXIT = "exit\n"
         const val COMMAND_LINE_END = "\n"
 
-        /**
-         * 查看是否有了root权限
-         *
-         * @return
-         */
         @JvmStatic
         fun checkRootPermission(): Boolean {
             return execCommand("echo root", true, false).result == 0
         }
 
-        /**
-         * 执行shell命令，默认返回结果
-         *
-         * @param command command
-         * @return
-         * @see ShellUtils.execCommand(String[], boolean, boolean)
-         */
         @JvmStatic
         fun execCommand(command: String, isRoot: Boolean): CommandResult {
             return execCommand(arrayOf(command), isRoot, true)
         }
 
-        /**
-         * 执行shell命令，默认返回结果
-         *
-         * @param commands command list
-         * @return
-         * @see ShellUtils.execCommand(String[], boolean, boolean)
-         */
         @JvmStatic
         fun execCommand(commands: List<String>?, isRoot: Boolean): CommandResult {
-            return execCommand(commands?.toTypedArray(), isRoot, true)
+            return execCommand(if (commands == null) null else commands.toTypedArray(), isRoot, true)
         }
 
-        /**
-         * 执行shell命令，默认返回结果
-         *
-         * @param commands command array
-         * @return
-         * @see ShellUtils.execCommand(String[], boolean, boolean)
-         */
         @JvmStatic
         fun execCommand(commands: Array<String>?, isRoot: Boolean): CommandResult {
             return execCommand(commands, isRoot, true)
         }
 
-        /**
-         * execute shell command
-         *
-         * @param command         command
-         * @param isNeedResultMsg whether need result msg
-         * @return
-         * @see ShellUtils.execCommand(String[], boolean, boolean)
-         */
         @JvmStatic
         fun execCommand(command: String, isRoot: Boolean, isNeedResultMsg: Boolean): CommandResult {
             return execCommand(arrayOf(command), isRoot, isNeedResultMsg)
         }
 
-        /**
-         * execute shell commands
-         *
-         * @param commands command list
-         * @return
-         * @see ShellUtils.execCommand(String[], boolean, boolean)
-         */
         @JvmStatic
         fun execCommand(commands: List<String>?, isRoot: Boolean, isNeedResultMsg: Boolean): CommandResult {
-            return execCommand(commands?.toTypedArray(), isRoot, isNeedResultMsg)
+            return execCommand(
+                if (commands == null) null else commands.toTypedArray(),
+                isRoot,
+                isNeedResultMsg
+            )
         }
 
-        /**
-         * execute shell commands
-         *
-         * @param commands command array
-         * @return <ul>
-         * <li>if isNeedResultMsg is false, {@link CommandResult#successMsg}
-         * is null and {@link CommandResult#errorMsg} is null.</li>
-         * <li>if {@link CommandResult#result} is -1, there maybe some
-         * excepiton.</li>
-         * </ul>
-         */
         @JvmStatic
-        fun execCommand(commands: Array<String>?, isRoot: Boolean, isNeedResultMsg: Boolean): CommandResult {
+        fun execCommand(
+            commands: Array<String>?,
+            isRoot: Boolean,
+            isNeedResultMsg: Boolean
+        ): CommandResult {
             var result = -1
             if (commands == null || commands.isEmpty()) {
                 return CommandResult(result, null, null)
@@ -154,49 +104,17 @@ class ShellUtils private constructor() {
                 }
                 process?.destroy()
             }
-            return CommandResult(result, successMsg?.toString(), errorMsg?.toString())
+            return CommandResult(
+                result,
+                if (successMsg == null) null else successMsg.toString(),
+                if (errorMsg == null) null else errorMsg.toString()
+            )
         }
     }
 
-    /**
-     * 运行结果
-     * <ul>
-     * <li>{@link CommandResult#result} means result of command, 0 means normal,
-     * else means error, same to excute in linux shell</li>
-     * <li>{@link CommandResult#successMsg} means success message of command
-     * result</li>
-     * <li>{@link CommandResult#errorMsg} means error message of command result</li>
-     * </ul>
-     *
-     * @author <a href="http://www.trinea.cn" target="_blank">Trinea</a>
-     * 2013-5-16
-     */
-    class CommandResult {
+    class CommandResult(var result: Int, var successMsg: String?, var errorMsg: String?) {
 
-        /**
-         * 运行结果
-         **/
-        var result: Int
-        /**
-         * 运行成功结果
-         **/
-        var successMsg: String?
-        /**
-         * 运行失败结果
-         **/
-        var errorMsg: String?
-
-        constructor(result: Int) {
-            this.result = result
-            this.successMsg = null
-            this.errorMsg = null
-        }
-
-        constructor(result: Int, successMsg: String?, errorMsg: String?) {
-            this.result = result
-            this.successMsg = successMsg
-            this.errorMsg = errorMsg
-        }
+        constructor(result: Int) : this(result, null, null)
 
         override fun toString(): String {
             return "CommandResult{" +

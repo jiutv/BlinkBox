@@ -1,16 +1,8 @@
 package com.github.tvbox.osc.server
 
-import java.util.Map
-
 import fi.iki.elonen.NanoHTTPD
 
-/**
- * @author pj567
- * @date :2021/1/5
- * @description: 响应按键和输入
- */
-
-class InputRequestProcess constructor(private val remoteServer: RemoteServer) : RequestProcess {
+class InputRequestProcess(private val remoteServer: RemoteServer) : RequestProcess {
 
     override fun isRequest(session: NanoHTTPD.IHTTPSession, fileName: String): Boolean {
         if (session.method == NanoHTTPD.Method.POST) {
@@ -21,11 +13,16 @@ class InputRequestProcess constructor(private val remoteServer: RemoteServer) : 
         return false
     }
 
-    override fun doResponse(session: NanoHTTPD.IHTTPSession, fileName: String, params: Map<String, String>?, files: Map<String, String>?): NanoHTTPD.Response {
+    override fun doResponse(
+        session: NanoHTTPD.IHTTPSession,
+        fileName: String,
+        params: Map<String, String>?,
+        files: Map<String, String>?
+    ): NanoHTTPD.Response {
         val mDataReceiver = remoteServer.dataReceiver
         when (fileName) {
             "/action" -> {
-                if (params["do"] != null && mDataReceiver != null) {
+                if (params?.get("do") != null && mDataReceiver != null) {
                     val action = params["do"]!!
 
                     when (action) {
@@ -51,9 +48,7 @@ class InputRequestProcess constructor(private val remoteServer: RemoteServer) : 
                 }
                 return RemoteServer.createPlainTextResponse(NanoHTTPD.Response.Status.OK, "ok")
             }
-            else -> {
-                return RemoteServer.createPlainTextResponse(NanoHTTPD.Response.Status.NOT_FOUND, "Error 404, file not found.")
-            }
+            else -> return RemoteServer.createPlainTextResponse(NanoHTTPD.Response.Status.NOT_FOUND, "Error 404, file not found.")
         }
     }
 }

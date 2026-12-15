@@ -1,17 +1,8 @@
 package com.github.tvbox.osc.server
 
-/**
- * @author pj567
- * @date :2021/1/5
- * @description:
- */
 interface DataReceiver {
 
-    /**
-     * @param text
-     */
     fun onTextReceived(text: String)
-
 
     fun onApiReceived(url: String)
 

@@ -99,7 +99,7 @@ class RoundTransformation(private val key: String) : Transformation {
     private fun drawBottomLabel(mCanvas: Canvas, mPaint: Paint, left: Float, top: Float, right: Float, bottom: Float) {
         if (bottomShapeHeight <= 0f) return
         mPaint.shader = null
-        mPaint.color = 0x99000000
+        mPaint.color = 0x99000000.toInt()
         mCanvas.drawPath(
             RoundedRect(
                 left,

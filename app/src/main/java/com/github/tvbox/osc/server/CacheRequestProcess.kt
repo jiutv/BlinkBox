@@ -3,13 +3,11 @@ package com.github.tvbox.osc.server
 import android.text.TextUtils
 import com.orhanobut.hawk.Hawk
 import fi.iki.elonen.NanoHTTPD
-import java.util.HashMap
-import java.util.Map
 
 class CacheRequestProcess : RequestProcess {
 
     override fun isRequest(session: NanoHTTPD.IHTTPSession, fileName: String): Boolean {
-        return fileName.startsWith("/cache")
+        return fileName != null && fileName.startsWith("/cache")
     }
 
     override fun doResponse(
@@ -18,24 +16,17 @@ class CacheRequestProcess : RequestProcess {
         params: Map<String, String>?,
         files: Map<String, String>?
     ): NanoHTTPD.Response {
-        val mutableParams: MutableMap<String, String> = HashMap()
-        params?.let { mutableParams.putAll(it) }
-        files?.let { mutableParams.putAll(it) }
-        if (mutableParams.isEmpty()) {
-            mutableParams.putAll(session.parms)
-        }
-        val action = mutableParams["do"]
-        val key = mutableParams["key"]
-        if (TextUtils.isEmpty(key)) return RemoteServer.createPlainTextResponse(
-            NanoHTTPD.Response.Status.OK, ""
-        )
-        val cacheKey = getKey(mutableParams["rule"], key!!)
-        if ("get" == action) return RemoteServer.createPlainTextResponse(
-            NanoHTTPD.Response.Status.OK, Hawk.get(cacheKey, "")
-        )
+        var p = params
+        if (p == null) p = session.parms
+        if (files != null && files.isNotEmpty()) p.putAll(files)
+        val action = p["do"]
+        val key = p["key"]
+        if (TextUtils.isEmpty(key)) return RemoteServer.createPlainTextResponse(NanoHTTPD.Response.Status.OK, "")
+        val cacheKey = getKey(p["rule"], key!!)
+        if ("get" == action) return RemoteServer.createPlainTextResponse(NanoHTTPD.Response.Status.OK, Hawk.get(cacheKey, ""))
         if ("set" == action) {
-            val value = mutableParams["value"]
-            Hawk.put(cacheKey, value ?: "")
+            val value = p["value"]
+            Hawk.put(cacheKey, if (value == null) "" else value)
         }
         if ("del" == action) Hawk.delete(cacheKey)
         return RemoteServer.createPlainTextResponse(NanoHTTPD.Response.Status.OK, "OK")
