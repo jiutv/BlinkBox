@@ -13,6 +13,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowManager;
+import android.view.animation.Animation;
 import android.widget.ProgressBar;
 import android.widget.TextView;
 
@@ -447,5 +448,37 @@ public abstract class BaseController extends BaseVideoController implements Gest
 
     public boolean onKeyEvent(KeyEvent event) {
         return false;
+    }
+
+    /**
+     * 控制条显示/隐藏、锁定状态回调。供外层（Compose 覆盖层）事件驱动刷新，
+     * 避免高频轮询控制器状态。
+     */
+    public interface OnControllerStateListener {
+        void onVisibilityChanged(boolean visible);
+
+        void onLockStateChanged(boolean locked);
+    }
+
+    private OnControllerStateListener mStateListener;
+
+    public void setOnControllerStateListener(OnControllerStateListener listener) {
+        mStateListener = listener;
+    }
+
+    @Override
+    protected void onVisibilityChanged(boolean isVisible, Animation anim) {
+        super.onVisibilityChanged(isVisible, anim);
+        if (mStateListener != null) {
+            mStateListener.onVisibilityChanged(isVisible);
+        }
+    }
+
+    @Override
+    protected void onLockStateChanged(boolean isLocked) {
+        super.onLockStateChanged(isLocked);
+        if (mStateListener != null) {
+            mStateListener.onLockStateChanged(isLocked);
+        }
     }
 }

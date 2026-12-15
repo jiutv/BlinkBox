@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -30,6 +31,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -44,6 +46,7 @@ import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -57,6 +60,7 @@ import com.github.tvbox.osc.ui.theme.BlinkDimens
 import com.github.tvbox.osc.ui.theme.BlinkShapes
 import com.github.tvbox.osc.ui.theme.LocalBlinkTheme
 import com.github.tvbox.osc.ui.theme.LocalBlinkTypography
+import com.github.tvbox.osc.util.PlayProgressStore
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import xyz.doikki.videoplayer.player.VideoView
@@ -108,6 +112,13 @@ fun PlayerOverlay(
         lockButtonVisible = false
     }
 
+    // 提示文字自动消失（双击快进/快退等）
+    LaunchedEffect(hint) {
+        if (hint == null) return@LaunchedEffect
+        delay(900L)
+        hint = null
+    }
+
     // 控制条可见时轮询播放进度，供 Compose 控制层显示
     LaunchedEffect(controllerVisible) {
         if (!controllerVisible) return@LaunchedEffect
@@ -122,16 +133,37 @@ fun PlayerOverlay(
         }
     }
 
+    // 事件驱动：控制条显示/隐藏、锁定状态由控制器即时回调，不再 200ms 轮询
+    DisposableEffect(Unit) {
+        val controller = controllerProvider()
+        val listener = object : BaseController.OnControllerStateListener {
+            override fun onVisibilityChanged(visible: Boolean) {
+                controllerVisible = visible
+            }
+
+            override fun onLockStateChanged(isLocked: Boolean) {
+                locked = isLocked
+                if (!isLocked) lockButtonVisible = false
+            }
+        }
+        controller?.setOnControllerStateListener(listener)
+        // 首次挂载时同步一次当前状态
+        controllerVisible = controller?.isShowing == true
+        locked = controller?.isLocked == true
+        onDispose { controller?.setOnControllerStateListener(null) }
+    }
+
+    // 低频兜底（1s）：预览态切换；以及控制器内部复位（STATE_IDLE 会直接置空锁定状态，不回调）
     LaunchedEffect(Unit) {
         while (isActive) {
-            val controller = controllerProvider()
-            val visible = controller?.isShowing == true
-            val isLocked = controller?.isLocked == true
-            if (visible != controllerVisible) controllerVisible = visible
-            if (isLocked != locked) locked = isLocked
+            delay(1000L)
             val preview = previewModeProvider()
             if (preview != inPreview) inPreview = preview
-            delay(200L)
+            val controller = controllerProvider()
+            if (controller != null) {
+                if (controller.isShowing != controllerVisible) controllerVisible = controller.isShowing
+                if (controller.isLocked != locked) locked = controller.isLocked
+            }
         }
     }
 
@@ -162,6 +194,15 @@ fun PlayerOverlay(
         hint = null
     }
 
+    /** 双击左/右 1/3 的快退/快进，步长 10 秒 */
+    fun seekBy(videoView: VideoView<*>, deltaMs: Long) {
+        val total = videoView.duration.coerceAtLeast(0L)
+        val target = (videoView.currentPosition + deltaMs)
+            .coerceIn(0L, if (total > 0L) total else Long.MAX_VALUE)
+        videoView.seekTo(target)
+        hint = (if (deltaMs >= 0) "+10s  " else "-10s  ") + PlayProgressStore.formatTime(target)
+    }
+
     val gestureActive = !locked && !controllerVisible
 
     Box(modifier = modifier.fillMaxSize()) {
@@ -180,8 +221,18 @@ fun PlayerOverlay(
                             onDoubleTap = { offset ->
                                 if (isEdge(offset.x)) return@detectTapGestures
                                 val videoView = videoViewProvider() ?: return@detectTapGestures
-                                if (videoView.isPlaying) videoView.pause() else videoView.start()
-                                controllerProvider()?.show()
+                                val third = size.width / 3f
+                                when {
+                                    // 左侧 1/3：快退 10 秒
+                                    offset.x < third -> seekBy(videoView, -10_000L)
+                                    // 右侧 1/3：快进 10 秒
+                                    offset.x > size.width - third -> seekBy(videoView, 10_000L)
+                                    // 中间 1/3：播放/暂停
+                                    else -> {
+                                        if (videoView.isPlaying) videoView.pause() else videoView.start()
+                                        controllerProvider()?.show()
+                                    }
+                                }
                             },
                             onLongPress = { offset ->
                                 if (!isEdge(offset.x)) lockPlayback()
@@ -245,9 +296,14 @@ fun PlayerOverlay(
                                 }
                                 when (orientation) {
                                     1 -> if (duration > 0) {
-                                        val delta = (accumulatedX / size.width * 300_000f).toLong()
+                                        // 满屏横滑 ≈ 总时长的 1/4，并限制在 30s ~ 20min，
+                                        // 避免长片（2h+）滑一次只挪几分钟、短片又过于敏感
+                                        val span = (duration * 0.25f)
+                                            .coerceIn(30_000f, 1_200_000f)
+                                        val delta = (accumulatedX / size.width * span).toLong()
                                         targetPosition = (startPosition + delta).coerceIn(0L, duration)
-                                        hint = "${formatTime(targetPosition)} / ${formatTime(duration)}"
+                                        hint = "${PlayProgressStore.formatTime(targetPosition)} / " +
+                                            PlayProgressStore.formatTime(duration)
                                     }
                                     2 -> {
                                         val ratio = -accumulatedY / size.height
@@ -429,13 +485,6 @@ private fun applyBrightness(activity: Activity?, value: Float) {
     activity.window.attributes = attributes
 }
 
-private fun formatTime(milliseconds: Long): String {
-    val totalSeconds = (milliseconds / 1000).coerceAtLeast(0L)
-    val minutes = totalSeconds / 60
-    val seconds = totalSeconds % 60
-    return String.format("%02d:%02d", minutes, seconds)
-}
-
 /** 播放器控制层（参考图风格）：顶部栏 + 简洁底部控制条 */
 @Composable
 private fun PlayerOsd(
@@ -540,7 +589,8 @@ private fun PlayerOsd(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .navigationBarsPadding()
+                // 预览态（详情页 16:9 小窗）没有独立沉浸布局，避免被底部导航栏顶起
+                .then(if (previewMode) Modifier else Modifier.navigationBarsPadding())
                 .padding(
                     start = BlinkDimens.Space12,
                     end = BlinkDimens.Space12,
@@ -580,10 +630,13 @@ private fun PlayerOsd(
                 }
             }
             Text(
-                text = formatTime(displayed),
+                text = PlayProgressStore.formatTime(displayed),
                 color = BlinkColors.TextPrimary,
-                style = typography.caption,
-                modifier = Modifier
+                // tnum：数字等宽，时间进位时 Slider 不会被挤压抖动
+                style = typography.caption.copy(fontFeatureSettings = "tnum"),
+                textAlign = TextAlign.End,
+                maxLines = 1,
+                modifier = Modifier.widthIn(min = 54.dp)
             )
             Slider(
                 value = if (dragging) dragValue else progress,
@@ -597,9 +650,12 @@ private fun PlayerOsd(
                 modifier = Modifier.weight(1f)
             )
             Text(
-                text = formatTime(duration),
+                text = PlayProgressStore.formatTime(duration),
                 color = BlinkColors.TextPrimary,
-                style = typography.caption
+                style = typography.caption.copy(fontFeatureSettings = "tnum"),
+                textAlign = TextAlign.Start,
+                maxLines = 1,
+                modifier = Modifier.widthIn(min = 54.dp)
             )
             // 全屏按钮
             Box(
