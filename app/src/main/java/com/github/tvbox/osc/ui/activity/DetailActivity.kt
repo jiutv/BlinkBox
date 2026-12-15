@@ -1539,10 +1539,18 @@ class DetailActivity : ComposeActivity() {
                                     )
                                 }
                             }
-                            val rows = series.chunked(SERIES_SPAN_COUNT)
+                            // 根据分页选中位置过滤当前页集数
+                            val offset = SERIES_SPAN_COUNT
+                            var groupCount = if (offset == 3 || offset == 6) 30 else 20
+                            if (series.size > 100 && series.size <= 400) groupCount = 60
+                            if (series.size > 400) groupCount = 120
+                            val pageStart = if (groupOptions.isNotEmpty()) selectedGroupPosition * groupCount else 0
+                            val pageEnd = if (groupOptions.isNotEmpty()) minOf(pageStart + groupCount, series.size) else series.size
+                            val pageSeries = if (groupOptions.isNotEmpty()) series.subList(pageStart, pageEnd) else series
+                            val rows = pageSeries.chunked(SERIES_SPAN_COUNT)
                             items(
                                 count = rows.size,
-                                key = { index -> "series_${seriesVersion}_$index" },
+                                key = { index -> "series_${seriesVersion}_${index}_$selectedGroupPosition" },
                                 contentType = { "series_row" }
                             ) { rowIndex ->
                                 val row = rows[rowIndex]
@@ -1551,7 +1559,7 @@ class DetailActivity : ComposeActivity() {
                                     horizontalArrangement = Arrangement.spacedBy(BlinkDimens.Space8)
                                 ) {
                                     row.forEachIndexed { column, item ->
-                                        val index = rowIndex * SERIES_SPAN_COUNT + column
+                                        val index = pageStart + rowIndex * SERIES_SPAN_COUNT + column
                                         EpisodeChip(
                                             text = item.name ?: "",
                                             selected = index == (vodInfo?.playIndex ?: 0),

@@ -304,12 +304,13 @@ fun PlayerOverlay(
             )
         }
 
-        if (controllerVisible || locked) {
+        // 仅未锁屏且控制条可见时显示锁按钮（锁屏后自动隐藏）
+        if (controllerVisible && !locked) {
             LockButton(
                 locked = locked,
                 modifier = Modifier
-                    .align(Alignment.CenterStart)
-                    .padding(start = BlinkDimens.Space12),
+                    .align(Alignment.CenterEnd)
+                    .padding(end = BlinkDimens.Space12),
                 onClick = {
                     if (locked) {
                         controllerProvider()?.setLocked(false)
@@ -330,23 +331,6 @@ fun PlayerOverlay(
                     .padding(top = BlinkDimens.Space24)
             )
         }
-
-        if (locked) {
-            val typography = LocalBlinkTypography.current
-            Text(
-                text = "已锁定 · 点击左侧解锁",
-                color = BlinkColors.TextSecondary,
-                style = typography.sub,
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = BlinkDimens.Space32)
-                    .background(BlinkColors.Glass, BlinkShapes.Capsule)
-                    .padding(
-                        horizontal = BlinkDimens.Space12,
-                        vertical = BlinkDimens.Space4
-                    )
-            )
-        }
     }
 }
 
@@ -357,8 +341,9 @@ private fun LockButton(
     modifier: Modifier = Modifier
 ) {
     val theme = LocalBlinkTheme.current
+    // 未锁屏显示解锁图标（提示可锁），已锁屏显示锁上图标（提示已锁）
     val icon: Painter = painterResource(
-        id = if (locked) R.drawable.icon_unlock else R.drawable.icon_lock
+        id = if (locked) R.drawable.icon_lock else R.drawable.icon_unlock
     )
     GlassSurface(
         modifier = modifier
@@ -368,7 +353,7 @@ private fun LockButton(
     ) {
         Icon(
             painter = icon,
-            contentDescription = if (locked) "解锁" else "锁定",
+            contentDescription = if (locked) "已锁定" else "点击锁定",
             tint = if (locked) theme.accent else BlinkColors.TextPrimary,
             modifier = Modifier
                 .align(Alignment.Center)
