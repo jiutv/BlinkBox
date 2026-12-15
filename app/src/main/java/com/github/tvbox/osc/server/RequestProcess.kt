@@ -1,7 +1,6 @@
 package com.github.tvbox.osc.server
 
 import java.util.Map
-
 import fi.iki.elonen.NanoHTTPD
 
 /**
@@ -16,23 +15,14 @@ interface RequestProcess {
         const val KEY_ACTION_UP = 2
     }
 
-    /**
-     * isRequest
-     *
-     * @param session
-     * @param fileName
-     * @return
-     */
+    /** isRequest */
     fun isRequest(session: NanoHTTPD.IHTTPSession, fileName: String): Boolean
 
-    /**
-     * doResponse
-     *
-     * @param session
-     * @param fileName
-     * @param params
-     * @param files
-     * @return
-     */
-    fun doResponse(session: NanoHTTPD.IHTTPSession, fileName: String, params: Map<String, String>?, files: Map<String, String>?): NanoHTTPD.Response
+    /** doResponse */
+    fun doResponse(
+        session: NanoHTTPD.IHTTPSession,
+        fileName: String,
+        params: Map<String, String>?,
+        files: Map<String, String>?
+    ): NanoHTTPD.Response
 }

@@ -20,19 +20,19 @@ import com.squareup.picasso.Transformation
  * @since 2020/12/22
  */
 class RoundTransformation(private val key: String) : Transformation {
-    private var viewWidth = 0
-    private var viewHeight = 0
-    private var bottomShapeHeight = 0
+    private var viewWidth = 0f
+    private var viewHeight = 0f
+    private var bottomShapeHeight = 0f
 
     @RoundType
     private var mRoundType = RoundType.NONE
-    private var diameter = 0
-    private var radius = 0
+    private var diameter = 0f
+    private var radius = 0f
     private var isCenterCorp = true // 垂直方向不是中间裁剪，就是顶部
 
     fun `override`(width: Int, height: Int): RoundTransformation {
-        viewWidth = width
-        viewHeight = height
+        viewWidth = width.toFloat()
+        viewHeight = height.toFloat()
         return this
     }
 
@@ -42,13 +42,13 @@ class RoundTransformation(private val key: String) : Transformation {
     }
 
     fun bottomShapeHeight(shapeHeight: Int): RoundTransformation {
-        bottomShapeHeight = shapeHeight
+        bottomShapeHeight = shapeHeight.toFloat()
         return this
     }
 
     fun roundRadius(radius: Int, @RoundType mRoundType: Int): RoundTransformation {
-        this.radius = radius
-        this.diameter = radius * 2
+        this.radius = radius.toFloat()
+        this.diameter = this.radius * 2f
         this.mRoundType = mRoundType
         return this
     }
@@ -56,21 +56,21 @@ class RoundTransformation(private val key: String) : Transformation {
     override fun transform(source: Bitmap): Bitmap {
         val sourceWidth = source.width
         val sourceHeight = source.height
-        if (viewWidth == 0 || viewHeight == 0) {
-            viewWidth = sourceWidth
-            viewHeight = sourceHeight
+        if (viewWidth == 0f || viewHeight == 0f) {
+            viewWidth = sourceWidth.toFloat()
+            viewHeight = sourceHeight.toFloat()
         }
         val scale: Float
         val targetWidth: Int
         val targetHeight: Int
-        if (sourceWidth != viewWidth || sourceHeight != viewHeight) {
+        if (sourceWidth.toFloat() != viewWidth || sourceHeight.toFloat() != viewHeight) {
             if (sourceWidth * 1f / viewWidth > sourceHeight * 1f / viewHeight) {
-                scale = viewHeight.toFloat() / sourceHeight
+                scale = viewHeight / sourceHeight
                 targetWidth = (sourceWidth * scale).toInt()
-                targetHeight = viewHeight
+                targetHeight = viewHeight.toInt()
             } else {
-                scale = viewWidth.toFloat() / sourceWidth
-                targetWidth = viewWidth
+                scale = viewWidth / sourceWidth
+                targetWidth = viewWidth.toInt()
                 targetHeight = (sourceHeight * scale).toInt()
             }
         } else {
@@ -90,14 +90,14 @@ class RoundTransformation(private val key: String) : Transformation {
         paint.shader = shader
         val canvas = Canvas(bitmap)
         val rect = RectF(0f, 0f, targetWidth.toFloat(), targetHeight.toFloat())
-        canvas.drawRoundRect(rect, radius.toFloat(), radius.toFloat(), paint)
+        canvas.drawRoundRect(rect, radius, radius, paint)
 
         source.recycle()
         return bitmap
     }
 
     private fun drawBottomLabel(mCanvas: Canvas, mPaint: Paint, left: Float, top: Float, right: Float, bottom: Float) {
-        if (bottomShapeHeight <= 0) return
+        if (bottomShapeHeight <= 0f) return
         mPaint.shader = null
         mPaint.color = 0x99000000
         mCanvas.drawPath(
@@ -106,8 +106,8 @@ class RoundTransformation(private val key: String) : Transformation {
                 bottom - bottomShapeHeight * 2,
                 right,
                 bottom,
-                radius.toFloat(),
-                radius.toFloat(),
+                radius,
+                radius,
                 false,
                 false,
                 true,
@@ -126,400 +126,400 @@ class RoundTransformation(private val key: String) : Transformation {
                         val dis = (height - viewHeight) / 2f
                         if (isCenterCorp) {
                             mCanvas.translate(0f, -dis)
-                            mCanvas.drawRect(RectF(0f, dis, viewWidth.toFloat(), viewHeight + dis), mPaint)
+                            mCanvas.drawRect(RectF(0f, dis, viewWidth, viewHeight + dis), mPaint)
                         } else {
-                            mCanvas.drawRect(RectF(0f, 0f, viewWidth.toFloat(), viewHeight.toFloat()), mPaint)
+                            mCanvas.drawRect(RectF(0f, 0f, viewWidth, viewHeight), mPaint)
                         }
                     } else {
                         val dis = (width - viewWidth) / 2f
                         mCanvas.translate(-dis, 0f)
-                        mCanvas.drawRect(RectF(dis, 0f, viewWidth + dis, viewHeight.toFloat()), mPaint)
+                        mCanvas.drawRect(RectF(dis, 0f, viewWidth + dis, viewHeight), mPaint)
                     }
                 }
             }
             RoundType.ALL -> {
                 if (viewWidth == width && viewHeight == height) {
                     mCanvas.drawRoundRect(
-                        RectF(0f, 0f, viewWidth.toFloat(), viewHeight.toFloat()),
-                        radius.toFloat(),
-                        radius.toFloat(),
+                        RectF(0f, 0f, viewWidth, viewHeight),
+                        radius,
+                        radius,
                         mPaint
                     )
-                    drawBottomLabel(mCanvas, mPaint, 0f, 0f, viewWidth.toFloat(), viewHeight.toFloat())
+                    drawBottomLabel(mCanvas, mPaint, 0f, 0f, viewWidth, viewHeight)
                 } else if (viewWidth == width && viewHeight != height) {
                     val dis = (height - viewHeight) / 2f
                     if (isCenterCorp) {
                         mCanvas.translate(0f, -dis)
                         mCanvas.drawRoundRect(
-                            RectF(0f, dis, viewWidth.toFloat(), viewHeight + dis),
-                            radius.toFloat(),
-                            radius.toFloat(),
+                            RectF(0f, dis, viewWidth, viewHeight + dis),
+                            radius,
+                            radius,
                             mPaint
                         )
-                        drawBottomLabel(mCanvas, mPaint, 0f, dis, viewWidth.toFloat(), viewHeight + dis)
+                        drawBottomLabel(mCanvas, mPaint, 0f, dis, viewWidth, viewHeight + dis)
                     } else {
                         mCanvas.drawRoundRect(
-                            RectF(0f, 0f, viewWidth.toFloat(), viewHeight.toFloat()),
-                            radius.toFloat(),
-                            radius.toFloat(),
+                            RectF(0f, 0f, viewWidth, viewHeight),
+                            radius,
+                            radius,
                             mPaint
                         )
-                        drawBottomLabel(mCanvas, mPaint, 0f, 0f, viewWidth.toFloat(), viewHeight.toFloat())
+                        drawBottomLabel(mCanvas, mPaint, 0f, 0f, viewWidth, viewHeight)
                     }
                 } else {
                     val dis = (width - viewWidth) / 2f
                     mCanvas.translate(-dis, 0f)
                     mCanvas.drawRoundRect(
-                        RectF(dis, 0f, viewWidth + dis, viewHeight.toFloat()),
-                        radius.toFloat(),
-                        radius.toFloat(),
+                        RectF(dis, 0f, viewWidth + dis, viewHeight),
+                        radius,
+                        radius,
                         mPaint
                     )
-                    drawBottomLabel(mCanvas, mPaint, dis, 0f, viewWidth + dis, viewHeight.toFloat())
+                    drawBottomLabel(mCanvas, mPaint, dis, 0f, viewWidth + dis, viewHeight)
                 }
             }
             RoundType.TOP -> {
                 if (viewWidth == width && viewHeight == height) {
                     mCanvas.drawRoundRect(
-                        RectF(0f, 0f, viewWidth.toFloat(), diameter.toFloat()),
-                        radius.toFloat(),
-                        radius.toFloat(),
+                        RectF(0f, 0f, viewWidth, diameter),
+                        radius,
+                        radius,
                         mPaint
                     )
-                    mCanvas.drawRect(RectF(0f, radius.toFloat(), viewWidth.toFloat(), viewHeight.toFloat()), mPaint)
+                    mCanvas.drawRect(RectF(0f, radius, viewWidth, viewHeight), mPaint)
                 } else if (viewWidth == width && viewHeight != height) {
                     val dis = (height - viewHeight) / 2f
                     if (isCenterCorp) {
                         mCanvas.translate(0f, -dis)
                         mCanvas.drawRoundRect(
-                            RectF(0f, dis, viewWidth.toFloat(), diameter + dis),
-                            radius.toFloat(),
-                            radius.toFloat(),
+                            RectF(0f, dis, viewWidth, diameter + dis),
+                            radius,
+                            radius,
                             mPaint
                         )
-                        mCanvas.drawRect(RectF(0f, dis + radius, viewWidth.toFloat(), viewHeight + dis), mPaint)
+                        mCanvas.drawRect(RectF(0f, dis + radius, viewWidth, viewHeight + dis), mPaint)
                     } else {
                         mCanvas.drawRoundRect(
-                            RectF(0f, 0f, viewWidth.toFloat(), diameter.toFloat()),
-                            radius.toFloat(),
-                            radius.toFloat(),
+                            RectF(0f, 0f, viewWidth, diameter),
+                            radius,
+                            radius,
                             mPaint
                         )
-                        mCanvas.drawRect(RectF(0f, radius.toFloat(), viewWidth.toFloat(), viewHeight.toFloat()), mPaint)
+                        mCanvas.drawRect(RectF(0f, radius, viewWidth, viewHeight), mPaint)
                     }
                 } else {
                     val dis = (width - viewWidth) / 2f
                     mCanvas.translate(-dis, 0f)
                     mCanvas.drawRoundRect(
-                        RectF(dis, 0f, viewWidth + dis, diameter.toFloat()),
-                        radius.toFloat(),
-                        radius.toFloat(),
+                        RectF(dis, 0f, viewWidth + dis, diameter),
+                        radius,
+                        radius,
                         mPaint
                     )
-                    mCanvas.drawRect(RectF(dis, radius.toFloat(), viewWidth + dis, viewHeight.toFloat()), mPaint)
+                    mCanvas.drawRect(RectF(dis, radius, viewWidth + dis, viewHeight), mPaint)
                 }
             }
             RoundType.RIGHT -> {
                 if (viewWidth == width && viewHeight == height) {
                     mCanvas.drawRoundRect(
-                        RectF((viewWidth - diameter).toFloat(), 0f, viewWidth.toFloat(), viewHeight.toFloat()),
-                        radius.toFloat(),
-                        radius.toFloat(),
+                        RectF(viewWidth - diameter, 0f, viewWidth, viewHeight),
+                        radius,
+                        radius,
                         mPaint
                     )
-                    mCanvas.drawRect(RectF(0f, 0f, (viewWidth - radius).toFloat(), viewHeight.toFloat()), mPaint)
+                    mCanvas.drawRect(RectF(0f, 0f, viewWidth - radius, viewHeight), mPaint)
                 } else if (viewWidth == width && viewHeight != height) {
                     val dis = (height - viewHeight) / 2f
                     if (isCenterCorp) {
                         mCanvas.translate(0f, -dis)
                         mCanvas.drawRoundRect(
-                            RectF((viewWidth - diameter).toFloat(), dis, viewWidth.toFloat(), viewHeight + dis),
-                            radius.toFloat(),
-                            radius.toFloat(),
+                            RectF(viewWidth - diameter, dis, viewWidth, viewHeight + dis),
+                            radius,
+                            radius,
                             mPaint
                         )
-                        mCanvas.drawRect(RectF(0f, dis, (viewWidth - radius).toFloat(), viewHeight + dis), mPaint)
+                        mCanvas.drawRect(RectF(0f, dis, viewWidth - radius, viewHeight + dis), mPaint)
                     } else {
                         mCanvas.drawRoundRect(
-                            RectF((viewWidth - diameter).toFloat(), 0f, viewWidth.toFloat(), viewHeight.toFloat()),
-                            radius.toFloat(),
-                            radius.toFloat(),
+                            RectF(viewWidth - diameter, 0f, viewWidth, viewHeight),
+                            radius,
+                            radius,
                             mPaint
                         )
-                        mCanvas.drawRect(RectF(0f, 0f, (viewWidth - radius).toFloat(), viewHeight.toFloat()), mPaint)
+                        mCanvas.drawRect(RectF(0f, 0f, viewWidth - radius, viewHeight), mPaint)
                     }
                 } else {
                     val dis = (width - viewWidth) / 2f
                     mCanvas.translate(-dis, 0f)
                     mCanvas.drawRoundRect(
-                        RectF(viewWidth - diameter + dis, 0f, viewWidth + dis, viewHeight.toFloat()),
-                        radius.toFloat(),
-                        radius.toFloat(),
+                        RectF(viewWidth - diameter + dis, 0f, viewWidth + dis, viewHeight),
+                        radius,
+                        radius,
                         mPaint
                     )
-                    mCanvas.drawRect(RectF(dis, 0f, viewWidth - radius + dis, viewHeight.toFloat()), mPaint)
+                    mCanvas.drawRect(RectF(dis, 0f, viewWidth - radius + dis, viewHeight), mPaint)
                 }
             }
             RoundType.BOTTOM -> {
                 if (viewWidth == width && viewHeight == height) {
                     mCanvas.drawRoundRect(
-                        RectF(0f, (viewHeight - diameter).toFloat(), viewWidth.toFloat(), viewHeight.toFloat()),
-                        radius.toFloat(),
-                        radius.toFloat(),
+                        RectF(0f, viewHeight - diameter, viewWidth, viewHeight),
+                        radius,
+                        radius,
                         mPaint
                     )
-                    mCanvas.drawRect(RectF(0f, 0f, viewWidth.toFloat(), (viewHeight - radius).toFloat()), mPaint)
+                    mCanvas.drawRect(RectF(0f, 0f, viewWidth, viewHeight - radius), mPaint)
                 } else if (viewWidth == width && viewHeight != height) {
                     val dis = (height - viewHeight) / 2f
                     if (isCenterCorp) {
                         mCanvas.translate(0f, -dis)
                         mCanvas.drawRoundRect(
-                            RectF(0f, viewHeight - diameter + dis, viewWidth.toFloat(), viewHeight + dis),
-                            radius.toFloat(),
-                            radius.toFloat(),
+                            RectF(0f, viewHeight - diameter + dis, viewWidth, viewHeight + dis),
+                            radius,
+                            radius,
                             mPaint
                         )
-                        mCanvas.drawRect(RectF(0f, dis, viewWidth.toFloat(), viewHeight - radius + dis), mPaint)
+                        mCanvas.drawRect(RectF(0f, dis, viewWidth, viewHeight - radius + dis), mPaint)
                     } else {
                         mCanvas.drawRoundRect(
-                            RectF(0f, (viewHeight - diameter).toFloat(), viewWidth.toFloat(), viewHeight.toFloat()),
-                            radius.toFloat(),
-                            radius.toFloat(),
+                            RectF(0f, viewHeight - diameter, viewWidth, viewHeight),
+                            radius,
+                            radius,
                             mPaint
                         )
-                        mCanvas.drawRect(RectF(0f, 0f, viewWidth.toFloat(), (viewHeight - radius).toFloat()), mPaint)
+                        mCanvas.drawRect(RectF(0f, 0f, viewWidth, viewHeight - radius), mPaint)
                     }
                 } else {
                     val dis = (width - viewWidth) / 2f
                     mCanvas.translate(-dis, 0f)
                     mCanvas.drawRoundRect(
-                        RectF(dis, (viewHeight - diameter).toFloat(), viewWidth + dis, viewHeight.toFloat()),
-                        radius.toFloat(),
-                        radius.toFloat(),
+                        RectF(dis, viewHeight - diameter, viewWidth + dis, viewHeight),
+                        radius,
+                        radius,
                         mPaint
                     )
-                    mCanvas.drawRect(RectF(dis, 0f, viewWidth + dis, (viewHeight - radius).toFloat()), mPaint)
+                    mCanvas.drawRect(RectF(dis, 0f, viewWidth + dis, viewHeight - radius), mPaint)
                 }
             }
             RoundType.LEFT -> {
                 if (viewWidth == width && viewHeight == height) {
                     mCanvas.drawRoundRect(
-                        RectF(0f, 0f, diameter.toFloat(), viewHeight.toFloat()),
-                        radius.toFloat(),
-                        radius.toFloat(),
+                        RectF(0f, 0f, diameter, viewHeight),
+                        radius,
+                        radius,
                         mPaint
                     )
-                    mCanvas.drawRect(RectF(radius.toFloat(), 0f, viewWidth.toFloat(), viewHeight.toFloat()), mPaint)
+                    mCanvas.drawRect(RectF(radius, 0f, viewWidth, viewHeight), mPaint)
                 } else if (viewWidth == width && viewHeight != height) {
                     val dis = (height - viewHeight) / 2f
                     if (isCenterCorp) {
                         mCanvas.translate(0f, -dis)
                         mCanvas.drawRoundRect(
-                            RectF(0f, dis, diameter.toFloat(), viewHeight + dis),
-                            radius.toFloat(),
-                            radius.toFloat(),
+                            RectF(0f, dis, diameter, viewHeight + dis),
+                            radius,
+                            radius,
                             mPaint
                         )
-                        mCanvas.drawRect(RectF(radius.toFloat(), dis, viewWidth.toFloat(), viewHeight + dis), mPaint)
+                        mCanvas.drawRect(RectF(radius, dis, viewWidth, viewHeight + dis), mPaint)
                     } else {
                         mCanvas.drawRoundRect(
-                            RectF(0f, 0f, diameter.toFloat(), viewHeight.toFloat()),
-                            radius.toFloat(),
-                            radius.toFloat(),
+                            RectF(0f, 0f, diameter, viewHeight),
+                            radius,
+                            radius,
                             mPaint
                         )
-                        mCanvas.drawRect(RectF(radius.toFloat(), 0f, viewWidth.toFloat(), viewHeight.toFloat()), mPaint)
+                        mCanvas.drawRect(RectF(radius, 0f, viewWidth, viewHeight), mPaint)
                     }
                 } else {
                     val dis = (width - viewWidth) / 2f
                     mCanvas.translate(-dis, 0f)
                     mCanvas.drawRoundRect(
-                        RectF(dis, 0f, diameter + dis, viewHeight.toFloat()),
-                        radius.toFloat(),
-                        radius.toFloat(),
+                        RectF(dis, 0f, diameter + dis, viewHeight),
+                        radius,
+                        radius,
                         mPaint
                     )
-                    mCanvas.drawRect(RectF(radius + dis, 0f, viewWidth + dis, viewHeight.toFloat()), mPaint)
+                    mCanvas.drawRect(RectF(radius + dis, 0f, viewWidth + dis, viewHeight), mPaint)
                 }
             }
             RoundType.LEFT_TOP -> {
                 if (viewWidth == width && viewHeight == height) {
                     mCanvas.drawRoundRect(
-                        RectF(0f, 0f, diameter.toFloat(), diameter.toFloat()),
-                        radius.toFloat(),
-                        radius.toFloat(),
+                        RectF(0f, 0f, diameter, diameter),
+                        radius,
+                        radius,
                         mPaint
                     )
-                    mCanvas.drawRect(RectF(radius.toFloat(), 0f, viewWidth.toFloat(), radius.toFloat()), mPaint)
-                    mCanvas.drawRect(RectF(0f, radius.toFloat(), viewWidth.toFloat(), viewHeight.toFloat()), mPaint)
+                    mCanvas.drawRect(RectF(radius, 0f, viewWidth, radius), mPaint)
+                    mCanvas.drawRect(RectF(0f, radius, viewWidth, viewHeight), mPaint)
                 } else if (viewWidth == width && viewHeight != height) {
                     val dis = (height - viewHeight) / 2f
                     if (isCenterCorp) {
                         mCanvas.translate(0f, -dis)
                         mCanvas.drawRoundRect(
-                            RectF(0f, dis, diameter.toFloat(), diameter + dis),
-                            radius.toFloat(),
-                            radius.toFloat(),
+                            RectF(0f, dis, diameter, diameter + dis),
+                            radius,
+                            radius,
                             mPaint
                         )
-                        mCanvas.drawRect(RectF(radius.toFloat(), dis, viewWidth.toFloat(), radius + dis), mPaint)
-                        mCanvas.drawRect(RectF(0f, radius + dis, viewWidth.toFloat(), viewHeight + dis), mPaint)
+                        mCanvas.drawRect(RectF(radius, dis, viewWidth, radius + dis), mPaint)
+                        mCanvas.drawRect(RectF(0f, radius + dis, viewWidth, viewHeight + dis), mPaint)
                     } else {
                         mCanvas.drawRoundRect(
-                            RectF(0f, 0f, diameter.toFloat(), diameter.toFloat()),
-                            radius.toFloat(),
-                            radius.toFloat(),
+                            RectF(0f, 0f, diameter, diameter),
+                            radius,
+                            radius,
                             mPaint
                         )
-                        mCanvas.drawRect(RectF(radius.toFloat(), 0f, viewWidth.toFloat(), radius.toFloat()), mPaint)
-                        mCanvas.drawRect(RectF(0f, radius.toFloat(), viewWidth.toFloat(), viewHeight.toFloat()), mPaint)
+                        mCanvas.drawRect(RectF(radius, 0f, viewWidth, radius), mPaint)
+                        mCanvas.drawRect(RectF(0f, radius, viewWidth, viewHeight), mPaint)
                     }
                 } else {
                     val dis = (width - viewWidth) / 2f
                     mCanvas.translate(-dis, 0f)
                     mCanvas.drawRoundRect(
-                        RectF(dis, 0f, diameter + dis, diameter.toFloat()),
-                        radius.toFloat(),
-                        radius.toFloat(),
+                        RectF(dis, 0f, diameter + dis, diameter),
+                        radius,
+                        radius,
                         mPaint
                     )
-                    mCanvas.drawRect(RectF(radius + dis, 0f, viewWidth + dis, radius.toFloat()), mPaint)
-                    mCanvas.drawRect(RectF(dis, radius.toFloat(), viewWidth + dis, viewHeight.toFloat()), mPaint)
+                    mCanvas.drawRect(RectF(radius + dis, 0f, viewWidth + dis, radius), mPaint)
+                    mCanvas.drawRect(RectF(dis, radius, viewWidth + dis, viewHeight), mPaint)
                 }
             }
             RoundType.LEFT_BOTTOM -> {
                 if (viewWidth == width && viewHeight == height) {
                     mCanvas.drawRoundRect(
-                        RectF(0f, (viewHeight - diameter).toFloat(), diameter.toFloat(), viewHeight.toFloat()),
-                        radius.toFloat(),
-                        radius.toFloat(),
+                        RectF(0f, viewHeight - diameter, diameter, viewHeight),
+                        radius,
+                        radius,
                         mPaint
                     )
-                    mCanvas.drawRect(RectF(0f, 0f, viewWidth.toFloat(), (viewHeight - radius).toFloat()), mPaint)
-                    mCanvas.drawRect(RectF(radius.toFloat(), (viewHeight - radius).toFloat(), viewWidth.toFloat(), viewHeight.toFloat()), mPaint)
+                    mCanvas.drawRect(RectF(0f, 0f, viewWidth, viewHeight - radius), mPaint)
+                    mCanvas.drawRect(RectF(radius, viewHeight - radius, viewWidth, viewHeight), mPaint)
                 } else if (viewWidth == width && viewHeight != height) {
                     val dis = (height - viewHeight) / 2f
                     if (isCenterCorp) {
                         mCanvas.translate(0f, -dis)
                         mCanvas.drawRoundRect(
-                            RectF(0f, viewHeight - diameter + dis, diameter.toFloat(), viewHeight + dis),
-                            radius.toFloat(),
-                            radius.toFloat(),
+                            RectF(0f, viewHeight - diameter + dis, diameter, viewHeight + dis),
+                            radius,
+                            radius,
                             mPaint
                         )
-                        mCanvas.drawRect(RectF(0f, dis, viewWidth.toFloat(), viewHeight - radius + dis), mPaint)
-                        mCanvas.drawRect(RectF(radius.toFloat(), viewHeight - radius + dis, viewWidth.toFloat(), viewHeight + dis), mPaint)
+                        mCanvas.drawRect(RectF(0f, dis, viewWidth, viewHeight - radius + dis), mPaint)
+                        mCanvas.drawRect(RectF(radius, viewHeight - radius + dis, viewWidth, viewHeight + dis), mPaint)
                     } else {
                         mCanvas.drawRoundRect(
-                            RectF(0f, (viewHeight - diameter).toFloat(), diameter.toFloat(), viewHeight.toFloat()),
-                            radius.toFloat(),
-                            radius.toFloat(),
+                            RectF(0f, viewHeight - diameter, diameter, viewHeight),
+                            radius,
+                            radius,
                             mPaint
                         )
-                        mCanvas.drawRect(RectF(0f, 0f, viewWidth.toFloat(), (viewHeight - radius).toFloat()), mPaint)
-                        mCanvas.drawRect(RectF(radius.toFloat(), (viewHeight - radius).toFloat(), viewWidth.toFloat(), viewHeight.toFloat()), mPaint)
+                        mCanvas.drawRect(RectF(0f, 0f, viewWidth, viewHeight - radius), mPaint)
+                        mCanvas.drawRect(RectF(radius, viewHeight - radius, viewWidth, viewHeight), mPaint)
                     }
                 } else {
                     val dis = (width - viewWidth) / 2f
                     mCanvas.translate(-dis, 0f)
                     mCanvas.drawRoundRect(
-                        RectF(dis, (viewHeight - diameter).toFloat(), diameter + dis, viewHeight.toFloat()),
-                        radius.toFloat(),
-                        radius.toFloat(),
+                        RectF(dis, viewHeight - diameter, diameter + dis, viewHeight),
+                        radius,
+                        radius,
                         mPaint
                     )
-                    mCanvas.drawRect(RectF(dis, 0f, viewWidth + dis, (viewHeight - radius).toFloat()), mPaint)
-                    mCanvas.drawRect(RectF(radius + dis, (viewHeight - radius).toFloat(), viewWidth + dis, viewHeight.toFloat()), mPaint)
+                    mCanvas.drawRect(RectF(dis, 0f, viewWidth + dis, viewHeight - radius), mPaint)
+                    mCanvas.drawRect(RectF(radius + dis, viewHeight - radius, viewWidth + dis, viewHeight), mPaint)
                 }
             }
             RoundType.RIGHT_TOP -> {
                 if (viewWidth == width && viewHeight == height) {
                     mCanvas.drawRoundRect(
-                        RectF((viewWidth - diameter).toFloat(), 0f, viewWidth.toFloat(), diameter.toFloat()),
-                        radius.toFloat(),
-                        radius.toFloat(),
+                        RectF(viewWidth - diameter, 0f, viewWidth, diameter),
+                        radius,
+                        radius,
                         mPaint
                     )
-                    mCanvas.drawRect(RectF(0f, 0f, (viewWidth - radius).toFloat(), radius.toFloat()), mPaint)
-                    mCanvas.drawRect(RectF(0f, radius.toFloat(), viewWidth.toFloat(), viewHeight.toFloat()), mPaint)
+                    mCanvas.drawRect(RectF(0f, 0f, viewWidth - radius, radius), mPaint)
+                    mCanvas.drawRect(RectF(0f, radius, viewWidth, viewHeight), mPaint)
                 } else if (viewWidth == width && viewHeight != height) {
                     val dis = (height - viewHeight) / 2f
                     if (isCenterCorp) {
                         mCanvas.translate(0f, -dis)
                         mCanvas.drawRoundRect(
-                            RectF((viewWidth - diameter).toFloat(), dis, viewWidth.toFloat(), diameter + dis),
-                            radius.toFloat(),
-                            radius.toFloat(),
+                            RectF(viewWidth - diameter, dis, viewWidth, diameter + dis),
+                            radius,
+                            radius,
                             mPaint
                         )
-                        mCanvas.drawRect(RectF(0f, dis, (viewWidth - radius).toFloat(), radius + dis), mPaint)
-                        mCanvas.drawRect(RectF(0f, radius + dis, viewWidth.toFloat(), viewHeight + dis), mPaint)
+                        mCanvas.drawRect(RectF(0f, dis, viewWidth - radius, radius + dis), mPaint)
+                        mCanvas.drawRect(RectF(0f, radius + dis, viewWidth, viewHeight + dis), mPaint)
                     } else {
                         mCanvas.drawRoundRect(
-                            RectF((viewWidth - diameter).toFloat(), 0f, viewWidth.toFloat(), diameter.toFloat()),
-                            radius.toFloat(),
-                            radius.toFloat(),
+                            RectF(viewWidth - diameter, 0f, viewWidth, diameter),
+                            radius,
+                            radius,
                             mPaint
                         )
-                        mCanvas.drawRect(RectF(0f, 0f, (viewWidth - radius).toFloat(), radius.toFloat()), mPaint)
-                        mCanvas.drawRect(RectF(0f, radius.toFloat(), viewWidth.toFloat(), viewHeight.toFloat()), mPaint)
+                        mCanvas.drawRect(RectF(0f, 0f, viewWidth - radius, radius), mPaint)
+                        mCanvas.drawRect(RectF(0f, radius, viewWidth, viewHeight), mPaint)
                     }
                 } else {
                     val dis = (width - viewWidth) / 2f
                     mCanvas.translate(-dis, 0f)
                     mCanvas.drawRoundRect(
-                        RectF(viewWidth - diameter + dis, 0f, viewWidth + dis, diameter.toFloat()),
-                        radius.toFloat(),
-                        radius.toFloat(),
+                        RectF(viewWidth - diameter + dis, 0f, viewWidth + dis, diameter),
+                        radius,
+                        radius,
                         mPaint
                     )
-                    mCanvas.drawRect(RectF(dis, 0f, viewWidth - radius + dis, radius.toFloat()), mPaint)
-                    mCanvas.drawRect(RectF(dis, radius.toFloat(), viewWidth + dis, viewHeight.toFloat()), mPaint)
+                    mCanvas.drawRect(RectF(dis, 0f, viewWidth - radius + dis, radius), mPaint)
+                    mCanvas.drawRect(RectF(dis, radius, viewWidth + dis, viewHeight), mPaint)
                 }
             }
             RoundType.RIGHT_BOTTOM -> {
                 if (viewWidth == width && viewHeight == height) {
                     mCanvas.drawRoundRect(
-                        RectF((viewWidth - diameter).toFloat(), (viewHeight - diameter).toFloat(), viewWidth.toFloat(), viewHeight.toFloat()),
-                        radius.toFloat(),
-                        radius.toFloat(),
+                        RectF(viewWidth - diameter, viewHeight - diameter, viewWidth, viewHeight),
+                        radius,
+                        radius,
                         mPaint
                     )
-                    mCanvas.drawRect(RectF(0f, 0f, viewWidth.toFloat(), (viewHeight - radius).toFloat()), mPaint)
-                    mCanvas.drawRect(RectF(0f, (viewHeight - radius).toFloat(), (viewWidth - radius).toFloat(), viewHeight.toFloat()), mPaint)
+                    mCanvas.drawRect(RectF(0f, 0f, viewWidth, viewHeight - radius), mPaint)
+                    mCanvas.drawRect(RectF(0f, viewHeight - radius, viewWidth - radius, viewHeight), mPaint)
                 } else if (viewWidth == width && viewHeight != height) {
                     val dis = (height - viewHeight) / 2f
                     if (isCenterCorp) {
                         mCanvas.translate(0f, -dis)
                         mCanvas.drawRoundRect(
-                            RectF((viewWidth - diameter).toFloat(), viewHeight - diameter + dis, viewWidth.toFloat(), viewHeight + dis),
-                            radius.toFloat(),
-                            radius.toFloat(),
+                            RectF(viewWidth - diameter, viewHeight - diameter + dis, viewWidth, viewHeight + dis),
+                            radius,
+                            radius,
                             mPaint
                         )
-                        mCanvas.drawRect(RectF(0f, dis, viewWidth.toFloat(), viewHeight - radius + dis), mPaint)
-                        mCanvas.drawRect(RectF(0f, viewHeight - radius + dis, (viewWidth - radius).toFloat(), viewHeight + dis), mPaint)
+                        mCanvas.drawRect(RectF(0f, dis, viewWidth, viewHeight - radius + dis), mPaint)
+                        mCanvas.drawRect(RectF(0f, viewHeight - radius + dis, viewWidth - radius, viewHeight + dis), mPaint)
                     } else {
                         mCanvas.drawRoundRect(
-                            RectF((viewWidth - diameter).toFloat(), (viewHeight - diameter).toFloat(), viewWidth.toFloat(), viewHeight.toFloat()),
-                            radius.toFloat(),
-                            radius.toFloat(),
+                            RectF(viewWidth - diameter, viewHeight - diameter, viewWidth, viewHeight),
+                            radius,
+                            radius,
                             mPaint
                         )
-                        mCanvas.drawRect(RectF(0f, 0f, viewWidth.toFloat(), (viewHeight - radius).toFloat()), mPaint)
-                        mCanvas.drawRect(RectF(0f, (viewHeight - radius).toFloat(), (viewWidth - radius).toFloat(), viewHeight.toFloat()), mPaint)
+                        mCanvas.drawRect(RectF(0f, 0f, viewWidth, viewHeight - radius), mPaint)
+                        mCanvas.drawRect(RectF(0f, viewHeight - radius, viewWidth - radius, viewHeight), mPaint)
                     }
                 } else {
                     val dis = (width - viewWidth) / 2f
                     mCanvas.translate(-dis, 0f)
                     mCanvas.drawRoundRect(
-                        RectF(viewWidth - diameter + dis, (viewHeight - diameter).toFloat(), viewWidth + dis, viewHeight.toFloat()),
-                        radius.toFloat(),
-                        radius.toFloat(),
+                        RectF(viewWidth - diameter + dis, viewHeight - diameter, viewWidth + dis, viewHeight),
+                        radius,
+                        radius,
                         mPaint
                     )
-                    mCanvas.drawRect(RectF(dis, 0f, viewWidth + dis, (viewHeight - radius).toFloat()), mPaint)
-                    mCanvas.drawRect(RectF(dis, (viewHeight - radius).toFloat(), viewWidth - radius + dis, viewHeight.toFloat()), mPaint)
+                    mCanvas.drawRect(RectF(dis, 0f, viewWidth + dis, viewHeight - radius), mPaint)
+                    mCanvas.drawRect(RectF(dis, viewHeight - radius, viewWidth - radius + dis, viewHeight), mPaint)
                 }
             }
         }
