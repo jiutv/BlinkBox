@@ -296,6 +296,9 @@ class PlayFragment : BaseLazyFragment() {
             false
         })
         mVideoView = findViewById<MyVideoView>(R.id.mVideoView)
+        mVideoView?.setVideoSizeListener { width, height ->
+            onVideoSizeChanged?.invoke(width, height)
+        }
         mPlayLoadTip = findViewById<TextView>(R.id.play_load_tip)
         mPlayLoading = findViewById<ProgressBar>(R.id.play_loading)
         mPlayLoadErr = findViewById<ImageView>(R.id.play_load_error)
@@ -2567,6 +2570,15 @@ class PlayFragment : BaseLazyFragment() {
 
     val player: MyVideoView?
         get() = mVideoView
+
+    /** 视频宽高变化回调（详情页据此决定预览比例与全屏方向） */
+    var onVideoSizeChanged: ((Int, Int) -> Unit)? = null
+
+    /** 当前视频是否竖屏；尺寸未知时按横屏处理 */
+    fun isPortraitVideo(): Boolean {
+        val size = mVideoView?.getVideoSize() ?: return false
+        return size.size >= 2 && size[0] > 0 && size[1] > size[0]
+    }
 
     fun getMediaInfo(): JsonObject {
         val info = JsonObject()

@@ -23,9 +23,15 @@ public class MyVideoView extends VideoView implements DrawHandler.Callback {
         void onDanmuSeek(long position);
     }
 
+    /** 视频宽高变化回调：详情页据此决定预览比例与全屏方向 */
+    public interface VideoSizeListener {
+        void onVideoSizeChanged(int width, int height);
+    }
+
     private DanmakuView danmuView;
     private ImageView artworkView;
     private DanmuSeekListener danmuSeekListener;
+    private VideoSizeListener videoSizeListener;
 
 
     public MyVideoView(@NonNull Context context) {
@@ -71,6 +77,18 @@ public class MyVideoView extends VideoView implements DrawHandler.Callback {
 
     public int[] getVideoSize() {
         return mVideoSize;
+    }
+
+    @Override
+    public void onVideoSizeChanged(int videoWidth, int videoHeight) {
+        super.onVideoSizeChanged(videoWidth, videoHeight);
+        if (videoSizeListener != null) {
+            videoSizeListener.onVideoSizeChanged(videoWidth, videoHeight);
+        }
+    }
+
+    public void setVideoSizeListener(VideoSizeListener listener) {
+        videoSizeListener = listener;
     }
 
     public long getPlaybackPosition() {

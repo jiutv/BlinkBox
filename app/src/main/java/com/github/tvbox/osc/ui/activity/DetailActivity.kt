@@ -140,6 +140,8 @@ class DetailActivity : ComposeActivity() {
     private var qualityPosition by mutableStateOf(0)
     private var selectedGroupPosition by mutableStateOf(0)
     private var seriesVisible by mutableStateOf(false)
+    /** 当前视频是否竖屏（短剧常见），决定预览比例与全屏方向 */
+    private var videoPortrait by mutableStateOf(false)
 
     // ===== 业务字段 =====
     private var sourceViewModel: SourceViewModel? = null
@@ -1050,6 +1052,9 @@ class DetailActivity : ComposeActivity() {
 
     fun getPlayFragment(): PlayFragment? = playerFragment
 
+    /** 当前视频是否竖屏；播放器未就绪时按横屏处理 */
+    private fun isPortraitVideo(): Boolean = playerFragment?.isPortraitVideo() == true
+
     private fun ensurePlayFragment() {
         if (playerFragment != null) return
         val container = findViewById<ViewGroup>(playerContainerId)
@@ -1059,6 +1064,21 @@ class DetailActivity : ComposeActivity() {
         }
         val fragment = PlayFragment()
         playerFragment = fragment
+        fragment.onVideoSizeChanged = { width, height ->
+            if (width > 0 && height > 0) {
+                runOnUiThread {
+                    val portrait = height > width
+                    if (portrait != videoPortrait) {
+                        videoPortrait = portrait
+                        // 已全屏但方向与视频不符（例如尺寸回来晚于手动进全屏）时补一次
+                        if (fullWindows && !rotateLocked) {
+                            PlayerOrientation.enterFullscreen(this, portrait)
+                            scheduleFollowSystem()
+                        }
+                    }
+                }
+            }
+        }
         supportFragmentManager.beginTransaction()
             .add(playerContainerId, fragment)
             .commitNowAllowingStateLoss()
@@ -1080,12 +1100,14 @@ class DetailActivity : ComposeActivity() {
     private fun releasePlayFragment() {
         val fragment = playerFragment ?: return
         playerFragment = null
+        videoPortrait = false
         supportFragmentManager.beginTransaction().remove(fragment).commitNowAllowingStateLoss()
     }
 
     private fun enterFullPreview() {
         setFullPreview(true)
-        PlayerOrientation.enterFullscreen(this, false)
+        // 竖屏视频（短剧）铺满竖屏，横屏视频强制横屏
+        PlayerOrientation.enterFullscreen(this, isPortraitVideo())
         scheduleFollowSystem()
     }
 
@@ -1110,7 +1132,7 @@ class DetailActivity : ComposeActivity() {
         if (rotateLocked) {
             PlayerOrientation.lock(this)
         } else if (fullWindows) {
-            PlayerOrientation.enterFullscreen(this, false)
+            PlayerOrientation.enterFullscreen(this, isPortraitVideo())
             scheduleFollowSystem()
         } else {
             PlayerOrientation.exitFullscreen(this)
@@ -1188,15 +1210,18 @@ class DetailActivity : ComposeActivity() {
         }
         // 部分 ROM 旋转后会重新拉出系统栏，方向变化后补一次沉浸
         if (fullWindows) PlayerOrientation.hideSystemBars(this)
-        // 跟随物理旋转：横过来自动进全屏，转回竖屏自动退全屏
-        // 进全屏必须已有正在播放的预览（与选集/清晰度触发入口保持一致）
+        // 跟随物理旋转：改按视频方向判定目标朝向
+        // 竖屏视频（短剧）：竖着进全屏，横放不自动退出（手动旋转是合理操作）
+        // 横屏视频：横过来进全屏，转回竖屏自动退出
         if (!rotateLocked && PlayerOrientation.isAutoRotateEnabled(this)) {
+            val portrait = isPortraitVideo()
+            val wantFullscreen = if (portrait) !nowLandscape else nowLandscape
             when {
-                nowLandscape && !fullWindows
+                wantFullscreen && !fullWindows
                     && showPreview
                     && playerFragment?.player?.isPlaying == true
                     -> enterFullPreview()
-                !nowLandscape && fullWindows -> exitFullPreview()
+                !wantFullscreen && fullWindows && !portrait -> exitFullPreview()
             }
         }
     }
@@ -1405,7 +1430,7 @@ class DetailActivity : ComposeActivity() {
         if (rotateLocked) {
             PlayerOrientation.lock(this)
         } else {
-            PlayerOrientation.enterFullscreen(this, false)
+            PlayerOrientation.enterFullscreen(this, isPortraitVideo())
             scheduleFollowSystem()
         }
     }
@@ -1689,9 +1714,10 @@ class DetailActivity : ComposeActivity() {
                     modifier = (if (fullWindows) {
                         Modifier.fillMaxSize()
                     } else {
+                        // 竖屏视频（短剧）按 9:16 显示，避免塞进 16:9 后左右大片黑边
                         Modifier
                             .fillMaxWidth()
-                            .aspectRatio(16f / 9f)
+                            .aspectRatio(if (videoPortrait) 9f / 16f else 16f / 9f)
                     })
                         .background(Color.Black)
                 ) {

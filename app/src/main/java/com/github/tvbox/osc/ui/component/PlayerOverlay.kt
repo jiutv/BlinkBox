@@ -45,6 +45,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
@@ -517,6 +518,8 @@ private fun PlayerOsd(
 ) {
     val theme = LocalBlinkTheme.current
     val typography = LocalBlinkTypography.current
+    // 竖屏全屏（短剧常见）屏幕窄，顶栏按钮需要收紧间距
+    val compact = LocalConfiguration.current.screenWidthDp < 600
     val progress = if (duration > 0L) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f
     val displayed = if (dragging) (dragValue * duration).toLong() else position
     Box(
@@ -544,12 +547,14 @@ private fun PlayerOsd(
                 .align(Alignment.TopCenter)
                 .fillMaxWidth()
                 .padding(
-                    start = BlinkDimens.Space8,
-                    end = BlinkDimens.Space8,
+                    start = if (compact) BlinkDimens.Space4 else BlinkDimens.Space8,
+                    end = if (compact) BlinkDimens.Space4 else BlinkDimens.Space8,
                     top = BlinkDimens.Space8
                 ),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(BlinkDimens.Space4)
+            horizontalArrangement = Arrangement.spacedBy(
+                if (compact) BlinkDimens.Space2 else BlinkDimens.Space4
+            )
         ) {
             OsdIconButton(
                 iconRes = R.drawable.icon_back,
@@ -565,17 +570,18 @@ private fun PlayerOsd(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier
                         .weight(1f)
-                        .padding(horizontal = BlinkDimens.Space8)
+                        .padding(horizontal = if (compact) BlinkDimens.Space4 else BlinkDimens.Space8)
                 )
             } else {
                 Spacer(modifier = Modifier.weight(1f))
             }
             // 选集入口
-            OsdTextButton(text = "选集", onClick = onEpisodes)
+            OsdTextButton(text = "选集", compact = compact, onClick = onEpisodes)
             // 倍速入口：非 1x 时直接显示 "1.5x" 并高亮
             OsdTextButton(
                 text = speedText.ifEmpty { "倍速" },
                 highlighted = speedText.isNotEmpty() && speedText != "倍速",
+                compact = compact,
                 onClick = onSpeed
             )
             // 仅全屏显示横竖屏切换
@@ -606,7 +612,9 @@ private fun PlayerOsd(
                     bottom = BlinkDimens.Space12
                 ),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(BlinkDimens.Space8)
+            horizontalArrangement = Arrangement.spacedBy(
+                if (compact) BlinkDimens.Space4 else BlinkDimens.Space8
+            )
         ) {
             // 播放/暂停（小图标）
             Box(
@@ -645,7 +653,7 @@ private fun PlayerOsd(
                 style = typography.caption.copy(fontFeatureSettings = "tnum"),
                 textAlign = TextAlign.End,
                 maxLines = 1,
-                modifier = Modifier.widthIn(min = 54.dp)
+                modifier = Modifier.widthIn(min = if (compact) 46.dp else 54.dp)
             )
             Slider(
                 value = if (dragging) dragValue else progress,
@@ -664,7 +672,7 @@ private fun PlayerOsd(
                 style = typography.caption.copy(fontFeatureSettings = "tnum"),
                 textAlign = TextAlign.Start,
                 maxLines = 1,
-                modifier = Modifier.widthIn(min = 54.dp)
+                modifier = Modifier.widthIn(min = if (compact) 46.dp else 54.dp)
             )
             // 全屏按钮
             Box(
@@ -715,6 +723,7 @@ private fun OsdIconButton(
 private fun OsdTextButton(
     text: String,
     highlighted: Boolean = false,
+    compact: Boolean = false,
     onClick: () -> Unit
 ) {
     val theme = LocalBlinkTheme.current
@@ -728,7 +737,7 @@ private fun OsdTextButton(
                 else BlinkColors.Scrim.copy(alpha = 0.32f)
             )
             .clickable(onClick = onClick)
-            .padding(horizontal = BlinkDimens.Space8),
+            .padding(horizontal = if (compact) BlinkDimens.Space4 else BlinkDimens.Space8),
         contentAlignment = Alignment.Center
     ) {
         Text(

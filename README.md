@@ -236,6 +236,8 @@ public interface OnControllerStateListener {
 ## 七、最近更新（2026-12-15）
 
 **播放层**
+- 竖屏短剧支持：`MyVideoView` 暴露视频尺寸回调，`PlayFragment.isPortraitVideo()` 判定竖屏视频；
+  全屏按视频方向选 `USER_PORTRAIT` / `SENSOR_LANDSCAPE`，详情页预览自动切 9:16，OSD 在窄屏收紧间距
 - 抽出 `PlayerOrientation` 统一方向策略，补自动旋转交接、旋转锁定、沉浸式补偿、状态保存恢复
 - 详情页横屏自动进全屏增加播放状态校验（`showPreview && isPlaying`）
 - 修复锁屏后点屏唤不醒锁头（单一 `pointerInput` 合并 tap 与拦截）
@@ -269,7 +271,7 @@ public interface OnControllerStateListener {
 - [ ] 已移除应用内「扫码配置」入口（Web 配置页仍可访问）
 
 ### 播放层
-- [ ] 竖屏视频（portraitVideo = true）入口尚未接入，目前一律按横屏视频处理
+- [ ] 竖屏全屏按 fit 缩放，19.5:9 屏幕上下有少量黑边（可选裁剪铺满，需评估字幕/弹幕对齐）
 - [ ] 返回键仍是 `onBackPressed()` 重写，未迁移 `OnBackPressedDispatcher`（targetSdk 28，暂无用户可见影响）
 - [ ] 播放内核仍在 Fragment 内，未抽成 Service + MediaController
 - [ ] `PlayFragment` 仅完成语言迁移，`VodController` / `LiveController`、字幕、弹幕仍为 Java View 体系
