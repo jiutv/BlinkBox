@@ -1,43 +1,30 @@
-package com.github.tvbox.osc.receiver;
+package com.github.tvbox.osc.receiver
 
-import android.content.BroadcastReceiver;
-import android.content.Context;
-import android.content.Intent;
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
 
-import java.util.ArrayList;
-import java.util.List;
+import java.util.ArrayList
+import java.util.List
 
 /**
  * @author pj567
  * @date :2021/1/5
  * @description:
  */
-public class CustomWebReceiver extends BroadcastReceiver {
-    public static String action = "android.content.movie.custom.web.Action";
+class CustomWebReceiver : BroadcastReceiver() {
 
-    public static String REFRESH_SOURCE = "source";
-    public static String REFRESH_LIVE = "live";
-    public static String REFRESH_PARSE = "parse";
-
-    public static List<Callback> callback = new ArrayList<>();
-
-    public interface Callback {
-        void onChange(String action, Object obj);
-    }
-
-    @Override
-    public void onReceive(Context context, Intent intent) {
-        if (action.equals(intent.getAction()) && intent.getExtras() != null) {
-            Object refreshObj = null;
-            String action = intent.getExtras().getString("action");
-            if (action.equals(REFRESH_PARSE)) {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (ACTION == intent.action && intent.extras != null) {
+            val action = intent.extras?.getString("action")
+            if (action == REFRESH_PARSE) {
                 /*String name = intent.getExtras().getString("name");
                 String url = intent.getExtras().getString("url");*/
-                return;
-            } else if (action.equals(REFRESH_LIVE)) {
-                return;
+                return
+            } else if (action == REFRESH_LIVE) {
+                return
             } else {
-                return;
+                return
             }
             /*if (callback != null) {
                 for (Callback call : callback) {
@@ -45,5 +32,19 @@ public class CustomWebReceiver extends BroadcastReceiver {
                 }
             }*/
         }
+    }
+
+    interface Callback {
+        fun onChange(action: String, obj: Any?)
+    }
+
+    companion object {
+        const val ACTION = "android.content.movie.custom.web.Action"
+
+        const val REFRESH_SOURCE = "source"
+        const val REFRESH_LIVE = "live"
+        const val REFRESH_PARSE = "parse"
+
+        val callback: MutableList<Callback> = ArrayList()
     }
 }

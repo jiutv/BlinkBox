@@ -1,8 +1,8 @@
-package com.github.tvbox.osc.server;
+package com.github.tvbox.osc.server
 
-import java.util.Map;
+import java.util.Map
 
-import fi.iki.elonen.NanoHTTPD;
+import fi.iki.elonen.NanoHTTPD
 
 /**
  * @author pj567
@@ -10,61 +10,48 @@ import fi.iki.elonen.NanoHTTPD;
  * @description: 响应按键和输入
  */
 
-public class InputRequestProcess implements RequestProcess {
-    private RemoteServer remoteServer;
+class InputRequestProcess(private val remoteServer: RemoteServer) : RequestProcess {
 
-    public InputRequestProcess(RemoteServer remoteServer) {
-        this.remoteServer = remoteServer;
-    }
-
-    @Override
-    public boolean isRequest(NanoHTTPD.IHTTPSession session, String fileName) {
-        if (session.getMethod() == NanoHTTPD.Method.POST) {
-            switch (fileName) {
-                case "/action":
-                    return true;
+    override fun isRequest(session: NanoHTTPD.IHTTPSession, fileName: String?): Boolean {
+        if (session.method == NanoHTTPD.Method.POST) {
+            when (fileName) {
+                "/action" -> return true
             }
         }
-        return false;
+        return false
     }
 
-    @Override
-    public NanoHTTPD.Response doResponse(NanoHTTPD.IHTTPSession session, String fileName, Map<String, String> params, Map<String, String> files) {
-        DataReceiver mDataReceiver = remoteServer.getDataReceiver();
-        switch (fileName) {
-            case "/action":
-                if (params.get("do") != null && mDataReceiver != null) {
-                    String action = params.get("do");
+    override fun doResponse(session: NanoHTTPD.IHTTPSession, fileName: String?, params: Map<String, String>?, files: Map<String, String>?): NanoHTTPD.Response {
+        val mDataReceiver = remoteServer.dataReceiver
+        when (fileName) {
+            "/action" -> {
+                if (params?.get("do") != null && mDataReceiver != null) {
+                    val action = params["do"]
 
-                    switch (action) {
-                        case "search": {
-                            mDataReceiver.onTextReceived(params.get("word").trim());
-                            break;
+                    when (action) {
+                        "search" -> {
+                            mDataReceiver.onTextReceived(params["word"]!!.trim())
                         }
-                        case "api": {
-                            mDataReceiver.onApiReceived(params.get("url").trim());
-                            break;
+                        "api" -> {
+                            mDataReceiver.onApiReceived(params["url"]!!.trim())
                         }
-                        case "liveApi": {
-                            mDataReceiver.onLiveApiReceived(params.get("url").trim());
-                            break;
+                        "liveApi" -> {
+                            mDataReceiver.onLiveApiReceived(params["url"]!!.trim())
                         }
-                        case "danmuApi": {
-                            mDataReceiver.onDanmuApiReceived(params.get("url").trim());
-                            break;
+                        "danmuApi" -> {
+                            mDataReceiver.onDanmuApiReceived(params["url"]!!.trim())
                         }
-                        case "push": {
-                            String url = params.get("url");
-                            if (url != null && url.trim().length() > 0) {
-                                mDataReceiver.onPushReceived(url.trim());
+                        "push" -> {
+                            val url = params["url"]
+                            if (url != null && url.trim { it <= ' ' }.length > 0) {
+                                mDataReceiver.onPushReceived(url.trim())
                             }
-                            break;
                         }
                     }
                 }
-                return RemoteServer.createPlainTextResponse(NanoHTTPD.Response.Status.OK, "ok");
-            default:
-                return RemoteServer.createPlainTextResponse(NanoHTTPD.Response.Status.NOT_FOUND, "Error 404, file not found.");
+                return RemoteServer.createPlainTextResponse(NanoHTTPD.Response.Status.OK, "ok")
+            }
+            else -> return RemoteServer.createPlainTextResponse(NanoHTTPD.Response.Status.NOT_FOUND, "Error 404, file not found.")
         }
     }
 }

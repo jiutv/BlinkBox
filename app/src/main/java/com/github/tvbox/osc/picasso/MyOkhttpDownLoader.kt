@@ -13,103 +13,105 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package com.github.tvbox.osc.picasso;
+package com.github.tvbox.osc.picasso
 
-import android.text.TextUtils;
+import android.text.TextUtils
 
-import androidx.annotation.NonNull;
-import androidx.annotation.VisibleForTesting;
+import androidx.annotation.NonNull
+import androidx.annotation.VisibleForTesting
 
-import com.google.gson.Gson;
-import com.google.gson.JsonObject;
-import com.squareup.picasso.Downloader;
+import com.google.gson.Gson
+import com.google.gson.JsonObject
+import com.squareup.picasso.Downloader
 
-import java.io.IOException;
-import java.net.URLDecoder;
+import java.io.IOException
+import java.net.URLDecoder
 
-import okhttp3.Cache;
-import okhttp3.Call;
-import okhttp3.OkHttpClient;
-import okhttp3.Request;
-import okhttp3.Response;
+import okhttp3.Cache
+import okhttp3.Call
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.Response
 
 /**
- * A {@link Downloader} which uses OkHttp to download images.
+ * A [Downloader] which uses OkHttp to download images.
  */
-public final class MyOkhttpDownLoader implements Downloader {
-    private static final String DEFAULT_USER_AGENT = "Dalvik/2.1.0 (Linux; U; Android 13; M2102J2SC Build/TKQ1.220829.002)";
+class MyOkhttpDownLoader : Downloader {
     @VisibleForTesting
-    final Call.Factory client;
-    private final Cache cache;
-    private boolean sharedClient = true;
+    val client: Call.Factory
+    private val cache: Cache?
+    private var sharedClient = true
 
     /**
      * Create a new downloader that uses the specified OkHttp instance. A response cache will not be
      * automatically configured.
      */
-    public MyOkhttpDownLoader(OkHttpClient client) {
-        this.client = client;
-        this.cache = client.cache();
+    constructor(client: OkHttpClient) {
+        this.client = client
+        this.cache = client.cache()
     }
 
     /**
-     * Create a new downloader that uses the specified {@link Call.Factory} instance.
+     * Create a new downloader that uses the specified [Call.Factory] instance.
      */
-    public MyOkhttpDownLoader(Call.Factory client) {
-        this.client = client;
-        this.cache = null;
+    constructor(client: Call.Factory) {
+        this.client = client
+        this.cache = null
     }
 
     @NonNull
-    @Override
-    public Response load(@NonNull Request request) throws IOException {
-        String url = request.url().toString();
-        String header = null;
-        String cookie = null;
-        String ua = null;
-        String referer = null;
+    @Throws(IOException::class)
+    override fun load(@NonNull request: Request): Response {
+        var url = request.url().toString()
+        var header: String? = null
+        var cookie: String? = null
+        var ua: String? = null
+        var referer: String? = null
 
-        //检查链接里面是否有自定义header
-        if (url.contains("@Headers=")){
-            header =url.split("@Headers=")[1].split("@")[0];
-            header =URLDecoder.decode(header,"UTF-8");
+        // 检查链接里面是否有自定义header
+        if (url.contains("@Headers=")) {
+            header = url.split("@Headers=")[1].split("@")[0]
+            header = URLDecoder.decode(header, "UTF-8")
         }
-        if (url.contains("@Cookie=")) cookie= url.split("@Cookie=")[1].split("@")[0];
-        if (url.contains("@User-Agent=")) ua =url.split("@User-Agent=")[1].split("@")[0];
-        if (url.contains("@Referer=")) referer= url.split("@Referer=")[1].split("@")[0];
+        if (url.contains("@Cookie=")) cookie = url.split("@Cookie=")[1].split("@")[0]
+        if (url.contains("@User-Agent=")) ua = url.split("@User-Agent=")[1].split("@")[0]
+        if (url.contains("@Referer=")) referer = url.split("@Referer=")[1].split("@")[0]
 
-        url = url.split("@")[0];
-        Request.Builder mRequestBuilder = request.newBuilder().url(url);
-        if(!TextUtils.isEmpty(header)) {
-            JsonObject jsonInfo = new Gson().fromJson(header, JsonObject.class);
-            for (String key : jsonInfo.keySet()) {
-                String val = jsonInfo.get(key).getAsString();
-                if (!TextUtils.isEmpty(key) && !TextUtils.isEmpty(val)) {
-                    mRequestBuilder.header(key, val.trim());
+        url = url.split("@")[0]
+        val mRequestBuilder = request.newBuilder().url(url)
+        if (!TextUtils.isEmpty(header)) {
+            val jsonInfo = Gson().fromJson(header, JsonObject::class.java)
+            for (key in jsonInfo.keySet()) {
+                val `val` = jsonInfo.get(key).asString
+                if (!TextUtils.isEmpty(key) && !TextUtils.isEmpty(`val`)) {
+                    mRequestBuilder.header(key, `val`.trim())
                 }
             }
         }
-        if(!TextUtils.isEmpty(cookie)) {
-            mRequestBuilder.header("Cookie", cookie);
+        if (!TextUtils.isEmpty(cookie)) {
+            mRequestBuilder.header("Cookie", cookie!!)
         }
-        if(!TextUtils.isEmpty(ua)){
-            mRequestBuilder.header("User-Agent", ua);
+        if (!TextUtils.isEmpty(ua)) {
+            mRequestBuilder.header("User-Agent", ua!!)
         } else if (TextUtils.isEmpty(mRequestBuilder.build().header("User-Agent"))) {
-            mRequestBuilder.header("User-Agent", DEFAULT_USER_AGENT);
+            mRequestBuilder.header("User-Agent", DEFAULT_USER_AGENT)
         }
-        if(!TextUtils.isEmpty(referer)){
-            mRequestBuilder.header("Referer", referer);
+        if (!TextUtils.isEmpty(referer)) {
+            mRequestBuilder.header("Referer", referer!!)
         }
-        return client.newCall(mRequestBuilder.build()).execute();
+        return client.newCall(mRequestBuilder.build()).execute()
     }
 
-    @Override
-    public void shutdown() {
+    override fun shutdown() {
         if (!sharedClient && cache != null) {
             try {
-                cache.close();
-            } catch (IOException ignored) {
+                cache.close()
+            } catch (ignored: IOException) {
             }
         }
+    }
+
+    companion object {
+        private const val DEFAULT_USER_AGENT = "Dalvik/2.1.0 (Linux; U; Android 13; M2102J2SC Build/TKQ1.220829.002)"
     }
 }

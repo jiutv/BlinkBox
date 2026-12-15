@@ -1,23 +1,22 @@
-package com.github.tvbox.osc.server;
+package com.github.tvbox.osc.server
 
 /**
  * @author pj567
  * @date :2021/1/5
  * @description:
  */
-public interface DataReceiver {
+interface DataReceiver {
 
     /**
      * @param text
      */
-    void onTextReceived(String text);
+    fun onTextReceived(text: String)
 
+    fun onApiReceived(url: String)
 
-    void onApiReceived(String url);
+    fun onLiveApiReceived(url: String)
 
-    void onLiveApiReceived(String url);
+    fun onDanmuApiReceived(url: String)
 
-    void onDanmuApiReceived(String url);
-
-    void onPushReceived(String url);
+    fun onPushReceived(url: String)
 }

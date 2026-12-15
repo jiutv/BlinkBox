@@ -1,36 +1,38 @@
-package com.github.tvbox.osc.receiver;
+package com.github.tvbox.osc.receiver
 
-import android.content.BroadcastReceiver;
-import android.content.ComponentName;
-import android.content.Context;
-import android.content.Intent;
-import android.text.TextUtils;
+import android.content.BroadcastReceiver
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.text.TextUtils
 
-import com.github.tvbox.osc.api.ApiConfig;
-import com.github.tvbox.osc.ui.activity.DetailActivity;
+import com.github.tvbox.osc.api.ApiConfig
+import com.github.tvbox.osc.ui.activity.DetailActivity
 
-public class PushReceiver extends BroadcastReceiver {
-    public static String action = "android.content.movie.push.Action";
+class PushReceiver : BroadcastReceiver() {
 
-    public static void send(Context context, String url) {
-        if (context == null || TextUtils.isEmpty(url)) return;
-        Intent intent = new Intent();
-        intent.setAction(action);
-        intent.setPackage(context.getPackageName());
-        intent.setComponent(new ComponentName(context, PushReceiver.class));
-        intent.putExtra("url", url);
-        context.sendBroadcast(intent);
+    override fun onReceive(context: Context, intent: Intent) {
+        if (ACTION != intent.action || intent.extras == null) return
+        val url = intent.extras?.getString("url")
+        if (TextUtils.isEmpty(url) || ApiConfig.get().getSource("push_agent") == null) return
+        val newIntent = Intent(context, DetailActivity::class.java)
+        newIntent.putExtra("id", url)
+        newIntent.putExtra("sourceKey", "push_agent")
+        newIntent.flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        context.startActivity(newIntent)
     }
 
-    @Override
-    public void onReceive(Context context, Intent intent) {
-        if (!action.equals(intent.getAction()) || intent.getExtras() == null) return;
-        String url = intent.getExtras().getString("url");
-        if (TextUtils.isEmpty(url) || ApiConfig.get().getSource("push_agent") == null) return;
-        Intent newIntent = new Intent(context, DetailActivity.class);
-        newIntent.putExtra("id", url);
-        newIntent.putExtra("sourceKey", "push_agent");
-        newIntent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
-        context.startActivity(newIntent);
+    companion object {
+        const val ACTION = "android.content.movie.push.Action"
+
+        fun send(context: Context, url: String) {
+            if (context == null || TextUtils.isEmpty(url)) return
+            val intent = Intent()
+            intent.action = ACTION
+            intent.setPackage(context.packageName)
+            intent.component = ComponentName(context, PushReceiver::class.java)
+            intent.putExtra("url", url)
+            context.sendBroadcast(intent)
+        }
     }
 }

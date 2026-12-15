@@ -1,52 +1,34 @@
-package com.github.tvbox.osc.glide;
+package com.github.tvbox.osc.glide
 
-import androidx.annotation.NonNull;
-import androidx.annotation.Nullable;
+import androidx.annotation.NonNull
+import androidx.annotation.Nullable
 
-import com.bumptech.glide.load.Options;
-import com.bumptech.glide.load.model.GlideUrl;
-import com.bumptech.glide.load.model.ModelLoader.LoadData;
-import com.bumptech.glide.load.model.ModelLoader;
-import com.bumptech.glide.load.model.ModelLoaderFactory;
-import com.bumptech.glide.load.model.MultiModelLoaderFactory;
+import com.bumptech.glide.load.Options
+import com.bumptech.glide.load.model.GlideUrl
+import com.bumptech.glide.load.model.ModelLoader.LoadData
+import com.bumptech.glide.load.model.ModelLoader
+import com.bumptech.glide.load.model.ModelLoaderFactory
+import com.bumptech.glide.load.model.MultiModelLoaderFactory
 
-import java.io.InputStream;
+import java.io.InputStream
 
-import okhttp3.Call;
+import okhttp3.Call
 
-public class OkHttpUrlLoader implements ModelLoader<GlideUrl, InputStream> {
-    private final Call.Factory client;
+class OkHttpUrlLoader(private val client: Call.Factory) : ModelLoader<GlideUrl, InputStream> {
 
-    public OkHttpUrlLoader(Call.Factory client) {
-        this.client = client;
-    }
-
-    @Override
-    public boolean handles(@NonNull GlideUrl url) {
-        return true;
-    }
+    override fun handles(@NonNull url: GlideUrl): Boolean = true
 
     @Nullable
-    @Override
-    public LoadData<InputStream> buildLoadData(@NonNull GlideUrl model, int width, int height, @NonNull Options options) {
-        return new LoadData<>(model, new OkHttpStreamFetcher(client, model));
+    override fun buildLoadData(@NonNull model: GlideUrl, width: Int, height: Int, @NonNull options: Options): LoadData<InputStream> {
+        return LoadData(model, OkHttpStreamFetcher(client, model))
     }
 
-    public static class Factory implements ModelLoaderFactory<GlideUrl, InputStream> {
-        private final Call.Factory client;
-
-        public Factory(Call.Factory client) {
-            this.client = client;
-        }
+    class Factory(private val client: Call.Factory) : ModelLoaderFactory<GlideUrl, InputStream> {
 
         @NonNull
-        @Override
-        public ModelLoader<GlideUrl, InputStream> build(@NonNull MultiModelLoaderFactory multiFactory) {
-            return new OkHttpUrlLoader(client);
-        }
+        override fun build(@NonNull multiFactory: MultiModelLoaderFactory): ModelLoader<GlideUrl, InputStream> = OkHttpUrlLoader(client)
 
-        @Override
-        public void teardown() {
+        override fun teardown() {
         }
     }
 }

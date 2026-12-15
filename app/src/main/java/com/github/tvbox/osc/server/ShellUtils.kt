@@ -1,176 +1,17 @@
-package com.github.tvbox.osc.server;
+package com.github.tvbox.osc.server
 
-import java.io.BufferedReader;
-import java.io.DataOutputStream;
-import java.io.IOException;
-import java.io.InputStreamReader;
-import java.util.List;
+import java.io.BufferedReader
+import java.io.DataOutputStream
+import java.io.IOException
+import java.io.InputStreamReader
+import java.util.List
 
 /**
  * @author pj567
  * @date :2021/1/4
  * @description:
  */
-public class ShellUtils {
-    public static final String COMMAND_SU = "su";
-    public static final String COMMAND_SH = "sh";
-    public static final String COMMAND_EXIT = "exit\n";
-    public static final String COMMAND_LINE_END = "\n";
-
-
-    private ShellUtils() {
-        throw new AssertionError();
-    }
-
-
-    /**
-     * 查看是否有了root权限
-     *
-     * @return
-     */
-    public static boolean checkRootPermission() {
-        return execCommand("echo root", true, false).result == 0;
-    }
-
-
-    /**
-     * 执行shell命令，默认返回结果
-     *
-     * @param command command
-     * @return
-     * @see ShellUtils#execCommand(String[], boolean, boolean)
-     */
-    public static CommandResult execCommand(String command, boolean isRoot) {
-        return execCommand(new String[]{command}, isRoot, true);
-    }
-
-
-    /**
-     * 执行shell命令，默认返回结果
-     *
-     * @param commands command list
-     * @return
-     * @see ShellUtils#execCommand(String[], boolean, boolean)
-     */
-    public static CommandResult execCommand(List<String> commands, boolean isRoot) {
-        return execCommand(commands == null ? null : commands.toArray(new String[]{}),
-                isRoot, true);
-    }
-
-
-    /**
-     * 执行shell命令，默认返回结果
-     *
-     * @param commands command array
-     * @return
-     * @see ShellUtils#execCommand(String[], boolean, boolean)
-     */
-    public static CommandResult execCommand(String[] commands, boolean isRoot) {
-        return execCommand(commands, isRoot, true);
-    }
-
-
-    /**
-     * execute shell command
-     *
-     * @param command         command
-     * @param isNeedResultMsg whether need result msg
-     * @return
-     * @see ShellUtils#execCommand(String[], boolean, boolean)
-     */
-    public static CommandResult execCommand(String command, boolean isRoot, boolean isNeedResultMsg) {
-        return execCommand(new String[]{command}, isRoot, isNeedResultMsg);
-    }
-
-
-    /**
-     * execute shell commands
-     *
-     * @param commands command list
-     * @return
-     * @see ShellUtils#execCommand(String[], boolean, boolean)
-     */
-    public static CommandResult execCommand(List<String> commands,boolean isRoot, boolean isNeedResultMsg) {
-        return execCommand(commands == null ? null : commands.toArray(new String[]{}),
-                isRoot, isNeedResultMsg);
-    }
-
-
-    /**
-     * execute shell commands
-     *
-     * @param commands command array
-     * @return <ul>
-     * <li>if isNeedResultMsg is false, {@link CommandResult#successMsg}
-     * is null and {@link CommandResult#errorMsg} is null.</li>
-     * <li>if {@link CommandResult#result} is -1, there maybe some
-     * excepiton.</li>
-     * </ul>
-     */
-    public static CommandResult execCommand(String[] commands, boolean isRoot, boolean isNeedResultMsg) {
-        int result = -1;
-        if (commands == null || commands.length == 0) {
-            return new CommandResult(result, null, null);
-        }
-        Process process = null;
-        BufferedReader successResult = null;
-        BufferedReader errorResult = null;
-        StringBuilder successMsg = null;
-        StringBuilder errorMsg = null;
-        DataOutputStream os = null;
-        try {
-            process = Runtime.getRuntime().exec(isRoot ? COMMAND_SU : COMMAND_SH);
-            os = new DataOutputStream(process.getOutputStream());
-            for (String command : commands) {
-                if (command == null) {
-                    continue;
-                }
-                os.write(command.getBytes());
-                os.writeBytes(COMMAND_LINE_END);
-                os.flush();
-            }
-            os.writeBytes(COMMAND_EXIT);
-            os.flush();
-            result = process.waitFor();
-            if (isNeedResultMsg) {
-                successMsg = new StringBuilder();
-                errorMsg = new StringBuilder();
-                successResult = new BufferedReader(new InputStreamReader(process.getInputStream()));
-                errorResult = new BufferedReader(new InputStreamReader(process.getErrorStream()));
-                String s;
-                while ((s = successResult.readLine()) != null) {
-                    successMsg.append(s);
-                }
-                while ((s = errorResult.readLine()) != null) {
-                    errorMsg.append(s);
-                }
-            }
-        } catch (IOException e) {
-            e.printStackTrace();
-        } catch (Exception e) {
-            e.printStackTrace();
-        } finally {
-            try {
-                if (os != null) {
-                    os.close();
-                }
-                if (successResult != null) {
-                    successResult.close();
-                }
-                if (errorResult != null) {
-                    errorResult.close();
-                }
-            } catch (IOException e) {
-                e.printStackTrace();
-            }
-            if (process != null) {
-                process.destroy();
-            }
-        }
-        return new CommandResult(result, successMsg == null ? null: successMsg.toString(), errorMsg == null ? null
-                : errorMsg.toString());
-    }
-
+class ShellUtils private constructor() {
 
     /**
      * 运行结果
@@ -185,41 +26,193 @@ public class ShellUtils {
      * @author <a href="http://www.trinea.cn" target="_blank">Trinea</a>
      * 2013-5-16
      */
-    public static class CommandResult {
-
+    class CommandResult {
 
         /**
          * 运行结果
          **/
-        public int result;
+        var result: Int
         /**
          * 运行成功结果
          **/
-        public String successMsg;
+        var successMsg: String?
         /**
          * 运行失败结果
          **/
-        public String errorMsg;
+        var errorMsg: String?
 
-
-        public CommandResult(int result) {
-            this.result = result;
+        constructor(result: Int) {
+            this.result = result
         }
 
-
-        public CommandResult(int result, String successMsg, String errorMsg) {
-            this.result = result;
-            this.successMsg = successMsg;
-            this.errorMsg = errorMsg;
+        constructor(result: Int, successMsg: String?, errorMsg: String?) {
+            this.result = result
+            this.successMsg = successMsg
+            this.errorMsg = errorMsg
         }
 
-        @Override
-        public String toString() {
+        override fun toString(): String {
             return "CommandResult{" +
                     "result=" + result +
-                    ", successMsg='" + successMsg + '\'' +
-                    ", errorMsg='" + errorMsg + '\'' +
-                    '}';
+                    ", successMsg='" + successMsg + '\''.toString() +
+                    ", errorMsg='" + errorMsg + '\''.toString() +
+                    '}'
+        }
+    }
+
+    companion object {
+        const val COMMAND_SU = "su"
+        const val COMMAND_SH = "sh"
+        const val COMMAND_EXIT = "exit\n"
+        const val COMMAND_LINE_END = "\n"
+
+        /**
+         * 查看是否有了root权限
+         *
+         * @return
+         */
+        @JvmStatic
+        fun checkRootPermission(): Boolean {
+            return execCommand("echo root", true, false).result == 0
+        }
+
+        /**
+         * 执行shell命令，默认返回结果
+         *
+         * @param command command
+         * @return
+         * @see ShellUtils.execCommand(String[], boolean, boolean)
+         */
+        @JvmStatic
+        fun execCommand(command: String, isRoot: Boolean): CommandResult {
+            return execCommand(arrayOf(command), isRoot, true)
+        }
+
+        /**
+         * 执行shell命令，默认返回结果
+         *
+         * @param commands command list
+         * @return
+         * @see ShellUtils.execCommand(String[], boolean, boolean)
+         */
+        @JvmStatic
+        fun execCommand(commands: List<String>?, isRoot: Boolean): CommandResult {
+            return execCommand(if (commands == null) null else commands.toTypedArray(),
+                    isRoot, true)
+        }
+
+        /**
+         * 执行shell命令，默认返回结果
+         *
+         * @param commands command array
+         * @return
+         * @see ShellUtils.execCommand(String[], boolean, boolean)
+         */
+        @JvmStatic
+        fun execCommand(commands: Array<String>?, isRoot: Boolean): CommandResult {
+            return execCommand(commands, isRoot, true)
+        }
+
+        /**
+         * execute shell command
+         *
+         * @param command         command
+         * @param isNeedResultMsg whether need result msg
+         * @return
+         * @see ShellUtils.execCommand(String[], boolean, boolean)
+         */
+        @JvmStatic
+        fun execCommand(command: String, isRoot: Boolean, isNeedResultMsg: Boolean): CommandResult {
+            return execCommand(arrayOf(command), isRoot, isNeedResultMsg)
+        }
+
+        /**
+         * execute shell commands
+         *
+         * @param commands command list
+         * @return
+         * @see ShellUtils.execCommand(String[], boolean, boolean)
+         */
+        @JvmStatic
+        fun execCommand(commands: List<String>?, isRoot: Boolean, isNeedResultMsg: Boolean): CommandResult {
+            return execCommand(if (commands == null) null else commands.toTypedArray(),
+                    isRoot, isNeedResultMsg)
+        }
+
+        /**
+         * execute shell commands
+         *
+         * @param commands command array
+         * @return <ul>
+         * <li>if isNeedResultMsg is false, {@link CommandResult#successMsg}
+         * is null and {@link CommandResult#errorMsg} is null.</li>
+         * <li>if {@link CommandResult#result} is -1, there maybe some
+         * excepiton.</li>
+         * </ul>
+         */
+        @JvmStatic
+        fun execCommand(commands: Array<String>?, isRoot: Boolean, isNeedResultMsg: Boolean): CommandResult {
+            var result = -1
+            if (commands == null || commands.size == 0) {
+                return CommandResult(result, null, null)
+            }
+            var process: Process? = null
+            var successResult: BufferedReader? = null
+            var errorResult: BufferedReader? = null
+            var successMsg: StringBuilder? = null
+            var errorMsg: StringBuilder? = null
+            var os: DataOutputStream? = null
+            try {
+                process = Runtime.getRuntime().exec(if (isRoot) COMMAND_SU else COMMAND_SH)
+                os = DataOutputStream(process!!.outputStream)
+                for (command in commands) {
+                    if (command == null) {
+                        continue
+                    }
+                    os.write(command.toByteArray())
+                    os.writeBytes(COMMAND_LINE_END)
+                    os.flush()
+                }
+                os.writeBytes(COMMAND_EXIT)
+                os.flush()
+                result = process!!.waitFor()
+                if (isNeedResultMsg) {
+                    successMsg = StringBuilder()
+                    errorMsg = StringBuilder()
+                    successResult = BufferedReader(InputStreamReader(process!!.inputStream))
+                    errorResult = BufferedReader(InputStreamReader(process!!.errorStream))
+                    var s: String?
+                    while (successResult!!.readLine().also { s = it } != null) {
+                        successMsg.append(s)
+                    }
+                    while (errorResult!!.readLine().also { s = it } != null) {
+                        errorMsg.append(s)
+                    }
+                }
+            } catch (e: IOException) {
+                e.printStackTrace()
+            } catch (e: Exception) {
+                e.printStackTrace()
+            } finally {
+                try {
+                    if (os != null) {
+                        os.close()
+                    }
+                    if (successResult != null) {
+                        successResult!!.close()
+                    }
+                    if (errorResult != null) {
+                        errorResult!!.close()
+                    }
+                } catch (e: IOException) {
+                    e.printStackTrace()
+                }
+                if (process != null) {
+                    process!!.destroy()
+                }
+            }
+            return CommandResult(result, if (successMsg == null) null else successMsg!!.toString(), if (errorMsg == null) null
+                    else errorMsg!!.toString())
         }
     }
 }

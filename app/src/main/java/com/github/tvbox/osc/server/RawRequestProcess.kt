@@ -1,43 +1,35 @@
-package com.github.tvbox.osc.server;
+package com.github.tvbox.osc.server
 
-import android.content.Context;
+import android.content.Context
 
-import java.io.IOException;
-import java.io.InputStream;
-import java.util.Map;
+import java.io.IOException
+import java.io.InputStream
+import java.util.Map
 
-import fi.iki.elonen.NanoHTTPD;
+import fi.iki.elonen.NanoHTTPD
 
 /**
  * @author pj567
  * @date :2021/1/5
  * @description: 资源文件加载
  */
-public class RawRequestProcess implements RequestProcess {
-    private Context mContext;
-    private String fileName;
-    private int resourceId;
-    private String mimeType;
+class RawRequestProcess(
+    private val mContext: Context,
+    private val fileName: String,
+    private val resourceId: Int,
+    private val mimeType: String
+) : RequestProcess {
 
-    public RawRequestProcess(Context context, String fileName, int resourceId, String mimeType) {
-        this.mContext = context;
-        this.fileName = fileName;
-        this.resourceId = resourceId;
-        this.mimeType = mimeType;
+    override fun isRequest(session: NanoHTTPD.IHTTPSession, fileName: String?): Boolean {
+        return session.method == NanoHTTPD.Method.GET && this.fileName.equalsIgnoreCase(fileName)
     }
 
-    @Override
-    public boolean isRequest(NanoHTTPD.IHTTPSession session, String fileName) {
-        return session.getMethod() == NanoHTTPD.Method.GET && this.fileName.equalsIgnoreCase(fileName);
-    }
-
-    @Override
-    public NanoHTTPD.Response doResponse(NanoHTTPD.IHTTPSession session, String fileName, Map<String, String> params, Map<String, String> files) {
-        InputStream inputStream = mContext.getResources().openRawResource(this.resourceId);
+    override fun doResponse(session: NanoHTTPD.IHTTPSession, fileName: String?, params: Map<String, String>?, files: Map<String, String>?): NanoHTTPD.Response {
+        val inputStream: InputStream = mContext.resources.openRawResource(resourceId)
         try {
-            return RemoteServer.newFixedLengthResponse(NanoHTTPD.Response.Status.OK, mimeType + "; charset=utf-8", inputStream, (long) inputStream.available());
-        } catch (IOException IOExc) {
-            return RemoteServer.createPlainTextResponse(NanoHTTPD.Response.Status.INTERNAL_ERROR, "SERVER INTERNAL ERROR: IOException: " + IOExc.getMessage());
+            return RemoteServer.newFixedLengthResponse(NanoHTTPD.Response.Status.OK, mimeType + "; charset=utf-8", inputStream, inputStream.available().toLong())
+        } catch (IOExc: IOException) {
+            return RemoteServer.createPlainTextResponse(NanoHTTPD.Response.Status.INTERNAL_ERROR, "SERVER INTERNAL ERROR: IOException: " + IOExc.message)
         }
     }
 }

@@ -1,18 +1,20 @@
-package com.github.tvbox.osc.server;
+package com.github.tvbox.osc.server
 
-import java.util.Map;
+import java.util.Map
 
-import fi.iki.elonen.NanoHTTPD;
+import fi.iki.elonen.NanoHTTPD
 
 /**
  * @author pj567
  * @date :2021/1/5
  * @description:
  */
-public interface RequestProcess {
-    public static final int KEY_ACTION_PRESSED = 0;
-    public static final int KEY_ACTION_DOWN = 1;
-    public static final int KEY_ACTION_UP = 2;
+interface RequestProcess {
+    companion object {
+        const val KEY_ACTION_PRESSED = 0
+        const val KEY_ACTION_DOWN = 1
+        const val KEY_ACTION_UP = 2
+    }
 
     /**
      * isRequest
@@ -21,7 +23,7 @@ public interface RequestProcess {
      * @param fileName
      * @return
      */
-    boolean isRequest(NanoHTTPD.IHTTPSession session, String fileName);
+    fun isRequest(session: NanoHTTPD.IHTTPSession, fileName: String?): Boolean
 
     /**
      * doResponse
@@ -32,5 +34,5 @@ public interface RequestProcess {
      * @param files
      * @return
      */
-    NanoHTTPD.Response doResponse(NanoHTTPD.IHTTPSession session, String fileName, Map<String, String> params, Map<String, String> files);
+    fun doResponse(session: NanoHTTPD.IHTTPSession, fileName: String?, params: Map<String, String>?, files: Map<String, String>?): NanoHTTPD.Response
 }
