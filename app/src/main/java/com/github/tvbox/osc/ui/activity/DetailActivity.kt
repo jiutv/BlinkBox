@@ -1189,9 +1189,13 @@ class DetailActivity : ComposeActivity() {
         // 部分 ROM 旋转后会重新拉出系统栏，方向变化后补一次沉浸
         if (fullWindows) PlayerOrientation.hideSystemBars(this)
         // 跟随物理旋转：横过来自动进全屏，转回竖屏自动退全屏
+        // 进全屏必须已有正在播放的预览（与选集/清晰度触发入口保持一致）
         if (!rotateLocked && PlayerOrientation.isAutoRotateEnabled(this)) {
             when {
-                nowLandscape && !fullWindows && currentSeriesList().isNotEmpty() -> enterFullPreview()
+                nowLandscape && !fullWindows
+                    && showPreview
+                    && playerFragment?.player?.isPlaying == true
+                    -> enterFullPreview()
                 !nowLandscape && fullWindows -> exitFullPreview()
             }
         }
