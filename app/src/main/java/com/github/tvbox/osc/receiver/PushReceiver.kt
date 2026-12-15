@@ -12,7 +12,7 @@ import com.github.tvbox.osc.ui.activity.DetailActivity
 class PushReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
-        if (ACTION != intent.action || intent.extras == null) return
+        if (action != intent.action || intent.extras == null) return
         val url = intent.extras?.getString("url")
         if (TextUtils.isEmpty(url) || ApiConfig.get().getSource("push_agent") == null) return
         val newIntent = Intent(context, DetailActivity::class.java)
@@ -23,12 +23,14 @@ class PushReceiver : BroadcastReceiver() {
     }
 
     companion object {
-        const val ACTION = "android.content.movie.push.Action"
+        @JvmField
+        val action = "android.content.movie.push.Action"
 
+        @JvmStatic
         fun send(context: Context, url: String) {
             if (context == null || TextUtils.isEmpty(url)) return
             val intent = Intent()
-            intent.action = ACTION
+            intent.action = action
             intent.setPackage(context.packageName)
             intent.component = ComponentName(context, PushReceiver::class.java)
             intent.putExtra("url", url)

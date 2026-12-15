@@ -18,7 +18,7 @@ import org.greenrobot.eventbus.EventBus
 class SearchReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
-        if (ACTION == intent.action && intent.extras != null) {
+        if (action == intent.action && intent.extras != null) {
             if (AppManager.getInstance().getActivity(SearchActivity::class.java) != null) {
                 AppManager.getInstance().backActivity(SearchActivity::class.java)
                 EventBus.getDefault().post(
@@ -37,6 +37,7 @@ class SearchReceiver : BroadcastReceiver() {
     }
 
     companion object {
-        const val ACTION = "android.content.movie.search.Action"
+        @JvmField
+        val action = "android.content.movie.search.Action"
     }
 }

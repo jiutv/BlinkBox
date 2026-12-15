@@ -15,7 +15,7 @@ import java.util.List
 class CustomWebReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
-        if (ACTION == intent.action && intent.extras != null) {
+        if (action == intent.action && intent.extras != null) {
             val action = intent.extras?.getString("action")
             if (action == REFRESH_PARSE) {
                 /*String name = intent.getExtras().getString("name");
@@ -39,11 +39,15 @@ class CustomWebReceiver : BroadcastReceiver() {
     }
 
     companion object {
-        const val ACTION = "android.content.movie.custom.web.Action"
+        @JvmField
+        val action = "android.content.movie.custom.web.Action"
 
-        const val REFRESH_SOURCE = "source"
-        const val REFRESH_LIVE = "live"
-        const val REFRESH_PARSE = "parse"
+        @JvmField
+        val REFRESH_SOURCE = "source"
+        @JvmField
+        val REFRESH_LIVE = "live"
+        @JvmField
+        val REFRESH_PARSE = "parse"
 
         val callback: MutableList<Callback> = ArrayList()
     }
