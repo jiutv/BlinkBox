@@ -16,7 +16,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -188,34 +190,43 @@ fun BlinkActionSheet(
                         )
                     )
                 }
-                actions.forEach { action ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(BlinkComponent.SheetItemHeight)
-                            .clickable {
-                                onDismiss()
-                                action.onClick()
+                // 选项较多时（横屏可用高度小）可滚动，避免溢出屏幕
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 320.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(BlinkDimens.Space2)
+                ) {
+                    actions.forEach { action ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(BlinkComponent.SheetItemHeight)
+                                .clickable {
+                                    onDismiss()
+                                    action.onClick()
+                                }
+                                .padding(horizontal = BlinkDimens.Space20),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(BlinkDimens.Space12)
+                        ) {
+                            if (action.iconRes != null) {
+                                Icon(
+                                    painter = painterResource(id = action.iconRes),
+                                    contentDescription = null,
+                                    tint = if (action.destructive) BlinkColors.Error else theme.accent,
+                                    modifier = Modifier.size(BlinkComponent.IconRow)
+                                )
                             }
-                            .padding(horizontal = BlinkDimens.Space20),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(BlinkDimens.Space12)
-                    ) {
-                        if (action.iconRes != null) {
-                            Icon(
-                                painter = painterResource(id = action.iconRes),
-                                contentDescription = null,
-                                tint = if (action.destructive) BlinkColors.Error else theme.accent,
-                                modifier = Modifier.size(BlinkComponent.IconRow)
+                            Text(
+                                text = action.label,
+                                color = if (action.destructive) BlinkColors.Error else BlinkColors.TextPrimary,
+                                style = typography.sub.copy(fontWeight = FontWeight.Medium),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
-                        Text(
-                            text = action.label,
-                            color = if (action.destructive) BlinkColors.Error else BlinkColors.TextPrimary,
-                            style = typography.sub.copy(fontWeight = FontWeight.Medium),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
                     }
                 }
             }

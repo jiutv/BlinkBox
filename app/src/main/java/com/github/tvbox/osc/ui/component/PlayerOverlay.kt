@@ -77,7 +77,6 @@ fun PlayerOverlay(
     previewModeProvider: () -> Boolean,
     titleProvider: () -> String = { "" },
     speedProvider: () -> String = { "倍速" },
-    onNextEpisode: () -> Unit = {},
     onShowEpisodes: () -> Unit = {},
     onShowSpeed: () -> Unit = {},
     onFullscreenToggle: () -> Unit = {},
@@ -313,7 +312,6 @@ fun PlayerOverlay(
                 },
                 onSpeed = onShowSpeed,
                 onEpisodes = onShowEpisodes,
-                onNext = onNextEpisode,
                 onFullscreen = onFullscreenToggle,
                 onRotate = onRotateToggle,
                 onMore = onShowMore
@@ -435,7 +433,6 @@ private fun PlayerOsd(
     onDragFinished: () -> Unit,
     onSpeed: () -> Unit,
     onEpisodes: () -> Unit,
-    onNext: () -> Unit,
     onFullscreen: () -> Unit,
     onRotate: () -> Unit,
     onMore: () -> Unit
@@ -463,7 +460,7 @@ private fun PlayerOsd(
                 onClick = onDismiss
             )
     ) {
-        // 顶部栏：← 返回 + 标题 + ⚙️ 设置（触发更多）
+        // 顶部栏：← 返回 + 标题 + 选集 / 倍速 / 旋转 / 更多
         Row(
             modifier = Modifier
                 .align(Alignment.TopCenter)
@@ -473,24 +470,14 @@ private fun PlayerOsd(
                     end = BlinkDimens.Space8,
                     top = BlinkDimens.Space8
                 ),
-            verticalAlignment = Alignment.CenterVertically
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(BlinkDimens.Space4)
         ) {
-            // 返回箭头
-            Box(
-                modifier = Modifier
-                    .size(BlinkComponent.TouchTarget)
-                    .clip(BlinkShapes.Capsule)
-                    .background(BlinkColors.Glass)
-                    .clickable(onClick = onDismiss),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    painter = painterResource(id = R.drawable.icon_back),
-                    contentDescription = "返回",
-                    tint = BlinkColors.TextPrimary,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
+            OsdIconButton(
+                iconRes = R.drawable.icon_back,
+                desc = "返回",
+                onClick = onDismiss
+            )
             if (title.isNotEmpty()) {
                 Text(
                     text = title,
@@ -500,27 +487,32 @@ private fun PlayerOsd(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier
                         .weight(1f)
-                        .padding(horizontal = BlinkDimens.Space12)
+                        .padding(horizontal = BlinkDimens.Space8)
                 )
             } else {
                 Spacer(modifier = Modifier.weight(1f))
             }
-            // 设置（更多）按钮
-            Box(
-                modifier = Modifier
-                    .size(BlinkComponent.TouchTarget)
-                    .clip(BlinkShapes.Capsule)
-                    .background(BlinkColors.Glass)
-                    .clickable(onClick = onMore),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    painter = painterResource(id = R.drawable.icon_setting),
-                    contentDescription = "更多",
-                    tint = BlinkColors.TextPrimary,
-                    modifier = Modifier.size(18.dp)
+            // 选集入口
+            OsdTextButton(text = "选集", onClick = onEpisodes)
+            // 倍速入口：非 1x 时直接显示 "1.5x" 并高亮
+            OsdTextButton(
+                text = speedText.ifEmpty { "倍速" },
+                highlighted = speedText.isNotEmpty() && speedText != "倍速",
+                onClick = onSpeed
+            )
+            // 仅全屏显示横竖屏切换
+            if (!previewMode) {
+                OsdIconButton(
+                    iconRes = R.drawable.icon_rotate,
+                    desc = "切换横竖屏",
+                    onClick = onRotate
                 )
             }
+            OsdIconButton(
+                iconRes = R.drawable.icon_setting,
+                desc = "更多",
+                onClick = onMore
+            )
         }
 
         // 底部控制条：⏸ + 时间 + Slider + 时间 + ⤢
@@ -606,5 +598,59 @@ private fun PlayerOsd(
                 )
             }
         }
+    }
+}
+
+/** 播放器顶栏圆形图标按钮 */
+@Composable
+private fun OsdIconButton(
+    iconRes: Int,
+    desc: String,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .size(34.dp)
+            .clip(CircleShape)
+            .background(BlinkColors.Scrim.copy(alpha = 0.32f))
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            painter = painterResource(id = iconRes),
+            contentDescription = desc,
+            tint = BlinkColors.TextPrimary,
+            modifier = Modifier.size(17.dp)
+        )
+    }
+}
+
+/** 播放器顶栏文字按钮（选集 / 倍速） */
+@Composable
+private fun OsdTextButton(
+    text: String,
+    highlighted: Boolean = false,
+    onClick: () -> Unit
+) {
+    val theme = LocalBlinkTheme.current
+    val typography = LocalBlinkTypography.current
+    Box(
+        modifier = Modifier
+            .height(34.dp)
+            .clip(CircleShape)
+            .background(
+                if (highlighted) theme.accent.copy(alpha = 0.24f)
+                else BlinkColors.Scrim.copy(alpha = 0.32f)
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = BlinkDimens.Space8),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = text,
+            color = if (highlighted) theme.accent else BlinkColors.TextPrimary,
+            style = typography.caption,
+            maxLines = 1
+        )
     }
 }

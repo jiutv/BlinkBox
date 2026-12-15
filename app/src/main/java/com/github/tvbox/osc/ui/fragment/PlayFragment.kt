@@ -4,7 +4,6 @@ import android.annotation.SuppressLint
 import android.annotation.TargetApi
 import android.app.Activity
 import android.content.Context
-import android.content.pm.ActivityInfo
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.net.http.SslError
@@ -482,7 +481,6 @@ class PlayFragment : BaseLazyFragment() {
                     previewModeProvider = { previewMode },
                     titleProvider = { currentPlayTitle() },
                     speedProvider = { currentSpeedLabel() },
-                    onNextEpisode = { playNext(false) },
                     onShowEpisodes = { episodesVisible = true },
                     onShowSpeed = { performControlClick(R.id.play_speed) },
                     onFullscreenToggle = { (activity as? DetailActivity)?.toggleFullPreview() },
@@ -493,6 +491,7 @@ class PlayFragment : BaseLazyFragment() {
                     BlinkActionSheet(
                         title = "更多",
                         actions = listOf(
+                            SheetAction("下一集") { playNext(false) },
                             SheetAction("播放器") { performControlClick(R.id.play_player) },
                             SheetAction("画面比例") { performControlClick(R.id.play_scale) },
                             SheetAction("字幕") { performControlClick(R.id.zimu_select) },
@@ -1458,16 +1457,14 @@ class PlayFragment : BaseLazyFragment() {
     }
 
     fun onBackPressed(): Boolean {
-        val requestedOrientation = requireActivity().requestedOrientation
-        if (requestedOrientation == ActivityInfo.SCREEN_ORIENTATION_PORTRAIT || requestedOrientation == ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT || requestedOrientation == ActivityInfo.SCREEN_ORIENTATION_REVERSE_PORTRAIT) {
-            requireActivity().requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-            mController!!.mLandscapePortraitBtn.text = "竖屏"
+        val controller = mController ?: return false
+        // 锁屏时返回键只解锁，不退出全屏
+        if (controller.isLocked) {
+            controller.setLocked(false)
+            return true
         }
-        return if (mController!!.onBackPressed()) {
-            true
-        } else {
-            false
-        }
+        // 不再强制转横屏：横竖屏由 DetailActivity.toggleFullOrientation / exitFullPreview 统一管理
+        return controller.onBackPressed()
     }
 
     fun setExitingPreview(exitingPreview: Boolean) {
