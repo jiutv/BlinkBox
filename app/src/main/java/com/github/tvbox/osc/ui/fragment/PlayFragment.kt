@@ -492,6 +492,13 @@ class PlayFragment : BaseLazyFragment() {
                         title = "更多",
                         actions = listOf(
                             SheetAction("下一集") { playNext(false) },
+                            SheetAction(
+                                if ((activity as? DetailActivity)?.isRotateLocked() == true) {
+                                    "解除旋转锁定"
+                                } else {
+                                    "锁定旋转"
+                                }
+                            ) { (activity as? DetailActivity)?.toggleRotationLock() },
                             SheetAction("播放器") { performControlClick(R.id.play_player) },
                             SheetAction("画面比例") { performControlClick(R.id.play_scale) },
                             SheetAction("字幕") { performControlClick(R.id.zimu_select) },

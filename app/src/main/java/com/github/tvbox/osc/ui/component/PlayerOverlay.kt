@@ -170,14 +170,22 @@ fun PlayerOverlay(
                 modifier = Modifier
                     .fillMaxSize()
                     .pointerInput(Unit) {
+                        // 让出 24dp 边缘给系统返回 / 侧滑手势，避免冲突
+                        val edge = 24.dp.toPx()
+                        fun isEdge(x: Float) = x < edge || x > size.width - edge
                         detectTapGestures(
-                            onTap = { controllerProvider()?.show() },
-                            onDoubleTap = {
+                            onTap = { offset ->
+                                if (!isEdge(offset.x)) controllerProvider()?.show()
+                            },
+                            onDoubleTap = { offset ->
+                                if (isEdge(offset.x)) return@detectTapGestures
                                 val videoView = videoViewProvider() ?: return@detectTapGestures
                                 if (videoView.isPlaying) videoView.pause() else videoView.start()
                                 controllerProvider()?.show()
                             },
-                            onLongPress = { lockPlayback() }
+                            onLongPress = { offset ->
+                                if (!isEdge(offset.x)) lockPlayback()
+                            }
                         )
                     }
                     .pointerInput(Unit) {
@@ -190,7 +198,9 @@ fun PlayerOverlay(
                         var baseBrightness = 0f
                         var baseVolume = 0
                         var maxVolume = 1
-                        var leftHalf = true
+                        var brightnessSide = false
+                        var volumeSide = false
+                        var edgeBlocked = false
                         detectDragGestures(
                             onDragStart = { offset ->
                                 orientation = 0
@@ -204,7 +214,12 @@ fun PlayerOverlay(
                                 baseVolume = audioManager?.getStreamVolume(AudioManager.STREAM_MUSIC) ?: 0
                                 maxVolume = (audioManager?.getStreamMaxVolume(AudioManager.STREAM_MUSIC) ?: 1)
                                     .coerceAtLeast(1)
-                                leftHalf = offset.x < size.width / 2f
+                                // 只让左右各 1/4 响应纵向手势，中间半屏忽略，避免误触
+                                val quarter = size.width / 4f
+                                brightnessSide = offset.x < quarter
+                                volumeSide = offset.x > size.width - quarter
+                                val edge = 24.dp.toPx()
+                                edgeBlocked = offset.x < edge || offset.x > size.width - edge
                             },
                             onDragEnd = {
                                 if (orientation == 1 && duration > 0) {
@@ -215,12 +230,17 @@ fun PlayerOverlay(
                             onDragCancel = { hint = null },
                             onDrag = { change, dragAmount ->
                                 change.consume()
+                                if (edgeBlocked) return@detectDragGestures
                                 accumulatedX += dragAmount.x
                                 accumulatedY += dragAmount.y
                                 val slop = 12.dp.toPx()
                                 if (orientation == 0) {
                                     if (abs(accumulatedX) > slop || abs(accumulatedY) > slop) {
-                                        orientation = if (abs(accumulatedX) >= abs(accumulatedY)) 1 else 2
+                                        orientation = when {
+                                            abs(accumulatedX) >= abs(accumulatedY) -> 1
+                                            brightnessSide || volumeSide -> 2
+                                            else -> 3
+                                        }
                                     }
                                 }
                                 when (orientation) {
@@ -231,11 +251,11 @@ fun PlayerOverlay(
                                     }
                                     2 -> {
                                         val ratio = -accumulatedY / size.height
-                                        if (leftHalf) {
+                                        if (brightnessSide) {
                                             val value = (baseBrightness + ratio).coerceIn(0.05f, 1f)
                                             applyBrightness(activity, value)
                                             hint = "亮度 ${(value * 100).toInt()}%"
-                                        } else {
+                                        } else if (volumeSide) {
                                             val value = (baseVolume + ratio * maxVolume)
                                                 .toInt()
                                                 .coerceIn(0, maxVolume)

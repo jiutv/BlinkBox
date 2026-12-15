@@ -5,7 +5,6 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.DialogInterface
-import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.os.Bundle
 import android.os.Handler
@@ -81,6 +80,7 @@ import com.github.tvbox.osc.bean.SourceBean
 import com.github.tvbox.osc.bean.VodInfo
 import com.github.tvbox.osc.cache.RoomDataManger
 import com.github.tvbox.osc.event.RefreshEvent
+import com.github.tvbox.osc.player.PlayerOrientation
 import com.github.tvbox.osc.ui.dialog.DescDialog
 import com.github.tvbox.osc.ui.dialog.QuickSearchDialog
 import com.github.tvbox.osc.ui.fragment.PlayFragment
@@ -111,6 +111,9 @@ class DetailActivity : ComposeActivity() {
 
     companion object {
         private const val STATE_FULL_WINDOWS = "detail_full_windows"
+        private const val STATE_ROTATE_LOCKED = "detail_rotate_locked"
+        /** 进出全屏后延时把方向交还系统，避免刚切的方向被立即抖回 */
+        private const val AUTO_ROTATE_DELAY_MS = 2000L
         private const val DETAIL_FALLBACK_SEARCH_TAG = "detail_fallback_search"
         const val EXTRA_DETAIL_FALLBACK_CANDIDATES = "detailFallbackCandidates"
         private const val DETAIL_FALLBACK_MAX_SEARCH = 20
@@ -123,6 +126,8 @@ class DetailActivity : ComposeActivity() {
     private var loading by mutableStateOf(true)
     private var empty by mutableStateOf(false)
     private var fullWindows by mutableStateOf(false)
+    /** 旋转锁定：锁定后手机怎么转都保持当前朝向 */
+    private var rotateLocked by mutableStateOf(false)
     private var version by mutableStateOf(0)
     private var titleText by mutableStateOf("")
     private var metaText by mutableStateOf<List<String>>(emptyList())
@@ -158,6 +163,11 @@ class DetailActivity : ComposeActivity() {
     private var isFirstLoad = true
 
     private val handler = Handler(Looper.getMainLooper())
+
+    /** 延时把方向交还系统，仅未锁定时生效 */
+    private val autoRotateRunnable = Runnable {
+        if (!rotateLocked) PlayerOrientation.followSystem(this)
+    }
 
     // ===== 播放器宿主 =====
     private val playerContainerId = View.generateViewId()
@@ -305,7 +315,8 @@ class DetailActivity : ComposeActivity() {
 
         val seriesMap = info.seriesMap
         if (seriesMap != null && seriesMap.isNotEmpty()) {
-            seriesVisible = true
+            // 恢复的全屏状态下不显示信息面板，退出全屏时再显示
+            seriesVisible = !fullWindows
             empty = false
             val record = RoomDataManger.getVodInfo(sourceKey, vodId)
             if (record != null) {
@@ -1072,7 +1083,11 @@ class DetailActivity : ComposeActivity() {
         supportFragmentManager.beginTransaction().remove(fragment).commitNowAllowingStateLoss()
     }
 
-    private fun enterFullPreview() = setFullPreview(true)
+    private fun enterFullPreview() {
+        setFullPreview(true)
+        PlayerOrientation.enterFullscreen(this, false)
+        scheduleFollowSystem()
+    }
 
     /** 播放器控制层用：预览 / 全屏切换 */
     fun toggleFullPreview() {
@@ -1082,20 +1097,46 @@ class DetailActivity : ComposeActivity() {
     /** 播放器控制层用：全屏竖屏 / 全屏横屏切换 */
     fun toggleFullOrientation() {
         if (!fullWindows) return
-        requestedOrientation =
-            if (resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) {
-                ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
-            } else {
-                ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-            }
+        // 手动切换方向时视为解除旋转锁定
+        if (rotateLocked) rotateLocked = false
+        PlayerOrientation.rotate(this)
+        scheduleFollowSystem()
+    }
+
+    /** 播放器控制层用：旋转锁定开关（锁定后手机怎么转都保持当前朝向） */
+    fun toggleRotationLock() {
+        rotateLocked = !rotateLocked
+        handler.removeCallbacks(autoRotateRunnable)
+        if (rotateLocked) {
+            PlayerOrientation.lock(this)
+        } else if (fullWindows) {
+            PlayerOrientation.enterFullscreen(this, false)
+            scheduleFollowSystem()
+        } else {
+            PlayerOrientation.exitFullscreen(this)
+            scheduleFollowSystem()
+        }
+        toast(if (rotateLocked) "已锁定旋转" else "已解除旋转锁定")
+        version++
+    }
+
+    fun isRotateLocked(): Boolean = rotateLocked
+
+    /** 延时把方向交还系统（2 秒），避免刚设置的方向被立即抖回 */
+    private fun scheduleFollowSystem() {
+        handler.removeCallbacks(autoRotateRunnable)
+        if (rotateLocked) return
+        handler.postDelayed(autoRotateRunnable, AUTO_ROTATE_DELAY_MS)
     }
 
     private fun exitFullPreview() {
         // 全屏可能是横屏，退出时回到竖屏详情页
-        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+        rotateLocked = false
+        PlayerOrientation.exitFullscreen(this)
         val needRefreshSeries = previewOrientationChanged
         setFullPreview(false)
         previewOrientationChanged = false
+        scheduleFollowSystem()
         if (needRefreshSeries) {
             refreshList()
         } else {
@@ -1140,10 +1181,32 @@ class DetailActivity : ComposeActivity() {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        val nowLandscape = PlayerOrientation.isLandscape(newConfig)
         if (fullWindows && newConfig.orientation != previewOrientation) {
             previewOrientation = newConfig.orientation
             previewOrientationChanged = true
         }
+        // 部分 ROM 旋转后会重新拉出系统栏，方向变化后补一次沉浸
+        if (fullWindows) PlayerOrientation.hideSystemBars(this)
+        // 跟随物理旋转：横过来自动进全屏，转回竖屏自动退全屏
+        if (!rotateLocked && PlayerOrientation.isAutoRotateEnabled(this)) {
+            when {
+                nowLandscape && !fullWindows && currentSeriesList().isNotEmpty() -> enterFullPreview()
+                !nowLandscape && fullWindows -> exitFullPreview()
+            }
+        }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        // 切回前台/旋转后系统栏可能回弹，全屏时补一次
+        if (hasFocus && fullWindows) PlayerOrientation.hideSystemBars(this)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // 详情页也允许「横过来自动进全屏」
+        if (!fullWindows) scheduleFollowSystem()
     }
 
     private fun toggleSubtitleTextSize() {
@@ -1328,8 +1391,24 @@ class DetailActivity : ComposeActivity() {
 
     // ================= 生命周期 =================
 
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        // 恢复全屏 / 旋转锁定状态（super.onCreate 已调用 init()）
+        if (savedInstanceState == null) return
+        rotateLocked = savedInstanceState.getBoolean(STATE_ROTATE_LOCKED, false)
+        if (!savedInstanceState.getBoolean(STATE_FULL_WINDOWS, false)) return
+        setFullPreview(true)
+        if (rotateLocked) {
+            PlayerOrientation.lock(this)
+        } else {
+            PlayerOrientation.enterFullscreen(this, false)
+            scheduleFollowSystem()
+        }
+    }
+
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putBoolean(STATE_FULL_WINDOWS, fullWindows)
+        outState.putBoolean(STATE_ROTATE_LOCKED, rotateLocked)
         super.onSaveInstanceState(outState)
     }
 
@@ -1372,6 +1451,7 @@ class DetailActivity : ComposeActivity() {
 
     override fun onDestroy() {
         resetDetailFallback()
+        handler.removeCallbacks(autoRotateRunnable)
         super.onDestroy()
         try {
             searchExecutorService?.shutdownNow()
