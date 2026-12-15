@@ -111,26 +111,26 @@ app/src/main/java/com/github/tvbox/osc/
 
 ### 剩余 Java：**114 个（main）+ 6 个（flavor）**
 
-| 模块 | 数量 | 说明 | 优先级 |
-| --- | --- | --- | --- |
-| `com/`（catvod、p2p 等） | 29 | 内嵌爬虫引擎、JS/RSA、P2P | P3 |
-| `subtitle/` | 22 | 字幕解析/渲染引擎 | P2 |
-| `player/` | 19 | 播放器、Controller、弹幕、渲染、第三方播放器 | P2 |
-| `server/` | 8 | Web 配置/推送服务 | P2 |
-| `cache/` | 8 | Room 实体、DAO、缓存管理 | P1 |
-| `dlna/` | 7 | 投屏 | P2 |
-| `receiver/` | 3 | 广播接收 | P2 |
-| `glide/` | 3 | 图片加载扩展 | P2 |
-| `base/` | 3 | `App`、`BaseActivity`、`BaseLazyFragment` | P1 |
-| `viewmodel/` | 2 | 点播/字幕 ViewModel | P1 |
-| `picasso/` | 2 | 图片加载扩展 | P2 |
-| `data/` | 2 | 数据库与数据管理 | P1 |
-| `callback/` | 2 | LoadSir 回调 | P1 |
-| `bean/` | 2 | `AbsJson`、`AbsSortJson` 转换器 | P1 |
-| `api/` | 2 | `ApiConfig`、`DanmakuApi` | P1 |
-| flavor `python` | 6 | Chaquopy 桥接（`src/python/java`） | P2 |
+| 模块 | 数量 | 说明 | 优先级 | 进度 |
+| --- | --- | --- | --- | --- |
+| `com/`（catvod、p2p 等） | 29 | 内嵌爬虫引擎、JS/RSA、P2P | P3 | - |
+| `subtitle/` | 22 | 字幕解析/渲染引擎 | P2 | - |
+| `player/` | 19 | 播放器、Controller、弹幕、渲染、第三方播放器 | P2 | - |
+| `server/` | 8 | Web 配置/推送服务 | P2 | **7/8**（剩 RemoteServer NanoHTTPD 继承层） |
+| `cache/` | 8 | Room 实体、DAO、缓存管理 | P1 | ✅ |
+| `dlna/` | 7 | 投屏 | P2 | - |
+| `receiver/` | 3 | 广播接收 | P2 | ✅ |
+| `glide/` | 3 | 图片加载扩展 | P2 | ✅ |
+| `base/` | 3 | `App`、`BaseActivity`、`BaseLazyFragment` | P1 | ✅ |
+| `viewmodel/` | 2 | 点播/字幕 ViewModel | P1 | ✅ |
+| `picasso/` | 2 | 图片加载扩展 | P2 | ✅ |
+| `data/` | 2 | 数据库与数据管理 | P1 | ✅ |
+| `callback/` | 2 | LoadSir 回调 | P1 | ✅ |
+| `bean/` | 2 | `AbsJson`、`AbsSortJson` 转换器 | P1 | ✅ |
+| `api/` | 2 | `ApiConfig`、`DanmakuApi` | P1 | ✅ |
+| flavor `python` | 6 | Chaquopy 桥接（`src/python/java`） | P2 | - |
 
-**合计：120 个 Java 文件待迁移；`util/`、`ui/` 目录已实现 0 Java。**
+**已迁移：25 + server(7) = 32 / 120；P2 完成约 44%**
 
 ### 建议迁移顺序
 
