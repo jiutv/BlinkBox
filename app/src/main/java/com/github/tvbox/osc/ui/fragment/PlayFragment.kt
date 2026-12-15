@@ -486,6 +486,7 @@ class PlayFragment : BaseLazyFragment() {
                     onShowEpisodes = { episodesVisible = true },
                     onShowSpeed = { performControlClick(R.id.play_speed) },
                     onFullscreenToggle = { (activity as? DetailActivity)?.toggleFullPreview() },
+                    onRotateToggle = { (activity as? DetailActivity)?.toggleFullOrientation() },
                     onShowMore = { moreVisible = true }
                 )
                 if (moreVisible) {

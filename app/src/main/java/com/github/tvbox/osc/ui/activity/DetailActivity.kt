@@ -5,7 +5,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.DialogInterface
-import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.os.Bundle
 import android.os.Handler
@@ -55,6 +55,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -1081,7 +1082,20 @@ class DetailActivity : ComposeActivity() {
         if (fullWindows) exitFullPreview() else enterFullPreview()
     }
 
+    /** 播放器控制层用：全屏竖屏 / 全屏横屏切换 */
+    fun toggleFullOrientation() {
+        if (!fullWindows) return
+        requestedOrientation =
+            if (resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) {
+                ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+            } else {
+                ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            }
+    }
+
     private fun exitFullPreview() {
+        // 全屏可能是横屏，退出时回到竖屏详情页
+        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
         val needRefreshSeries = previewOrientationChanged
         setFullPreview(false)
         previewOrientationChanged = false
@@ -1411,7 +1425,13 @@ class DetailActivity : ComposeActivity() {
                 )
             }
             Column(modifier = Modifier.fillMaxSize()) {
-                Spacer(modifier = Modifier.weight(0.32f))
+                // 顶部留白 = 预览播放器高度与 32% 屏高中的较大者，避免播放器压住信息面板
+                val configuration = LocalConfiguration.current
+                val topSpace = maxOf(
+                    configuration.screenHeightDp * 0.32f,
+                    configuration.screenWidthDp * 9f / 16f
+                )
+                Spacer(modifier = Modifier.height(topSpace.dp))
 
                 // 信息面板：自下而上铺满，内容整页滚动
                 Column(
@@ -1605,23 +1625,6 @@ class DetailActivity : ComposeActivity() {
                                 text = "点击播放",
                                 color = Color(0xCCFFFFFF),
                                 fontSize = 13.sp
-                            )
-                        }
-                    }
-                    if (fullWindows) {
-                        Surface(
-                            onClick = { exitFullPreview() },
-                            shape = RoundedCornerShape(20.dp),
-                            color = Color(0x66000000),
-                            modifier = Modifier
-                                .align(Alignment.TopStart)
-                                .padding(10.dp)
-                        ) {
-                            Text(
-                                text = "退出全屏",
-                                color = Color.White,
-                                fontSize = 11.sp,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                             )
                         }
                     }

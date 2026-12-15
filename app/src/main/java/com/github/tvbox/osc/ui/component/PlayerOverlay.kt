@@ -84,6 +84,7 @@ fun PlayerOverlay(
     onShowEpisodes: () -> Unit = {},
     onShowSpeed: () -> Unit = {},
     onFullscreenToggle: () -> Unit = {},
+    onRotateToggle: () -> Unit = {},
     onShowMore: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -301,6 +302,7 @@ fun PlayerOverlay(
                 onEpisodes = onShowEpisodes,
                 onNext = onNextEpisode,
                 onFullscreen = onFullscreenToggle,
+                onRotate = onRotateToggle,
                 onMore = onShowMore
             )
         }
@@ -432,6 +434,7 @@ private fun PlayerOsd(
     onEpisodes: () -> Unit,
     onNext: () -> Unit,
     onFullscreen: () -> Unit,
+    onRotate: () -> Unit,
     onMore: () -> Unit
 ) {
     val theme = LocalBlinkTheme.current
@@ -556,6 +559,9 @@ private fun PlayerOsd(
                 OsdChip(text = "选集", onClick = onEpisodes)
                 OsdChip(text = "下一集", onClick = onNext)
                 OsdChip(text = if (previewMode) "全屏" else "退出全屏", onClick = onFullscreen)
+                if (!previewMode) {
+                    OsdChip(text = "旋转", onClick = onRotate)
+                }
                 OsdChip(text = "更多", onClick = onMore)
             }
         }
