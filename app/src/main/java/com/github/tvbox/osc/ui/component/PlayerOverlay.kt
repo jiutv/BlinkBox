@@ -377,7 +377,10 @@ fun PlayerOverlay(
                 dragging = dragging,
                 dragValue = dragValue,
                 previewMode = inPreview,
-                onDismiss = onBack ?: { controllerProvider()?.hide() },
+                onDismiss = onBack ?: {
+                    controllerProvider()?.hide()
+                    Unit
+                },
                 onPlayToggle = {
                     val videoView = videoViewProvider()
                     if (videoView != null) {
