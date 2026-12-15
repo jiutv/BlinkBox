@@ -728,15 +728,15 @@ class SearchActivity : ComposeActivity() {
                         FlowRow(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                                .padding(horizontal = 12.dp, vertical = 3.dp),
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
                             maxItemsInEachRow = 3
                         ) {
                             words.take(6).forEach { word ->
                                 BlinkChip(
                                     text = word,
                                     selected = false,
+                                    modifier = Modifier.padding(vertical = 3.dp),
                                     onClick = {
                                         keyword = word
                                         startSearch(word)
