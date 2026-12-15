@@ -283,18 +283,17 @@ fun PlayerOverlay(
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false)
                             down.consume()
-                            var tapped = true
+                            var moved = false
                             var pressed = true
                             while (pressed) {
                                 val event = awaitPointerEvent()
                                 event.changes.forEach { change ->
-                                    if (change.consumed) tapped = false
-                                    if (change.pressed && change.positionChanged()) tapped = false
+                                    if (change.pressed && change.position != down.position) moved = true
                                     change.consume()
                                 }
                                 pressed = event.changes.any { it.pressed }
                             }
-                            if (tapped) lockButtonVisible = true
+                            if (!moved) lockButtonVisible = true
                         }
                     }
             )
