@@ -7,10 +7,13 @@ def releaseStorePassword = project.findProperty("RELEASE_STORE_PASSWORD")
 def releaseKeyAlias = project.findProperty("RELEASE_KEY_ALIAS")
 def releaseKeyPassword = project.findProperty("RELEASE_KEY_PASSWORD")
 
-// 版本号：每次打包 +1，规则 1.<十位>.<个位>（1.0.9 之后进 1.1.0）
+// 版本号：每次打包 +1，semver 正确进位 1.0.0 → 1.9.9 → 2.0.0 → 2.0.1
 // CI 通过 -PbuildNumber=${{ github.run_number }} 传入；本地未传按 0 处理，即 1.0.0
 def buildNumber = (project.findProperty("buildNumber") ?: "0").toString().toInteger()
-def versionNameStr = "1.${buildNumber.intdiv(10)}.${buildNumber % 10}"
+def verMajor = 1 + (buildNumber.intdiv(100))
+def verMinor = (buildNumber.intdiv(10)) % 10
+def verPatch = buildNumber % 10
+def versionNameStr = "${verMajor}.${verMinor}.${verPatch}"
 
 android {
     compileSdkVersion 33
