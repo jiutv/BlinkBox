@@ -12,6 +12,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -22,7 +24,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -30,6 +31,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -42,6 +44,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -58,6 +61,7 @@ import com.github.tvbox.osc.ui.theme.BlinkShapes
 import androidx.lifecycle.ViewModelProvider
 import com.github.catvod.crawler.JsLoader
 import com.github.tvbox.osc.api.ApiConfig
+import com.github.tvbox.osc.R
 import com.github.tvbox.osc.base.ComposeActivity
 import com.github.tvbox.osc.bean.AbsXml
 import com.github.tvbox.osc.bean.Movie
@@ -662,6 +666,7 @@ class SearchActivity : ComposeActivity() {
 
     // ===== UI =====
 
+    @OptIn(ExperimentalLayoutApi::class)
     @Composable
     override fun Content() {
         Column(
@@ -699,23 +704,46 @@ class SearchActivity : ComposeActivity() {
             )
 
             if (words.isNotEmpty()) {
-                LazyRow(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 6.dp),
-                    contentPadding = PaddingValues(horizontal = 12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    items(count = words.size, key = { words[it] }) { index ->
-                        val word = words[index]
-                        BlinkChip(
-                            text = word,
-                            selected = false,
-                            onClick = {
-                                keyword = word
-                                startSearch(word)
+                val typed = keyword.trim()
+                // 输入中：给出搜索建议（历史 + 热词里匹配当前输入的）
+                val suggestions = if (typed.isEmpty()) {
+                    emptyList()
+                } else {
+                    words.filter { it.contains(typed, ignoreCase = true) && it != typed }.take(8)
+                }
+                when {
+                    suggestions.isNotEmpty() -> {
+                        Column(modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) {
+                            suggestions.forEach { word ->
+                                SuggestionRow(text = word, onClick = {
+                                    keyword = word
+                                    hiddenImm()
+                                    startSearch(word)
+                                })
                             }
-                        )
+                        }
+                    }
+                    // 未输入时展示热门 / 历史，最多 6 个、每排最多 3 个（两排）
+                    typed.isEmpty() -> {
+                        FlowRow(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                            maxItemsInEachRow = 3
+                        ) {
+                            words.take(6).forEach { word ->
+                                BlinkChip(
+                                    text = word,
+                                    selected = false,
+                                    onClick = {
+                                        keyword = word
+                                        startSearch(word)
+                                    }
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -728,7 +756,7 @@ class SearchActivity : ComposeActivity() {
                 when {
                     loading && results.isEmpty() -> CenterLoading()
                     empty -> CenterText("没有搜索到相关内容")
-                    results.isEmpty() -> CenterText("输入片名开始搜索")
+                    results.isEmpty() -> Box(modifier = Modifier.fillMaxSize())
                     gridMode -> LazyVerticalGrid(
                         columns = GridCells.Fixed(3),
                         modifier = Modifier.fillMaxSize(),
@@ -810,7 +838,7 @@ private fun SearchTopBar(
                     .padding(end = 10.dp)
             )
             BlinkSearchBar(
-                placeholder = "输入片名",
+                placeholder = "输入片名开始搜索",
                 value = keyword,
                 onValueChange = onKeywordChange,
                 onSearch = onSearch,
@@ -840,6 +868,33 @@ private fun SearchTopBar(
                 onClick = { }
             )
         }
+    }
+}
+
+/** 搜索建议行：点击直接搜索 */
+@Composable
+private fun SuggestionRow(text: String, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            painter = painterResource(id = R.drawable.icon_search),
+            contentDescription = null,
+            tint = Color(0x66FFFFFF),
+            modifier = Modifier.size(15.dp)
+        )
+        Spacer(modifier = Modifier.width(10.dp))
+        Text(
+            text = text,
+            color = Color(0xFFE8E8EC),
+            fontSize = 14.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 
