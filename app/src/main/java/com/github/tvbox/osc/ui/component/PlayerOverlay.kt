@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.media.AudioManager
 import android.provider.Settings
+import android.view.WindowManager
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -150,7 +151,15 @@ fun PlayerOverlay(
         // 首次挂载时同步一次当前状态
         controllerVisible = controller?.isShowing == true
         locked = controller?.isLocked == true
-        onDispose { controller?.setOnControllerStateListener(null) }
+        onDispose {
+            controller?.setOnControllerStateListener(null)
+            // 归还窗口亮度，避免退出播放后详情页停留在手势调过的亮度
+            activity?.window?.let { window ->
+                val attrs = window.attributes
+                attrs.screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+                window.attributes = attrs
+            }
+        }
     }
 
     // 低频兜底（1s）：预览态切换；以及控制器内部复位（STATE_IDLE 会直接置空锁定状态，不回调）
