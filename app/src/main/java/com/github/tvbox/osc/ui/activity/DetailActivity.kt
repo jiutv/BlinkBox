@@ -42,7 +42,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -56,7 +55,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -67,7 +65,6 @@ import com.github.tvbox.osc.ui.component.BlinkComponent
 import com.github.tvbox.osc.ui.component.DetailSkeleton
 import com.github.tvbox.osc.ui.component.EpisodeChip
 import com.github.tvbox.osc.ui.component.PosterImage
-import com.github.tvbox.osc.ui.component.brandGradientBackground
 import com.github.tvbox.osc.ui.theme.BlinkColors
 import com.github.tvbox.osc.ui.theme.BlinkDimens
 import com.github.tvbox.osc.ui.theme.BlinkShapes
@@ -1477,16 +1474,8 @@ class DetailActivity : ComposeActivity() {
                                 )
                             }
                         }
-                        item(key = "detail_play") {
-                            PlayCtaRow(
-                                onPlay = { onPlayClick() },
-                                onChangeSource = { startDetailFallbackFromMenu() }
-                            )
-                        }
                         item(key = "detail_actions") {
                             SecondaryActionRow(
-                                reverseText = if (isReverse) "倒序" else "正序",
-                                onReverse = { toggleReverse() },
                                 onQuickSearch = { openQuickSearch() },
                                 onCopyUrl = { copyPlayUrl() }
                             )
@@ -1496,15 +1485,6 @@ class DetailActivity : ComposeActivity() {
                             if (flags.isNotEmpty()) {
                                 item(key = "detail_flags_$seriesVersion") {
                                     FlagRow(flags = flags, onSelect = { selectFlag(it) })
-                                }
-                            }
-                            if (groupOptions.isNotEmpty()) {
-                                item(key = "detail_group_$seriesVersion") {
-                                    GroupRow(
-                                        options = groupOptions,
-                                        selected = selectedGroupPosition,
-                                        onSelect = { selectedGroupPosition = it }
-                                    )
                                 }
                             }
                             if (qualityList.isNotEmpty()) {
@@ -1526,17 +1506,36 @@ class DetailActivity : ComposeActivity() {
                                 }
                             }
                             item(key = "series_head_$seriesVersion") {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(
-                                        text = "选集",
-                                        color = BlinkColors.TextPrimary,
-                                        style = typography.body.copy(fontWeight = FontWeight.Bold)
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(
+                                            text = "选集",
+                                            color = BlinkColors.TextPrimary,
+                                            style = typography.body.copy(fontWeight = FontWeight.Bold)
+                                        )
+                                        Text(
+                                            text = "共 ${series.size} 集",
+                                            color = BlinkColors.TextTertiary,
+                                            style = typography.caption,
+                                            modifier = Modifier.padding(start = BlinkDimens.Space8)
+                                        )
+                                    }
+                                    ActionTile(
+                                        text = if (isReverse) "倒序" else "正序",
+                                        onClick = { toggleReverse() }
                                     )
-                                    Text(
-                                        text = "共 ${series.size} 集",
-                                        color = BlinkColors.TextTertiary,
-                                        style = typography.caption,
-                                        modifier = Modifier.padding(start = BlinkDimens.Space8)
+                                }
+                            }
+                            if (groupOptions.isNotEmpty()) {
+                                item(key = "detail_group_$seriesVersion") {
+                                    GroupRow(
+                                        options = groupOptions,
+                                        selected = selectedGroupPosition,
+                                        onSelect = { selectedGroupPosition = it }
                                     )
                                 }
                             }
@@ -1657,18 +1656,6 @@ class DetailActivity : ComposeActivity() {
         return wanted.joinToString(" · ")
     }
 
-    private fun onPlayClick() {
-        if (showPreview) {
-            enterFullPreview()
-            if (firstReverse) {
-                jumpToPlay()
-                firstReverse = false
-            }
-        } else {
-            jumpToPlay()
-        }
-    }
-
     private fun toggleReverse() {
         val info = vodInfo ?: return
         val map = info.seriesMap ?: return
@@ -1768,58 +1755,9 @@ private fun DetailHeader(
     }
 }
 
-/** 主播放按钮 + 换源 */
-@Composable
-private fun PlayCtaRow(onPlay: () -> Unit, onChangeSource: () -> Unit) {
-    val typography = LocalBlinkTypography.current
-    Row(horizontalArrangement = Arrangement.spacedBy(BlinkDimens.Space8)) {
-        Row(
-            modifier = Modifier
-                .weight(1f)
-                .height(46.dp)
-                .brandGradientBackground(BlinkShapes.Capsule)
-                .clickable(onClick = onPlay),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center
-        ) {
-            Icon(
-                painter = painterResource(id = R.drawable.icon_play),
-                contentDescription = null,
-                tint = BlinkColors.OnBrand,
-                modifier = Modifier.size(16.dp)
-            )
-            Text(
-                text = "立即播放",
-                color = BlinkColors.OnBrand,
-                style = typography.body.copy(fontWeight = FontWeight.SemiBold),
-                modifier = Modifier.padding(start = BlinkDimens.Space8)
-            )
-        }
-        Box(
-            modifier = Modifier
-                .height(46.dp)
-                .clip(BlinkShapes.Capsule)
-                .background(BlinkColors.GhostFill)
-                .border(BlinkComponent.BorderWidth, BlinkColors.Stroke, BlinkShapes.Capsule)
-                .clickable(onClick = onChangeSource)
-                .padding(horizontal = BlinkDimens.Space20),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(
-                text = "换源",
-                color = BlinkColors.TextPrimary,
-                style = typography.sub,
-                maxLines = 1
-            )
-        }
-    }
-}
-
-/** 次级操作：正序 / 快搜 / 复制地址 */
+/** 次级操作：快搜 / 复制地址 */
 @Composable
 private fun SecondaryActionRow(
-    reverseText: String,
-    onReverse: () -> Unit,
     onQuickSearch: () -> Unit,
     onCopyUrl: () -> Unit
 ) {
@@ -1827,7 +1765,6 @@ private fun SecondaryActionRow(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(BlinkDimens.Space8)
     ) {
-        ActionTile(text = reverseText, onClick = onReverse, modifier = Modifier.weight(1f))
         ActionTile(text = "快搜", onClick = onQuickSearch, modifier = Modifier.weight(1f))
         ActionTile(text = "复制地址", onClick = onCopyUrl, modifier = Modifier.weight(1f))
     }
