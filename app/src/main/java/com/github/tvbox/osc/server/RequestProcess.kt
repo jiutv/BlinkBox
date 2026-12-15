@@ -1,6 +1,5 @@
 package com.github.tvbox.osc.server
 
-import java.util.Map
 import fi.iki.elonen.NanoHTTPD
 
 /**
@@ -21,8 +20,8 @@ interface RequestProcess {
     fun doResponse(
         session: NanoHTTPD.IHTTPSession,
         fileName: String,
-        params: Map<String, String>?,
-        files: Map<String, String>?
+        params: Map<String, String>,
+        files: Map<String, String>
     ): NanoHTTPD.Response
 
     companion object {

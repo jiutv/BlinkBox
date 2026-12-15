@@ -3,8 +3,6 @@ package com.github.tvbox.osc.server
 import android.text.TextUtils
 import com.orhanobut.hawk.Hawk
 import fi.iki.elonen.NanoHTTPD
-import java.util.HashMap
-import java.util.Map
 
 class CacheRequestProcess : RequestProcess {
 
@@ -15,12 +13,12 @@ class CacheRequestProcess : RequestProcess {
     override fun doResponse(
         session: NanoHTTPD.IHTTPSession,
         fileName: String,
-        params: Map<String, String>?,
-        files: Map<String, String>?
+        params: Map<String, String>,
+        files: Map<String, String>
     ): NanoHTTPD.Response {
         val mutableParams: MutableMap<String, String> = HashMap()
-        params?.forEach { (k, v) -> mutableParams[k] = v }
-        files?.forEach { (k, v) -> mutableParams[k] = v }
+        mutableParams.putAll(params)
+        mutableParams.putAll(files)
         if (mutableParams.isEmpty()) {
             session.parms.forEach { (k, v) -> mutableParams[k] = v }
         }

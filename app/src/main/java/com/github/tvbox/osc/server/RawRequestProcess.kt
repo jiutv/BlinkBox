@@ -3,7 +3,6 @@ package com.github.tvbox.osc.server
 import android.content.Context
 import java.io.IOException
 import java.io.InputStream
-import java.util.Map
 import fi.iki.elonen.NanoHTTPD
 
 /**
@@ -25,8 +24,8 @@ class RawRequestProcess(
     override fun doResponse(
         session: NanoHTTPD.IHTTPSession,
         fileName: String,
-        params: Map<String, String>?,
-        files: Map<String, String>?
+        params: Map<String, String>,
+        files: Map<String, String>
     ): NanoHTTPD.Response {
         val inputStream = mContext.resources.openRawResource(resourceId)
         return try {
