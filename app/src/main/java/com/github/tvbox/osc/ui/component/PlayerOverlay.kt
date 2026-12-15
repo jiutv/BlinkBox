@@ -93,6 +93,7 @@ fun PlayerOverlay(
 
     var controllerVisible by remember { mutableStateOf(false) }
     var locked by remember { mutableStateOf(false) }
+    var lockButtonVisible by remember { mutableStateOf(false) }
     var inPreview by remember { mutableStateOf(previewModeProvider()) }
     var hint by remember { mutableStateOf<String?>(null) }
     var position by remember { mutableStateOf(0L) }
@@ -100,6 +101,13 @@ fun PlayerOverlay(
     var playing by remember { mutableStateOf(false) }
     var dragging by remember { mutableStateOf(false) }
     var dragValue by remember { mutableStateOf(0f) }
+
+    // 锁屏后锁头自动隐藏定时器（3 秒）
+    LaunchedEffect(lockButtonVisible) {
+        if (!lockButtonVisible) return@LaunchedEffect
+        delay(3000L)
+        lockButtonVisible = false
+    }
 
     // 控制条可见时轮询播放进度，供 Compose 控制层显示
     LaunchedEffect(controllerVisible) {
@@ -151,6 +159,7 @@ fun PlayerOverlay(
         controller.setLocked(true)
         controller.hide()
         locked = true
+        lockButtonVisible = true  // 锁屏后先显示锁头，3 秒自动隐藏
         hint = null
     }
 
@@ -247,9 +256,16 @@ fun PlayerOverlay(
         }
 
         if (locked) {
+            // 锁屏态：全屏拦截触摸，但点击屏幕时显示锁头 3 秒
             Box(
                 modifier = Modifier
                     .fillMaxSize()
+                    .pointerInput(Unit) {
+                        detectTapGestures(
+                            onTap = { lockButtonVisible = true },
+                            onLongPress = { /* 锁屏时不响应长按 */ }
+                        )
+                    }
                     .pointerInput(Unit) {
                         awaitEachGesture {
                             awaitFirstDown(requireUnconsumed = false).consume()
@@ -304,8 +320,9 @@ fun PlayerOverlay(
             )
         }
 
-        // 仅未锁屏且控制条可见时显示锁按钮（锁屏后自动隐藏）
-        if (controllerVisible && !locked) {
+        // 锁按钮：未锁屏时控制条可见就显示；已锁屏时 lockButtonVisible 为 true 也显示
+        val showLock = if (locked) lockButtonVisible else controllerVisible
+        if (showLock) {
             LockButton(
                 locked = locked,
                 modifier = Modifier
@@ -313,10 +330,14 @@ fun PlayerOverlay(
                     .padding(end = BlinkDimens.Space12),
                 onClick = {
                     if (locked) {
-                        controllerProvider()?.setLocked(false)
+                        // 点击锁头 → 解锁
+                        val controller = controllerProvider() ?: return@LockButton
+                        controller.setLocked(false)
                         locked = false
-                        controllerProvider()?.show()
+                        lockButtonVisible = false
+                        controller.show()
                     } else {
+                        // 未锁屏 → 锁定
                         lockPlayback()
                     }
                 }
