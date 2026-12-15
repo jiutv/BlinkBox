@@ -4,6 +4,8 @@ import android.content.Context
 import android.content.DialogInterface
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.text.TextUtils
 import android.view.inputmethod.InputMethodManager
 import android.widget.Toast
@@ -86,6 +88,7 @@ import com.orhanobut.hawk.Hawk
 import org.greenrobot.eventbus.EventBus
 import org.greenrobot.eventbus.Subscribe
 import org.greenrobot.eventbus.ThreadMode
+import java.net.URLEncoder
 import java.util.Collections
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
@@ -104,6 +107,10 @@ class SearchActivity : ComposeActivity() {
     companion object {
         private const val HOT_SEARCH_URL =
             "https://movie.douban.com/j/search_subjects?type=tv&tag=%E7%83%AD%E9%97%A8&sort=recommend&page_limit=20&page_start=0"
+        /** 豆瓣片名联想 */
+        private const val SUGGEST_URL = "https://movie.douban.com/j/subject_suggest?q="
+        private const val SUGGEST_TAG = "search_suggest"
+        private const val SUGGEST_DELAY_MS = 250L
         private const val SEARCH_THREAD_COUNT = 6
         private val SEARCH_MAX_THREAD_COUNT =
             if (Build.VERSION.SDK_INT >= 35) 24 else if (Build.VERSION.SDK_INT >= 30) 18 else 12
@@ -127,6 +134,10 @@ class SearchActivity : ComposeActivity() {
     // ===== UI 状态 =====
     private var keyword by mutableStateOf("")
     private var words by mutableStateOf<List<String>>(emptyList())
+    /** 豆瓣联想结果（输入中展示，优先于本地匹配） */
+    private var suggestWords by mutableStateOf<List<String>>(emptyList())
+    private val suggestHandler by lazy { Handler(Looper.getMainLooper()) }
+    private var suggestSeq = 0
     private var results by mutableStateOf<List<Movie.Video>>(emptyList())
     private var loading by mutableStateOf(false)
     private var empty by mutableStateOf(false)
@@ -264,6 +275,69 @@ class SearchActivity : ComposeActivity() {
         val history: ArrayList<String> = Hawk.get(HawkConfig.SEARCH_HISTORY, ArrayList<String>())
         history.forEach { if (!merged.contains(it)) merged.add(it) }
         words = merged
+    }
+
+    // ===== 豆瓣片名联想 =====
+
+    /** 防抖后请求豆瓣 suggest，结果写入 suggestWords */
+    private fun requestSuggest(input: String) {
+        suggestHandler.removeCallbacksAndMessages(null)
+        val query = input.trim()
+        if (query.isEmpty()) {
+            clearSuggest()
+            return
+        }
+        suggestHandler.postDelayed({
+            val seq = ++suggestSeq
+            // 连续输入时丢弃上一次仍在进行的请求
+            OkGo.getInstance().cancelTag(SUGGEST_TAG)
+            val encoded = try {
+                URLEncoder.encode(query, "UTF-8")
+            } catch (ignored: Throwable) {
+                query
+            }
+            OkGo.get<String>(SUGGEST_URL + encoded)
+                .tag(SUGGEST_TAG)
+                .headers("User-Agent", "Mozilla/5.0")
+                .execute(object : AbsCallback<String>() {
+                    override fun convertResponse(response: okhttp3.Response): String =
+                        response.body()?.string().orEmpty()
+
+                    override fun onSuccess(response: Response<String>) {
+                        if (seq != suggestSeq) return
+                        suggestWords = parseSuggest(response.body())
+                    }
+
+                    override fun onError(response: Response<String>) {
+                        super.onError(response)
+                        if (seq == suggestSeq) suggestWords = emptyList()
+                    }
+                })
+        }, SUGGEST_DELAY_MS)
+    }
+
+    private fun parseSuggest(body: String?): List<String> {
+        if (body.isNullOrBlank()) return emptyList()
+        return try {
+            val array = JsonParser.parseString(body).asJsonArray
+            val list = ArrayList<String>()
+            for (element in array) {
+                val title = element.asJsonObject.get("title")?.asString
+                    ?.replace(Regex("<.*?>"), "")?.trim().orEmpty()
+                if (title.isNotEmpty() && !list.contains(title)) list.add(title)
+                if (list.size >= 8) break
+            }
+            list
+        } catch (ignored: Throwable) {
+            emptyList()
+        }
+    }
+
+    private fun clearSuggest() {
+        suggestHandler.removeCallbacksAndMessages(null)
+        suggestSeq++
+        suggestWords = emptyList()
+        OkGo.getInstance().cancelTag(SUGGEST_TAG)
     }
 
     private fun cleanHotWord(title: String?): String {
@@ -648,6 +722,8 @@ class SearchActivity : ComposeActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        suggestHandler.removeCallbacksAndMessages(null)
+        OkGo.getInstance().cancelTag(SUGGEST_TAG)
         cancel()
         try {
             searchExecutorService?.shutdownNow()
@@ -676,13 +752,17 @@ class SearchActivity : ComposeActivity() {
         ) {
             SearchTopBar(
                 keyword = keyword,
-                onKeywordChange = { keyword = it },
+                onKeywordChange = {
+                    keyword = it
+                    requestSuggest(it)
+                },
                 onSearch = {
                     val wd = keyword.trim()
                     if (wd.isEmpty()) {
                         toast("输入内容不能为空")
                     } else {
                         hiddenImm()
+                        clearSuggest()
                         if (Hawk.get(HawkConfig.FAST_SEARCH_MODE, true)) {
                             val bundle = Bundle()
                             bundle.putString("title", wd)
@@ -697,17 +777,20 @@ class SearchActivity : ComposeActivity() {
                     results = emptyList()
                     empty = false
                     loading = false
+                    clearSuggest()
                     initData()
                 },
                 onSource = { openSourceDialog() },
                 onBack = { finish() }
             )
 
-            if (words.isNotEmpty()) {
+            if (words.isNotEmpty() || suggestWords.isNotEmpty()) {
                 val typed = keyword.trim()
-                // 输入中：给出搜索建议（历史 + 热词里匹配当前输入的）
+                // 输入中：优先豆瓣联想，失败时退回本地热词/历史匹配
                 val suggestions = if (typed.isEmpty()) {
                     emptyList()
+                } else if (suggestWords.isNotEmpty()) {
+                    suggestWords
                 } else {
                     words.filter { it.contains(typed, ignoreCase = true) && it != typed }.take(8)
                 }
@@ -718,6 +801,7 @@ class SearchActivity : ComposeActivity() {
                                 SuggestionRow(text = word, onClick = {
                                     keyword = word
                                     hiddenImm()
+                                    clearSuggest()
                                     startSearch(word)
                                 })
                             }
