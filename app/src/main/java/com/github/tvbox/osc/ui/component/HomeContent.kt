@@ -274,7 +274,7 @@ fun HomeGridContent(
                     ) {
                         VodGridCard(
                             pic = video.pic,
-                            title = video.name,
+                            title = video.name.orEmpty(),
                             note = video.note,
                             onClick = { onItemClick(video) },
                             onLongClick = { onItemLongClick(video) }
@@ -376,7 +376,7 @@ fun HomeUserContent(
                     ) {
                         VodGridCard(
                             pic = video.pic,
-                            title = video.name,
+                            title = video.name.orEmpty(),
                             note = video.note,
                             deleteMode = deleteMode,
                             onClick = { onItemClick(video) },
@@ -398,7 +398,7 @@ fun HomeUserContent(
                 ) { video ->
                     VodGridCard(
                         pic = video.pic,
-                        title = video.name,
+                        title = video.name.orEmpty(),
                         note = video.note,
                         deleteMode = deleteMode,
                         onClick = { onItemClick(video) },

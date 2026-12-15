@@ -789,7 +789,7 @@ class FastSearchActivity : ComposeActivity() {
                             val video = list[index]
                             VodGridCard(
                                 pic = video.pic,
-                                title = video.name,
+                                title = video.name.orEmpty(),
                                 note = video.note,
                                 badge = if (video.tag == "folder") "文件夹" else null,
                                 onClick = { openSearchVideo(video, filterMode) }

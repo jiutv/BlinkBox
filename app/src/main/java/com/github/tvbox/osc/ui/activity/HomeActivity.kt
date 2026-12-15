@@ -576,10 +576,10 @@ class HomeActivity : ComposeActivity() {
             for (i in 0 until limit) {
                 val obj = array.get(i).asJsonObject
                 val vod = Movie.Video()
-                vod.name = obj.get("title").asString
-                vod.note = obj.get("rate").asString
+                vod.name = obj.get("title")?.asString ?: ""
+                vod.note = obj.get("rate")?.asString ?: ""
                 if (vod.note.isNotEmpty()) vod.note += " 分"
-                vod.pic = obj.get("cover").asString +
+                vod.pic = (obj.get("cover")?.asString ?: "") +
                     "@User-Agent=" + UA.randomOne() +
                     "@Referer=https://www.douban.com/"
                 result.add(vod)

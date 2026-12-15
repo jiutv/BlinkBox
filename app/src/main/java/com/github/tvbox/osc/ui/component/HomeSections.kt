@@ -324,7 +324,7 @@ fun HomeBannerCarousel(
                         overflow = TextOverflow.Ellipsis
                     )
                     val meta = listOfNotNull(
-                        video.note.takeIf { it.isNotEmpty() },
+                        video.note?.takeIf { it.isNotEmpty() },
                         video.year.takeIf { it > 0 }?.toString(),
                         video.area
                     ).joinToString(" · ")

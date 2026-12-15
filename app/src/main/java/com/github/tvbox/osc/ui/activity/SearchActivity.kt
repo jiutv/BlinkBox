@@ -747,7 +747,7 @@ class SearchActivity : ComposeActivity() {
                             val video = results[index]
                             VodGridCard(
                                 pic = video.pic,
-                                title = video.name,
+                                title = video.name.orEmpty(),
                                 note = sourceName(video),
                                 badge = if (video.tag == "folder") "文件夹" else null,
                                 onClick = { openSearchVideo(video) }
