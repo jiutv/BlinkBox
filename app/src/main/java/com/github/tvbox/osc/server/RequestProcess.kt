@@ -12,27 +12,17 @@ interface RequestProcess {
 
     /**
      * isRequest
-     *
-     * @param session
-     * @param fileName
-     * @return
      */
     fun isRequest(session: NanoHTTPD.IHTTPSession, fileName: String): Boolean
 
     /**
      * doResponse
-     *
-     * @param session
-     * @param fileName
-     * @param params
-     * @param files
-     * @return
      */
     fun doResponse(
         session: NanoHTTPD.IHTTPSession,
         fileName: String,
-        params: Map<String, String>,
-        files: Map<String, String>
+        params: Map<String, String>?,
+        files: Map<String, String>?
     ): NanoHTTPD.Response
 
     companion object {
