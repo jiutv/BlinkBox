@@ -1144,6 +1144,9 @@ class DetailActivity : ComposeActivity() {
 
     fun isRotateLocked(): Boolean = rotateLocked
 
+    /** 播放器控制层用：是否处于全屏 */
+    fun isFullWindows(): Boolean = fullWindows
+
     /** 延时把方向交还系统（2 秒），避免刚设置的方向被立即抖回 */
     private fun scheduleFollowSystem() {
         handler.removeCallbacks(autoRotateRunnable)

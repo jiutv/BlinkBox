@@ -488,7 +488,16 @@ class PlayFragment : BaseLazyFragment() {
                     onShowSpeed = { performControlClick(R.id.play_speed) },
                     onFullscreenToggle = { (activity as? DetailActivity)?.toggleFullPreview() },
                     onRotateToggle = { (activity as? DetailActivity)?.toggleFullOrientation() },
-                    onShowMore = { moreVisible = true }
+                    onShowMore = { moreVisible = true },
+                    onBack = {
+                        val detail = activity as? DetailActivity
+                        if (detail != null && detail.isFullWindows()) {
+                            // 全屏返回：回到详情页
+                            detail.toggleFullPreview()
+                        } else {
+                            mController?.hide()
+                        }
+                    }
                 )
                 if (moreVisible) {
                     BlinkActionSheet(
