@@ -6,17 +6,14 @@ import android.content.ContextWrapper
 import android.media.AudioManager
 import android.provider.Settings
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -25,7 +22,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -47,7 +43,6 @@ import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
@@ -415,7 +410,7 @@ private fun formatTime(milliseconds: Long): String {
     return String.format("%02d:%02d", minutes, seconds)
 }
 
-/** 播放器控制层：顶部标题、中间播放键、底部进度与操作 */
+/** 播放器控制层（参考图风格）：顶部栏 + 简洁底部控制条 */
 @Composable
 private fun PlayerOsd(
     title: String,
@@ -460,137 +455,148 @@ private fun PlayerOsd(
                 onClick = onDismiss
             )
     ) {
-        if (title.isNotEmpty()) {
-            Text(
-                text = title,
-                color = BlinkColors.TextPrimary,
-                style = typography.sub,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .fillMaxWidth()
-                    .padding(
-                        start = BlinkDimens.Space16,
-                        end = BlinkDimens.Space16,
-                        top = BlinkDimens.Space12
-                    )
-            )
-        }
-
-        Box(
+        // 顶部栏：← 返回 + 标题 + ⚙️ 设置（触发更多）
+        Row(
             modifier = Modifier
-                .align(Alignment.Center)
-                .size(54.dp)
-                .clip(CircleShape)
-                .background(BlinkColors.Scrim.copy(alpha = 0.35f))
-                .border(BlinkComponent.BorderWidth, BlinkColors.Stroke, CircleShape)
-                .clickable(onClick = onPlayToggle),
-            contentAlignment = Alignment.Center
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+                .padding(
+                    start = BlinkDimens.Space8,
+                    end = BlinkDimens.Space8,
+                    top = BlinkDimens.Space8
+                ),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            if (playing) {
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    repeat(2) {
-                        Box(
-                            modifier = Modifier
-                                .width(4.dp)
-                                .height(16.dp)
-                                .clip(RoundedCornerShape(1.dp))
-                                .background(BlinkColors.TextPrimary)
-                        )
-                    }
-                }
-            } else {
+            // 返回箭头
+            Box(
+                modifier = Modifier
+                    .size(BlinkComponent.TouchTarget)
+                    .clip(BlinkShapes.Capsule)
+                    .background(BlinkColors.Glass)
+                    .clickable(onClick = onDismiss),
+                contentAlignment = Alignment.Center
+            ) {
                 Icon(
-                    painter = painterResource(id = R.drawable.icon_play),
-                    contentDescription = "播放",
+                    painter = painterResource(id = R.drawable.icon_back),
+                    contentDescription = "返回",
                     tint = BlinkColors.TextPrimary,
-                    modifier = Modifier.size(22.dp)
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+            if (title.isNotEmpty()) {
+                Text(
+                    text = title,
+                    color = BlinkColors.TextPrimary,
+                    style = typography.sub,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(horizontal = BlinkDimens.Space12)
+                )
+            } else {
+                Spacer(modifier = Modifier.weight(1f))
+            }
+            // 设置（更多）按钮
+            Box(
+                modifier = Modifier
+                    .size(BlinkComponent.TouchTarget)
+                    .clip(BlinkShapes.Capsule)
+                    .background(BlinkColors.Glass)
+                    .clickable(onClick = onMore),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    painter = painterResource(id = R.drawable.icon_setting),
+                    contentDescription = "更多",
+                    tint = BlinkColors.TextPrimary,
+                    modifier = Modifier.size(18.dp)
                 )
             }
         }
 
-        Column(
+        // 底部控制条：⏸ + 时间 + Slider + 时间 + ⤢
+        Row(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
                 .navigationBarsPadding()
                 .padding(
-                    start = BlinkDimens.Space16,
-                    end = BlinkDimens.Space16,
-                    top = BlinkDimens.Space24,
+                    start = BlinkDimens.Space12,
+                    end = BlinkDimens.Space12,
                     bottom = BlinkDimens.Space12
                 ),
-            verticalArrangement = Arrangement.spacedBy(BlinkDimens.Space4)
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(BlinkDimens.Space8)
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = formatTime(displayed),
-                    color = BlinkColors.TextSecondary,
-                    style = typography.caption,
-                    textAlign = TextAlign.End,
-                    modifier = Modifier.width(44.dp)
-                )
-                Slider(
-                    value = if (dragging) dragValue else progress,
-                    onValueChange = onDrag,
-                    onValueChangeFinished = onDragFinished,
-                    colors = SliderDefaults.colors(
-                        thumbColor = theme.accent,
-                        activeTrackColor = theme.accent,
-                        inactiveTrackColor = BlinkColors.Stroke
-                    ),
-                    modifier = Modifier.weight(1f)
-                )
-                Text(
-                    text = formatTime(duration),
-                    color = BlinkColors.TextSecondary,
-                    style = typography.caption,
-                    modifier = Modifier.width(44.dp)
-                )
-            }
-            Row(
+            // 播放/暂停（小图标）
+            Box(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(BlinkDimens.Space8)
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .background(BlinkColors.Scrim.copy(alpha = 0.45f))
+                    .clickable(onClick = onPlayToggle),
+                contentAlignment = Alignment.Center
             ) {
-                OsdChip(text = speedText, highlighted = speedText != "倍速", onClick = onSpeed)
-                OsdChip(text = "选集", onClick = onEpisodes)
-                OsdChip(text = "下一集", onClick = onNext)
-                OsdChip(text = if (previewMode) "全屏" else "退出全屏", onClick = onFullscreen)
-                if (!previewMode) {
-                    OsdChip(text = "旋转", onClick = onRotate)
+                if (playing) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                        repeat(2) {
+                            Box(
+                                modifier = Modifier
+                                    .width(3.dp)
+                                    .height(12.dp)
+                                    .clip(RoundedCornerShape(1.dp))
+                                    .background(BlinkColors.TextPrimary)
+                            )
+                        }
+                    }
+                } else {
+                    Icon(
+                        painter = painterResource(id = R.drawable.icon_play),
+                        contentDescription = "播放",
+                        tint = BlinkColors.TextPrimary,
+                        modifier = Modifier.size(16.dp)
+                    )
                 }
-                OsdChip(text = "更多", onClick = onMore)
+            }
+            Text(
+                text = formatTime(displayed),
+                color = BlinkColors.TextPrimary,
+                style = typography.caption,
+                modifier = Modifier
+            )
+            Slider(
+                value = if (dragging) dragValue else progress,
+                onValueChange = onDrag,
+                onValueChangeFinished = onDragFinished,
+                colors = SliderDefaults.colors(
+                    thumbColor = theme.accent,
+                    activeTrackColor = theme.accent,
+                    inactiveTrackColor = BlinkColors.Stroke.copy(alpha = 0.5f)
+                ),
+                modifier = Modifier.weight(1f)
+            )
+            Text(
+                text = formatTime(duration),
+                color = BlinkColors.TextPrimary,
+                style = typography.caption
+            )
+            // 全屏按钮
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .background(BlinkColors.Scrim.copy(alpha = 0.45f))
+                    .clickable(onClick = onFullscreen),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = if (previewMode) "⤢" else "⤡",
+                    color = BlinkColors.TextPrimary,
+                    fontSize = 18.sp,
+                    style = typography.caption
+                )
             }
         }
-    }
-}
-
-@Composable
-private fun OsdChip(text: String, highlighted: Boolean = false, onClick: () -> Unit) {
-    val theme = LocalBlinkTheme.current
-    val typography = LocalBlinkTypography.current
-    Box(
-        modifier = Modifier
-            .height(30.dp)
-            .clip(BlinkShapes.Capsule)
-            .background(if (highlighted) theme.accent.copy(alpha = 0.16f) else BlinkColors.Glass)
-            .border(
-                BlinkComponent.BorderWidth,
-                if (highlighted) theme.accent else BlinkColors.Stroke,
-                BlinkShapes.Capsule
-            )
-            .clickable(onClick = onClick)
-            .padding(horizontal = BlinkDimens.Space12),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            text = text,
-            color = if (highlighted) theme.accent else BlinkColors.TextPrimary,
-            style = typography.caption,
-            maxLines = 1
-        )
     }
 }
