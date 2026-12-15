@@ -18,11 +18,11 @@ class CacheRequestProcess : RequestProcess {
         params: Map<String, String>?,
         files: Map<String, String>?
     ): NanoHTTPD.Response {
-        val mutableParams = HashMap<String, String>()
-        params?.let { mutableParams.putAll(it) }
-        files?.let { mutableParams.putAll(it) }
+        val mutableParams: MutableMap<String, String> = HashMap()
+        params?.forEach { (k, v) -> mutableParams[k] = v }
+        files?.forEach { (k, v) -> mutableParams[k] = v }
         if (mutableParams.isEmpty()) {
-            mutableParams.putAll(session.parms)
+            session.parms.forEach { (k, v) -> mutableParams[k] = v }
         }
         val action = mutableParams["do"]
         val key = mutableParams["key"]
