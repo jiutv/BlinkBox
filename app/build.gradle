@@ -104,6 +104,9 @@ android {
 
     kotlinOptions {
         jvmTarget = '1.8'
+        // openhongguo 的 aar 用 Kotlin 2.1 编译，本项目受限于 Kotlin 1.8；
+        // 跳过元数据版本校验先验证链路，正式接入前需要评估是否升级 Kotlin。
+        freeCompilerArgs += '-Xskip-metadata-version-check'
     }
 
     buildFeatures {
