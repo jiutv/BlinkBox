@@ -904,8 +904,9 @@ class SearchActivity : ComposeActivity() {
                                 items(
                                     count = shownResults.size,
                                     key = { index ->
+                                        // key 带上下标，防止同源重复条目导致 LazyGrid key 冲突
                                         val video = shownResults[index]
-                                        vodKey(video.id, video.sourceKey, video.name, video.pic)
+                                        vodKey(video.id, video.sourceKey, video.name, video.pic) + "#" + index
                                     },
                                     contentType = { "poster" }
                                 ) { index ->
@@ -934,7 +935,7 @@ class SearchActivity : ComposeActivity() {
                                     count = shownResults.size,
                                     key = { index ->
                                         val video = shownResults[index]
-                                        vodKey(video.id, video.sourceKey, video.name, video.pic)
+                                        vodKey(video.id, video.sourceKey, video.name, video.pic) + "#" + index
                                     },
                                     contentType = { "poster" }
                                 ) { index ->

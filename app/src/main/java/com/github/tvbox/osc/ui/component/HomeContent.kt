@@ -170,6 +170,8 @@ fun HomeGridContent(
     bottomInset: Dp = 0.dp
 ) {
     val spanCount = LocalBlinkTheme.current.spanCount
+    // 分页/多分类合并时源数据可能返回重复条目，先去重再渲染，避免 LazyGrid key 冲突崩溃
+    val videos = state.videos.distinctBy { vodKey(it.id, it.sourceKey, it.name, it.pic) }
     val gridState = rememberLazyGridState()
 
     LaunchedEffect(state) {
@@ -259,16 +261,17 @@ fun HomeGridContent(
 
             else -> {
                 items(
-                    count = state.videos.size,
+                    count = videos.size,
                     key = { index ->
-                        val video = state.videos[index]
-                        vodKey(video.id, video.sourceKey, video.name, video.pic)
+                        // key 带上下标，同一影片重复出现时也不会冲突
+                        val video = videos[index]
+                        vodKey(video.id, video.sourceKey, video.name, video.pic) + "#" + index
                     },
                     contentType = { "poster" }
                 ) { index ->
-                    val video = state.videos[index]
+                    val video = videos[index]
                     val column = index % spanCount
-                    val rowLast = column == spanCount - 1 || index == state.videos.size - 1
+                    val rowLast = column == spanCount - 1 || index == videos.size - 1
                     Box(
                         modifier = Modifier.padding(
                             start = if (column == 0) BlinkDimens.PageHorizontal else 0.dp,
@@ -313,6 +316,8 @@ fun HomeUserContent(
     bottomInset: Dp = 0.dp
 ) {
     val hasHeader = header != null
+    // 收藏/历史里同一影片可能来自不同记录，去重后再渲染，避免 LazyGrid key 冲突
+    val videoItems = videos.distinctBy { vodKey(it.id, it.sourceKey, it.name, it.pic) }
     Column(modifier = Modifier.fillMaxSize()) {
         if (!gridStyle) header?.invoke()
         if (!hasHeader || deleteMode) {
@@ -364,16 +369,16 @@ fun HomeUserContent(
                     }
                 }
                 items(
-                    count = videos.size,
+                    count = videoItems.size,
                     key = { index ->
-                        val video = videos[index]
-                        vodKey(video.id, video.sourceKey, video.name, video.pic)
+                        val video = videoItems[index]
+                        vodKey(video.id, video.sourceKey, video.name, video.pic) + "#" + index
                     },
                     contentType = { "poster" }
                 ) { index ->
-                    val video = videos[index]
+                    val video = videoItems[index]
                     val column = index % spanCount
-                    val rowLast = column == spanCount - 1 || index == videos.size - 1
+                    val rowLast = column == spanCount - 1 || index == videoItems.size - 1
                     Box(
                         modifier = if (hasHeader) {
                             Modifier.padding(
@@ -402,7 +407,7 @@ fun HomeUserContent(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 items(
-                    items = videos,
+                    items = videoItems,
                     key = { video -> vodKey(video.id, video.sourceKey, video.name, video.pic) },
                     contentType = { "poster" }
                 ) { video ->
