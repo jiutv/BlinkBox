@@ -36,6 +36,8 @@ fun VodGridCard(
     pic: String?,
     title: String?,
     badge: String? = null,
+    /** 角标是否贴右上角（默认左上角） */
+    badgeAtEnd: Boolean = false,
     note: String? = null,
     deleteMode: Boolean = false,
     onClick: () -> Unit,
@@ -73,7 +75,7 @@ fun VodGridCard(
                 Tag(
                     text = badge,
                     modifier = Modifier
-                        .align(Alignment.TopStart)
+                        .align(if (badgeAtEnd) Alignment.TopEnd else Alignment.TopStart)
                         .padding(BlinkDimens.Space8)
                 )
             }
@@ -103,13 +105,15 @@ fun VodGridCard(
                 modifier = Modifier.padding(horizontal = BlinkDimens.Space2)
             )
         }
-        Text(
-            text = title.orEmpty(),
-            color = BlinkColors.TextPrimary,
-            style = typography.caption,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(horizontal = BlinkDimens.Space2)
-        )
+        if (!title.isNullOrEmpty()) {
+            Text(
+                text = title,
+                color = BlinkColors.TextPrimary,
+                style = typography.caption,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = BlinkDimens.Space2)
+            )
+        }
     }
 }

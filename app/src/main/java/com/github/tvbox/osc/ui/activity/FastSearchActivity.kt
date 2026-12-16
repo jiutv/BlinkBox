@@ -173,6 +173,10 @@ class FastSearchActivity : ComposeActivity() {
         }
     }
 
+    /** 来源站点名 */
+    private fun sourceName(video: Movie.Video): String =
+        ApiConfig.get().getSource(video.sourceKey)?.name ?: ""
+
     private fun initCheckedSourcesForSearch() {
         mCheckSources = SearchHelper.getSourcesForSearch()
     }
@@ -832,11 +836,14 @@ class FastSearchActivity : ComposeActivity() {
                         ) {
                             items(count = list.size) { index ->
                                 val video = list[index]
+                                val folder = video.tag == "folder"
                                 VodGridCard(
                                     pic = video.pic,
-                                    title = video.name.orEmpty(),
-                                    note = video.note,
-                                    badge = if (video.tag == "folder") "文件夹" else null,
+                                    // 片名留白：封面自带片名，避免与角标/站点重复
+                                    title = if (folder) video.name.orEmpty() else "",
+                                    note = sourceName(video),
+                                    badge = if (folder) "文件夹" else video.note?.takeIf { it.isNotEmpty() },
+                                    badgeAtEnd = true,
                                     onClick = { openSearchVideo(video, filterMode) }
                                 )
                             }
