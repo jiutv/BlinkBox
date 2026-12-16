@@ -1515,28 +1515,27 @@ class DetailActivity : ComposeActivity() {
                 .fillMaxSize()
                 .background(BlinkColors.Background)
         ) {
-            // 封面即整页背景：不再有独立的信息面板，所有信息直接压在封面上
+            // 封面即整页背景：同一张海报铺满整屏（CENTER_CROP，不模糊）
             if (thumbPic.isNotEmpty()) {
                 PosterImage(
                     url = thumbPic,
                     label = titleText,
                     modifier = Modifier.fillMaxSize(),
-                    cornerRadius = 0.dp,
-                    blurRadius = 18f
+                    cornerRadius = 0.dp
                 )
             }
-            // 可读性遮罩：顶部压暗托住标题，中部稍透露出封面，底部加深托住选集
+            // 只在文字区域加渐变压暗，保证标题/选集可读，海报本身保持清晰
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(
                         Brush.verticalGradient(
                             colorStops = arrayOf(
-                                0f to Color(0xCC0E0F12),
-                                0.22f to Color(0x7A0E0F12),
-                                0.46f to Color(0x990E0F12),
-                                0.72f to Color(0xDB0E0F12),
-                                1f to Color(0xF20E0F12)
+                                0f to Color(0xB80E0F12),
+                                0.22f to Color(0x5C0E0F12),
+                                0.46f to Color(0x8A0E0F12),
+                                0.72f to Color(0xC80E0F12),
+                                1f to Color(0xEE0E0F12)
                             )
                         )
                     )
