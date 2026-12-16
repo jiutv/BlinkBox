@@ -27,6 +27,16 @@ object AppUpdate {
     private const val CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000L
     private const val HAWK_LAST_CHECK = "app_update_last_check"
 
+    /**
+     * GitHub 加速前缀：直连失败时按顺序重试。
+     * 用法是在原始 URL 前直接拼接，例如 https://ghfast.top/https://github.com/...
+     */
+    private val MIRROR_PREFIXES = listOf(
+        "https://ghfast.top/",
+        "https://gh-proxy.com/",
+        "https://ghproxy.net/"
+    )
+
     data class Info(
         val version: String,
         val versionCode: Int,
@@ -53,9 +63,13 @@ object AppUpdate {
         ""
     }
 
-    /** 手动检查更新，回调在主线程 */
+    /** 手动检查更新，回调在主线程；直连失败自动走加速镜像 */
     fun check(context: Context, onResult: (Result) -> Unit) {
-        OkGo.get<String>(API_URL)
+        requestApi(context, API_URL, 0, onResult)
+    }
+
+    private fun requestApi(context: Context, url: String, index: Int, onResult: (Result) -> Unit) {
+        OkGo.get<String>(url)
             .tag(TAG)
             .headers("Accept", "application/vnd.github+json")
             .execute(object : StringCallback() {
@@ -69,7 +83,11 @@ object AppUpdate {
                 }
 
                 override fun onError(response: Response<String>) {
-                    onResult(Result.Failed(response.exception?.message ?: "网络错误"))
+                    if (index < MIRROR_PREFIXES.size) {
+                        requestApi(context, MIRROR_PREFIXES[index] + API_URL, index + 1, onResult)
+                    } else {
+                        onResult(Result.Failed(response.exception?.message ?: "网络错误"))
+                    }
                 }
             })
     }
@@ -85,13 +103,32 @@ object AppUpdate {
         }
     }
 
-    /** 下载 APK，回调在主线程；onDone 为 null 表示失败 */
+    /** 下载 APK，回调在主线程；直连失败按镜像顺序重试，全部失败 onDone(null) */
     fun download(context: Context, info: Info, onProgress: (Int) -> Unit, onDone: (File?) -> Unit) {
         val dir = context.getExternalFilesDir("update") ?: File(context.filesDir, "update")
         if (!dir.exists()) dir.mkdirs()
         val fileName = "BlinkBox_${info.version}.apk"
+        val urls = ArrayList<String>()
+        urls.add(info.apkUrl)
+        for (prefix in MIRROR_PREFIXES) urls.add(prefix + info.apkUrl)
+        tryDownload(dir, fileName, urls, 0, onProgress, onDone)
+    }
+
+    private fun tryDownload(
+        dir: File,
+        fileName: String,
+        urls: List<String>,
+        index: Int,
+        onProgress: (Int) -> Unit,
+        onDone: (File?) -> Unit
+    ) {
+        if (index >= urls.size) {
+            onDone(null)
+            return
+        }
         File(dir, fileName).delete()
-        OkGo.get<File>(info.apkUrl)
+        onProgress(0)
+        OkGo.get<File>(urls[index])
             .tag(TAG)
             .execute(object : FileCallback(dir.absolutePath, fileName) {
                 override fun downloadProgress(progress: Progress) {
@@ -104,7 +141,9 @@ object AppUpdate {
 
                 override fun onError(response: Response<File>) {
                     super.onError(response)
-                    onDone(null)
+                    // 当前源失败：删掉半截文件，换下一个镜像
+                    File(dir, fileName).delete()
+                    tryDownload(dir, fileName, urls, index + 1, onProgress, onDone)
                 }
             })
     }
