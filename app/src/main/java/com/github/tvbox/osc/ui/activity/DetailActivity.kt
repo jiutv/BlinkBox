@@ -1668,9 +1668,22 @@ class DetailActivity : ComposeActivity() {
                             var groupCount = if (offset == 3 || offset == 6) 30 else 20
                             if (series.size > 100 && series.size <= 400) groupCount = 60
                             if (series.size > 400) groupCount = 120
-                            val pageStart = if (groupOptions.isNotEmpty()) selectedGroupPosition * groupCount else 0
-                            val pageEnd = if (groupOptions.isNotEmpty()) minOf(pageStart + groupCount, series.size) else series.size
-                            val pageSeries = if (groupOptions.isNotEmpty()) series.subList(pageStart, pageEnd) else series
+                            // 切线路/换剧时分集数量可能骤减，分组下标会越界，必须夹紧后再切片
+                            val pageStart = if (groupOptions.isNotEmpty()) {
+                                (selectedGroupPosition * groupCount).coerceIn(0, series.size)
+                            } else {
+                                0
+                            }
+                            val pageEnd = if (groupOptions.isNotEmpty()) {
+                                (pageStart + groupCount).coerceIn(pageStart, series.size)
+                            } else {
+                                series.size
+                            }
+                            val pageSeries = if (groupOptions.isNotEmpty()) {
+                                series.subList(pageStart, pageEnd)
+                            } else {
+                                series
+                            }
                             val rows = pageSeries.chunked(SERIES_SPAN_COUNT)
                             items(
                                 count = rows.size,
