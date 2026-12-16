@@ -28,6 +28,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.ViewModelProvider
@@ -46,6 +47,7 @@ import com.github.tvbox.osc.event.RefreshEvent
 import com.github.tvbox.osc.server.ControlManager
 import com.github.tvbox.osc.ui.adapter.SelectDialogAdapter
 import com.github.tvbox.osc.ui.component.BlinkActionSheet
+import com.github.tvbox.osc.ui.component.BlinkComponent
 import com.github.tvbox.osc.ui.component.SheetAction
 import com.github.tvbox.osc.ui.component.AddSiteGuideCard
 import com.github.tvbox.osc.ui.component.EmptyState
@@ -909,6 +911,8 @@ class HomeActivity : ComposeActivity() {
                         )
                     }
                 }
+                // 悬浮导航占位：列表滚动到底时能露出最后一行
+                val dockInset: Dp = BlinkComponent.DockHeight + BlinkDimens.Space24
                 Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
                     val tab = tabs.getOrNull(selectedTab)
                     when {
@@ -942,7 +946,8 @@ class HomeActivity : ComposeActivity() {
                             gridStyle = blink.homeLayout != 2,
                             onItemClick = { onHotClick(it) },
                             onItemLongClick = { onHotLongClick(it) },
-                            header = feedHeader
+                            header = feedHeader,
+                            bottomInset = dockInset
                         )
 
                         tab.grid != null -> HomeGridContent(
@@ -952,16 +957,18 @@ class HomeActivity : ComposeActivity() {
                             onFilterToggle = { key, value -> onFilterToggle(tab.grid!!, key, value) },
                             onItemClick = { onVideoClick(tab, it) },
                             onItemLongClick = { onVideoLongClick(it) },
-                            header = feedHeader
+                            header = feedHeader,
+                            bottomInset = dockInset
                         )
                     }
                 }
-                HomeBottomNav(
-                    actions = userActions(),
-                    onAction = { onUserAction(it) },
-                    selectedKey = MainNav.KEY_HOME
-                )
             }
+            HomeBottomNav(
+                actions = userActions(),
+                onAction = { onUserAction(it) },
+                selectedKey = MainNav.KEY_HOME,
+                modifier = Modifier.align(Alignment.BottomCenter)
+            )
             if (showBanner) {
                 HomeTopBar(
                     name = sourceName,

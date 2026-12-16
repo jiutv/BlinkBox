@@ -43,6 +43,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -164,7 +165,9 @@ fun HomeGridContent(
     onFilterToggle: (String, String) -> Unit,
     onItemClick: (Movie.Video) -> Unit,
     onItemLongClick: (Movie.Video) -> Unit,
-    header: (@Composable () -> Unit)? = null
+    header: (@Composable () -> Unit)? = null,
+    /** 额外底部留白，给悬浮导航让位 */
+    bottomInset: Dp = 0.dp
 ) {
     val spanCount = LocalBlinkTheme.current.spanCount
     val gridState = rememberLazyGridState()
@@ -188,7 +191,7 @@ fun HomeGridContent(
         columns = GridCells.Fixed(spanCount),
         state = gridState,
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(bottom = BlinkDimens.Space24),
+        contentPadding = PaddingValues(bottom = BlinkDimens.Space24 + bottomInset),
         horizontalArrangement = Arrangement.spacedBy(BlinkDimens.CardGap),
         verticalArrangement = Arrangement.spacedBy(BlinkDimens.CardGap)
     ) {
@@ -305,7 +308,9 @@ fun HomeUserContent(
     gridStyle: Boolean,
     onItemClick: (Movie.Video) -> Unit,
     onItemLongClick: (Movie.Video) -> Unit,
-    header: (@Composable () -> Unit)? = null
+    header: (@Composable () -> Unit)? = null,
+    /** 额外底部留白，给悬浮导航让位 */
+    bottomInset: Dp = 0.dp
 ) {
     val hasHeader = header != null
     Column(modifier = Modifier.fillMaxSize()) {
@@ -341,9 +346,14 @@ fun HomeUserContent(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = if (hasHeader) {
                     // header（轮播 + 分类）需要全宽出血，卡片页边距在下面按列补齐
-                    PaddingValues(bottom = 6.dp)
+                    PaddingValues(bottom = 6.dp + bottomInset)
                 } else {
-                    PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                    PaddingValues(
+                        start = 12.dp,
+                        end = 12.dp,
+                        top = 6.dp,
+                        bottom = 6.dp + bottomInset
+                    )
                 },
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
