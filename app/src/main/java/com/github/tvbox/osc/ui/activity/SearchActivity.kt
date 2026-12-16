@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -34,11 +35,9 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -58,9 +57,11 @@ import com.github.tvbox.osc.ui.component.BlinkButton
 import com.github.tvbox.osc.ui.component.BlinkFilterChip
 import com.github.tvbox.osc.ui.component.BlinkSearchBar
 import com.github.tvbox.osc.ui.component.BlinkSectionCard
+import com.github.tvbox.osc.ui.component.PosterImage
 import com.github.tvbox.osc.ui.theme.BlinkColors
 import com.github.tvbox.osc.ui.theme.BlinkDimens
 import com.github.tvbox.osc.ui.theme.BlinkShapes
+import com.github.tvbox.osc.ui.theme.LocalBlinkTypography
 import androidx.lifecycle.ViewModelProvider
 import com.github.catvod.crawler.JsLoader
 import com.github.tvbox.osc.api.ApiConfig
@@ -823,9 +824,6 @@ class SearchActivity : ComposeActivity() {
         ) {
             SearchTopBar(
                 keyword = keyword,
-                fastMode = fastMode,
-                gridMode = gridMode,
-                sourceCount = sourceCount,
                 onKeywordChange = { input ->
                     keyword = input
                     // 一编辑就退出结果态/无结果态，回到建议
@@ -851,9 +849,6 @@ class SearchActivity : ComposeActivity() {
                         startSearch(wd)
                     }
                 },
-                onSource = { openSourceDialog() },
-                onToggleMode = { toggleSearchMode() },
-                onToggleView = { toggleViewMode() },
                 onBack = { finish() }
             )
 
@@ -880,21 +875,31 @@ class SearchActivity : ComposeActivity() {
                 when {
                     loading && results.isEmpty() -> CenterLoading()
                     showResults -> Column(modifier = Modifier.fillMaxSize()) {
-                        if (sourceCounts.size > 1) {
-                            SourceFilterRow(
-                                counts = sourceCounts,
-                                total = results.size,
-                                selected = activeFilter,
-                                onSelect = { sourceFilter = it }
-                            )
-                        }
+                        ResultHeader(
+                            total = results.size,
+                            sourceTotal = sourceCounts.size,
+                            sourceCount = sourceCount,
+                            fastMode = fastMode,
+                            gridMode = gridMode,
+                            counts = sourceCounts,
+                            filter = activeFilter,
+                            onToggleView = { toggleViewMode() },
+                            onSource = { openSourceDialog() },
+                            onToggleMode = { toggleSearchMode() },
+                            onFilter = { sourceFilter = it }
+                        )
                         if (gridMode) {
                             LazyVerticalGrid(
                                 columns = GridCells.Fixed(3),
                                 modifier = Modifier.fillMaxSize().weight(1f),
-                                contentPadding = PaddingValues(12.dp),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                                contentPadding = PaddingValues(
+                                    start = 12.dp,
+                                    end = 12.dp,
+                                    top = 4.dp,
+                                    bottom = 16.dp
+                                ),
+                                horizontalArrangement = Arrangement.spacedBy(BlinkDimens.Space8),
+                                verticalArrangement = Arrangement.spacedBy(BlinkDimens.Space12)
                             ) {
                                 items(
                                     count = shownResults.size,
@@ -917,8 +922,13 @@ class SearchActivity : ComposeActivity() {
                         } else {
                             LazyColumn(
                                 modifier = Modifier.fillMaxSize().weight(1f),
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                                contentPadding = PaddingValues(
+                                    start = 12.dp,
+                                    end = 12.dp,
+                                    top = 4.dp,
+                                    bottom = 16.dp
+                                ),
+                                verticalArrangement = Arrangement.spacedBy(BlinkDimens.Space8)
                             ) {
                                 items(
                                     count = shownResults.size,
@@ -973,14 +983,8 @@ class SearchActivity : ComposeActivity() {
 @Composable
 private fun SearchTopBar(
     keyword: String,
-    fastMode: Boolean,
-    gridMode: Boolean,
-    sourceCount: Int,
     onKeywordChange: (String) -> Unit,
     onSearch: () -> Unit,
-    onSource: () -> Unit,
-    onToggleMode: () -> Unit,
-    onToggleView: () -> Unit,
     onBack: () -> Unit
 ) {
     Column(modifier = Modifier.fillMaxWidth()) {
@@ -1023,10 +1027,63 @@ private fun SearchTopBar(
                 )
             )
         }
+    }
+}
+
+/**
+ * 结果头部：结果统计 + 视图切换，以及搜索源/搜索模式/分源筛选。
+ * 这些操作只在有结果时才有意义，所以从搜索顶栏移到结果区。
+ */
+@Composable
+private fun ResultHeader(
+    total: Int,
+    sourceTotal: Int,
+    sourceCount: Int,
+    fastMode: Boolean,
+    gridMode: Boolean,
+    counts: Map<String, Int>,
+    filter: String?,
+    onToggleView: () -> Unit,
+    onSource: () -> Unit,
+    onToggleMode: () -> Unit,
+    onFilter: (String?) -> Unit
+) {
+    val typography = LocalBlinkTypography.current
+    Column(modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 4.dp),
+                .padding(
+                    start = BlinkDimens.PageHorizontal,
+                    end = BlinkDimens.PageHorizontal,
+                    top = BlinkDimens.Space8
+                ),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "找到 $total 个结果",
+                    color = BlinkColors.TextPrimary,
+                    style = typography.body.copy(fontWeight = FontWeight.SemiBold)
+                )
+                Text(
+                    text = "$sourceTotal 个源 · " + if (fastMode) "聚合搜索" else "精准搜索",
+                    color = BlinkColors.TextSecondary,
+                    style = typography.caption
+                )
+            }
+            BlinkFilterChip(
+                text = if (gridMode) "网格视图" else "列表视图",
+                selected = gridMode,
+                onClick = onToggleView
+            )
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = BlinkDimens.PageHorizontal, vertical = BlinkDimens.Space8),
+            horizontalArrangement = Arrangement.spacedBy(BlinkDimens.Space8),
             verticalAlignment = Alignment.CenterVertically
         ) {
             BlinkFilterChip(
@@ -1034,50 +1091,32 @@ private fun SearchTopBar(
                 selected = sourceCount > 0,
                 onClick = onSource
             )
-            Spacer(modifier = Modifier.width(8.dp))
             BlinkFilterChip(
                 text = if (fastMode) "聚合搜索" else "精准搜索",
                 selected = fastMode,
                 onClick = onToggleMode
             )
-            Spacer(modifier = Modifier.weight(1f))
-            BlinkFilterChip(
-                text = if (gridMode) "网格视图" else "列表视图",
-                selected = gridMode,
-                onClick = onToggleView
-            )
-        }
-    }
-}
-
-/** 结果分源筛选：全部 + 各来源（带条数），横向滚动 */
-@Composable
-private fun SourceFilterRow(
-    counts: Map<String, Int>,
-    total: Int,
-    selected: String?,
-    onSelect: (String?) -> Unit
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState())
-            .padding(horizontal = 12.dp, vertical = 6.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        BlinkFilterChip(
-            text = "全部 · $total",
-            selected = selected == null,
-            onClick = { onSelect(null) }
-        )
-        counts.forEach { (key, count) ->
-            val name = ApiConfig.get().getSource(key)?.name ?: key
-            BlinkFilterChip(
-                text = "$name · $count",
-                selected = selected == key,
-                onClick = { onSelect(key) }
-            )
+            if (counts.size > 1) {
+                Box(
+                    modifier = Modifier
+                        .width(BlinkDimens.Stroke)
+                        .height(BlinkDimens.Space16)
+                        .background(BlinkColors.Divider)
+                )
+                BlinkFilterChip(
+                    text = "全部 · $total",
+                    selected = filter == null,
+                    onClick = { onFilter(null) }
+                )
+                counts.forEach { (key, count) ->
+                    val name = ApiConfig.get().getSource(key)?.name ?: key
+                    BlinkFilterChip(
+                        text = "$name · $count",
+                        selected = filter == key,
+                        onClick = { onFilter(key) }
+                    )
+                }
+            }
         }
     }
 }
@@ -1257,41 +1296,82 @@ private fun WordChip(
 
 @Composable
 private fun SearchResultRow(video: Movie.Video, onClick: () -> Unit) {
+    val typography = LocalBlinkTypography.current
     val site = ApiConfig.get().getSource(video.sourceKey)?.name ?: ""
+    val name = video.name.orEmpty()
+    val meta = listOfNotNull(
+        video.type?.takeIf { it.isNotEmpty() },
+        video.year.takeIf { it != 0 }?.toString()
+    ).joinToString(" · ")
+    val note = video.note?.takeIf { it.isNotEmpty() }
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(8.dp))
+            .clip(BlinkShapes.Card)
+            .background(BlinkColors.Card)
             .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+            .padding(BlinkDimens.Space8),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        PosterImage(
+            url = video.pic,
+            label = name,
+            modifier = Modifier
+                .width(64.dp)
+                .height(86.dp),
+            cornerRadius = 8.dp
+        )
+        Spacer(modifier = Modifier.width(BlinkDimens.Space12))
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = video.name ?: "",
-                color = Color.White,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Medium,
+                text = name,
+                color = BlinkColors.TextPrimary,
+                style = typography.body.copy(fontWeight = FontWeight.Medium),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            Row {
-                if (site.isNotEmpty()) {
-                    Text(text = site, color = MaterialTheme.colorScheme.primary, fontSize = 10.sp)
-                    Spacer(modifier = Modifier.width(6.dp))
-                }
+            if (meta.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(BlinkDimens.Space2))
                 Text(
-                    text = listOfNotNull(video.type, video.year.takeIf { it != 0 }?.toString(), video.note)
-                        .joinToString(" · "),
-                    color = Color(0x99FFFFFF),
-                    fontSize = 10.sp,
+                    text = meta,
+                    color = BlinkColors.TextSecondary,
+                    style = typography.caption,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }
-        }
-        if (video.tag == "folder") {
-            Text(text = "文件夹", color = Color(0x99FFFFFF), fontSize = 10.sp)
+            Spacer(modifier = Modifier.height(BlinkDimens.Space8))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (site.isNotEmpty()) {
+                    Text(
+                        text = site,
+                        color = BlinkColors.Brand,
+                        style = typography.caption,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                }
+                if (note != null) {
+                    if (site.isNotEmpty()) Spacer(modifier = Modifier.width(BlinkDimens.Space8))
+                    Text(
+                        text = note,
+                        color = BlinkColors.TextTertiary,
+                        style = typography.caption,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                }
+                if (video.tag == "folder") {
+                    Spacer(modifier = Modifier.width(BlinkDimens.Space8))
+                    Text(
+                        text = "文件夹",
+                        color = BlinkColors.TextTertiary,
+                        style = typography.caption
+                    )
+                }
+            }
         }
     }
 }
