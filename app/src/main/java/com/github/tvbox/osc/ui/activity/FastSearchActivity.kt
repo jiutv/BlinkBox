@@ -183,7 +183,7 @@ class FastSearchActivity : ComposeActivity() {
         fenci()
         mainResults = emptyList()
         filterResults = emptyList()
-        selectedWordName = ""
+        selectedWordName = SEARCH_ALL_NAME
         filterMode = false
         resultVods.clear()
         searchFilterKey = ""
@@ -296,6 +296,18 @@ class FastSearchActivity : ComposeActivity() {
         } catch (ignored: Exception) {
             key
         }
+    }
+
+    /** 各分源标签的结果条数：「全部」为总数，其余按源统计 */
+    private fun sourceWordCounts(): Map<String, Int> {
+        val counts = HashMap<String, Int>()
+        counts[SEARCH_ALL_NAME] = mainResults.size
+        for (name in wordList) {
+            if (name == SEARCH_ALL_NAME) continue
+            val key = spNames[name] ?: continue
+            counts[name] = resultVods[key]?.size ?: 0
+        }
+        return counts
     }
 
     private fun addWordListDataIfAbsent(name: String) {
@@ -758,7 +770,11 @@ class FastSearchActivity : ComposeActivity() {
             }
 
             if (wordList.isNotEmpty()) {
-                ChipsRow(values = wordList, selected = selectedWordName) { word ->
+                ChipsRow(
+                    values = wordList,
+                    selected = selectedWordName,
+                    counts = sourceWordCounts()
+                ) { word ->
                     if (selectedWordName != word) filterResult(word)
                 }
             }
@@ -803,7 +819,12 @@ class FastSearchActivity : ComposeActivity() {
 }
 
 @Composable
-private fun ChipsRow(values: List<String>, selected: String, onSelect: (String) -> Unit) {
+private fun ChipsRow(
+    values: List<String>,
+    selected: String,
+    counts: Map<String, Int> = emptyMap(),
+    onSelect: (String) -> Unit
+) {
     LazyRow(
         modifier = Modifier
             .fillMaxWidth()
@@ -814,13 +835,15 @@ private fun ChipsRow(values: List<String>, selected: String, onSelect: (String) 
         items(count = values.size) { index ->
             val value = values[index]
             val active = value == selected
+            val count = counts[value]
+            val label = if (count != null) "$value · $count" else value
             Surface(
                 onClick = { onSelect(value) },
                 shape = RoundedCornerShape(12.dp),
                 color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant
             ) {
                 Text(
-                    text = value,
+                    text = label,
                     color = if (active) Color.Black else Color.White,
                     fontSize = 11.sp,
                     maxLines = 1,
