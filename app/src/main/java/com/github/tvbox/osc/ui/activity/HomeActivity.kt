@@ -297,9 +297,14 @@ class HomeActivity : ComposeActivity() {
         sortRecVideos = absXml?.videoList ?: emptyList()
         val homeKey = ApiConfig.get().homeSourceBean.key
         val classes = absXml?.classes
+        // 顶部标签只用站点自己的分类（第一个通常就是「推荐」），
+        // 本地「我的」内容交给底部导航的「记录」页，避免出现「主页 / 推荐」两个首页。
+        // 站点没给分类时才退回「我的」标签，保证首页不是空白。
         val sortList = if (classes?.sortList != null) {
-            DefaultConfig.adjustSort(homeKey, classes.sortList, true)
+            DefaultConfig.adjustSort(homeKey, classes.sortList, false)
         } else {
+            DefaultConfig.adjustSort(homeKey, ArrayList<MovieSort.SortData>(), false)
+        }.ifEmpty {
             DefaultConfig.adjustSort(homeKey, ArrayList<MovieSort.SortData>(), true)
         }
         updateTabs(sortList)
@@ -311,10 +316,18 @@ class HomeActivity : ComposeActivity() {
         previousHomeSource = null
     }
 
+    /** 每个站点记住上次停留的分类，切回该站点时恢复 */
+    private fun tabMemoryKey(): String = "home_tab_" + ApiConfig.get().homeSourceBean.key
+
     private fun updateTabs(sortList: List<MovieSort.SortData>) {
         val newTabs = sortList.map { HomeTab(it) }
         tabs = newTabs
-        val index = if (sortRecIndex in newTabs.indices) sortRecIndex else 0
+        val saved = Hawk.get(tabMemoryKey(), 0)
+        val index = when {
+            sortRecIndex in 1 until newTabs.size -> sortRecIndex
+            saved in newTabs.indices -> saved
+            else -> 0
+        }
         sortRecIndex = index
         selectedTab = index
         newTabs.getOrNull(index)?.let { loadTab(it) }
@@ -333,6 +346,7 @@ class HomeActivity : ComposeActivity() {
         if (index !in tabs.indices) return
         selectedTab = index
         sortRecIndex = index
+        Hawk.put(tabMemoryKey(), index)
         val tab = tabs[index]
         if (tab.isUser) {
             loadHotVod()
