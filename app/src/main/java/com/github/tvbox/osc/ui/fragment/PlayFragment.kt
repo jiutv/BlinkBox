@@ -481,7 +481,10 @@ class PlayFragment : BaseLazyFragment() {
                 PlayerOverlay(
                     videoViewProvider = { mVideoView },
                     controllerProvider = { mController },
-                    previewModeProvider = { previewMode },
+                    // 全屏（含竖屏全屏）按常规播放处理：显示返回按钮，返回回到详情页
+                    previewModeProvider = {
+                        previewMode && (activity as? DetailActivity)?.isFullWindows() != true
+                    },
                     titleProvider = { currentPlayTitle() },
                     speedProvider = { currentSpeedLabel() },
                     onShowEpisodes = { episodesVisible = true },
