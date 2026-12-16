@@ -35,12 +35,12 @@ class UpdateDialog(context: Context, private val info: AppUpdate.Info) : BaseDia
         AppUpdate.download(context, info, onProgress = { percent ->
             progressBar.progress = percent
             tvProgress.text = "$percent%"
-        }, onDone = { file ->
+        }, onDone = { file, error ->
             dismiss()
             if (file != null) {
                 AppUpdate.install(context, file)
             } else {
-                Toast.makeText(context, "下载失败，请稍后重试", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, error ?: "下载失败，请稍后重试", Toast.LENGTH_LONG).show()
             }
         })
     }
