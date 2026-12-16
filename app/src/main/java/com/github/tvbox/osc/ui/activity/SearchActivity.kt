@@ -786,6 +786,7 @@ class SearchActivity : ComposeActivity() {
             SearchTopBar(
                 keyword = keyword,
                 fastMode = fastMode,
+                gridMode = gridMode,
                 sourceCount = mCheckSources?.size ?: 0,
                 onKeywordChange = {
                     keyword = it
@@ -813,7 +814,9 @@ class SearchActivity : ComposeActivity() {
                     empty = false
                     loading = false
                     clearSuggest()
-                    initData()
+                    cancel()
+                    // 重新读取历史，回到首页态（不能再走 initData，否则会按 intent 标题重搜）
+                    refreshWordChips()
                 },
                 onSource = { openSourceDialog() },
                 onToggleMode = { toggleSearchMode() },
@@ -927,6 +930,7 @@ class SearchActivity : ComposeActivity() {
 private fun SearchTopBar(
     keyword: String,
     fastMode: Boolean,
+    gridMode: Boolean,
     sourceCount: Int,
     onKeywordChange: (String) -> Unit,
     onSearch: () -> Unit,
@@ -998,7 +1002,11 @@ private fun SearchTopBar(
                 FunctionChip(text = "清空输入", onClick = onClear)
                 Spacer(modifier = Modifier.width(8.dp))
             }
-            FunctionChip(text = "视图", onClick = onToggleView)
+            FunctionChip(
+                text = if (gridMode) "网格视图" else "列表视图",
+                active = gridMode,
+                onClick = onToggleView
+            )
         }
     }
 }
