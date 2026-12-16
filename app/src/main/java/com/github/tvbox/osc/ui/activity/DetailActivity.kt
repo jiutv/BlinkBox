@@ -45,6 +45,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -54,6 +55,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -70,6 +72,7 @@ import com.github.tvbox.osc.ui.theme.BlinkDimens
 import com.github.tvbox.osc.ui.theme.BlinkShapes
 import com.github.tvbox.osc.ui.theme.LocalBlinkTheme
 import com.github.tvbox.osc.ui.theme.LocalBlinkTypography
+import com.github.tvbox.osc.ui.theme.PosterPalette
 import androidx.lifecycle.ViewModelProvider
 import com.github.tvbox.osc.R
 import com.github.tvbox.osc.api.ApiConfig
@@ -1510,18 +1513,33 @@ class DetailActivity : ComposeActivity() {
     @Composable
     override fun Content() {
         val typography = LocalBlinkTypography.current
+        // 背景自适应色：取海报主色压暗后作为留白区域底色，避免出现黑边
+        var backdropTint by remember { mutableStateOf<Color?>(null) }
+        LaunchedEffect(thumbPic) {
+            backdropTint = PosterPalette.accent(thumbPic)
+        }
+        val backdropColor = backdropTint?.let { lerp(it, Color.Black, 0.62f) } ?: BlinkColors.Background
+        // 顶部留白 = 预览播放器高度与 32% 屏高中的较大者
+        val configuration = LocalConfiguration.current
+        val topSpace = maxOf(
+            configuration.screenHeightDp * 0.32f,
+            configuration.screenWidthDp * 9f / 16f
+        )
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(BlinkColors.Background)
+                .background(backdropColor)
         ) {
-            // 封面即整页背景：同一张海报铺满整屏（CENTER_CROP，不模糊）
+            // 封面完整显示在预览画面下方：整张海报不裁切，留白用海报主色填充
             if (thumbPic.isNotEmpty()) {
                 PosterImage(
                     url = thumbPic,
                     label = titleText,
-                    modifier = Modifier.fillMaxSize(),
-                    cornerRadius = 0.dp
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(top = if (showPreview || fullWindows) topSpace.dp else 0.dp),
+                    cornerRadius = 0.dp,
+                    fitContent = true
                 )
             }
             // 只在文字区域加渐变压暗，保证标题/选集可读，海报本身保持清晰
@@ -1531,23 +1549,17 @@ class DetailActivity : ComposeActivity() {
                     .background(
                         Brush.verticalGradient(
                             colorStops = arrayOf(
-                                0f to Color(0xB80E0F12),
-                                0.22f to Color(0x5C0E0F12),
-                                0.46f to Color(0x8A0E0F12),
-                                0.72f to Color(0xC80E0F12),
-                                1f to Color(0xEE0E0F12)
+                                0f to Color(0x800E0F12),
+                                0.22f to Color(0x330E0F12),
+                                0.46f to Color(0x660E0F12),
+                                0.72f to Color(0xB80E0F12),
+                                1f to Color(0xE60E0F12)
                             )
                         )
                     )
             )
             Column(modifier = Modifier.fillMaxSize()) {
-                // 顶部留白 = 预览播放器高度与 32% 屏高中的较大者，避免播放器压住信息面板
-                val configuration = LocalConfiguration.current
-                val topSpace = maxOf(
-                    configuration.screenHeightDp * 0.32f,
-                    configuration.screenWidthDp * 9f / 16f
-                )
-                // 顶部留白：给预览画面/封面留出展示空间，内容直接压在其上
+                // 顶部留白：给预览画面留出展示空间，内容直接压在其上
                 Spacer(modifier = Modifier.height(topSpace.dp))
 
                 // 内容区：透明，直接叠在封面背景上（不再包一层信息面板）
