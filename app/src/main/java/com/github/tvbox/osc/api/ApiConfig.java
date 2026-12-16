@@ -1393,8 +1393,13 @@ public class ApiConfig {
             }
             //直播播放器类型
             if(livesOBJ.has("playerType")){
+                // playerType 统一存成 Int，避免后续按 Int 读取时 ClassCastException
                 String livePlayType =livesOBJ.get("playerType").getAsString();
-                Hawk.put(HawkConfig.LIVE_PLAY_TYPE,livePlayType);
+                try {
+                    Hawk.put(HawkConfig.LIVE_PLAY_TYPE, Integer.parseInt(livePlayType.trim()));
+                } catch (NumberFormatException ignored) {
+                    Hawk.put(HawkConfig.LIVE_PLAY_TYPE, Hawk.get(HawkConfig.PLAY_TYPE, 2));
+                }
             }else {
                 Hawk.put(HawkConfig.LIVE_PLAY_TYPE,Hawk.get(HawkConfig.PLAY_TYPE, 2));
             }

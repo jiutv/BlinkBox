@@ -17,16 +17,14 @@ class LivePlayerManager {
 
     fun init(videoView: VideoView<*>) {
         try {
-            defaultPlayerConfig.put(
-                "pl",
-                Hawk.get(HawkConfig.LIVE_PLAY_TYPE, Hawk.get(HawkConfig.PLAY_TYPE, 2))
-            )
+            // 直播配置里的 playerType 历史上可能被存成字符串，统一按 Int 读，避免 ClassCastException
+            defaultPlayerConfig.put("pl", HawkConfig.livePlayerType())
             if (defaultPlayerConfig.optInt("pl", 2) == 0) {
                 defaultPlayerConfig.put("pl", 2)
             }
             defaultPlayerConfig.put("ijk", Hawk.get(HawkConfig.IJK_CODEC, "硬解码"))
-            defaultPlayerConfig.put("pr", Hawk.get(HawkConfig.PLAY_RENDER, 0))
-            defaultPlayerConfig.put("sc", Hawk.get(HawkConfig.LIVE_PLAY_SCALE, 0))
+            defaultPlayerConfig.put("pr", HawkConfig.intValue(HawkConfig.PLAY_RENDER, 0))
+            defaultPlayerConfig.put("sc", HawkConfig.intValue(HawkConfig.LIVE_PLAY_SCALE, 0))
         } catch (e: JSONException) {
             e.printStackTrace()
         }

@@ -85,17 +85,29 @@ object HawkConfig {
     var hotVodDelete: Boolean = false
 
     /**
-     * LIVE_CONNECT_TIMEOUT 在历史版本里可能被存成字符串，直接按 Int 读取会抛
+     * 部分配置项（如 LIVE_CONNECT_TIMEOUT、LIVE_PLAY_TYPE）在历史版本或直播配置里
+     * 可能被存成字符串，直接按 Int 读取会抛
      * ClassCastException（String cannot be cast to Number），这里统一做兼容。
      */
     @JvmStatic
-    fun liveConnectTimeoutLevel(): Int {
-        val raw: Any? = Hawk.get(LIVE_CONNECT_TIMEOUT, 1)
-        val level = when (raw) {
+    fun intValue(key: String, defaultValue: Int): Int {
+        val raw: Any? = Hawk.get(key, defaultValue)
+        return when (raw) {
             is Number -> raw.toInt()
-            is String -> raw.trim().toIntOrNull() ?: 1
-            else -> 1
+            is String -> raw.trim().toIntOrNull() ?: defaultValue
+            is Boolean -> if (raw) 1 else 0
+            else -> defaultValue
         }
-        return level.coerceIn(0, 5)
+    }
+
+    @JvmStatic
+    fun liveConnectTimeoutLevel(): Int {
+        return intValue(LIVE_CONNECT_TIMEOUT, 1).coerceIn(0, 5)
+    }
+
+    /** 直播播放器类型：1 ijk / 2 exo / 10 MXPlayer */
+    @JvmStatic
+    fun livePlayerType(): Int {
+        return intValue(LIVE_PLAY_TYPE, intValue(PLAY_TYPE, 2))
     }
 }
