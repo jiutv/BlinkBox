@@ -21,10 +21,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -46,6 +44,7 @@ import com.github.tvbox.osc.bean.Movie
 import com.github.tvbox.osc.bean.SourceBean
 import com.github.tvbox.osc.event.RefreshEvent
 import com.github.tvbox.osc.event.ServerEvent
+import com.github.tvbox.osc.ui.component.BlinkFilterChip
 import com.github.tvbox.osc.ui.component.VodGridCard
 import com.github.tvbox.osc.util.HistoryHelper
 import com.github.tvbox.osc.util.SearchHelper
@@ -837,19 +836,11 @@ private fun ChipsRow(
             val active = value == selected
             val count = counts[value]
             val label = if (count != null) "$value · $count" else value
-            Surface(
-                onClick = { onSelect(value) },
-                shape = RoundedCornerShape(12.dp),
-                color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant
-            ) {
-                Text(
-                    text = label,
-                    color = if (active) Color.Black else Color.White,
-                    fontSize = 11.sp,
-                    maxLines = 1,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                )
-            }
+            BlinkFilterChip(
+                text = label,
+                selected = active,
+                onClick = { onSelect(value) }
+            )
         }
     }
 }

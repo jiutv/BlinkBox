@@ -1,5 +1,6 @@
 package com.github.tvbox.osc.ui.component
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -76,5 +78,44 @@ fun BlinkChip(
                     .background(if (selected) BlinkColors.OnSelectedChip else theme.accent)
             )
         }
+    }
+}
+
+/**
+ * 功能/筛选胶囊：选中时品牌色描边 + 品牌文字，未选中半透明底。
+ *
+ * 用于搜索源、视图切换、分源筛选等「开关型」轻量操作，
+ * 与 [BlinkChip]（可反白实心、带数量点）区分。
+ */
+@Composable
+fun BlinkFilterChip(
+    text: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val theme = LocalBlinkTheme.current
+    val typography = LocalBlinkTypography.current
+    Surface(
+        onClick = onClick,
+        modifier = modifier,
+        shape = BlinkShapes.Capsule,
+        color = if (selected) theme.accent.copy(alpha = BlinkDimens.TagAlpha) else BlinkColors.GhostFill,
+        border = BorderStroke(
+            BlinkDimens.Stroke,
+            if (selected) theme.accent.copy(alpha = 0.45f) else BlinkColors.Stroke
+        )
+    ) {
+        Text(
+            text = text,
+            color = if (selected) theme.accent else BlinkColors.TextPrimary,
+            style = typography.caption,
+            fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
+            maxLines = 1,
+            modifier = Modifier.padding(
+                horizontal = BlinkDimens.Space12,
+                vertical = BlinkDimens.Space4
+            )
+        )
     }
 }

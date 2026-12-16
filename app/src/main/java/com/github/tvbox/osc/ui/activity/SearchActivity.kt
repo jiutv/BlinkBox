@@ -55,6 +55,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.github.tvbox.osc.ui.component.BlinkButton
+import com.github.tvbox.osc.ui.component.BlinkFilterChip
 import com.github.tvbox.osc.ui.component.BlinkSearchBar
 import com.github.tvbox.osc.ui.component.BlinkSectionCard
 import com.github.tvbox.osc.ui.theme.BlinkColors
@@ -1007,46 +1008,24 @@ private fun SearchTopBar(
                 .padding(horizontal = 12.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            FunctionChip(
+            BlinkFilterChip(
                 text = if (sourceCount > 0) "搜索源 · $sourceCount" else "搜索源",
-                active = sourceCount > 0,
+                selected = sourceCount > 0,
                 onClick = onSource
             )
             Spacer(modifier = Modifier.width(8.dp))
-            FunctionChip(
+            BlinkFilterChip(
                 text = if (fastMode) "聚合搜索" else "精准搜索",
-                active = fastMode,
+                selected = fastMode,
                 onClick = onToggleMode
             )
             Spacer(modifier = Modifier.weight(1f))
-            FunctionChip(
+            BlinkFilterChip(
                 text = if (gridMode) "网格视图" else "列表视图",
-                active = gridMode,
+                selected = gridMode,
                 onClick = onToggleView
             )
         }
-    }
-}
-
-/** 功能胶囊：带选中态，用于搜索源 / 搜索模式 */
-@Composable
-private fun FunctionChip(text: String, active: Boolean = false, onClick: () -> Unit) {
-    Surface(
-        onClick = onClick,
-        shape = BlinkShapes.Capsule,
-        color = if (active) Color(0x2E22D3EE) else Color(0x12FFFFFF),
-        border = BorderStroke(
-            BlinkDimens.Stroke,
-            if (active) Color(0x5922D3EE) else Color(0x1FFFFFFF)
-        )
-    ) {
-        Text(
-            text = text,
-            color = if (active) BlinkColors.Brand else Color(0xB3FFFFFF),
-            fontSize = 11.sp,
-            fontWeight = if (active) FontWeight.Medium else FontWeight.Normal,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-        )
     }
 }
 
@@ -1066,16 +1045,16 @@ private fun SourceFilterRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        FunctionChip(
+        BlinkFilterChip(
             text = "全部 · $total",
-            active = selected == null,
+            selected = selected == null,
             onClick = { onSelect(null) }
         )
         counts.forEach { (key, count) ->
             val name = ApiConfig.get().getSource(key)?.name ?: key
-            FunctionChip(
+            BlinkFilterChip(
                 text = "$name · $count",
-                active = selected == key,
+                selected = selected == key,
                 onClick = { onSelect(key) }
             )
         }
