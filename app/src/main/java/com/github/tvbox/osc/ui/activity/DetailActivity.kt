@@ -1515,6 +1515,21 @@ class DetailActivity : ComposeActivity() {
                 .fillMaxSize()
                 .background(BlinkColors.Background)
         ) {
+            // 模糊封面铺满背景（Android 12+ 为真实模糊，低版本用暗化兜底）
+            if (thumbPic.isNotEmpty()) {
+                PosterImage(
+                    url = thumbPic,
+                    label = titleText,
+                    modifier = Modifier.fillMaxSize(),
+                    cornerRadius = 0.dp,
+                    blurRadius = 36f
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color(0x99000000))
+                )
+            }
             Column(modifier = Modifier.fillMaxSize()) {
                 // 顶部留白 = 预览播放器高度与 32% 屏高中的较大者，避免播放器压住信息面板
                 val configuration = LocalConfiguration.current
@@ -1772,7 +1787,13 @@ class DetailActivity : ComposeActivity() {
         val wanted = metaText.mapNotNull { raw ->
             val key = raw.substringBefore("：")
             if (key == "年份" || key == "地区" || key == "语言" || key == "类型") {
-                raw.substringAfter("：").takeIf { it.isNotBlank() }
+                raw.substringAfter("：").takeIf { value ->
+                    value.isNotBlank() &&
+                        !value.contains("{") &&
+                        !value.contains("[") &&
+                        !value.contains("\"") &&
+                        !value.contains('$')
+                }
             } else {
                 null
             }

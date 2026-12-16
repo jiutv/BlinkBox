@@ -1,5 +1,8 @@
 package com.github.tvbox.osc.ui.component
 
+import android.graphics.RenderEffect
+import android.graphics.Shader
+import android.os.Build
 import android.widget.ImageView
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
@@ -23,7 +26,9 @@ fun PosterImage(
     modifier: Modifier = Modifier,
     cornerRadius: Dp = BlinkComponent.CardRadius,
     /** true 时完整显示整张图（留边），否则按容器裁切填满 */
-    fitContent: Boolean = false
+    fitContent: Boolean = false,
+    /** 模糊半径，>0 且系统为 Android 12+ 时生效 */
+    blurRadius: Float = 0f
 ) {
     val density = LocalDensity.current
     val shape = RoundedCornerShape(cornerRadius)
@@ -40,6 +45,15 @@ fun PosterImage(
                         ImageView.ScaleType.FIT_CENTER
                     } else {
                         ImageView.ScaleType.CENTER_CROP
+                    }
+                    if (blurRadius > 0f && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        setRenderEffect(
+                            RenderEffect.createBlurEffect(
+                                blurRadius,
+                                blurRadius,
+                                Shader.TileMode.CLAMP
+                            )
+                        )
                     }
                 }
             },
