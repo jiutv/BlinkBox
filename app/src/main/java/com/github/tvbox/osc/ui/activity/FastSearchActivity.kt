@@ -5,6 +5,7 @@ import android.os.Bundle
 import android.os.Looper
 import android.text.TextUtils
 import android.widget.Toast
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -12,12 +13,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -49,6 +52,8 @@ import com.github.tvbox.osc.bean.SourceBean
 import com.github.tvbox.osc.event.RefreshEvent
 import com.github.tvbox.osc.event.ServerEvent
 import com.github.tvbox.osc.ui.component.BlinkFilterChip
+import com.github.tvbox.osc.ui.theme.BlinkColors
+import com.github.tvbox.osc.ui.theme.BlinkShapes
 import com.github.tvbox.osc.ui.component.VodGridCard
 import com.github.tvbox.osc.util.HistoryHelper
 import com.github.tvbox.osc.util.SearchHelper
@@ -283,6 +288,9 @@ class FastSearchActivity : ComposeActivity() {
                 }
             }
             addMainSearchResults(data)
+            if (filterMode && !folderLoading && searchFilterKey.isNotEmpty()) {
+                filterResults = resultVods[searchFilterKey]?.toList() ?: emptyList()
+            }
         }
         finishSearchIfDone()
     }
@@ -781,48 +789,109 @@ class FastSearchActivity : ComposeActivity() {
                 }
             }
 
-            if (wordList.isNotEmpty()) {
-                ChipsRow(
-                    values = wordList,
-                    selected = selectedWordName,
-                    counts = sourceWordCounts()
-                ) { word ->
-                    if (selectedWordName != word) filterResult(word)
-                }
-            }
-
-            Box(
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
             ) {
-                when {
-                    loading && list.isEmpty() -> Box(
-                        modifier = Modifier.fillMaxSize(),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        CircularProgressIndicator(modifier = Modifier.size(22.dp))
-                    }
-
-                    list.isEmpty() && empty -> CenterTip("没有搜索到相关内容")
-                    list.isEmpty() -> CenterTip("正在搜索...")
-                    else -> LazyVerticalGrid(
-                        columns = GridCells.Fixed(3),
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        items(count = list.size) { index ->
-                            val video = list[index]
-                            VodGridCard(
-                                pic = video.pic,
-                                title = video.name.orEmpty(),
-                                note = video.note,
-                                badge = if (video.tag == "folder") "文件夹" else null,
-                                onClick = { openSearchVideo(video, filterMode) }
-                            )
+                // 左侧站点栏，右侧展示所选站点的影片
+                if (wordList.isNotEmpty()) {
+                    SiteRail(
+                        items = wordList,
+                        counts = sourceWordCounts(),
+                        selected = selectedWordName,
+                        onSelect = { word ->
+                            if (selectedWordName != word) filterResult(word)
                         }
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                ) {
+                    when {
+                        loading && list.isEmpty() -> Box(
+                            modifier = Modifier.fillMaxSize(),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            CircularProgressIndicator(modifier = Modifier.size(22.dp))
+                        }
+
+                        list.isEmpty() && empty -> CenterTip("没有搜索到相关内容")
+                        list.isEmpty() -> CenterTip("正在搜索...")
+                        else -> LazyVerticalGrid(
+                            columns = GridCells.Fixed(2),
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(
+                                start = 4.dp,
+                                end = 12.dp,
+                                top = 4.dp,
+                                bottom = 16.dp
+                            ),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            items(count = list.size) { index ->
+                                val video = list[index]
+                                VodGridCard(
+                                    pic = video.pic,
+                                    title = video.name.orEmpty(),
+                                    note = video.note,
+                                    badge = if (video.tag == "folder") "文件夹" else null,
+                                    onClick = { openSearchVideo(video, filterMode) }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SiteRail(
+    items: List<String>,
+    counts: Map<String, Int>,
+    selected: String,
+    onSelect: (String) -> Unit
+) {
+    LazyColumn(
+        modifier = Modifier
+            .width(104.dp)
+            .fillMaxHeight()
+            .padding(start = 8.dp, end = 4.dp),
+        contentPadding = PaddingValues(top = 4.dp, bottom = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        items(count = items.size) { index ->
+            val name = items[index]
+            val active = name == selected
+            val count = counts[name]
+            Surface(
+                onClick = { onSelect(name) },
+                modifier = Modifier.fillMaxWidth(),
+                shape = BlinkShapes.Capsule,
+                color = if (active) Color(0x2E22D3EE) else BlinkColors.GhostFill,
+                border = BorderStroke(1.dp, if (active) Color(0x5922D3EE) else BlinkColors.Stroke)
+            ) {
+                Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
+                    Text(
+                        text = name,
+                        color = if (active) BlinkColors.Brand else BlinkColors.TextPrimary,
+                        fontSize = 11.sp,
+                        fontWeight = if (active) FontWeight.Medium else FontWeight.Normal,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (count != null) {
+                        Text(
+                            text = "$count 部",
+                            color = BlinkColors.TextTertiary,
+                            fontSize = 10.sp,
+                            maxLines = 1
+                        )
                     }
                 }
             }
