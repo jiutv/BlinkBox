@@ -17,7 +17,6 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
@@ -31,6 +30,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
@@ -56,6 +56,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.github.tvbox.osc.ui.component.BlinkButton
 import com.github.tvbox.osc.ui.component.BlinkSearchBar
+import com.github.tvbox.osc.ui.component.BlinkSectionCard
 import com.github.tvbox.osc.ui.theme.BlinkColors
 import com.github.tvbox.osc.ui.theme.BlinkDimens
 import com.github.tvbox.osc.ui.theme.BlinkShapes
@@ -149,6 +150,8 @@ class SearchActivity : ComposeActivity() {
     private var fastMode by mutableStateOf(Hawk.get(HawkConfig.FAST_SEARCH_MODE, true))
     /** 当前勾选的搜索源数量 */
     private var sourceCount by mutableStateOf(0)
+    /** 结果分源筛选：null 表示全部 */
+    private var sourceFilter by mutableStateOf<String?>(null)
 
     // ===== 业务字段 =====
     private var sourceViewModel: SourceViewModel? = null
@@ -395,6 +398,7 @@ class SearchActivity : ComposeActivity() {
 
     private fun startSearch(wd: String?) {
         if (TextUtils.isEmpty(wd)) return
+        sourceFilter = null
         if (Hawk.get(HawkConfig.FAST_SEARCH_MODE, true)) {
             val bundle = Bundle()
             bundle.putString("title", wd)
@@ -833,6 +837,18 @@ class SearchActivity : ComposeActivity() {
 
             val typed = keyword.trim()
             val showResults = results.isNotEmpty() && (typed.isEmpty() || typed == searchTitle)
+            // 结果按来源聚合，用于分源筛选
+            val sourceCounts = LinkedHashMap<String, Int>()
+            results.forEach { video ->
+                val key = video.sourceKey ?: return@forEach
+                sourceCounts[key] = (sourceCounts[key] ?: 0) + 1
+            }
+            val activeFilter = sourceFilter?.takeIf { sourceCounts.containsKey(it) }
+            val shownResults = if (activeFilter == null) {
+                results
+            } else {
+                results.filter { it.sourceKey == activeFilter }
+            }
 
             Box(
                 modifier = Modifier
@@ -841,47 +857,59 @@ class SearchActivity : ComposeActivity() {
             ) {
                 when {
                     loading && results.isEmpty() -> CenterLoading()
-                    showResults && gridMode -> LazyVerticalGrid(
-                        columns = GridCells.Fixed(3),
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        items(
-                            count = results.size,
-                            key = { index ->
-                                val video = results[index]
-                                vodKey(video.id, video.sourceKey, video.name, video.pic)
-                            },
-                            contentType = { "poster" }
-                        ) { index ->
-                            val video = results[index]
-                            VodGridCard(
-                                pic = video.pic,
-                                title = video.name.orEmpty(),
-                                note = sourceName(video),
-                                badge = if (video.tag == "folder") "文件夹" else null,
-                                onClick = { openSearchVideo(video) }
+                    showResults -> Column(modifier = Modifier.fillMaxSize()) {
+                        if (sourceCounts.size > 1) {
+                            SourceFilterRow(
+                                counts = sourceCounts,
+                                total = results.size,
+                                selected = activeFilter,
+                                onSelect = { sourceFilter = it }
                             )
                         }
-                    }
-
-                    showResults -> LazyColumn(
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        items(
-                            count = results.size,
-                            key = { index ->
-                                val video = results[index]
-                                vodKey(video.id, video.sourceKey, video.name, video.pic)
-                            },
-                            contentType = { "poster" }
-                        ) { index ->
-                            val video = results[index]
-                            SearchResultRow(video = video, onClick = { openSearchVideo(video) })
+                        if (gridMode) {
+                            LazyVerticalGrid(
+                                columns = GridCells.Fixed(3),
+                                modifier = Modifier.fillMaxSize().weight(1f),
+                                contentPadding = PaddingValues(12.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                items(
+                                    count = shownResults.size,
+                                    key = { index ->
+                                        val video = shownResults[index]
+                                        vodKey(video.id, video.sourceKey, video.name, video.pic)
+                                    },
+                                    contentType = { "poster" }
+                                ) { index ->
+                                    val video = shownResults[index]
+                                    VodGridCard(
+                                        pic = video.pic,
+                                        title = video.name.orEmpty(),
+                                        note = sourceName(video),
+                                        badge = if (video.tag == "folder") "文件夹" else null,
+                                        onClick = { openSearchVideo(video) }
+                                    )
+                                }
+                            }
+                        } else {
+                            LazyColumn(
+                                modifier = Modifier.fillMaxSize().weight(1f),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                items(
+                                    count = shownResults.size,
+                                    key = { index ->
+                                        val video = shownResults[index]
+                                        vodKey(video.id, video.sourceKey, video.name, video.pic)
+                                    },
+                                    contentType = { "poster" }
+                                ) { index ->
+                                    val video = shownResults[index]
+                                    SearchResultRow(video = video, onClick = { openSearchVideo(video) })
+                                }
+                            }
                         }
                     }
 
@@ -1022,6 +1050,38 @@ private fun FunctionChip(text: String, active: Boolean = false, onClick: () -> U
     }
 }
 
+/** 结果分源筛选：全部 + 各来源（带条数），横向滚动 */
+@Composable
+private fun SourceFilterRow(
+    counts: Map<String, Int>,
+    total: Int,
+    selected: String?,
+    onSelect: (String?) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        FunctionChip(
+            text = "全部 · $total",
+            active = selected == null,
+            onClick = { onSelect(null) }
+        )
+        counts.forEach { (key, count) ->
+            val name = ApiConfig.get().getSource(key)?.name ?: key
+            FunctionChip(
+                text = "$name · $count",
+                active = selected == key,
+                onClick = { onSelect(key) }
+            )
+        }
+    }
+}
+
 /** 未搜索时的内容：搜索建议 / 搜索历史 + 热搜榜单 */
 @Composable
 private fun SearchIdle(
@@ -1040,11 +1100,11 @@ private fun SearchIdle(
             .padding(top = BlinkDimens.Space4, bottom = BlinkDimens.Space24)
     ) {
         if (typed.isNotEmpty() && suggest.isNotEmpty()) {
-            SectionCard(title = "搜索建议", iconRes = R.drawable.icon_search) {
+            BlinkSectionCard(title = "搜索建议", iconRes = R.drawable.icon_search) {
                 WordChipFlow(words = suggest, onPick = onPick)
             }
         } else {
-            SectionCard(
+            BlinkSectionCard(
                 title = "搜索历史",
                 iconRes = R.drawable.icon_history,
                 trailing = { if (history.isNotEmpty()) ClearHistoryAction(onClearHistory) }
@@ -1059,7 +1119,7 @@ private fun SearchIdle(
                     )
                 }
             }
-            SectionCard(title = "热搜榜单", iconRes = R.drawable.icon_search) {
+            BlinkSectionCard(title = "热搜榜单", iconRes = R.drawable.icon_search) {
                 if (hot.isEmpty()) {
                     HintLine("暂无热搜")
                 } else {
@@ -1067,43 +1127,6 @@ private fun SearchIdle(
                 }
             }
         }
-    }
-}
-
-/** 分区卡片：图标 + 标题 + 可选的右侧操作 */
-@Composable
-private fun SectionCard(
-    title: String,
-    iconRes: Int,
-    trailing: (@Composable () -> Unit)? = null,
-    content: @Composable ColumnScope.() -> Unit
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = BlinkDimens.PageHorizontal, vertical = BlinkDimens.Space8)
-            .clip(BlinkShapes.Card)
-            .background(BlinkColors.Card)
-            .padding(horizontal = BlinkDimens.Space12, vertical = BlinkDimens.Space12)
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(
-                painter = painterResource(id = iconRes),
-                contentDescription = null,
-                tint = BlinkColors.TextSecondary,
-                modifier = Modifier.size(16.dp)
-            )
-            Spacer(modifier = Modifier.width(BlinkDimens.Space8))
-            Text(
-                text = title,
-                color = BlinkColors.TextPrimary,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Medium,
-                modifier = Modifier.weight(1f)
-            )
-            trailing?.invoke()
-        }
-        content()
     }
 }
 
