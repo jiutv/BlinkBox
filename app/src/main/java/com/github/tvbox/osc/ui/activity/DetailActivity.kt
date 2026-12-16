@@ -47,6 +47,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -81,7 +82,6 @@ import com.github.tvbox.osc.bean.VodInfo
 import com.github.tvbox.osc.cache.RoomDataManger
 import com.github.tvbox.osc.event.RefreshEvent
 import com.github.tvbox.osc.player.PlayerOrientation
-import com.github.tvbox.osc.ui.dialog.DescDialog
 import com.github.tvbox.osc.ui.dialog.QuickSearchDialog
 import com.github.tvbox.osc.ui.fragment.PlayFragment
 import com.github.tvbox.osc.util.DefaultConfig
@@ -132,6 +132,8 @@ class DetailActivity : ComposeActivity() {
     private var titleText by mutableStateOf("")
     private var metaText by mutableStateOf<List<String>>(emptyList())
     private var descText by mutableStateOf("")
+    /** 简介是否展开（默认 3 行折叠） */
+    private var descExpanded by mutableStateOf(false)
     private var playUrlText by mutableStateOf("")
     private var collectText by mutableStateOf("加入收藏")
     private var thumbPic by mutableStateOf("")
@@ -314,6 +316,7 @@ class DetailActivity : ComposeActivity() {
         if (directors.isNotEmpty()) meta.add("导演：$directors")
         metaText = meta
         descText = removeHtmlTag(video.des)
+        descExpanded = false
 
         val seriesMap = info.seriesMap
         if (seriesMap != null && seriesMap.isNotEmpty()) {
@@ -1573,16 +1576,10 @@ class DetailActivity : ComposeActivity() {
                         }
                         if (descText.isNotEmpty()) {
                             item(key = "detail_desc") {
-                                Text(
+                                DescText(
                                     text = descText,
-                                    color = BlinkColors.TextTertiary,
-                                    style = typography.caption,
-                                    lineHeight = 17.sp,
-                                    maxLines = 3,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clickable { openDesc() }
+                                    expanded = descExpanded,
+                                    onToggle = { descExpanded = !descExpanded }
                                 )
                             }
                         }
@@ -1813,11 +1810,6 @@ class DetailActivity : ComposeActivity() {
         toast("已复制")
     }
 
-    private fun openDesc() {
-        val dialog = DescDialog(this)
-        dialog.setDescribe(descText)
-        dialog.show()
-    }
 }
 
 // ================= 子组件 =================
@@ -1871,6 +1863,39 @@ private fun DetailHeader(
                 color = if (collected) theme.accent else BlinkColors.TextPrimary,
                 style = typography.caption.copy(fontWeight = FontWeight.SemiBold),
                 maxLines = 1
+            )
+        }
+    }
+}
+
+/** 简介：默认 3 行，点击展开全文 / 收起；内容较短时不显示开关 */
+@Composable
+private fun DescText(text: String, expanded: Boolean, onToggle: () -> Unit) {
+    val typography = LocalBlinkTypography.current
+    val theme = LocalBlinkTheme.current
+    var overflows by remember(text) { mutableStateOf(false) }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(enabled = expanded || overflows, onClick = onToggle)
+    ) {
+        Text(
+            text = text,
+            color = BlinkColors.TextTertiary,
+            style = typography.caption,
+            lineHeight = 17.sp,
+            maxLines = if (expanded) Int.MAX_VALUE else 3,
+            overflow = if (expanded) TextOverflow.Clip else TextOverflow.Ellipsis,
+            onTextLayout = { result ->
+                if (!expanded) overflows = result.hasVisualOverflow
+            }
+        )
+        if (expanded || overflows) {
+            Text(
+                text = if (expanded) "收起" else "展开全文",
+                color = theme.accent,
+                style = typography.caption.copy(fontWeight = FontWeight.Medium),
+                modifier = Modifier.padding(top = BlinkDimens.Space4)
             )
         }
     }
