@@ -108,10 +108,17 @@ class SearchActivity : ComposeActivity() {
     companion object {
         private const val HOT_SEARCH_URL =
             "https://movie.douban.com/j/search_subjects?type=tv&tag=%E7%83%AD%E9%97%A8&sort=recommend&page_limit=20&page_start=0"
-        /** 豆瓣片名联想 */
-        private const val SUGGEST_URL = "https://movie.douban.com/j/subject_suggest?q="
+        /**
+         * 片名联想：爱奇艺 suggest。
+         * 豆瓣 subject_suggest 只回精确片名，输入一个字往往只有 1 条；
+         * 爱奇艺会返回「嫁金钗」「嫁金钗免费观看」这类查询补全，联想才够用。
+         */
+        private const val SUGGEST_URL = "https://suggest.video.iqiyi.com/?if=mobile&key="
         private const val SUGGEST_TAG = "search_suggest"
         private const val SUGGEST_DELAY_MS = 250L
+        private const val SUGGEST_LIMIT = 12
+        private const val SUGGEST_UA =
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36"
         private const val SEARCH_THREAD_COUNT = 6
         private val SEARCH_MAX_THREAD_COUNT =
             if (Build.VERSION.SDK_INT >= 35) 24 else if (Build.VERSION.SDK_INT >= 30) 18 else 12
@@ -135,7 +142,7 @@ class SearchActivity : ComposeActivity() {
     // ===== UI 状态 =====
     private var keyword by mutableStateOf("")
     private var words by mutableStateOf<List<String>>(emptyList())
-    /** 豆瓣联想结果（输入中展示，优先于本地匹配） */
+    /** 在线联想结果（输入中展示，优先于本地匹配） */
     private var suggestWords by mutableStateOf<List<String>>(emptyList())
     private val suggestHandler by lazy { Handler(Looper.getMainLooper()) }
     private var suggestSeq = 0
@@ -341,9 +348,9 @@ class SearchActivity : ComposeActivity() {
             } catch (ignored: Throwable) {
                 query
             }
-            OkGo.get<String>(SUGGEST_URL + encoded)
+            OkGo.get<String>(SUGGEST_URL + encoded.replace("+", "%20"))
                 .tag(SUGGEST_TAG)
-                .headers("User-Agent", "Mozilla/5.0")
+                .headers("User-Agent", SUGGEST_UA)
                 .execute(object : AbsCallback<String>() {
                     override fun convertResponse(response: okhttp3.Response): String =
                         response.body()?.string().orEmpty()
@@ -364,17 +371,31 @@ class SearchActivity : ComposeActivity() {
     private fun parseSuggest(body: String?): List<String> {
         if (body.isNullOrBlank()) return emptyList()
         return try {
-            val array = JsonParser.parseString(body).asJsonArray
+            val data = JsonParser.parseString(body).asJsonObject.get("data")
+                ?.takeIf { it.isJsonArray }?.asJsonArray
+                ?: return emptyList()
             val list = ArrayList<String>()
-            for (element in array) {
-                val title = element.asJsonObject.get("title")?.asString
-                    ?.replace(Regex("<.*?>"), "")?.trim().orEmpty()
+            for (element in data) {
+                val obj = element.asJsonObject
+                val raw = jsonText(obj, "name").ifEmpty { jsonText(obj, "title") }
+                val title = raw.replace(Regex("<.*?>"), "").trim()
                 if (title.isNotEmpty() && !list.contains(title)) list.add(title)
-                if (list.size >= 8) break
+                if (list.size >= SUGGEST_LIMIT) break
             }
             list
         } catch (ignored: Throwable) {
             emptyList()
+        }
+    }
+
+    /** 安全读取 JSON 字符串字段 */
+    private fun jsonText(obj: JsonObject, key: String): String {
+        val element = obj.get(key) ?: return ""
+        if (element.isJsonNull || !element.isJsonPrimitive) return ""
+        return try {
+            element.asString
+        } catch (ignored: Throwable) {
+            ""
         }
     }
 
