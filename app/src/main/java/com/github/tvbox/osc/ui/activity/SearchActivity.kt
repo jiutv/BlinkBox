@@ -957,7 +957,7 @@ private fun SearchTopBar(
             }
             Spacer(modifier = Modifier.width(8.dp))
             BlinkSearchBar(
-                placeholder = "搜索片名、演员",
+                placeholder = "输入片名开始搜索",
                 value = keyword,
                 onValueChange = onKeywordChange,
                 onSearch = onSearch,
