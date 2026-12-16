@@ -1515,27 +1515,6 @@ class DetailActivity : ComposeActivity() {
                 .fillMaxSize()
                 .background(BlinkColors.Background)
         ) {
-            if (thumbPic.isNotEmpty()) {
-                PosterImage(
-                    url = thumbPic,
-                    label = titleText,
-                    modifier = Modifier.fillMaxSize(),
-                    cornerRadius = 0.dp
-                )
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(
-                            Brush.verticalGradient(
-                                colorStops = arrayOf(
-                                    0.12f to Color.Transparent,
-                                    0.72f to BlinkColors.Background.copy(alpha = 0.88f),
-                                    1f to BlinkColors.Background
-                                )
-                            )
-                        )
-                )
-            }
             Column(modifier = Modifier.fillMaxSize()) {
                 // 顶部留白 = 预览播放器高度与 32% 屏高中的较大者，避免播放器压住信息面板
                 val configuration = LocalConfiguration.current
@@ -1543,7 +1522,34 @@ class DetailActivity : ComposeActivity() {
                     configuration.screenHeightDp * 0.32f,
                     configuration.screenWidthDp * 9f / 16f
                 )
-                Spacer(modifier = Modifier.height(topSpace.dp))
+                // 顶部区域完整显示封面（不裁切），底部渐隐衔接信息面板
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(topSpace.dp)
+                ) {
+                    if (thumbPic.isNotEmpty()) {
+                        PosterImage(
+                            url = thumbPic,
+                            label = titleText,
+                            modifier = Modifier.fillMaxSize(),
+                            cornerRadius = 0.dp,
+                            fitContent = true
+                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(
+                                    Brush.verticalGradient(
+                                        colorStops = arrayOf(
+                                            0.55f to Color.Transparent,
+                                            1f to BlinkColors.Background
+                                        )
+                                    )
+                                )
+                        )
+                    }
+                }
 
                 // 信息面板：自下而上铺满，内容整页滚动
                 Column(

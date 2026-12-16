@@ -21,7 +21,9 @@ fun PosterImage(
     url: String?,
     label: String?,
     modifier: Modifier = Modifier,
-    cornerRadius: Dp = BlinkComponent.CardRadius
+    cornerRadius: Dp = BlinkComponent.CardRadius,
+    /** true 时完整显示整张图（留边），否则按容器裁切填满 */
+    fitContent: Boolean = false
 ) {
     val density = LocalDensity.current
     val shape = RoundedCornerShape(cornerRadius)
@@ -33,7 +35,13 @@ fun PosterImage(
         val radiusPx = with(density) { cornerRadius.roundToPx() }
         AndroidView(
             factory = { context ->
-                ImageView(context).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
+                ImageView(context).apply {
+                    scaleType = if (fitContent) {
+                        ImageView.ScaleType.FIT_CENTER
+                    } else {
+                        ImageView.ScaleType.CENTER_CROP
+                    }
+                }
             },
             update = { view ->
                 PosterLoader.load(view, url, label, widthPx, heightPx, radiusPx)
