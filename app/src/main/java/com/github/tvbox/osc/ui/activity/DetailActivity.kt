@@ -1515,21 +1515,32 @@ class DetailActivity : ComposeActivity() {
                 .fillMaxSize()
                 .background(BlinkColors.Background)
         ) {
-            // 模糊封面铺满背景（Android 12+ 为真实模糊，低版本用暗化兜底）
+            // 封面即整页背景：不再有独立的信息面板，所有信息直接压在封面上
             if (thumbPic.isNotEmpty()) {
                 PosterImage(
                     url = thumbPic,
                     label = titleText,
                     modifier = Modifier.fillMaxSize(),
                     cornerRadius = 0.dp,
-                    blurRadius = 36f
-                )
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(Color(0x4D000000))
+                    blurRadius = 18f
                 )
             }
+            // 可读性遮罩：顶部压暗托住标题，中部稍透露出封面，底部加深托住选集
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            colorStops = arrayOf(
+                                0f to Color(0xCC0E0F12),
+                                0.22f to Color(0x7A0E0F12),
+                                0.46f to Color(0x990E0F12),
+                                0.72f to Color(0xDB0E0F12),
+                                1f to Color(0xF20E0F12)
+                            )
+                        )
+                    )
+            )
             Column(modifier = Modifier.fillMaxSize()) {
                 // 顶部留白 = 预览播放器高度与 32% 屏高中的较大者，避免播放器压住信息面板
                 val configuration = LocalConfiguration.current
@@ -1537,51 +1548,14 @@ class DetailActivity : ComposeActivity() {
                     configuration.screenHeightDp * 0.32f,
                     configuration.screenWidthDp * 9f / 16f
                 )
-                // 顶部区域完整显示封面（不裁切），底部渐隐衔接信息面板
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(topSpace.dp)
-                ) {
-                    if (thumbPic.isNotEmpty() && !showPreview && !fullWindows) {
-                        PosterImage(
-                            url = thumbPic,
-                            label = titleText,
-                            modifier = Modifier.fillMaxSize(),
-                            cornerRadius = 0.dp,
-                            fitContent = true
-                        )
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(
-                                    Brush.verticalGradient(
-                                        colorStops = arrayOf(
-                                            0.5f to Color.Transparent,
-                                            1f to BlinkColors.Overlay.copy(alpha = 0.9f)
-                                        )
-                                    )
-                                )
-                        )
-                    }
-                }
+                // 顶部留白：给预览画面/封面留出展示空间，内容直接压在其上
+                Spacer(modifier = Modifier.height(topSpace.dp))
 
-                // 信息面板：自下而上铺满，内容整页滚动
+                // 内容区：透明，直接叠在封面背景上（不再包一层信息面板）
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f)
-                        .clip(BlinkShapes.OverlayTop)
-                        // 半透明面板：让背景的模糊封面透出来，而不是一片纯黑
-                        .background(
-                            Brush.verticalGradient(
-                                colorStops = arrayOf(
-                                    0f to BlinkColors.Overlay.copy(alpha = 0.92f),
-                                    0.35f to BlinkColors.Overlay.copy(alpha = 0.80f),
-                                    1f to BlinkColors.Overlay.copy(alpha = 0.68f)
-                                )
-                            )
-                        )
                 ) {
                     val series = currentSeriesList()
                     val seriesVersion = version // 订阅剧集数据变化
