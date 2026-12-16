@@ -37,7 +37,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -98,6 +97,8 @@ class FastSearchActivity : ComposeActivity() {
     private var filterMode by mutableStateOf(false)
     private var loading by mutableStateOf(false)
     private var empty by mutableStateOf(false)
+    /** 左侧站点栏是否展开，默认收起 */
+    private var railExpanded by mutableStateOf(false)
 
     // ===== 业务字段 =====
     private var sourceViewModel: SourceViewModel? = null
@@ -757,29 +758,26 @@ class FastSearchActivity : ComposeActivity() {
                 Spacer(modifier = Modifier.width(10.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = statusFirst,
-                        color = Color(0xFFF5F7FA),
+                        text = searchTitle,
+                        color = Color(0xFF22D3EE),
                         fontSize = 15.sp,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = statusSecond,
+                        text = "$statusFirst · $statusSecond",
                         color = Color(0xFF9BA3AF),
                         fontSize = 11.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                Text(
-                    text = searchTitle,
-                    color = Color(0xFF22D3EE),
-                    fontSize = 12.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.End,
-                    modifier = Modifier.width(96.dp)
+                Spacer(modifier = Modifier.width(8.dp))
+                BlinkFilterChip(
+                    text = if (railExpanded) "收起站点" else "站点",
+                    selected = railExpanded,
+                    onClick = { railExpanded = !railExpanded }
                 )
             }
 
@@ -794,8 +792,8 @@ class FastSearchActivity : ComposeActivity() {
                     .fillMaxWidth()
                     .weight(1f)
             ) {
-                // 左侧站点栏，右侧展示所选站点的影片
-                if (wordList.isNotEmpty()) {
+                // 左侧站点栏（可折叠，默认收起），右侧展示所选站点的影片
+                if (railExpanded && wordList.isNotEmpty()) {
                     SiteRail(
                         items = wordList,
                         counts = sourceWordCounts(),
@@ -821,10 +819,10 @@ class FastSearchActivity : ComposeActivity() {
                         list.isEmpty() && empty -> CenterTip("没有搜索到相关内容")
                         list.isEmpty() -> CenterTip("正在搜索...")
                         else -> LazyVerticalGrid(
-                            columns = GridCells.Fixed(2),
+                            columns = GridCells.Fixed(if (railExpanded) 2 else 3),
                             modifier = Modifier.fillMaxSize(),
                             contentPadding = PaddingValues(
-                                start = 4.dp,
+                                start = if (railExpanded) 4.dp else 12.dp,
                                 end = 12.dp,
                                 top = 4.dp,
                                 bottom = 16.dp
