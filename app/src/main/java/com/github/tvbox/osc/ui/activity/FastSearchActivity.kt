@@ -272,7 +272,37 @@ class FastSearchActivity : ComposeActivity() {
         if (data.isNullOrEmpty()) return
         loading = false
         empty = false
-        mainResults = if (mainResults.isEmpty()) data.toList() else mainResults + data
+        // 汇总去重后按片名相关度排序：完全同名 > 前缀匹配 > 包含 > 其他，
+        // 同档次按名字长度/字典序，最后按站点，保证「全部」里是跨站点混排而不是按到达站点堆叠
+        val distinct = LinkedHashMap<String, Movie.Video>()
+        for (video in mainResults + data) {
+            val key = (video.sourceKey ?: "") + "|" + (video.id ?: "") + "|" + (video.name ?: "")
+            if (!distinct.containsKey(key)) distinct[key] = video
+        }
+        mainResults = sortedByRelevance(distinct.values)
+    }
+
+    /** 按片名相关度排序，保证跨站点混排 */
+    private fun sortedByRelevance(items: Collection<Movie.Video>): List<Movie.Video> {
+        val keyword = searchTitle.trim()
+        return items.sortedWith(
+            compareBy<Movie.Video> { matchRank(it, keyword) }
+                .thenBy { it.name?.length ?: 0 }
+                .thenBy { it.name ?: "" }
+                .thenBy { it.sourceKey ?: "" }
+        )
+    }
+
+    /** 片名与搜索词的匹配档次，越小越相关 */
+    private fun matchRank(video: Movie.Video, keyword: String): Int {
+        val name = video.name ?: return 3
+        if (keyword.isEmpty()) return 3
+        return when {
+            name.equals(keyword, ignoreCase = true) -> 0
+            name.startsWith(keyword, ignoreCase = true) -> 1
+            name.contains(keyword, ignoreCase = true) -> 2
+            else -> 3
+        }
     }
 
     private fun searchData(absXml: AbsXml?) {
@@ -294,7 +324,7 @@ class FastSearchActivity : ComposeActivity() {
             }
             addMainSearchResults(data)
             if (filterMode && !folderLoading && searchFilterKey.isNotEmpty()) {
-                filterResults = resultVods[searchFilterKey]?.toList() ?: emptyList()
+                filterResults = sortedByRelevance(resultVods[searchFilterKey] ?: emptyList())
             }
         }
         finishSearchIfDone()
