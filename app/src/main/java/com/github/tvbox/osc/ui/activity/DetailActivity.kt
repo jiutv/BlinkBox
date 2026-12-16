@@ -1527,7 +1527,7 @@ class DetailActivity : ComposeActivity() {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(Color(0x99000000))
+                        .background(Color(0x4D000000))
                 )
             }
             Column(modifier = Modifier.fillMaxSize()) {
@@ -1543,7 +1543,7 @@ class DetailActivity : ComposeActivity() {
                         .fillMaxWidth()
                         .height(topSpace.dp)
                 ) {
-                    if (thumbPic.isNotEmpty()) {
+                    if (thumbPic.isNotEmpty() && !showPreview && !fullWindows) {
                         PosterImage(
                             url = thumbPic,
                             label = titleText,
@@ -1557,8 +1557,8 @@ class DetailActivity : ComposeActivity() {
                                 .background(
                                     Brush.verticalGradient(
                                         colorStops = arrayOf(
-                                            0.55f to Color.Transparent,
-                                            1f to BlinkColors.Background
+                                            0.5f to Color.Transparent,
+                                            1f to BlinkColors.Overlay.copy(alpha = 0.9f)
                                         )
                                     )
                                 )
@@ -1572,7 +1572,16 @@ class DetailActivity : ComposeActivity() {
                         .fillMaxWidth()
                         .weight(1f)
                         .clip(BlinkShapes.OverlayTop)
-                        .background(BlinkColors.Overlay.copy(alpha = 0.94f))
+                        // 半透明面板：让背景的模糊封面透出来，而不是一片纯黑
+                        .background(
+                            Brush.verticalGradient(
+                                colorStops = arrayOf(
+                                    0f to BlinkColors.Overlay.copy(alpha = 0.92f),
+                                    0.35f to BlinkColors.Overlay.copy(alpha = 0.80f),
+                                    1f to BlinkColors.Overlay.copy(alpha = 0.68f)
+                                )
+                            )
+                        )
                 ) {
                     val series = currentSeriesList()
                     val seriesVersion = version // 订阅剧集数据变化
@@ -1731,6 +1740,8 @@ class DetailActivity : ComposeActivity() {
 
             // 预览/全屏播放器
             if (showPreview || fullWindows) {
+                // 还没挂播放器时，用封面占位而不是纯黑
+                val coverPlaceholder = !fullWindows && playerFragment == null && thumbPic.isNotEmpty()
                 Box(
                     modifier = (if (fullWindows) {
                         Modifier.fillMaxSize()
@@ -1740,13 +1751,22 @@ class DetailActivity : ComposeActivity() {
                             .fillMaxWidth()
                             .aspectRatio(if (videoPortrait) 9f / 16f else 16f / 9f)
                     })
-                        .background(Color.Black)
+                        .background(if (coverPlaceholder) Color.Transparent else Color.Black)
                 ) {
+                    if (coverPlaceholder) {
+                        PosterImage(
+                            url = thumbPic,
+                            label = titleText,
+                            modifier = Modifier.fillMaxSize(),
+                            cornerRadius = 0.dp,
+                            fitContent = true
+                        )
+                    }
                     AndroidView(
                         factory = { ctx ->
                             FrameLayout(ctx).apply {
                                 id = playerContainerId
-                                setBackgroundColor(android.graphics.Color.BLACK)
+                                setBackgroundColor(android.graphics.Color.TRANSPARENT)
                                 post { attachPlayFragmentIfNeeded() }
                             }
                         },
