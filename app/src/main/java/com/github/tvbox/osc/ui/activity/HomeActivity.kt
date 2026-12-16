@@ -297,15 +297,18 @@ class HomeActivity : ComposeActivity() {
         sortRecVideos = absXml?.videoList ?: emptyList()
         val homeKey = ApiConfig.get().homeSourceBean.key
         val classes = absXml?.classes
-        // 顶部标签只用站点自己的分类（第一个通常就是「推荐」），
-        // 本地「我的」内容交给底部导航的「记录」页，避免出现「主页 / 推荐」两个首页。
-        // 站点没给分类时才退回「我的」标签，保证首页不是空白。
         val sortList = if (classes?.sortList != null) {
-            DefaultConfig.adjustSort(homeKey, classes.sortList, false)
+            DefaultConfig.adjustSort(homeKey, classes.sortList, true)
         } else {
-            DefaultConfig.adjustSort(homeKey, ArrayList<MovieSort.SortData>(), false)
-        }.ifEmpty {
             DefaultConfig.adjustSort(homeKey, ArrayList<MovieSort.SortData>(), true)
+        }
+        // 首页推荐页按设置命名，避免和站点自己的「推荐」分类混淆
+        sortList.firstOrNull { it.id == "my0" }?.let { tab ->
+            tab.name = when (Hawk.get(HawkConfig.HOME_REC, HawkConfig.DEFAULT_HOME_REC)) {
+                1 -> "推荐"
+                2 -> "历史"
+                else -> "豆瓣热播"
+            }
         }
         updateTabs(sortList)
         val home = ApiConfig.get().homeSourceBean
