@@ -53,21 +53,44 @@ class DramaSpikeActivity : ComposeActivity() {
 
                     val episodes = runBlocking { client.listEpisodes(series.id) }
                     sb.append("分集数量：").append(episodes.items.size).append("\n")
-                    val episode = episodes.items.firstOrNull()
-                    if (episode == null) {
-                        sb.append("没有分集数据\n")
-                    } else {
-                        val result = runBlocking { client.resolvePlayback(episode.id) }
-                        val streams = result.playback.streams
-                        sb.append("播放地址数量：").append(streams.size).append("\n")
-                        streams.take(3).forEach { stream ->
-                            sb.append("· ").append(stream.definition).append("  ")
-                                .append(stream.url.take(90)).append("\n")
+                    var resolved = false
+                    // 前 3 集 × 每集最多 3 次，失败就换匿名设备再试：
+                    // 全是空 → 接口失效；换设备后能拿到 → 只是设备被风控
+                    for ((epIndex, episode) in episodes.items.take(3).withIndex()) {
+                        var attempt = 0
+                        while (attempt < 3 && !resolved) {
+                            try {
+                                val result = runBlocking { client.resolvePlayback(episode.id) }
+                                val streams = result.playback.streams
+                                sb.append("第").append(epIndex + 1).append("集 第")
+                                    .append(attempt + 1).append("次：地址 ")
+                                    .append(streams.size).append(" 条\n")
+                                streams.take(2).forEach { stream ->
+                                    sb.append("  · ").append(stream.definition).append("  ")
+                                        .append(stream.url.take(80)).append("\n")
+                                }
+                                if (streams.isNotEmpty()) resolved = true
+                            } catch (e: Throwable) {
+                                sb.append("第").append(epIndex + 1).append("集 第")
+                                    .append(attempt + 1).append("次失败：")
+                                    .append(e.javaClass.simpleName).append(" ").append(e.message).append("\n")
+                            }
+                            attempt++
+                            if (!resolved && attempt < 3) {
+                                try {
+                                    runBlocking { client.resetDevice() }
+                                    sb.append("已更换匿名设备，重试…\n")
+                                } catch (e: Throwable) {
+                                    sb.append("更换设备失败：").append(e.message).append("\n")
+                                }
+                            }
                         }
-                        if (streams.isEmpty()) sb.append("没有可用播放地址\n")
+                        if (resolved) break
                     }
+                    sb.append(
+                        if (resolved) "\n取播放地址成功 ✅" else "\n3 集 × 3 次全部失败 ❌ 接口很可能已失效"
+                    )
                 }
-                sb.append("\n链路验证通过 ✅")
             } catch (e: Throwable) {
                 LOG.e("drama-spike: " + e.message)
                 sb.append("失败：").append(e.javaClass.simpleName).append(" ").append(e.message)
