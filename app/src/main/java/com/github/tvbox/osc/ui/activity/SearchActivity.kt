@@ -12,9 +12,12 @@ import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
@@ -22,42 +25,36 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextField
-import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.github.tvbox.osc.ui.component.BlinkButton
-import com.github.tvbox.osc.ui.component.BlinkChip
-import com.github.tvbox.osc.ui.component.BlinkComponent
 import com.github.tvbox.osc.ui.component.BlinkSearchBar
 import com.github.tvbox.osc.ui.theme.BlinkColors
 import com.github.tvbox.osc.ui.theme.BlinkDimens
@@ -150,6 +147,8 @@ class SearchActivity : ComposeActivity() {
     private var historyChips by mutableStateOf<List<String>>(emptyList())
     /** 聚合搜索 / 精准搜索 */
     private var fastMode by mutableStateOf(Hawk.get(HawkConfig.FAST_SEARCH_MODE, true))
+    /** 当前勾选的搜索源数量 */
+    private var sourceCount by mutableStateOf(0)
 
     // ===== 业务字段 =====
     private var sourceViewModel: SourceViewModel? = null
@@ -234,7 +233,8 @@ class SearchActivity : ComposeActivity() {
         words = merged
         historyChips = history.toList()
         val hotBase: List<String> = hots ?: DEFAULT_HOT_WORDS.toList()
-        hotChips = hotBase.filter { !history.contains(it) }.take(9)
+        // 热搜榜单固定 20 条，两列各 10 条
+        hotChips = hotBase.take(20)
     }
 
     /** 清空搜索历史 */
@@ -242,6 +242,14 @@ class SearchActivity : ComposeActivity() {
         Hawk.put(HawkConfig.SEARCH_HISTORY, ArrayList<String>())
         refreshWordChips()
         toast("已清空搜索历史")
+    }
+
+    /** 删除单条搜索历史（长按标签） */
+    private fun removeHistory(word: String) {
+        val history: ArrayList<String> = Hawk.get(HawkConfig.SEARCH_HISTORY, ArrayList<String>())
+        if (!history.remove(word)) return
+        Hawk.put(HawkConfig.SEARCH_HISTORY, history)
+        refreshWordChips()
     }
 
     /** 切换聚合 / 精准搜索 */
@@ -705,6 +713,7 @@ class SearchActivity : ComposeActivity() {
 
     private fun initCheckedSourcesForSearch() {
         mCheckSources = SearchHelper.getSourcesForSearch()
+        sourceCount = mCheckSources?.size ?: 0
     }
 
     private fun openSourceDialog() {
@@ -718,7 +727,11 @@ class SearchActivity : ComposeActivity() {
                 dialog.updateSourceList(searchAbleSource)
             }
         }
-        dialog.setOnDismissListener(DialogInterface.OnDismissListener { it.dismiss() })
+        dialog.setOnDismissListener(DialogInterface.OnDismissListener {
+            it.dismiss()
+            // 对话框 dismiss 时才回写勾选，这里同步一次数量
+            sourceCount = mCheckSources?.size ?: 0
+        })
         dialog.show()
     }
 
@@ -775,7 +788,6 @@ class SearchActivity : ComposeActivity() {
 
     // ===== UI =====
 
-    @OptIn(ExperimentalLayoutApi::class)
     @Composable
     override fun Content() {
         Column(
@@ -787,36 +799,31 @@ class SearchActivity : ComposeActivity() {
                 keyword = keyword,
                 fastMode = fastMode,
                 gridMode = gridMode,
-                sourceCount = mCheckSources?.size ?: 0,
-                onKeywordChange = {
-                    keyword = it
-                    requestSuggest(it)
+                sourceCount = sourceCount,
+                onKeywordChange = { input ->
+                    keyword = input
+                    // 一编辑就退出结果态/无结果态，回到建议
+                    empty = false
+                    if (input.isEmpty()) {
+                        results = emptyList()
+                        loading = false
+                        clearSuggest()
+                        cancel()
+                        refreshWordChips()
+                    } else {
+                        requestSuggest(input)
+                    }
                 },
                 onSearch = {
                     val wd = keyword.trim()
                     if (wd.isEmpty()) {
                         toast("输入内容不能为空")
                     } else {
+                        keyword = wd
                         hiddenImm()
                         clearSuggest()
-                        if (Hawk.get(HawkConfig.FAST_SEARCH_MODE, true)) {
-                            val bundle = Bundle()
-                            bundle.putString("title", wd)
-                            jumpActivity(FastSearchActivity::class.java, bundle)
-                        } else {
-                            search(wd)
-                        }
+                        startSearch(wd)
                     }
-                },
-                onClear = {
-                    keyword = ""
-                    results = emptyList()
-                    empty = false
-                    loading = false
-                    clearSuggest()
-                    cancel()
-                    // 重新读取历史，回到首页态（不能再走 initData，否则会按 intent 标题重搜）
-                    refreshWordChips()
                 },
                 onSource = { openSourceDialog() },
                 onToggleMode = { toggleSearchMode() },
@@ -825,41 +832,7 @@ class SearchActivity : ComposeActivity() {
             )
 
             val typed = keyword.trim()
-            // 输入中：优先豆瓣联想，失败时退回本地热词/历史匹配
-            val suggestions = if (typed.isEmpty()) {
-                emptyList()
-            } else if (suggestWords.isNotEmpty()) {
-                suggestWords
-            } else {
-                words.filter { it.contains(typed, ignoreCase = true) && it != typed }.take(8)
-            }
-            if (suggestions.isNotEmpty()) {
-                Column(modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) {
-                    suggestions.forEach { word ->
-                        SuggestionRow(text = word, onClick = {
-                            keyword = word
-                            hiddenImm()
-                            clearSuggest()
-                            startSearch(word)
-                        })
-                    }
-                }
-            } else if (typed.isEmpty()) {
-                if (historyChips.isNotEmpty()) {
-                    SectionHeader(title = "搜索历史", action = "清空", onAction = { clearHistory() })
-                    WordChipFlow(words = historyChips.take(12)) { word ->
-                        keyword = word
-                        startSearch(word)
-                    }
-                }
-                if (hotChips.isNotEmpty()) {
-                    SectionHeader(title = "热门搜索")
-                    WordChipFlow(words = hotChips.take(6)) { word ->
-                        keyword = word
-                        startSearch(word)
-                    }
-                }
-            }
+            val showResults = results.isNotEmpty() && (typed.isEmpty() || typed == searchTitle)
 
             Box(
                 modifier = Modifier
@@ -868,9 +841,7 @@ class SearchActivity : ComposeActivity() {
             ) {
                 when {
                     loading && results.isEmpty() -> CenterLoading()
-                    empty -> CenterText("没有搜索到相关内容")
-                    results.isEmpty() -> EmptyGuide()
-                    gridMode -> LazyVerticalGrid(
+                    showResults && gridMode -> LazyVerticalGrid(
                         columns = GridCells.Fixed(3),
                         modifier = Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(12.dp),
@@ -896,7 +867,7 @@ class SearchActivity : ComposeActivity() {
                         }
                     }
 
-                    else -> LazyColumn(
+                    showResults -> LazyColumn(
                         modifier = Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -913,6 +884,22 @@ class SearchActivity : ComposeActivity() {
                             SearchResultRow(video = video, onClick = { openSearchVideo(video) })
                         }
                     }
+
+                    empty -> CenterText("没有搜索到相关内容")
+                    else -> SearchIdle(
+                        typed = typed,
+                        history = historyChips,
+                        hot = hotChips,
+                        suggest = buildSuggest(typed),
+                        onPick = { word ->
+                            keyword = word
+                            hiddenImm()
+                            clearSuggest()
+                            startSearch(word)
+                        },
+                        onClearHistory = { clearHistory() },
+                        onRemoveHistory = { removeHistory(it) }
+                    )
                 }
             }
         }
@@ -922,6 +909,13 @@ class SearchActivity : ComposeActivity() {
         val site = ApiConfig.get().getSource(video.sourceKey)?.name ?: ""
         val note = video.note ?: ""
         return if (note.isEmpty()) site else "$site · $note"
+    }
+
+    /** 输入时的建议：优先豆瓣联想，其次本地热词/历史匹配 */
+    private fun buildSuggest(typed: String): List<String> {
+        if (typed.isEmpty()) return emptyList()
+        if (suggestWords.isNotEmpty()) return suggestWords
+        return words.filter { it.contains(typed, ignoreCase = true) && it != typed }.take(12)
     }
 }
 
@@ -934,7 +928,6 @@ private fun SearchTopBar(
     sourceCount: Int,
     onKeywordChange: (String) -> Unit,
     onSearch: () -> Unit,
-    onClear: () -> Unit,
     onSource: () -> Unit,
     onToggleMode: () -> Unit,
     onToggleView: () -> Unit,
@@ -964,7 +957,7 @@ private fun SearchTopBar(
             }
             Spacer(modifier = Modifier.width(8.dp))
             BlinkSearchBar(
-                placeholder = "输入片名开始搜索",
+                placeholder = "搜索片名、演员",
                 value = keyword,
                 onValueChange = onKeywordChange,
                 onSearch = onSearch,
@@ -998,10 +991,6 @@ private fun SearchTopBar(
                 onClick = onToggleMode
             )
             Spacer(modifier = Modifier.weight(1f))
-            if (keyword.isNotEmpty()) {
-                FunctionChip(text = "清空输入", onClick = onClear)
-                Spacer(modifier = Modifier.width(8.dp))
-            }
             FunctionChip(
                 text = if (gridMode) "网格视图" else "列表视图",
                 active = gridMode,
@@ -1016,16 +1005,16 @@ private fun SearchTopBar(
 private fun FunctionChip(text: String, active: Boolean = false, onClick: () -> Unit) {
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(14.dp),
-        color = if (active) Color(0x2EFFFFFF) else Color(0x12FFFFFF),
+        shape = BlinkShapes.Capsule,
+        color = if (active) Color(0x2E22D3EE) else Color(0x12FFFFFF),
         border = BorderStroke(
-            1.dp,
-            if (active) Color(0x59FFFFFF) else Color(0x1FFFFFFF)
+            BlinkDimens.Stroke,
+            if (active) Color(0x5922D3EE) else Color(0x1FFFFFFF)
         )
     ) {
         Text(
             text = text,
-            color = if (active) Color.White else Color(0xB3FFFFFF),
+            color = if (active) BlinkColors.Brand else Color(0xB3FFFFFF),
             fontSize = 11.sp,
             fontWeight = if (active) FontWeight.Medium else FontWeight.Normal,
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
@@ -1033,102 +1022,212 @@ private fun FunctionChip(text: String, active: Boolean = false, onClick: () -> U
     }
 }
 
-/** 分区标题：左侧标题，右侧可选操作 */
+/** 未搜索时的内容：搜索建议 / 搜索历史 + 热搜榜单 */
 @Composable
-private fun SectionHeader(title: String, action: String? = null, onAction: (() -> Unit)? = null) {
-    Row(
+private fun SearchIdle(
+    typed: String,
+    history: List<String>,
+    hot: List<String>,
+    suggest: List<String>,
+    onPick: (String) -> Unit,
+    onClearHistory: () -> Unit,
+    onRemoveHistory: (String) -> Unit
+) {
+    Column(
         modifier = Modifier
-            .fillMaxWidth()
-            .padding(start = 14.dp, end = 14.dp, top = 14.dp, bottom = 4.dp),
-        verticalAlignment = Alignment.CenterVertically
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(top = BlinkDimens.Space4, bottom = BlinkDimens.Space24)
     ) {
-        Text(
-            text = title,
-            color = Color(0x99FFFFFF),
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Medium
-        )
-        Spacer(modifier = Modifier.weight(1f))
-        if (action != null && onAction != null) {
-            Text(
-                text = action,
-                color = Color(0x66FFFFFF),
-                fontSize = 11.sp,
-                modifier = Modifier
-                    .clickable(onClick = onAction)
-                    .padding(horizontal = 4.dp, vertical = 2.dp)
-            )
+        if (typed.isNotEmpty() && suggest.isNotEmpty()) {
+            SectionCard(title = "搜索建议", iconRes = R.drawable.icon_search) {
+                WordChipFlow(words = suggest, onPick = onPick)
+            }
+        } else {
+            SectionCard(
+                title = "搜索历史",
+                iconRes = R.drawable.icon_history,
+                trailing = { if (history.isNotEmpty()) ClearHistoryAction(onClearHistory) }
+            ) {
+                if (history.isEmpty()) {
+                    HintLine("暂无搜索历史，搜索后自动记录")
+                } else {
+                    WordChipFlow(
+                        words = history,
+                        onPick = onPick,
+                        onLongPress = onRemoveHistory
+                    )
+                }
+            }
+            SectionCard(title = "热搜榜单", iconRes = R.drawable.icon_search) {
+                if (hot.isEmpty()) {
+                    HintLine("暂无热搜")
+                } else {
+                    HotRankList(words = hot, onPick = onPick)
+                }
+            }
         }
     }
 }
 
+/** 分区卡片：图标 + 标题 + 可选的右侧操作 */
+@Composable
+private fun SectionCard(
+    title: String,
+    iconRes: Int,
+    trailing: (@Composable () -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = BlinkDimens.PageHorizontal, vertical = BlinkDimens.Space8)
+            .clip(BlinkShapes.Card)
+            .background(BlinkColors.Card)
+            .padding(horizontal = BlinkDimens.Space12, vertical = BlinkDimens.Space12)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+                painter = painterResource(id = iconRes),
+                contentDescription = null,
+                tint = BlinkColors.TextSecondary,
+                modifier = Modifier.size(16.dp)
+            )
+            Spacer(modifier = Modifier.width(BlinkDimens.Space8))
+            Text(
+                text = title,
+                color = BlinkColors.TextPrimary,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier.weight(1f)
+            )
+            trailing?.invoke()
+        }
+        content()
+    }
+}
+
+/** 清空历史：垃圾桶图标 */
+@Composable
+private fun ClearHistoryAction(onClick: () -> Unit) {
+    Icon(
+        painter = painterResource(id = R.drawable.icon_delete),
+        contentDescription = "清空搜索历史",
+        tint = BlinkColors.TextTertiary,
+        modifier = Modifier
+            .size(28.dp)
+            .clip(CircleShape)
+            .clickable(onClick = onClick)
+            .padding(6.dp)
+    )
+}
+
+@Composable
+private fun HintLine(text: String) {
+    Text(
+        text = text,
+        color = BlinkColors.TextTertiary,
+        fontSize = 12.sp,
+        modifier = Modifier.padding(top = BlinkDimens.Space12, start = 2.dp)
+    )
+}
+
+/** 热搜榜单：两列编号，前三名用品牌色 */
+@Composable
+private fun HotRankList(words: List<String>, onPick: (String) -> Unit) {
+    Column(modifier = Modifier.fillMaxWidth().padding(top = BlinkDimens.Space4)) {
+        words.chunked(2).forEachIndexed { rowIdx, pair ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                pair.forEachIndexed { colIdx, title ->
+                    val rank = rowIdx * 2 + colIdx + 1
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(BlinkShapes.Radius8)
+                            .clickable { onPick(title) }
+                            .padding(vertical = BlinkDimens.Space8),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = rank.toString(),
+                            color = if (rank <= 3) BlinkColors.Brand else BlinkColors.TextTertiary,
+                            fontSize = 13.sp,
+                            fontWeight = if (rank <= 3) FontWeight.SemiBold else FontWeight.Normal,
+                            modifier = Modifier.width(18.dp)
+                        )
+                        Text(
+                            text = title,
+                            color = BlinkColors.TextPrimary,
+                            fontSize = 13.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(start = BlinkDimens.Space8)
+                        )
+                    }
+                }
+                if (pair.size == 1) Spacer(modifier = Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+/** 标签流：历史/热搜/建议通用，支持长按删除 */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun WordChipFlow(words: List<String>, onPick: (String) -> Unit) {
+private fun WordChipFlow(
+    words: List<String>,
+    onPick: (String) -> Unit,
+    onLongPress: ((String) -> Unit)? = null
+) {
     FlowRow(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        maxItemsInEachRow = 3
+            .padding(top = BlinkDimens.Space8),
+        horizontalArrangement = Arrangement.spacedBy(BlinkDimens.Space8)
     ) {
         words.forEach { word ->
-            BlinkChip(
+            WordChip(
                 text = word,
-                selected = false,
-                modifier = Modifier.padding(vertical = 3.dp),
-                onClick = { onPick(word) }
+                onClick = { onPick(word) },
+                onLongClick = if (onLongPress != null) {
+                    { onLongPress(word) }
+                } else {
+                    null
+                },
+                modifier = Modifier.padding(vertical = BlinkDimens.Space4)
             )
         }
     }
 }
 
-/** 未搜索时的引导，避免大片空白 */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun EmptyGuide() {
-    Column(
-        modifier = Modifier.fillMaxSize(),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
+private fun WordChip(
+    text: String,
+    onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        shape = BlinkShapes.Capsule,
+        color = BlinkColors.GhostFill,
+        border = BorderStroke(BlinkDimens.Stroke, BlinkColors.Stroke),
+        modifier = modifier
     ) {
-        Icon(
-            painter = painterResource(id = R.drawable.icon_search),
-            contentDescription = null,
-            tint = Color(0x2EFFFFFF),
-            modifier = Modifier.size(38.dp)
-        )
-        Spacer(modifier = Modifier.height(10.dp))
-        Text(
-            text = "输入片名即可搜索全网影视",
-            color = Color(0x55FFFFFF),
-            fontSize = 12.sp
-        )
-    }
-}
-
-/** 搜索建议行：点击直接搜索 */
-@Composable
-private fun SuggestionRow(text: String, onClick: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(
-            painter = painterResource(id = R.drawable.icon_search),
-            contentDescription = null,
-            tint = Color(0x66FFFFFF),
-            modifier = Modifier.size(15.dp)
-        )
-        Spacer(modifier = Modifier.width(10.dp))
         Text(
             text = text,
-            color = Color(0xFFE8E8EC),
-            fontSize = 14.sp,
+            color = BlinkColors.TextPrimary,
+            fontSize = 13.sp,
             maxLines = 1,
-            overflow = TextOverflow.Ellipsis
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+                .padding(horizontal = BlinkDimens.Space12, vertical = BlinkDimens.Space8)
         )
     }
 }

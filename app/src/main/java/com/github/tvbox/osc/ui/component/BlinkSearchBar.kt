@@ -112,6 +112,19 @@ fun BlinkSearchBar(
                     overflow = TextOverflow.Ellipsis
                 )
             }
+            if (editable && value.isNotEmpty()) {
+                Icon(
+                    painter = painterResource(id = R.drawable.icon_clear),
+                    contentDescription = "清空输入",
+                    tint = BlinkColors.TextSecondary,
+                    modifier = Modifier
+                        .size(18.dp)
+                        .clickable(
+                            interactionSource = interaction,
+                            indication = null
+                        ) { onValueChange?.invoke("") }
+                )
+            }
         }
     }
 }
