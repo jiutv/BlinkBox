@@ -19,6 +19,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
 import com.github.tvbox.osc.R
@@ -38,6 +40,8 @@ fun VodGridCard(
     badge: String? = null,
     /** 角标是否贴右上角（默认左上角） */
     badgeAtEnd: Boolean = false,
+    /** 叠加在封面底部的说明文字（如来源站点） */
+    overlayCaption: String? = null,
     note: String? = null,
     deleteMode: Boolean = false,
     onClick: () -> Unit,
@@ -78,6 +82,27 @@ fun VodGridCard(
                         .align(if (badgeAtEnd) Alignment.TopEnd else Alignment.TopStart)
                         .padding(BlinkDimens.Space8)
                 )
+            }
+            if (!overlayCaption.isNullOrEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .fillMaxWidth()
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(Color(0x00000000), Color(0xB3000000))
+                            )
+                        )
+                        .padding(horizontal = BlinkDimens.Space8, vertical = BlinkDimens.Space4)
+                ) {
+                    Text(
+                        text = overlayCaption,
+                        color = BlinkColors.TextPrimary,
+                        style = typography.caption,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
             if (deleteMode) {
                 Box(

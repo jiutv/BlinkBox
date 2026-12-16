@@ -839,11 +839,10 @@ class FastSearchActivity : ComposeActivity() {
                                 val folder = video.tag == "folder"
                                 VodGridCard(
                                     pic = video.pic,
-                                    // 片名留白：封面自带片名，避免与角标/站点重复
-                                    title = if (folder) video.name.orEmpty() else "",
-                                    note = sourceName(video),
+                                    title = video.name.orEmpty(),
                                     badge = if (folder) "文件夹" else video.note?.takeIf { it.isNotEmpty() },
                                     badgeAtEnd = true,
+                                    overlayCaption = sourceName(video),
                                     onClick = { openSearchVideo(video, filterMode) }
                                 )
                             }
