@@ -53,8 +53,10 @@ import com.github.tvbox.osc.ui.dialog.AboutDialog
 import com.github.tvbox.osc.ui.dialog.BackupDialog
 import com.github.tvbox.osc.ui.dialog.DanmuApiDialog
 import com.github.tvbox.osc.ui.dialog.SelectDialog
+import com.github.tvbox.osc.ui.dialog.UpdateDialog
 import com.github.tvbox.osc.ui.dialog.XWalkInitDialog
 import com.github.tvbox.osc.util.AppManager
+import com.github.tvbox.osc.util.AppUpdate
 import com.github.tvbox.osc.util.DanmuHelper
 import com.github.tvbox.osc.util.FileUtils
 import com.github.tvbox.osc.util.HawkConfig
@@ -460,6 +462,12 @@ class SettingActivity : ComposeActivity() {
                         title = "版本",
                         value = "v${getVersionName()}",
                         iconRes = R.drawable.icon_setting
+                    )
+                    SettingsRow(
+                        title = "检查更新",
+                        value = "在线更新",
+                        iconRes = R.drawable.icon_rotate,
+                        onClick = { guard { checkAppUpdate() } }
                     )
                     SettingsRow(
                         title = "关于",
@@ -888,6 +896,17 @@ class SettingActivity : ComposeActivity() {
 
     private fun showAboutDialog() {
         AboutDialog(this).show()
+    }
+
+    private fun checkAppUpdate() {
+        toast("正在检查更新…")
+        AppUpdate.check(this) { result ->
+            when (result) {
+                is AppUpdate.Result.NewVersion -> UpdateDialog(this, result.info).show()
+                AppUpdate.Result.Latest -> toast("已是最新版本 v${AppUpdate.currentVersionName(this)}")
+                is AppUpdate.Result.Failed -> toast("检查更新失败：${result.message}")
+            }
+        }
     }
 
     private fun downloadWallpaper() {

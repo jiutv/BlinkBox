@@ -68,7 +68,9 @@ import com.github.tvbox.osc.ui.theme.LocalBlinkTheme
 import com.github.tvbox.osc.ui.theme.PosterPalette
 import com.github.tvbox.osc.ui.dialog.SelectDialog
 import com.github.tvbox.osc.ui.dialog.TipDialog
+import com.github.tvbox.osc.ui.dialog.UpdateDialog
 import com.github.tvbox.osc.util.AppManager
+import com.github.tvbox.osc.util.AppUpdate
 import com.github.tvbox.osc.util.CrashHandler
 import com.github.tvbox.osc.util.DefaultConfig
 import com.github.tvbox.osc.util.HawkConfig
@@ -134,7 +136,18 @@ class HomeActivity : ComposeActivity() {
         super.init()
         useCacheConfig = intent?.extras?.getBoolean("useCache", false) ?: false
         showPendingCrashIfAny()
+        checkUpdateSilently()
         initData()
+    }
+
+    /** 启动静默检查更新：24 小时内只查一次，发现新版本才弹窗 */
+    private fun checkUpdateSilently() {
+        AppUpdate.checkSilently(this) { info ->
+            if (isFinishing || isDestroyed) return@checkSilently
+            handler.postDelayed({
+                if (!isFinishing && !isDestroyed) UpdateDialog(this, info).show()
+            }, 2000)
+        }
     }
 
     /** 上次崩溃如果没来得及展示（或崩溃页未能拉起），这次启动时补上 */

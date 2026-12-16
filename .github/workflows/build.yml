@@ -94,7 +94,10 @@ jobs:
 
       - name: Collect APK
         run: |
-          TAG="v1.$(( ${{ github.run_number }} / 10 )).$(( ${{ github.run_number }} % 10 ))"
+          RUN=${{ github.run_number }}
+          # 与 app/build.gradle 的版本号规则保持一致：major=1+run/100, minor=(run/10)%10, patch=run%10
+          TAG="v$((1 + RUN / 100)).$((RUN / 10 % 10)).$((RUN % 10))"
+          VERSION_CODE=$((1000 + RUN))
           echo "TAG=$TAG" >> "$GITHUB_ENV"
           mkdir -p dist
           for apk in app/build/outputs/apk/*/release/*.apk; do
@@ -104,6 +107,9 @@ jobs:
           done
           ls -lh dist
           {
+            echo "VersionCode: ${VERSION_CODE}"
+            echo "VersionName: ${TAG#v}"
+            echo
             echo "Commit: https://github.com/${{ github.repository }}/commit/${GITHUB_SHA}"
             echo
             echo "### 变更"
