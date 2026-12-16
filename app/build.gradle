@@ -168,6 +168,9 @@ dependencies {
     implementation 'com.orhanobut:hawk:2.0.1'
     implementation 'com.github.ctiao:DanmakuFlameMaster:0.9.25'
 
+    // 红果短剧非官方 SDK（短剧模块链路自检用）
+    implementation 'io.github.beilunyang:openhongguo:0.4.1'
+
     implementation project(":player")
     implementation project(":quickjs")
     universalImplementation project(":pyramid")

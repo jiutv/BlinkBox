@@ -25,6 +25,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import com.github.tvbox.osc.R
+import com.github.tvbox.osc.drama.DramaSpikeActivity
 import com.github.tvbox.osc.ui.component.BlinkComponent
 import com.github.tvbox.osc.ui.component.BrandColorDialog
 import com.github.tvbox.osc.ui.component.GlassSurface
@@ -468,6 +469,14 @@ class SettingActivity : ComposeActivity() {
                         value = "在线更新",
                         iconRes = R.drawable.icon_rotate,
                         onClick = { guard { checkAppUpdate() } }
+                    )
+                    SettingsRow(
+                        title = "短剧接口自检",
+                        value = "开发用",
+                        iconRes = R.drawable.icon_rotate,
+                        onClick = {
+                            guard { jumpActivity(DramaSpikeActivity::class.java) }
+                        }
                     )
                     SettingsRow(
                         title = "关于",

@@ -72,6 +72,9 @@
             android:name=".ui.activity.LocalFileActivity"
             android:screenOrientation="portrait" />
         <activity
+            android:name=".drama.DramaSpikeActivity"
+            android:screenOrientation="portrait" />
+        <activity
             android:name=".ui.activity.TransferActivity"
             android:screenOrientation="portrait" />
         <!-- 崩溃信息页运行在独立进程，避免主进程崩溃后无法展示 -->
