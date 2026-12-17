@@ -196,8 +196,8 @@ class DramaActivity : ComposeActivity() {
                 }
             }
             HomeBottomNav(
-                actions = MainNav.items(this),
-                onAction = { MainNav.navigate(this, it, MainNav.KEY_DRAMA) },
+                actions = MainNav.items(this@DramaActivity),
+                onAction = { MainNav.navigate(this@DramaActivity, it, MainNav.KEY_DRAMA) },
                 selectedKey = MainNav.KEY_DRAMA,
                 modifier = Modifier.align(Alignment.BottomCenter)
             )
