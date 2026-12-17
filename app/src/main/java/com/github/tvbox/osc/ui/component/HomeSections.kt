@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -305,6 +306,17 @@ fun HomeBannerCarousel(
                             )
                         )
                 )
+                // 评分/备注角标：封面右上角（避开顶部站点胶囊与搜索按钮）
+                val noteText = video.note?.takeIf { it.isNotEmpty() }
+                if (noteText != null) {
+                    Tag(
+                        text = noteText,
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .statusBarsPadding()
+                            .padding(top = 60.dp, end = BlinkDimens.PageHorizontal)
+                    )
+                }
                 Column(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
@@ -324,7 +336,6 @@ fun HomeBannerCarousel(
                         overflow = TextOverflow.Ellipsis
                     )
                     val meta = listOfNotNull(
-                        video.note?.takeIf { it.isNotEmpty() },
                         video.year.takeIf { it > 0 }?.toString(),
                         video.area
                     ).joinToString(" · ")

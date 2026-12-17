@@ -281,7 +281,8 @@ fun HomeGridContent(
                         VodGridCard(
                             pic = video.pic,
                             title = video.name.orEmpty(),
-                            note = video.note,
+                            badge = video.note?.takeIf { it.isNotEmpty() },
+                            badgeAtEnd = true,
                             onClick = { onItemClick(video) },
                             onLongClick = { onItemLongClick(video) }
                         )
@@ -392,7 +393,8 @@ fun HomeUserContent(
                         VodGridCard(
                             pic = video.pic,
                             title = video.name.orEmpty(),
-                            note = video.note,
+                            badge = video.note?.takeIf { it.isNotEmpty() },
+                            badgeAtEnd = true,
                             deleteMode = deleteMode,
                             onClick = { onItemClick(video) },
                             onLongClick = { onItemLongClick(video) }
@@ -414,7 +416,8 @@ fun HomeUserContent(
                     VodGridCard(
                         pic = video.pic,
                         title = video.name.orEmpty(),
-                        note = video.note,
+                        badge = video.note?.takeIf { it.isNotEmpty() },
+                        badgeAtEnd = true,
                         deleteMode = deleteMode,
                         onClick = { onItemClick(video) },
                         onLongClick = { onItemLongClick(video) },
