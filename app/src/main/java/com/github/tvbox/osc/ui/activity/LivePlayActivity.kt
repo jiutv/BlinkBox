@@ -98,6 +98,7 @@ import com.github.tvbox.osc.ui.theme.BlinkDimens
 import com.github.tvbox.osc.ui.theme.BlinkShapes
 import com.github.tvbox.osc.ui.theme.LocalBlinkTheme
 import com.github.tvbox.osc.ui.theme.LocalBlinkTypography
+import com.github.tvbox.osc.ui.theme.ThemeBackdrop
 import com.github.tvbox.osc.util.DefaultConfig
 import com.github.tvbox.osc.util.EpgUtil
 import com.github.tvbox.osc.util.HawkConfig
@@ -3020,9 +3021,6 @@ class LivePlayActivity : ComposeActivity() {
             animationSpec = tween(240),
             label = "live-channels-drawer"
         )
-        val pack = LocalBlinkTheme.current.pack
-        // 抽屉底色跟随主题包
-        val drawerBg = pack.colors.last().copy(alpha = 0.94f)
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -3110,9 +3108,10 @@ class LivePlayActivity : ComposeActivity() {
                         .align(Alignment.CenterStart)
                         .fillMaxHeight()
                         .width(channelDrawerWidth)
-                        .background(drawerBg)
                         .border(BlinkDimens.Stroke, BlinkColors.Divider)
                 ) {
+                    // 抽屉底色跟随软件主题包（渐变 + 光斑）
+                    ThemeBackdrop(modifier = Modifier.matchParentSize())
                     Column(modifier = Modifier.fillMaxSize()) {
                         Row(
                             modifier = Modifier
@@ -3158,9 +3157,10 @@ class LivePlayActivity : ComposeActivity() {
                         .align(Alignment.CenterEnd)
                         .fillMaxHeight()
                         .width(drawerWidth)
-                        .background(drawerBg)
                         .border(BlinkDimens.Stroke, BlinkColors.Divider)
                 ) {
+                    // 抽屉底色跟随软件主题包（渐变 + 光斑）
+                    ThemeBackdrop(modifier = Modifier.matchParentSize())
                     Column(modifier = Modifier.fillMaxSize()) {
                         Row(
                             modifier = Modifier
