@@ -53,8 +53,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
@@ -1542,7 +1544,7 @@ class DetailActivity : ComposeActivity() {
                     fitContent = true
                 )
             }
-            // 只在文字区域加渐变压暗，保证标题/选集可读，海报本身保持清晰
+            // 文字区域压暗：海报顶部保留可见度，进入标题/简介区后迅速加深，保证亮色海报上也看得清
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -1550,10 +1552,11 @@ class DetailActivity : ComposeActivity() {
                         Brush.verticalGradient(
                             colorStops = arrayOf(
                                 0f to Color(0x800E0F12),
-                                0.22f to Color(0x330E0F12),
-                                0.46f to Color(0x660E0F12),
-                                0.72f to Color(0xB80E0F12),
-                                1f to Color(0xE60E0F12)
+                                0.24f to Color(0x4D0E0F12),
+                                0.36f to Color(0xA60E0F12),
+                                0.56f to Color(0xBF0E0F12),
+                                0.78f to Color(0xD90E0F12),
+                                1f to Color(0xF20E0F12)
                             )
                         )
                     )
@@ -1639,12 +1642,15 @@ class DetailActivity : ComposeActivity() {
                                         Text(
                                             text = "选集",
                                             color = BlinkColors.TextPrimary,
-                                            style = typography.body.copy(fontWeight = FontWeight.Bold)
+                                            style = typography.body.copy(
+                                                fontWeight = FontWeight.Bold,
+                                                shadow = OnImageShadow
+                                            )
                                         )
                                         Text(
                                             text = "共 ${series.size} 集",
-                                            color = BlinkColors.TextTertiary,
-                                            style = typography.caption,
+                                            color = BlinkColors.TextPrimary.copy(alpha = 0.82f),
+                                            style = typography.caption.copy(shadow = OnImageShadow),
                                             modifier = Modifier.padding(start = BlinkDimens.Space8)
                                         )
                                     }
@@ -1859,6 +1865,13 @@ class DetailActivity : ComposeActivity() {
 
 // ================= 子组件 =================
 
+/** 叠在封面上的文字阴影，避免亮色海报上发虚 */
+private val OnImageShadow = Shadow(
+    color = Color(0xB3000000),
+    offset = Offset(0f, 1.5f),
+    blurRadius = 6f
+)
+
 @Composable
 private fun DetailHeader(
     title: String,
@@ -1873,16 +1886,16 @@ private fun DetailHeader(
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
-                color = BlinkColors.TextPrimary,
-                style = typography.headline,
+                color = Color.White,
+                style = typography.headline.copy(shadow = OnImageShadow),
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
             if (meta.isNotEmpty()) {
                 Text(
                     text = meta,
-                    color = BlinkColors.TextSecondary,
-                    style = typography.caption,
+                    color = BlinkColors.TextPrimary.copy(alpha = 0.88f),
+                    style = typography.caption.copy(shadow = OnImageShadow),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(top = BlinkDimens.Space4)
@@ -1893,10 +1906,10 @@ private fun DetailHeader(
             modifier = Modifier
                 .height(BlinkComponent.TouchTarget)
                 .clip(BlinkShapes.Capsule)
-                .background(if (collected) theme.accent.copy(alpha = BlinkDimens.TagAlpha) else BlinkColors.GhostFill)
+                .background(if (collected) theme.accent.copy(alpha = BlinkDimens.TagAlpha) else Color(0x66000000))
                 .border(
                     BlinkComponent.BorderWidth,
-                    if (collected) theme.accent else BlinkColors.Stroke,
+                    if (collected) theme.accent else Color(0x40FFFFFF),
                     BlinkShapes.Capsule
                 )
                 .clickable(onClick = onCollect)
@@ -1905,7 +1918,7 @@ private fun DetailHeader(
         ) {
             Text(
                 text = collectText,
-                color = if (collected) theme.accent else BlinkColors.TextPrimary,
+                color = if (collected) theme.accent else Color.White,
                 style = typography.caption.copy(fontWeight = FontWeight.SemiBold),
                 maxLines = 1
             )
@@ -1926,8 +1939,8 @@ private fun DescText(text: String, expanded: Boolean, onToggle: () -> Unit) {
     ) {
         Text(
             text = text,
-            color = BlinkColors.TextTertiary,
-            style = typography.caption,
+            color = BlinkColors.TextPrimary.copy(alpha = 0.86f),
+            style = typography.caption.copy(shadow = OnImageShadow),
             lineHeight = 17.sp,
             maxLines = if (expanded) Int.MAX_VALUE else 3,
             overflow = if (expanded) TextOverflow.Clip else TextOverflow.Ellipsis,
@@ -1939,7 +1952,10 @@ private fun DescText(text: String, expanded: Boolean, onToggle: () -> Unit) {
             Text(
                 text = if (expanded) "收起" else "展开全文",
                 color = theme.accent,
-                style = typography.caption.copy(fontWeight = FontWeight.Medium),
+                style = typography.caption.copy(
+                    fontWeight = FontWeight.Medium,
+                    shadow = OnImageShadow
+                ),
                 modifier = Modifier.padding(top = BlinkDimens.Space4)
             )
         }
@@ -1968,14 +1984,14 @@ private fun ActionTile(text: String, onClick: () -> Unit, modifier: Modifier = M
         modifier = modifier
             .height(40.dp)
             .clip(BlinkShapes.Radius12)
-            .background(BlinkColors.GhostFill)
-            .border(BlinkComponent.BorderWidth, BlinkColors.Stroke, BlinkShapes.Radius12)
+            .background(Color(0x66000000))
+            .border(BlinkComponent.BorderWidth, Color(0x40FFFFFF), BlinkShapes.Radius12)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
         Text(
             text = text,
-            color = BlinkColors.TextSecondary,
+            color = BlinkColors.TextPrimary,
             style = typography.caption,
             maxLines = 1
         )
@@ -1990,8 +2006,8 @@ private fun FlagRow(flags: List<VodInfo.VodSeriesFlag>, onSelect: (Int) -> Unit)
     Column(modifier = Modifier.fillMaxWidth()) {
         Text(
             text = "线路",
-            color = BlinkColors.TextTertiary,
-            style = typography.caption,
+            color = BlinkColors.TextPrimary.copy(alpha = 0.86f),
+            style = typography.caption.copy(shadow = OnImageShadow),
             modifier = Modifier.padding(bottom = BlinkDimens.Space8)
         )
         LazyRow(
