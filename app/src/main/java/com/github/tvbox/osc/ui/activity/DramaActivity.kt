@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -43,7 +42,6 @@ import com.github.tvbox.osc.bean.AbsSortXml
 import com.github.tvbox.osc.bean.AbsXml
 import com.github.tvbox.osc.bean.Movie
 import com.github.tvbox.osc.bean.MovieSort
-import com.github.tvbox.osc.bean.SourceBean
 import com.github.tvbox.osc.ui.component.BlinkChip
 import com.github.tvbox.osc.ui.component.HomeBottomNav
 import com.github.tvbox.osc.ui.component.MainNav
@@ -56,31 +54,32 @@ import com.orhanobut.hawk.Hawk
 import kotlinx.coroutines.flow.distinctUntilChanged
 
 /**
- * 短剧模块：启动时并行扫描所有站点，挑出有「短剧分类」的，顶部可切换。
- * 点击卡片直接进竖屏全屏播放（DramaPlayActivity），红果式自动连播 + 上下滑切集。
+ * 短剧模块：
+ * - 启动时并行扫描所有站点，找出有「短剧分类」的源
+ * - 默认聚合展示所有短剧源的卡片（跨源去重 + 统一列表）
+ * - 顶部源条：「全部」+ 各短剧源；切到某个源就只看它自己的
+ * - 卡片点进 DramaPlayActivity，竖屏全屏自动连播
  */
 class DramaActivity : ComposeActivity() {
 
     private lateinit var viewModel: SourceViewModel
 
-    /** 所有已返回 sort 的站点：key=sourceKey, value=分类列表 */
+    /** sourceKey → 分类列表 */
     private val sortMap = HashMap<String, List<MovieSort.SortData>>()
+    /** 每个短剧源选中的分类（默认 index=0 的短剧分类） */
+    private val selectedCatIndex = HashMap<String, Int>()
+    /** 单源列表状态：sourceKey → 分页状态 */
+    private val sourceListState = HashMap<String, SourcePageState>()
 
-    /** 有短剧分类的可用源（动态累加） */
+    /** 可用短剧源（按 key 去重，动态累加） */
     private var dramaSources by mutableStateOf<List<Pair<String, String>>>(emptyList())
+    /** 当前选中的源 key；空代表「全部」聚合 */
+    private var currentSourceKey by mutableStateOf<String?>(null)
 
-    /** 当前选中的源 */
-    private var currentSourceKey by mutableStateOf("")
-
-    /** 当前源下过滤出的短剧分类；源没短剧分类时退化为该源全部分类 */
-    private var cats by mutableStateOf<List<MovieSort.SortData>>(emptyList())
-    private var selectedCat by mutableStateOf(0)
+    /** 聚合流（计算属性） */
     private var videos by mutableStateOf<List<Movie.Video>>(emptyList())
     private var loading by mutableStateOf(false)
-    private var noMore by mutableStateOf(false)
     private var tip by mutableStateOf("")
-    private var debugInfo by mutableStateOf("")
-    private var page = 1
 
     override fun init() {
         viewModel = ViewModelProvider(this).get(SourceViewModel::class.java)
@@ -88,77 +87,13 @@ class DramaActivity : ComposeActivity() {
         viewModel.listResult.observe(this) { onList(it) }
         super.init()
 
-        val homeKey = Hawk.get(HawkConfig.HOME_API, "") ?: ""
         val all = ApiConfig.get().sourceBeanList ?: emptyList()
         if (all.isEmpty()) {
             tip = "没有可用站点，请先在设置里添加"
             loading = false
             return
         }
-        // 先默认首页源，等所有 sort 回来再动态补全可用短剧源
-        currentSourceKey = homeKey
-        // 并行拉所有站点的 sort
-        all.forEach { bean ->
-            viewModel.getSort(bean.key)
-        }
-    }
-
-    private fun onSort(xml: AbsSortXml?) {
-        val key = xml?.sourceKey ?: return
-        val all = xml.classes?.sortList.orEmpty()
-        sortMap[key] = all
-        val drama = all.filter { isDramaCategory(it.name) }
-        if (drama.isNotEmpty()) {
-            val name = ApiConfig.get().getSource(key)?.name ?: key
-            if (dramaSources.none { it.first == key }) {
-                dramaSources = dramaSources + (key to name)
-            }
-        }
-        // 所有源都纳入可选列表（哪怕没短剧分类，也可以退化为全部分类）
-        if (dramaSources.none { it.first == key }) {
-            val name = ApiConfig.get().getSource(key)?.name ?: key
-            // 放在后面
-        }
-        if (key == currentSourceKey) {
-            applyCurrentSource(all)
-        } else if (currentSourceKey.isEmpty()) {
-            currentSourceKey = key
-            applyCurrentSource(all)
-        }
-        refreshDebugInfo()
-    }
-
-    private fun refreshDebugInfo() {
-        val sourceAll = sortMap[currentSourceKey].orEmpty()
-        val drama = sourceAll.filter { isDramaCategory(it.name) }
-        val names = sourceAll.take(6).joinToString("/") { it.name.orEmpty() }
-        debugInfo = buildString {
-            append("src=").append(currentSourceKey).appendLine()
-            append("totalSort=").append(sourceAll.size)
-            append(" dramaMatch=").append(drama.size)
-            append(" cats=").append(cats.size)
-            if (cats.isNotEmpty()) append(" sel=").append(cats[selectedCat].name.orEmpty())
-            appendLine()
-            append("videos=").append(videos.size).append(" page=").append(page)
-            if (sourceAll.isNotEmpty()) {
-                appendLine()
-                append("分类预览: ").append(names)
-            }
-        }
-    }
-
-    private fun applyCurrentSource(all: List<MovieSort.SortData>) {
-        val drama = all.filter { isDramaCategory(it.name) }
-        cats = if (drama.isNotEmpty()) drama else all
-        tip = if (drama.isEmpty() && all.isNotEmpty()) "该站点没有「短剧」分类，已展示全部分类" else ""
-        if (cats.isNotEmpty()) loadCategory(0)
-        else {
-            loading = false
-            noMore = true
-            videos = emptyList()
-            tip = "该站点没有返回任何分类"
-        }
-        refreshDebugInfo()
+        all.forEach { viewModel.getSort(it.key) }
     }
 
     private fun isDramaCategory(name: String?): Boolean {
@@ -168,56 +103,111 @@ class DramaActivity : ComposeActivity() {
             text.lowercase().contains("drama")
     }
 
-    private fun switchSource(sourceKey: String) {
-        if (sourceKey == currentSourceKey) return
-        currentSourceKey = sourceKey
-        val all = sortMap[sourceKey].orEmpty()
-        applyCurrentSource(all)
+    private fun onSort(xml: AbsSortXml?) {
+        val key = xml?.sourceKey ?: return
+        val all = xml.classes?.sortList.orEmpty()
+        sortMap[key] = all
+        val drama = all.filter { isDramaCategory(it.name) }
+        if (drama.isEmpty()) return // 不纳入短剧模块
+        // 挑出名称短（通常是真正的短剧/微短剧分类）的那个，作为默认分类
+        val best = drama.minByOrNull { it.name.orEmpty().length } ?: drama.first()
+        val idx = all.indexOfFirst { it.id == best.id }
+        selectedCatIndex[key] = idx.coerceAtLeast(0)
+
+        val name = ApiConfig.get().getSource(key)?.name ?: key
+        if (dramaSources.none { it.first == key }) {
+            dramaSources = dramaSources + (key to name)
+        }
+        // 为这个源拉第一页
+        sourceListState.getOrPut(key) { SourcePageState(key) }
+            .also { if (!it.initialized) loadSourcePage(key, reset = true) }
+        refreshAggregate()
     }
 
-    private fun loadCategory(index: Int) {
-        if (cats.isEmpty()) return
-        selectedCat = index
-        page = 1
-        noMore = false
-        videos = emptyList()
+    private fun loadSourcePage(sourceKey: String, reset: Boolean) {
+        val state = sourceListState[sourceKey] ?: return
+        val cats = sortMap[sourceKey].orEmpty()
+        val catIndex = selectedCatIndex[sourceKey] ?: 0
+        if (cats.isEmpty() || catIndex !in cats.indices) return
+        if (reset) {
+            state.reset()
+        }
+        if (state.noMore || state.loading) return
+        state.loading = true
         loading = true
-        viewModel.getList(currentSourceKey, cats[index], 1)
-    }
-
-    private fun loadMore() {
-        if (loading || noMore || cats.isEmpty()) return
-        loading = true
-        viewModel.getList(currentSourceKey, cats[selectedCat], page)
+        viewModel.getList(sourceKey, cats[catIndex], state.page)
     }
 
     private fun onList(xml: AbsXml?) {
-        val dataKey = xml?.sourceKey ?: currentSourceKey
-        val filtered = dataKey != currentSourceKey
-        loading = false
-        val list = xml?.movie?.videoList?.toList().orEmpty()
+        val sourceKey = xml?.sourceKey ?: return
+        val state = sourceListState[sourceKey] ?: return
+        state.loading = false
+        loading = sourceListState.values.any { it.loading }
+        val list = xml.movie?.videoList?.toList().orEmpty()
         if (list.isEmpty()) {
-            noMore = true
-        } else if (!filtered) {
-            videos = (videos + list).distinctBy { "${it.sourceKey}_${it.id}" }
-            page += 1
+            state.noMore = true
+        } else {
+            state.videos.addAll(list)
+            state.page += 1
         }
-        if (filtered) {
-            tip = "串源丢弃: list.src=$dataKey current=$currentSourceKey"
-        } else if (list.isEmpty()) {
-            tip = tip.ifEmpty { "当前分类没有返回列表数据" }
-        }
-        refreshDebugInfo()
+        refreshAggregate()
     }
 
-    /** 点卡片直接进竖屏全屏播放（红果式），不经过详情页 */
+    private fun refreshAggregate() {
+        val target = currentSourceKey
+        if (target.isNullOrEmpty()) {
+            // 全部：聚合所有短剧源
+            val merged = ArrayList<Movie.Video>()
+            val seen = HashSet<String>()
+            // 按源名排序稳定输出
+            dramaSources.forEach { (key, _) ->
+                sourceListState[key]?.videos?.forEach { v ->
+                    val dedup = "${v.sourceKey ?: key}_${v.id}"
+                    if (seen.add(dedup)) merged.add(v)
+                }
+            }
+            videos = merged
+            tip = if (merged.isEmpty() && dramaSources.isNotEmpty()) "短剧源正在加载或暂无内容" else ""
+        } else {
+            videos = sourceListState[target]?.videos?.toList().orEmpty()
+        }
+    }
+
+    private fun switchSource(key: String?) {
+        currentSourceKey = key
+        refreshAggregate()
+    }
+
+    /** 聚合触底：让正在展示的每个源各自翻下一页 */
+    private fun loadMoreVisibleSources() {
+        if (loading) return
+        val targets = if (currentSourceKey.isNullOrEmpty()) {
+            dramaSources.map { it.first }
+        } else {
+            listOf(currentSourceKey!!)
+        }
+        var triggered = false
+        targets.forEach { key ->
+            val st = sourceListState[key] ?: return@forEach
+            if (!st.noMore && !st.loading) {
+                loadSourcePage(key, reset = false)
+                triggered = true
+            }
+        }
+        if (!triggered) {
+            // 所有源都没更多，隐藏 loadMore 提示
+        }
+    }
+
     private fun openDrama(video: Movie.Video) {
         val bundle = Bundle()
         bundle.putString(DramaPlayActivity.EXTRA_VOD_ID, video.id)
-        // 优先用 video 自带的 sourceKey，它是站点解析时写进去的；兜底用当前页选中的源
         bundle.putString(
             DramaPlayActivity.EXTRA_SOURCE_KEY,
-            video.sourceKey.takeIf { it.isNotEmpty() } ?: currentSourceKey
+            video.sourceKey?.takeIf { it.isNotEmpty() }
+                ?: currentSourceKey
+                ?: sourceListState.entries.firstOrNull { it.value.videos.any { v -> v.id == video.id } }?.key
+                ?: ""
         )
         bundle.putString(DramaPlayActivity.EXTRA_TITLE, video.name)
         bundle.putString(DramaPlayActivity.EXTRA_PICTURE, video.pic)
@@ -228,64 +218,17 @@ class DramaActivity : ComposeActivity() {
     override fun Content() {
         Box(modifier = Modifier.fillMaxSize()) {
             Column(modifier = Modifier.fillMaxSize()) {
-                DramaHeader(
-                    sourceName = currentSourceKey.let { key ->
-                        ApiConfig.get().getSource(key)?.name.orEmpty()
-                    }
-                )
-                if (dramaSources.size > 1) {
+                DramaHeader()
+                if (dramaSources.isNotEmpty()) {
                     SourceBar(
-                        sources = dramaSources,
+                        sources = listOf(null to "全部") + dramaSources,
                         currentKey = currentSourceKey,
                         onSelect = { switchSource(it) }
                     )
                 }
-                if (cats.size > 1) {
-                    LazyRow(
-                        modifier = Modifier.fillMaxWidth(),
-                        contentPadding = PaddingValues(
-                            horizontal = BlinkDimens.PageHorizontal,
-                            vertical = BlinkDimens.Space4
-                        ),
-                        horizontalArrangement = Arrangement.spacedBy(BlinkDimens.CardGap)
-                    ) {
-                        items(count = cats.size) { index ->
-                            BlinkChip(
-                                text = cats[index].name.orEmpty(),
-                                selected = index == selectedCat,
-                                count = 0,
-                                onClick = { if (index != selectedCat) loadCategory(index) }
-                            )
-                        }
-                    }
-                }
-                if (tip.isNotEmpty()) {
-                    Text(
-                        text = tip,
-                        color = Color.White.copy(alpha = 0.65f),
-                        fontSize = 12.sp,
-                        modifier = Modifier.padding(
-                            start = BlinkDimens.PageHorizontal,
-                            end = BlinkDimens.PageHorizontal,
-                            top = BlinkDimens.Space4
-                        )
-                    )
-                }
-                if (debugInfo.isNotEmpty()) {
-                    Text(
-                        text = debugInfo,
-                        color = Color.White.copy(alpha = 0.45f),
-                        fontSize = 10.sp,
-                        modifier = Modifier.padding(
-                            start = BlinkDimens.PageHorizontal,
-                            end = BlinkDimens.PageHorizontal,
-                            top = BlinkDimens.Space2
-                        )
-                    )
-                }
                 Box(modifier = Modifier.fillMaxSize()) {
                     when {
-                        sortMap.isEmpty() && loading -> CircularProgressIndicator(
+                        dramaSources.isEmpty() -> CircularProgressIndicator(
                             modifier = Modifier.align(Alignment.Center),
                             color = BlinkColors.Brand
                         )
@@ -301,8 +244,18 @@ class DramaActivity : ComposeActivity() {
                         else -> DramaGrid(
                             videos = videos,
                             loading = loading,
-                            onLoadMore = { loadMore() },
+                            onLoadMore = { loadMoreVisibleSources() },
                             onItemClick = { openDrama(it) }
+                        )
+                    }
+                    if (tip.isNotEmpty()) {
+                        Text(
+                            text = tip,
+                            color = Color.White.copy(alpha = 0.6f),
+                            fontSize = 12.sp,
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .padding(top = BlinkDimens.Space4)
                         )
                     }
                 }
@@ -317,7 +270,7 @@ class DramaActivity : ComposeActivity() {
     }
 
     @Composable
-    private fun DramaHeader(sourceName: String) {
+    private fun DramaHeader() {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -336,23 +289,24 @@ class DramaActivity : ComposeActivity() {
                 fontWeight = FontWeight.Bold
             )
             Spacer(modifier = Modifier.weight(1f))
-            if (sourceName.isNotEmpty()) {
-                Text(
-                    text = sourceName,
-                    color = Color.White.copy(alpha = 0.6f),
-                    fontSize = 12.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
+            val cur = currentSourceKey
+            val name = if (cur == null) "全部源" else ApiConfig.get().getSource(cur)?.name.orEmpty()
+            val count = if (cur == null) dramaSources.size else 1
+            Text(
+                text = "★ $name · ${count}个源",
+                color = Color.White.copy(alpha = 0.6f),
+                fontSize = 12.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 
     @Composable
     private fun SourceBar(
-        sources: List<Pair<String, String>>,
-        currentKey: String,
-        onSelect: (String) -> Unit
+        sources: List<Pair<String?, String>>,
+        currentKey: String?,
+        onSelect: (String?) -> Unit
     ) {
         LazyRow(
             modifier = Modifier.fillMaxWidth(),
@@ -368,7 +322,7 @@ class DramaActivity : ComposeActivity() {
                     text = name,
                     selected = key == currentKey,
                     count = 0,
-                    onClick = { onSelect(key) }
+                    onClick = { if (key != currentKey) onSelect(key) }
                 )
             }
         }
@@ -382,14 +336,14 @@ class DramaActivity : ComposeActivity() {
         onItemClick: (Movie.Video) -> Unit
     ) {
         val gridState = rememberLazyGridState()
-        LaunchedEffect(selectedCat) {
-            gridState.scrollToItem(0)
-        }
-        LaunchedEffect(selectedCat, videos.size) {
+        LaunchedEffect(currentSourceKey) { gridState.scrollToItem(0) }
+        LaunchedEffect(videos.size, loading) {
             snapshotFlow { gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1 }
                 .distinctUntilChanged()
                 .collect { last ->
-                    if (!loading && last >= videos.size - 4) onLoadMore()
+                    if (!loading && last >= videos.size - 4 && videos.isNotEmpty()) {
+                        onLoadMore()
+                    }
                 }
         }
         LazyVerticalGrid(
@@ -399,7 +353,7 @@ class DramaActivity : ComposeActivity() {
             contentPadding = PaddingValues(
                 start = BlinkDimens.PageHorizontal,
                 end = BlinkDimens.PageHorizontal,
-                top = BlinkDimens.Space8,
+                top = BlinkDimens.Space4,
                 bottom = 96.dp
             ),
             horizontalArrangement = Arrangement.spacedBy(BlinkDimens.CardGap),
@@ -445,6 +399,24 @@ class DramaActivity : ComposeActivity() {
                             .padding(horizontal = 5.dp, vertical = 2.dp)
                     )
                 }
+                val srcName = sourceKeyShort(video.sourceKey)
+                if (srcName.isNotEmpty()) {
+                    Text(
+                        text = srcName,
+                        color = Color.White,
+                        fontSize = 9.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .padding(6.dp)
+                            .background(
+                                color = BlinkColors.Brand.copy(alpha = 0.85f),
+                                shape = RoundedCornerShape(6.dp)
+                            )
+                            .padding(horizontal = 5.dp, vertical = 2.dp)
+                    )
+                }
             }
             Spacer(modifier = Modifier.height(BlinkDimens.Space4))
             Text(
@@ -454,6 +426,32 @@ class DramaActivity : ComposeActivity() {
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
+        }
+    }
+
+    private fun sourceKeyShort(key: String?): String {
+        if (key.isNullOrEmpty()) return ""
+        val name = ApiConfig.get().getSource(key)?.name ?: key
+        // 取第一个 / 或空格前的片段，短的好看
+        val slash = name.indexOf('/')
+        val space = name.indexOf(' ')
+        val cut = listOf(slash, space).filter { it > 0 }.minOrNull() ?: name.length
+        return name.substring(0, cut).take(8)
+    }
+
+    /** 单源分页状态 */
+    private class SourcePageState(val key: String) {
+        var initialized = false
+        var loading = false
+        var noMore = false
+        var page = 1
+        val videos = ArrayList<Movie.Video>()
+        fun reset() {
+            initialized = true
+            loading = false
+            noMore = false
+            page = 1
+            videos.clear()
         }
     }
 }
