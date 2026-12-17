@@ -66,6 +66,9 @@
             android:name=".ui.activity.CollectActivity"
             android:screenOrientation="portrait" />
         <activity
+            android:name=".ui.activity.DramaActivity"
+            android:screenOrientation="portrait" />
+        <activity
             android:name=".ui.activity.RecordActivity"
             android:screenOrientation="portrait" />
         <activity

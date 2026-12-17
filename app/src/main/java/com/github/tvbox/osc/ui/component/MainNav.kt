@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import com.github.tvbox.osc.R
+import com.github.tvbox.osc.ui.activity.DramaActivity
 import com.github.tvbox.osc.ui.activity.HomeActivity
 import com.github.tvbox.osc.ui.activity.LivePlayActivity
 import com.github.tvbox.osc.ui.activity.RecordActivity
@@ -14,6 +15,7 @@ import com.github.tvbox.osc.util.ScreenUtils
 /** 主页面底部导航：首页 / 直播 / 记录 / 设置 /（TV 传输） */
 object MainNav {
     const val KEY_HOME = "home"
+    const val KEY_DRAMA = "drama"
     const val KEY_LIVE = "live"
     const val KEY_RECORD = "record"
     const val KEY_SETTING = "setting"
@@ -22,6 +24,7 @@ object MainNav {
     fun items(context: Context): List<HomeAction> {
         val actions = ArrayList<HomeAction>()
         actions.add(HomeAction(KEY_HOME, "首页", R.drawable.icon_home))
+        actions.add(HomeAction(KEY_DRAMA, "短剧", R.drawable.icon_drama))
         actions.add(HomeAction(KEY_LIVE, "直播", R.drawable.icon_live))
         actions.add(HomeAction(KEY_RECORD, "记录", R.drawable.icon_collect))
         actions.add(HomeAction(KEY_SETTING, "设置", R.drawable.icon_setting))
@@ -52,6 +55,7 @@ object MainNav {
     private fun intentOf(context: Context, key: String): Intent? {
         val target = when (key) {
             KEY_HOME -> HomeActivity::class.java
+            KEY_DRAMA -> DramaActivity::class.java
             KEY_LIVE -> LivePlayActivity::class.java
             KEY_RECORD -> RecordActivity::class.java
             KEY_SETTING -> SettingActivity::class.java
