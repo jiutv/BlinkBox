@@ -79,6 +79,7 @@ class DramaActivity : ComposeActivity() {
     private var loading by mutableStateOf(false)
     private var noMore by mutableStateOf(false)
     private var tip by mutableStateOf("")
+    private var debugInfo by mutableStateOf("")
     private var page = 1
 
     override fun init() {
@@ -108,32 +109,56 @@ class DramaActivity : ComposeActivity() {
         sortMap[key] = all
         val drama = all.filter { isDramaCategory(it.name) }
         if (drama.isNotEmpty()) {
-            // 该源有短剧分类，加入可用短剧源列表
             val name = ApiConfig.get().getSource(key)?.name ?: key
             if (dramaSources.none { it.first == key }) {
                 dramaSources = dramaSources + (key to name)
             }
         }
-        // 如果这是当前活跃源，立即应用它的分类
+        // 所有源都纳入可选列表（哪怕没短剧分类，也可以退化为全部分类）
+        if (dramaSources.none { it.first == key }) {
+            val name = ApiConfig.get().getSource(key)?.name ?: key
+            // 放在后面
+        }
         if (key == currentSourceKey) {
             applyCurrentSource(all)
         } else if (currentSourceKey.isEmpty()) {
-            // 还没选过源，挑刚回来的这个源（有短剧分类优先）
-            currentSourceKey = if (drama.isNotEmpty()) key else key
+            currentSourceKey = key
             applyCurrentSource(all)
+        }
+        refreshDebugInfo()
+    }
+
+    private fun refreshDebugInfo() {
+        val sourceAll = sortMap[currentSourceKey].orEmpty()
+        val drama = sourceAll.filter { isDramaCategory(it.name) }
+        val names = sourceAll.take(6).joinToString("/") { it.name.orEmpty() }
+        debugInfo = buildString {
+            append("src=").append(currentSourceKey).appendLine()
+            append("totalSort=").append(sourceAll.size)
+            append(" dramaMatch=").append(drama.size)
+            append(" cats=").append(cats.size)
+            if (cats.isNotEmpty()) append(" sel=").append(cats[selectedCat].name.orEmpty())
+            appendLine()
+            append("videos=").append(videos.size).append(" page=").append(page)
+            if (sourceAll.isNotEmpty()) {
+                appendLine()
+                append("分类预览: ").append(names)
+            }
         }
     }
 
     private fun applyCurrentSource(all: List<MovieSort.SortData>) {
         val drama = all.filter { isDramaCategory(it.name) }
         cats = if (drama.isNotEmpty()) drama else all
-        tip = if (drama.isEmpty()) "该站点没有「短剧」分类，已展示全部分类" else ""
+        tip = if (drama.isEmpty() && all.isNotEmpty()) "该站点没有「短剧」分类，已展示全部分类" else ""
         if (cats.isNotEmpty()) loadCategory(0)
         else {
             loading = false
             noMore = true
             videos = emptyList()
+            tip = "该站点没有返回任何分类"
         }
+        refreshDebugInfo()
     }
 
     private fun isDramaCategory(name: String?): Boolean {
@@ -167,17 +192,22 @@ class DramaActivity : ComposeActivity() {
     }
 
     private fun onList(xml: AbsXml?) {
-        // 多源并行请求会有旧源残留，只处理当前活跃源的结果
         val dataKey = xml?.sourceKey ?: currentSourceKey
-        if (dataKey != currentSourceKey) return
+        val filtered = dataKey != currentSourceKey
         loading = false
         val list = xml?.movie?.videoList?.toList().orEmpty()
         if (list.isEmpty()) {
             noMore = true
-            return
+        } else if (!filtered) {
+            videos = (videos + list).distinctBy { "${it.sourceKey}_${it.id}" }
+            page += 1
         }
-        videos = (videos + list).distinctBy { "${it.sourceKey}_${it.id}" }
-        page += 1
+        if (filtered) {
+            tip = "串源丢弃: list.src=$dataKey current=$currentSourceKey"
+        } else if (list.isEmpty()) {
+            tip = tip.ifEmpty { "当前分类没有返回列表数据" }
+        }
+        refreshDebugInfo()
     }
 
     /** 点卡片直接进竖屏全屏播放（红果式），不经过详情页 */
@@ -238,6 +268,18 @@ class DramaActivity : ComposeActivity() {
                             start = BlinkDimens.PageHorizontal,
                             end = BlinkDimens.PageHorizontal,
                             top = BlinkDimens.Space4
+                        )
+                    )
+                }
+                if (debugInfo.isNotEmpty()) {
+                    Text(
+                        text = debugInfo,
+                        color = Color.White.copy(alpha = 0.45f),
+                        fontSize = 10.sp,
+                        modifier = Modifier.padding(
+                            start = BlinkDimens.PageHorizontal,
+                            end = BlinkDimens.PageHorizontal,
+                            top = BlinkDimens.Space2
                         )
                     )
                 }
