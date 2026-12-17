@@ -3806,37 +3806,61 @@ class LivePlayActivity : ComposeActivity() {
         val theme = LocalBlinkTheme.current
         val typography = LocalBlinkTypography.current
         Row(modifier = modifier.fillMaxSize()) {
-            // 左侧分组
+            // 左侧分组：选中项带高亮底色与左侧指示条
             LazyColumn(
                 modifier = Modifier
-                    .width(92.dp)
+                    .width(104.dp)
                     .fillMaxHeight()
-                    .padding(start = BlinkDimens.PageHorizontal, bottom = BlinkDimens.Space16),
+                    .padding(start = BlinkDimens.Space8, bottom = BlinkDimens.Space16),
                 verticalArrangement = Arrangement.spacedBy(BlinkDimens.Space4)
             ) {
                 items(count = channelGroups.size) { index ->
                     val group = channelGroups[index]
                     val selected = group.groupIndex == selectedGroupIndex
-                    Text(
-                        text = group.groupName ?: "",
-                        color = if (selected) theme.accent else BlinkColors.TextSecondary,
-                        style = typography.sub.copy(
-                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
-                        ),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(BlinkShapes.Radius8)
-                            .background(if (selected) BlinkColors.GhostFill else Color.Transparent)
+                            .background(
+                                if (selected) theme.accent.copy(alpha = 0.16f) else Color.Transparent
+                            )
                             .clickable {
                                 if (panelState != PANEL_CHANNEL) openedChannelPanel()
                                 selectChannelGroup(group.groupIndex, true, -1)
                             }
                             .padding(horizontal = BlinkDimens.Space8, vertical = BlinkDimens.Space8)
-                    )
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .width(3.dp)
+                                .height(14.dp)
+                                .clip(BlinkShapes.Capsule)
+                                .background(if (selected) theme.accent else Color.Transparent)
+                        )
+                        Spacer(modifier = Modifier.width(BlinkDimens.Space8))
+                        Text(
+                            text = group.groupName ?: "",
+                            color = if (selected) theme.accent else BlinkColors.TextSecondary,
+                            style = typography.sub.copy(
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+                            ),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
                 }
             }
+            Spacer(modifier = Modifier.width(BlinkDimens.Space4))
+            // 分组与频道之间的分隔线
+            Box(
+                modifier = Modifier
+                    .padding(vertical = BlinkDimens.Space8)
+                    .width(1.dp)
+                    .fillMaxHeight()
+                    .background(BlinkColors.Divider)
+            )
             Spacer(modifier = Modifier.width(BlinkDimens.Space8))
             // 右侧频道列表
             if (channelList.isEmpty()) {
@@ -3861,10 +3885,11 @@ class LivePlayActivity : ComposeActivity() {
                         .weight(1f)
                         .fillMaxHeight(),
                     contentPadding = PaddingValues(
+                        top = BlinkDimens.Space4,
                         end = BlinkDimens.PageHorizontal,
                         bottom = BlinkDimens.Space24
                     ),
-                    verticalArrangement = Arrangement.spacedBy(BlinkDimens.Space4)
+                    verticalArrangement = Arrangement.spacedBy(BlinkDimens.Space8)
                 ) {
                     items(count = channelList.size) { index ->
                         ChannelRow(index = index)
@@ -3889,25 +3914,37 @@ class LivePlayActivity : ComposeActivity() {
                 .clip(shape)
                 .background(
                     if (selected) {
-                        theme.accent.copy(alpha = BlinkDimens.TagAlpha)
+                        theme.accent.copy(alpha = 0.16f)
                     } else {
-                        Color.Transparent
+                        BlinkColors.GhostFill
                     }
                 )
                 .border(
                     BlinkDimens.Stroke,
-                    if (selected || focused) theme.accent else Color.Transparent,
+                    if (selected) theme.accent.copy(alpha = 0.7f)
+                    else if (focused) theme.accent else BlinkColors.Stroke,
                     shape
                 )
                 .clickable { clickLiveChannel(index) }
-                .padding(horizontal = BlinkDimens.Space8, vertical = BlinkDimens.Space12)
+                .padding(horizontal = BlinkDimens.Space12, vertical = BlinkDimens.Space8)
         ) {
-            Text(
-                text = item.channelNum.toString(),
-                color = if (selected) theme.accent else BlinkColors.TextTertiary,
-                style = typography.caption,
-                modifier = Modifier.width(44.dp)
-            )
+            // 频道号徽标
+            Box(
+                modifier = Modifier
+                    .clip(BlinkShapes.Radius8)
+                    .background(
+                        if (selected) theme.accent.copy(alpha = 0.24f) else BlinkColors.OverlayElevated
+                    )
+                    .padding(horizontal = BlinkDimens.Space8, vertical = BlinkDimens.Space4),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = item.channelNum.toString(),
+                    color = if (selected) theme.accent else BlinkColors.TextTertiary,
+                    style = typography.caption.copy(fontWeight = FontWeight.SemiBold)
+                )
+            }
+            Spacer(modifier = Modifier.width(BlinkDimens.Space12))
             Text(
                 text = item.channelName ?: "",
                 color = if (selected) theme.accent else BlinkColors.TextPrimary,
@@ -3918,7 +3955,16 @@ class LivePlayActivity : ComposeActivity() {
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
+            if (item.sourceNum > 1) {
+                Text(
+                    text = "${item.sourceNum}线路",
+                    color = BlinkColors.TextTertiary,
+                    style = typography.caption,
+                    modifier = Modifier.padding(start = BlinkDimens.Space8)
+                )
+            }
             if (selected) {
+                Spacer(modifier = Modifier.width(BlinkDimens.Space8))
                 Tag(text = "播放中")
             }
         }
