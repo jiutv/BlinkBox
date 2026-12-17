@@ -3020,10 +3020,12 @@ class LivePlayActivity : ComposeActivity() {
             animationSpec = tween(240),
             label = "live-channels-drawer"
         )
+        val pack = LocalBlinkTheme.current.pack
+        // 抽屉底色跟随主题包
+        val drawerBg = pack.colors.last().copy(alpha = 0.94f)
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(BlinkColors.Background)
         ) {
             Column(modifier = Modifier.fillMaxSize()) {
                 // 播放器区（黑底）：竖屏 16:9，全屏时铺满；控制按钮悬浮在画面上
@@ -3108,7 +3110,7 @@ class LivePlayActivity : ComposeActivity() {
                         .align(Alignment.CenterStart)
                         .fillMaxHeight()
                         .width(channelDrawerWidth)
-                        .background(BlinkColors.Overlay)
+                        .background(drawerBg)
                         .border(BlinkDimens.Stroke, BlinkColors.Divider)
                 ) {
                     Column(modifier = Modifier.fillMaxSize()) {
@@ -3156,7 +3158,7 @@ class LivePlayActivity : ComposeActivity() {
                         .align(Alignment.CenterEnd)
                         .fillMaxHeight()
                         .width(drawerWidth)
-                        .background(BlinkColors.Overlay)
+                        .background(drawerBg)
                         .border(BlinkDimens.Stroke, BlinkColors.Divider)
                 ) {
                     Column(modifier = Modifier.fillMaxSize()) {
@@ -3685,7 +3687,7 @@ class LivePlayActivity : ComposeActivity() {
     @Composable
     private fun SnapshotOverlay(modifier: Modifier = Modifier) {
         Box(
-            modifier = modifier.background(BlinkColors.Background),
+            modifier = modifier.background(Color.Black),
             contentAlignment = Alignment.Center
         ) {
             val bitmap = snapshotBitmap
