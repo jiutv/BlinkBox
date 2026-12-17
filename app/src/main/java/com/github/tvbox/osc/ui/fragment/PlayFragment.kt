@@ -55,6 +55,7 @@ import com.github.tvbox.osc.player.ExoPlayer
 import com.github.tvbox.osc.player.IjkMediaPlayer
 import com.github.tvbox.osc.player.MusicPlaybackService
 import com.github.tvbox.osc.player.MyVideoView
+import com.github.tvbox.osc.player.PlayerOrientation
 import com.github.tvbox.osc.player.TrackInfo
 import com.github.tvbox.osc.player.TrackInfoBean
 import com.github.tvbox.osc.player.controller.VodController
@@ -158,6 +159,8 @@ class PlayFragment : BaseLazyFragment() {
     private var reusePlayerOnSwitch = false
     private var releasePlayerOnSwitch = false
     private var previewMode = false
+    /** 宿主不是 DetailActivity（如短剧独立播放页）时的旋转锁定状态 */
+    private var rotationLockedHere = false
     private var playLyric: String? = null
     private var lyricCacheKey: String? = null
     private var playArtwork: String? = null
@@ -490,15 +493,27 @@ class PlayFragment : BaseLazyFragment() {
                     onShowEpisodes = { episodesVisible = true },
                     onShowSpeed = { performControlClick(R.id.play_speed) },
                     onFullscreenToggle = { (activity as? DetailActivity)?.toggleFullPreview() },
-                    onRotateToggle = { (activity as? DetailActivity)?.toggleFullOrientation() },
+                    onRotateToggle = {
+                        val custom = onRotateRequested
+                        if (custom != null) {
+                            custom()
+                        } else {
+                            (activity as? DetailActivity)?.toggleFullOrientation()
+                        }
+                    },
                     onShowMore = { moreVisible = true },
                     onBack = {
-                        val detail = activity as? DetailActivity
-                        if (detail != null && detail.isFullWindows()) {
-                            // 全屏返回：回到详情页
-                            detail.toggleFullPreview()
+                        val custom = onPlayerBack
+                        if (custom != null) {
+                            custom()
                         } else {
-                            mController?.hide()
+                            val detail = activity as? DetailActivity
+                            if (detail != null && detail.isFullWindows()) {
+                                // 全屏返回：回到详情页
+                                detail.toggleFullPreview()
+                            } else {
+                                mController?.hide()
+                            }
                         }
                     }
                 )
@@ -508,12 +523,12 @@ class PlayFragment : BaseLazyFragment() {
                         actions = listOf(
                             SheetAction("下一集") { playNext(false) },
                             SheetAction(
-                                if ((activity as? DetailActivity)?.isRotateLocked() == true) {
+                                if (isRotationLocked()) {
                                     "解除旋转锁定"
                                 } else {
                                     "锁定旋转"
                                 }
-                            ) { (activity as? DetailActivity)?.toggleRotationLock() },
+                            ) { toggleRotationLock() },
                             SheetAction("播放器") { performControlClick(R.id.play_player) },
                             SheetAction("画面比例") { performControlClick(R.id.play_scale) },
                             SheetAction("字幕") { performControlClick(R.id.zimu_select) },
@@ -2256,6 +2271,29 @@ class PlayFragment : BaseLazyFragment() {
         }
     }
 
+    /** 旋转锁定状态：详情页由 DetailActivity 托管，短剧独立播放页由本 Fragment 自行记录 */
+    private fun isRotationLocked(): Boolean {
+        val detail = activity as? DetailActivity
+        if (detail != null) return detail.isRotateLocked()
+        return rotationLockedHere
+    }
+
+    private fun toggleRotationLock() {
+        val act = activity
+        val detail = act as? DetailActivity
+        if (detail != null) {
+            detail.toggleRotationLock()
+            return
+        }
+        if (act == null) return
+        rotationLockedHere = !rotationLockedHere
+        if (rotationLockedHere) {
+            PlayerOrientation.lock(act)
+        } else {
+            PlayerOrientation.enterFullscreen(act, isPortraitVideo())
+        }
+    }
+
     fun pauseForHidden() {
         cancelPlayTimeout()
         stopParse()
@@ -2585,6 +2623,12 @@ class PlayFragment : BaseLazyFragment() {
 
     /** 视频宽高变化回调（详情页据此决定预览比例与全屏方向） */
     var onVideoSizeChanged: ((Int, Int) -> Unit)? = null
+
+    /** 控制层返回键回调（短剧独立播放页用于退出播放）；为 null 时走详情页逻辑 */
+    var onPlayerBack: (() -> Unit)? = null
+
+    /** 控制层横竖屏切换回调；为 null 时走详情页逻辑 */
+    var onRotateRequested: (() -> Unit)? = null
 
     /** 当前视频是否竖屏；尺寸未知时按横屏处理 */
     fun isPortraitVideo(): Boolean {

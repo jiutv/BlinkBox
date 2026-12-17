@@ -48,14 +48,13 @@ import com.github.tvbox.osc.ui.component.MainNav
 import com.github.tvbox.osc.ui.component.PosterImage
 import com.github.tvbox.osc.ui.theme.BlinkColors
 import com.github.tvbox.osc.ui.theme.BlinkDimens
-import com.github.tvbox.osc.util.DetailPrefetcher
 import com.github.tvbox.osc.util.HawkConfig
 import com.github.tvbox.osc.viewmodel.SourceViewModel
 import com.orhanobut.hawk.Hawk
 import kotlinx.coroutines.flow.distinctUntilChanged
 
 /**
- * 短剧模块：直接从配置里的短剧站点拉分类列表，竖版大卡片，点击进详情播放。
+ * 短剧模块：直接从配置里的短剧站点拉分类列表，竖版大卡片，点卡片直接进竖屏全屏播放。
  * 分类匹配规则：站点分类名含「短剧 / 短劇 / 微短剧 / 竖屏」，匹配不到时退化为站点的全部分类。
  */
 class DramaActivity : ComposeActivity() {
@@ -129,14 +128,14 @@ class DramaActivity : ComposeActivity() {
         page += 1
     }
 
-    private fun openDetail(video: Movie.Video) {
-        DetailPrefetcher.prefetch(video.sourceKey, video.pic)
+    /** 点卡片直接进入竖屏全屏播放（红果式体验），不经过详情页 */
+    private fun openDrama(video: Movie.Video) {
         val bundle = Bundle()
-        bundle.putString("id", video.id)
-        bundle.putString("sourceKey", video.sourceKey ?: sourceKey)
-        bundle.putString("title", video.name)
-        bundle.putString("picture", video.pic)
-        jumpActivity(DetailActivity::class.java, bundle)
+        bundle.putString(DramaPlayActivity.EXTRA_VOD_ID, video.id)
+        bundle.putString(DramaPlayActivity.EXTRA_SOURCE_KEY, video.sourceKey ?: sourceKey)
+        bundle.putString(DramaPlayActivity.EXTRA_TITLE, video.name)
+        bundle.putString(DramaPlayActivity.EXTRA_PICTURE, video.pic)
+        jumpActivity(DramaPlayActivity::class.java, bundle)
     }
 
     @Composable
@@ -190,7 +189,7 @@ class DramaActivity : ComposeActivity() {
                             videos = videos,
                             loading = loading,
                             onLoadMore = { loadMore() },
-                            onItemClick = { openDetail(it) }
+                            onItemClick = { openDrama(it) }
                         )
                     }
                 }

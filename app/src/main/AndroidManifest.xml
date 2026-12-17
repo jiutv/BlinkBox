@@ -69,6 +69,10 @@
             android:name=".ui.activity.DramaActivity"
             android:screenOrientation="portrait" />
         <activity
+            android:name=".ui.activity.DramaPlayActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|uiMode"
+            android:screenOrientation="portrait" />
+        <activity
             android:name=".ui.activity.RecordActivity"
             android:screenOrientation="portrait" />
         <activity
