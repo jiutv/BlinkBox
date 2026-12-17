@@ -4030,14 +4030,6 @@ class LivePlayActivity : ComposeActivity() {
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
-            if (item.sourceNum > 1) {
-                Text(
-                    text = "${item.sourceNum}线路",
-                    color = BlinkColors.TextTertiary,
-                    style = typography.caption,
-                    modifier = Modifier.padding(start = BlinkDimens.Space8)
-                )
-            }
             if (selected) {
                 Spacer(modifier = Modifier.width(BlinkDimens.Space8))
                 Tag(text = "播放中")
