@@ -142,7 +142,6 @@ class LivePlayActivity : ComposeActivity() {
 
     companion object {
         private const val PANEL_NONE = 0
-        private val GroupRailWidth = 112.dp
         private const val PANEL_CHANNEL = 1
         private const val PANEL_EPG = 2
         private const val PANEL_SETTING = 3
@@ -421,13 +420,12 @@ class LivePlayActivity : ComposeActivity() {
     }
 
     private fun schedulePanelHide() {
+        // 手机布局下底部列表常驻，不再定时自动关闭
         handler.removeCallbacks(mHidePanelRun)
-        handler.postDelayed(mHidePanelRun, POST_TIMEOUT)
     }
 
     private fun scheduleSettingHide() {
         handler.removeCallbacks(mHideSettingLayoutRun)
-        handler.postDelayed(mHideSettingLayoutRun, POST_TIMEOUT)
     }
 
     private fun scheduleEpgBarHide() {
@@ -2872,6 +2870,7 @@ class LivePlayActivity : ComposeActivity() {
 
     @Composable
     override fun Content() {
+        val typography = LocalBlinkTypography.current
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -2890,7 +2889,6 @@ class LivePlayActivity : ComposeActivity() {
                     if (loadingLive) LoadingOverlay(modifier = Modifier.fillMaxSize())
                     if (showChannelNo) ChannelNumberOverlay(modifier = Modifier.fillMaxSize())
                     if (showTimeshiftBar && !playing) {
-                        val typography = LocalBlinkTypography.current
                         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                             Text(
                                 text = "▶",
@@ -2913,21 +2911,79 @@ class LivePlayActivity : ComposeActivity() {
                                 .fillMaxWidth()
                         )
                     }
+                    // 返回按钮（手机端左上角）
+                    Text(
+                        text = "‹",
+                        color = BlinkColors.TextPrimary,
+                        fontSize = 22.sp,
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(BlinkDimens.Space8)
+                            .clip(BlinkShapes.Capsule)
+                            .background(BlinkColors.Glass)
+                            .clickable { onBackPressed() }
+                            .padding(horizontal = BlinkDimens.Space12, vertical = BlinkDimens.Space2)
+                    )
                 }
-                NowPlayingBar(
+                // 当前播放信息（频道号 / 节目 / 进度 / 时移入口）
+                NowPlayingBar(modifier = Modifier.fillMaxWidth())
+                // 频道 / 节目单 / 设置 切换
+                PanelTabs()
+                // 列表区：始终显示在播放器下方
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f)
-                )
-            }
-
-            when (panelState) {
-                PANEL_CHANNEL -> ChannelPanel(modifier = Modifier.fillMaxSize())
-                PANEL_EPG -> EpgPanel(modifier = Modifier.fillMaxSize())
-                PANEL_SETTING -> SettingPanel(modifier = Modifier.fillMaxSize())
+                ) {
+                    when (panelState) {
+                        PANEL_EPG -> EpgPanel(modifier = Modifier.fillMaxSize())
+                        PANEL_SETTING -> SettingPanel(modifier = Modifier.fillMaxSize())
+                        else -> ChannelPanel(modifier = Modifier.fillMaxSize())
+                    }
+                }
             }
 
             if (emptyLive) EmptyLiveOverlay(modifier = Modifier.fillMaxSize())
+        }
+    }
+
+    /** 底部内容切换：频道 / 节目单 / 设置 */
+    @Composable
+    private fun PanelTabs() {
+        val active = when (panelState) {
+            PANEL_EPG -> PANEL_EPG
+            PANEL_SETTING -> PANEL_SETTING
+            else -> PANEL_CHANNEL
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = BlinkDimens.PageHorizontal, vertical = BlinkDimens.Space4),
+            horizontalArrangement = Arrangement.spacedBy(BlinkDimens.Space8)
+        ) {
+            BlinkChip(
+                text = "频道",
+                selected = active == PANEL_CHANNEL,
+                onClick = {
+                    if (panelState == PANEL_EPG || panelState == PANEL_SETTING) {
+                        closePanel()
+                        openedChannelPanel()
+                        refreshChannelList(selectedGroupIndex)
+                    }
+                }
+            )
+            BlinkChip(
+                text = "节目单",
+                selected = active == PANEL_EPG,
+                onClick = {
+                    if (panelState == PANEL_EPG) closePanel() else openEpgPanel()
+                }
+            )
+            BlinkChip(
+                text = "设置",
+                selected = active == PANEL_SETTING,
+                onClick = { showSettingGroup() }
+            )
         }
     }
 
@@ -2949,7 +3005,7 @@ class LivePlayActivity : ComposeActivity() {
         )
     }
 
-    /** 底部当前播放条：频道 + 正在播出 + EPG 进度 + 快捷入口 */
+    /** 当前播放信息条：频道 + 正在播出 + EPG 进度 + 时移入口 */
     @Composable
     private fun NowPlayingBar(modifier: Modifier = Modifier) {
         val theme = LocalBlinkTheme.current
@@ -2957,9 +3013,8 @@ class LivePlayActivity : ComposeActivity() {
         Column(
             modifier = modifier.padding(
                 horizontal = BlinkDimens.PageHorizontal,
-                vertical = BlinkDimens.Space12
-            ),
-            verticalArrangement = Arrangement.Bottom
+                vertical = BlinkDimens.Space8
+            )
         ) {
             GlassSurface(
                 modifier = Modifier.fillMaxWidth(),
@@ -3006,18 +3061,12 @@ class LivePlayActivity : ComposeActivity() {
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
-                        Spacer(modifier = Modifier.width(BlinkDimens.Space8))
-                        BlinkChip(text = "频道", selected = false, onClick = { showChannelList() })
-                        Spacer(modifier = Modifier.width(BlinkDimens.Space8))
-                        BlinkChip(text = "节目单", selected = false, onClick = { openEpgPanel() })
-                        Spacer(modifier = Modifier.width(BlinkDimens.Space8))
-                        BlinkChip(text = "设置", selected = false, onClick = { showSettingGroup() })
                         if (isBack) {
                             Spacer(modifier = Modifier.width(BlinkDimens.Space8))
                             BlinkChip(
                                 text = "时移",
                                 selected = showTimeshiftBar,
-                                onClick = { showProgressBars(true) }
+                                onClick = { showProgressBars(!showTimeshiftBar) }
                             )
                         }
                     }
@@ -3049,12 +3098,6 @@ class LivePlayActivity : ComposeActivity() {
                     }
                 }
             }
-            Text(
-                text = "遥控器：上下切台 · 左右换源 · 确定频道列表 · 长按确定设置",
-                color = BlinkColors.TextTertiary,
-                style = typography.caption,
-                modifier = Modifier.padding(top = BlinkDimens.Space8)
-            )
         }
     }
 
@@ -3264,176 +3307,63 @@ class LivePlayActivity : ComposeActivity() {
         }
     }
 
-    @Composable
-    private fun PanelHeader(title: String, subtitle: String, onClose: () -> Unit) {
-        val theme = LocalBlinkTheme.current
-        val typography = LocalBlinkTypography.current
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(
-                    horizontal = BlinkDimens.PageHorizontal,
-                    vertical = BlinkDimens.Space12
-                ),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = title,
-                color = BlinkColors.TextPrimary,
-                style = typography.headline
-            )
-            Spacer(modifier = Modifier.width(BlinkDimens.Space8))
-            Text(
-                text = subtitle,
-                color = BlinkColors.TextSecondary,
-                style = typography.caption,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
-            )
-            Text(
-                text = "关闭",
-                color = theme.accent,
-                style = typography.sub,
-                modifier = Modifier
-                    .clickable { onClose() }
-                    .padding(BlinkDimens.Space8)
-            )
-        }
-    }
-
-    /** 直播频道面板：左侧玻璃分组栏 + 右侧频道卡 */
+    /** 直播频道列表：顶部分组胶囊 + 下方频道网格 */
     @Composable
     private fun ChannelPanel(modifier: Modifier = Modifier) {
-        val theme = LocalBlinkTheme.current
-        val typography = LocalBlinkTypography.current
-        Column(
-            modifier = modifier
-                .fillMaxSize()
-                .background(BlinkColors.Background)
-        ) {
-            PanelHeader(
-                title = "频道",
-                subtitle = selectedGroupName(),
-                onClose = { closePanel() }
-            )
-            Row(
+        Column(modifier = modifier.fillMaxSize()) {
+            if (channelGroups.isNotEmpty()) {
+                LazyRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentPadding = PaddingValues(
+                        horizontal = BlinkDimens.PageHorizontal,
+                        vertical = BlinkDimens.Space4
+                    ),
+                    horizontalArrangement = Arrangement.spacedBy(BlinkDimens.Space8)
+                ) {
+                    items(count = channelGroups.size) { index ->
+                        val group = channelGroups[index]
+                        BlinkChip(
+                            text = group.groupName ?: "",
+                            selected = group.groupIndex == selectedGroupIndex,
+                            onClick = {
+                                if (panelState != PANEL_CHANNEL) openedChannelPanel()
+                                selectChannelGroup(group.groupIndex, true, -1)
+                            }
+                        )
+                    }
+                }
+            }
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
             ) {
-                Column(
-                    modifier = Modifier
-                        .width(GroupRailWidth)
-                        .fillMaxHeight()
-                        .padding(start = BlinkDimens.PageHorizontal, bottom = BlinkDimens.Space12)
-                        .background(BlinkColors.Glass, BlinkShapes.Card)
-                        .border(BlinkDimens.Stroke, BlinkColors.Stroke, BlinkShapes.Card)
-                        .padding(BlinkDimens.Space8)
-                ) {
-                    Text(
-                        text = "分组",
-                        color = BlinkColors.TextTertiary,
-                        style = typography.caption,
-                        modifier = Modifier.padding(
-                            start = BlinkDimens.Space4,
-                            bottom = BlinkDimens.Space8
-                        )
+                if (channelList.isEmpty()) {
+                    EmptyState(
+                        title = "暂无频道",
+                        description = "该分组可能需要密码，或直播源为空",
+                        actionText = "节目单",
+                        onAction = { openEpgPanel() }
                     )
-                    LazyColumn(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(BlinkDimens.Space4)
+                } else {
+                    LazyVerticalGrid(
+                        columns = GridCells.Fixed(2),
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(
+                            start = BlinkDimens.PageHorizontal,
+                            end = BlinkDimens.PageHorizontal,
+                            top = BlinkDimens.Space8,
+                            bottom = BlinkDimens.Space24
+                        ),
+                        horizontalArrangement = Arrangement.spacedBy(BlinkDimens.Space8),
+                        verticalArrangement = Arrangement.spacedBy(BlinkDimens.Space8)
                     ) {
-                        items(count = channelGroups.size) { index ->
-                            val group = channelGroups[index]
-                            GroupRailItem(
-                                name = group.groupName ?: "",
-                                selected = group.groupIndex == selectedGroupIndex,
-                                focused = group.groupIndex == focusedGroupIndex,
-                                onClick = {
-                                    selectChannelGroup(group.groupIndex, true, -1)
-                                }
-                            )
-                        }
-                    }
-                }
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                ) {
-                    if (channelList.isEmpty()) {
-                        EmptyState(
-                            title = "暂无频道",
-                            description = "该分组可能需要密码，或直播源为空",
-                            actionText = "节目单",
-                            onAction = { openEpgPanel() }
-                        )
-                    } else {
-                        LazyVerticalGrid(
-                            columns = GridCells.Fixed(2),
-                            modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(BlinkDimens.Space12),
-                            horizontalArrangement = Arrangement.spacedBy(BlinkDimens.Space8),
-                            verticalArrangement = Arrangement.spacedBy(BlinkDimens.Space8)
-                        ) {
-                            items(count = channelList.size) { index ->
-                                ChannelCard(index = index)
-                            }
+                        items(count = channelList.size) { index ->
+                            ChannelCard(index = index)
                         }
                     }
                 }
             }
-            Text(
-                text = "左/右切换分组与频道 · 确定切台 · 返回关闭",
-                color = BlinkColors.TextTertiary,
-                style = typography.caption,
-                modifier = Modifier.padding(
-                    horizontal = BlinkDimens.PageHorizontal,
-                    vertical = BlinkDimens.Space8
-                )
-            )
-        }
-    }
-
-    @Composable
-    private fun GroupRailItem(
-        name: String,
-        selected: Boolean,
-        focused: Boolean,
-        onClick: () -> Unit
-    ) {
-        val theme = LocalBlinkTheme.current
-        val typography = LocalBlinkTypography.current
-        val shape = BlinkShapes.Radius8
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(shape)
-                .background(if (selected) BlinkColors.SelectedChip else Color.Transparent)
-                .then(
-                    if (focused && !selected) {
-                        Modifier.border(BlinkDimens.Stroke, theme.accent, shape)
-                    } else {
-                        Modifier
-                    }
-                )
-                .clickable(onClick = onClick)
-                .padding(
-                    horizontal = BlinkDimens.Space8,
-                    vertical = BlinkDimens.Space8
-                ),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = name,
-                color = if (selected) BlinkColors.OnSelectedChip else BlinkColors.TextSecondary,
-                style = typography.sub.copy(
-                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
-                ),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
         }
     }
 
@@ -3493,31 +3423,40 @@ class LivePlayActivity : ComposeActivity() {
         }
     }
 
-    private fun selectedGroupName(): String {
-        return liveChannelGroupList.getOrNull(selectedGroupIndex)?.groupName ?: ""
-    }
-
     @Composable
     private fun EpgPanel(modifier: Modifier = Modifier) {
         val theme = LocalBlinkTheme.current
         val typography = LocalBlinkTypography.current
-        Column(
-            modifier = modifier
-                .fillMaxSize()
-                .background(BlinkColors.Background)
-        ) {
-            PanelHeader(
-                title = "节目单",
-                subtitle = channelNameText + " " +
-                    (epgDates.getOrNull(selectedEpgDateIndex)?.datePresented ?: ""),
-                onClose = { closePanel() }
-            )
+        Column(modifier = modifier.fillMaxSize()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = BlinkDimens.PageHorizontal, vertical = BlinkDimens.Space4),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "节目单",
+                    color = BlinkColors.TextPrimary,
+                    style = typography.body.copy(fontWeight = FontWeight.SemiBold)
+                )
+                Spacer(modifier = Modifier.width(BlinkDimens.Space8))
+                Text(
+                    text = (channelNameText + " " +
+                        (epgDates.getOrNull(selectedEpgDateIndex)?.datePresented ?: "")).trim(),
+                    color = BlinkColors.TextSecondary,
+                    style = typography.caption,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+            }
 
             if (epgDates.isNotEmpty()) {
                 LazyRow(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = BlinkDimens.PageHorizontal),
+                        .padding(vertical = BlinkDimens.Space4),
+                    contentPadding = PaddingValues(horizontal = BlinkDimens.PageHorizontal),
                     horizontalArrangement = Arrangement.spacedBy(BlinkDimens.Space8)
                 ) {
                     items(count = epgDates.size) { index ->
@@ -3574,7 +3513,12 @@ class LivePlayActivity : ComposeActivity() {
                     else -> {
                         LazyColumn(
                             modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(BlinkDimens.PageHorizontal),
+                            contentPadding = PaddingValues(
+                                start = BlinkDimens.PageHorizontal,
+                                end = BlinkDimens.PageHorizontal,
+                                top = BlinkDimens.Space8,
+                                bottom = BlinkDimens.Space24
+                            ),
                             verticalArrangement = Arrangement.spacedBy(BlinkDimens.Space4)
                         ) {
                             items(count = epgList.size) { index ->
@@ -3584,16 +3528,6 @@ class LivePlayActivity : ComposeActivity() {
                     }
                 }
             }
-
-            Text(
-                text = "上下选择节目 · 确定播放/回看 · 左右切换日期与列表 · 返回关闭",
-                color = BlinkColors.TextTertiary,
-                style = typography.caption,
-                modifier = Modifier.padding(
-                    horizontal = BlinkDimens.PageHorizontal,
-                    vertical = BlinkDimens.Space8
-                )
-            )
         }
     }
 
@@ -3668,119 +3602,86 @@ class LivePlayActivity : ComposeActivity() {
     private fun SettingPanel(modifier: Modifier = Modifier) {
         val theme = LocalBlinkTheme.current
         val typography = LocalBlinkTypography.current
-        Column(
-            modifier = modifier
-                .fillMaxSize()
-                .background(BlinkColors.Background)
-        ) {
-            PanelHeader(title = "设置", subtitle = "", onClose = { closePanel() })
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-            ) {
-                Column(
-                    modifier = Modifier
-                        .width(GroupRailWidth)
-                        .fillMaxHeight()
-                        .padding(start = BlinkDimens.PageHorizontal, bottom = BlinkDimens.Space12)
-                        .background(BlinkColors.Glass, BlinkShapes.Card)
-                        .border(BlinkDimens.Stroke, BlinkColors.Stroke, BlinkShapes.Card)
-                        .padding(BlinkDimens.Space8)
+        Column(modifier = modifier.fillMaxSize()) {
+            if (settingGroups.isNotEmpty()) {
+                LazyRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentPadding = PaddingValues(
+                        horizontal = BlinkDimens.PageHorizontal,
+                        vertical = BlinkDimens.Space4
+                    ),
+                    horizontalArrangement = Arrangement.spacedBy(BlinkDimens.Space8)
                 ) {
-                    Text(
-                        text = "分类",
-                        color = BlinkColors.TextTertiary,
-                        style = typography.caption,
-                        modifier = Modifier.padding(
-                            start = BlinkDimens.Space4,
-                            bottom = BlinkDimens.Space8
-                        )
-                    )
-                    LazyColumn(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(BlinkDimens.Space4)
-                    ) {
-                        items(count = settingGroups.size) { index ->
-                            val group = settingGroups[index]
-                            GroupRailItem(
-                                name = group.groupName ?: "",
-                                selected = group.groupIndex == selectedSettingGroupIndex,
-                                focused = group.groupIndex == focusedSettingGroupIndex,
-                                onClick = {
-                                    settingPanelZone = 0
-                                    selectSettingGroup(group.groupIndex, false)
-                                }
-                            )
-                        }
-                    }
-                }
-
-                LazyColumn(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight(),
-                    contentPadding = PaddingValues(BlinkDimens.Space12),
-                    verticalArrangement = Arrangement.spacedBy(BlinkDimens.Space8)
-                ) {
-                    items(count = settingItems.size) { index ->
-                        val item = settingItems[index]
-                        val selected = index == resolveSelectedSettingItemIndex()
-                        val focused = index == focusedSettingItemIndex
-                        val shape = BlinkShapes.Radius12
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(shape)
-                                .background(
-                                    if (selected) {
-                                        theme.accent.copy(alpha = BlinkDimens.TagAlpha)
-                                    } else {
-                                        BlinkColors.GhostFill
-                                    }
-                                )
-                                .border(
-                                    BlinkDimens.Stroke,
-                                    if (focused) theme.accent else BlinkColors.Stroke,
-                                    shape
-                                )
-                                .clickable { clickSettingItem(index) }
-                                .padding(
-                                    horizontal = BlinkDimens.Space12,
-                                    vertical = BlinkDimens.Space12
-                                )
-                        ) {
-                            Text(
-                                text = item.itemName ?: "",
-                                color = if (selected) theme.accent else BlinkColors.TextPrimary,
-                                style = typography.sub,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f)
-                            )
-                            if (selected) {
-                                Text(
-                                    text = "已选",
-                                    color = theme.accent,
-                                    style = typography.caption
-                                )
+                    items(count = settingGroups.size) { index ->
+                        val group = settingGroups[index]
+                        BlinkChip(
+                            text = group.groupName ?: "",
+                            selected = group.groupIndex == selectedSettingGroupIndex,
+                            onClick = {
+                                settingPanelZone = 0
+                                selectSettingGroup(group.groupIndex, false)
                             }
-                        }
+                        )
                     }
                 }
             }
 
-            Text(
-                text = "上下选择 · 左右切换分组/选项 · 返回关闭",
-                color = BlinkColors.TextTertiary,
-                style = typography.caption,
-                modifier = Modifier.padding(
-                    horizontal = BlinkDimens.PageHorizontal,
-                    vertical = BlinkDimens.Space8
-                )
-            )
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(
+                    start = BlinkDimens.PageHorizontal,
+                    end = BlinkDimens.PageHorizontal,
+                    top = BlinkDimens.Space8,
+                    bottom = BlinkDimens.Space24
+                ),
+                verticalArrangement = Arrangement.spacedBy(BlinkDimens.Space8)
+            ) {
+                items(count = settingItems.size) { index ->
+                    val item = settingItems[index]
+                    val selected = index == resolveSelectedSettingItemIndex()
+                    val focused = index == focusedSettingItemIndex
+                    val shape = BlinkShapes.Radius12
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(shape)
+                            .background(
+                                if (selected) {
+                                    theme.accent.copy(alpha = BlinkDimens.TagAlpha)
+                                } else {
+                                    BlinkColors.GhostFill
+                                }
+                            )
+                            .border(
+                                BlinkDimens.Stroke,
+                                if (focused) theme.accent else BlinkColors.Stroke,
+                                shape
+                            )
+                            .clickable { clickSettingItem(index) }
+                            .padding(
+                                horizontal = BlinkDimens.Space12,
+                                vertical = BlinkDimens.Space12
+                            )
+                    ) {
+                        Text(
+                            text = item.itemName ?: "",
+                            color = if (selected) theme.accent else BlinkColors.TextPrimary,
+                            style = typography.sub,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (selected) {
+                            Text(
+                                text = "已选",
+                                color = theme.accent,
+                                style = typography.caption
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 
