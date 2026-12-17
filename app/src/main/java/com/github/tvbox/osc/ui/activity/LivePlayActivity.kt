@@ -1,8 +1,14 @@
 package com.github.tvbox.osc.ui.activity
 
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.ActivityInfo
 import android.graphics.Bitmap
 import android.net.Uri
+import android.os.BatteryManager
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.text.TextUtils
@@ -11,6 +17,7 @@ import android.view.KeyEvent
 import android.view.ViewGroup
 import android.widget.ImageView
 import android.widget.Toast
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -45,8 +52,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -66,6 +79,7 @@ import com.github.tvbox.osc.bean.LivePlayerManager
 import com.github.tvbox.osc.bean.LiveSettingGroup
 import com.github.tvbox.osc.bean.LiveSettingItem
 import com.github.tvbox.osc.event.RefreshEvent
+import com.github.tvbox.osc.player.PlayerOrientation
 import com.github.tvbox.osc.player.controller.LiveController
 import com.github.tvbox.osc.ui.component.BlinkButton
 import com.github.tvbox.osc.ui.component.BlinkButtonStyle
@@ -246,6 +260,8 @@ class LivePlayActivity : ComposeActivity() {
     private var clockText by mutableStateOf("")
     private var resolutionText by mutableStateOf("")
     private var topStatusVisible by mutableStateOf(false)
+    private var batteryLevel by mutableStateOf(-1)
+    private var liveFullscreen by mutableStateOf(false)
 
     private var showChannelNo by mutableStateOf(false)
     private var channelNoText by mutableStateOf("")
@@ -335,11 +351,38 @@ class LivePlayActivity : ComposeActivity() {
         super.onResume()
         exitingLivePlay = false
         mVideoView?.resume()
+        registerBatteryReceiver()
     }
 
     override fun onPause() {
         super.onPause()
         if (!exitingLivePlay) mVideoView?.pause()
+        try {
+            unregisterReceiver(batteryReceiver)
+        } catch (ignored: Throwable) {
+        }
+    }
+
+    private val batteryReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            val level = intent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+            val scale = intent?.getIntExtra(BatteryManager.EXTRA_SCALE, -1) ?: -1
+            if (level >= 0 && scale > 0) {
+                batteryLevel = (level * 100 / scale).coerceIn(0, 100)
+            }
+        }
+    }
+
+    private fun registerBatteryReceiver() {
+        try {
+            val filter = IntentFilter(Intent.ACTION_BATTERY_CHANGED)
+            if (Build.VERSION.SDK_INT >= 33) {
+                registerReceiver(batteryReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                registerReceiver(batteryReceiver, filter)
+            }
+        } catch (ignored: Throwable) {
+        }
     }
 
     override fun onDestroy() {
@@ -367,6 +410,10 @@ class LivePlayActivity : ComposeActivity() {
     }
 
     override fun onBackPressed() {
+        if (liveFullscreen) {
+            toggleLiveFullscreen()
+            return
+        }
         if (panelState != PANEL_NONE) {
             closePanel()
             return
@@ -2287,12 +2334,9 @@ class LivePlayActivity : ComposeActivity() {
     }
 
     fun showTime() {
+        // 时间常驻显示，不再受设置开关控制
         handler.removeCallbacks(mUpdateTimeRun)
-        if (Hawk.get(HawkConfig.LIVE_SHOW_TIME, false) && !isTopStatusObstructed()) {
-            handler.post(mUpdateTimeRun)
-        } else {
-            clockText = ""
-        }
+        handler.post(mUpdateTimeRun)
     }
 
     private fun showNetSpeed() {
@@ -2311,7 +2355,6 @@ class LivePlayActivity : ComposeActivity() {
     private fun updateTopStatusVisibility() {
         if (isTopStatusObstructed()) {
             topStatusVisible = false
-            handler.removeCallbacks(mUpdateTimeRun)
             handler.removeCallbacks(mUpdateNetSpeedRun)
             return
         }
@@ -2359,6 +2402,17 @@ class LivePlayActivity : ComposeActivity() {
             scheduleEpgBarHide()
         }
         scheduleTimeshiftHide()
+    }
+
+    /** 切换直播全屏：进入横屏全屏，退出回到竖屏 */
+    private fun toggleLiveFullscreen() {
+        liveFullscreen = !liveFullscreen
+        if (liveFullscreen) {
+            PlayerOrientation.enterFullscreen(this, false)
+            PlayerOrientation.hideSystemBars(this)
+        } else {
+            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        }
     }
 
     private fun seekTimeshiftTo(positionMs: Int) {
@@ -2877,62 +2931,66 @@ class LivePlayActivity : ComposeActivity() {
                 .background(BlinkColors.Background)
         ) {
             Column(modifier = Modifier.fillMaxSize()) {
-                // 播放器区（黑底）：顶部信息栏 + 16:9 视频 + 底部控制条
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
+                // 播放器区（黑底）：竖屏 16:9，全屏时铺满；控制按钮悬浮在画面上
+                Box(
+                    modifier = (if (liveFullscreen) Modifier.fillMaxSize()
+                    else Modifier.fillMaxWidth().aspectRatio(16f / 9f))
                         .background(Color.Black)
                 ) {
-                    PlayerTopBar()
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .aspectRatio(16f / 9f)
-                    ) {
-                        VideoStage(modifier = Modifier.fillMaxSize())
-                        if (showSnapshot) SnapshotOverlay(modifier = Modifier.fillMaxSize())
-                        if (loadingLive) LoadingOverlay(modifier = Modifier.fillMaxSize())
-                        if (showChannelNo) ChannelNumberOverlay(modifier = Modifier.fillMaxSize())
-                        if (showTimeshiftBar && !playing) {
-                            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                Text(
-                                    text = "▶",
-                                    color = BlinkColors.TextPrimary,
-                                    style = typography.display
-                                )
-                            }
-                        }
-                        if (showTimeshiftBar) {
-                            TimeShiftBar(
-                                modifier = Modifier
-                                    .align(Alignment.BottomCenter)
-                                    .fillMaxWidth()
-                            )
-                        }
-                        if (epgBarVisible && !showTimeshiftBar) {
-                            BottomEpgBar(
-                                modifier = Modifier
-                                    .align(Alignment.BottomStart)
-                                    .fillMaxWidth()
+                    VideoStage(modifier = Modifier.fillMaxSize())
+                    if (showSnapshot) SnapshotOverlay(modifier = Modifier.fillMaxSize())
+                    if (loadingLive) LoadingOverlay(modifier = Modifier.fillMaxSize())
+                    if (showChannelNo) ChannelNumberOverlay(modifier = Modifier.fillMaxSize())
+                    if (showTimeshiftBar && !playing) {
+                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            Text(
+                                text = "▶",
+                                color = BlinkColors.TextPrimary,
+                                style = typography.display
                             )
                         }
                     }
-                    PlayerControlBar()
+                    if (showTimeshiftBar) {
+                        TimeShiftBar(
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .fillMaxWidth()
+                        )
+                    }
+                    if (epgBarVisible && !showTimeshiftBar) {
+                        BottomEpgBar(
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .fillMaxWidth()
+                        )
+                    }
+                    PlayerTopBar(
+                        fullscreen = liveFullscreen,
+                        modifier = Modifier.align(Alignment.TopCenter)
+                    )
+                    if (!showTimeshiftBar) {
+                        PlayerControlBar(
+                            fullscreen = liveFullscreen,
+                            modifier = Modifier.align(Alignment.BottomCenter)
+                        )
+                    }
                 }
-                // 频道信息卡：节目 + 线路切换 + 设置入口
-                ChannelInfoCard()
-                // 频道 / 节目单 / 设置 切换
-                PanelTabs()
-                // 列表区：始终显示在播放器下方
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
-                ) {
-                    when (panelState) {
-                        PANEL_EPG -> EpgPanel(modifier = Modifier.fillMaxSize())
-                        PANEL_SETTING -> SettingPanel(modifier = Modifier.fillMaxSize())
-                        else -> ChannelPanel(modifier = Modifier.fillMaxSize())
+                if (!liveFullscreen) {
+                    // 频道信息卡：节目 + 线路切换 + 设置入口
+                    ChannelInfoCard()
+                    // 频道 / 节目单 / 设置 切换
+                    PanelTabs()
+                    // 列表区：始终显示在播放器下方
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                    ) {
+                        when (panelState) {
+                            PANEL_EPG -> EpgPanel(modifier = Modifier.fillMaxSize())
+                            PANEL_SETTING -> SettingPanel(modifier = Modifier.fillMaxSize())
+                            else -> ChannelPanel(modifier = Modifier.fillMaxSize())
+                        }
                     }
                 }
             }
@@ -2999,27 +3057,32 @@ class LivePlayActivity : ComposeActivity() {
         )
     }
 
-    /** 播放器顶部栏：返回 + 频道名 / 线路 + 状态信息 */
+    /** 播放器顶部栏（悬浮在画面上）：返回 + 频道名 / 线路 + 时间 / 电量 */
     @Composable
-    private fun PlayerTopBar() {
+    private fun PlayerTopBar(fullscreen: Boolean = false, modifier: Modifier = Modifier) {
         val typography = LocalBlinkTypography.current
         Row(
-            modifier = Modifier
+            modifier = modifier
                 .fillMaxWidth()
+                .background(
+                    Brush.verticalGradient(
+                        0f to BlinkColors.Scrim.copy(alpha = 0.55f),
+                        1f to Color.Transparent
+                    )
+                )
                 .padding(horizontal = BlinkDimens.Space12, vertical = BlinkDimens.Space8),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
                 text = "‹",
                 color = BlinkColors.TextPrimary,
-                fontSize = 22.sp,
+                fontSize = 24.sp,
                 modifier = Modifier
                     .clip(BlinkShapes.Capsule)
-                    .background(BlinkColors.Glass)
-                    .clickable { onBackPressed() }
-                    .padding(horizontal = BlinkDimens.Space12, vertical = BlinkDimens.Space2)
+                    .clickable { if (fullscreen) toggleLiveFullscreen() else onBackPressed() }
+                    .padding(horizontal = BlinkDimens.Space8, vertical = BlinkDimens.Space2)
             )
-            Spacer(modifier = Modifier.width(BlinkDimens.Space8))
+            Spacer(modifier = Modifier.width(BlinkDimens.Space4))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = channelNameText.ifEmpty { "未选择频道" },
@@ -3046,23 +3109,33 @@ class LivePlayActivity : ComposeActivity() {
                     StatusText(resolutionText)
                     Spacer(modifier = Modifier.width(BlinkDimens.Space8))
                 }
-                if (clockText.isNotEmpty()) {
-                    Text(
-                        text = clockText,
-                        color = BlinkColors.TextPrimary,
-                        style = typography.caption
-                    )
-                }
+            }
+            if (clockText.isNotEmpty()) {
+                Text(
+                    text = clockText,
+                    color = BlinkColors.TextPrimary,
+                    style = typography.caption
+                )
+            }
+            if (batteryLevel >= 0) {
+                Spacer(modifier = Modifier.width(BlinkDimens.Space4))
+                BatteryIndicator(level = batteryLevel)
             }
         }
     }
 
-    /** 播放器底部控制条：播放/暂停 + 刷新 + 时移 */
+    /** 播放器底部控制条（悬浮在画面上）：暂停/播放 + 刷新 + 时移 + 全屏 */
     @Composable
-    private fun PlayerControlBar() {
+    private fun PlayerControlBar(fullscreen: Boolean = false, modifier: Modifier = Modifier) {
         Row(
-            modifier = Modifier
+            modifier = modifier
                 .fillMaxWidth()
+                .background(
+                    Brush.verticalGradient(
+                        0f to Color.Transparent,
+                        1f to BlinkColors.Scrim.copy(alpha = 0.55f)
+                    )
+                )
                 .padding(horizontal = BlinkDimens.Space12, vertical = BlinkDimens.Space8),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -3081,12 +3154,25 @@ class LivePlayActivity : ComposeActivity() {
                     selected = showTimeshiftBar,
                     onClick = { showProgressBars(!showTimeshiftBar) }
                 )
+                Spacer(modifier = Modifier.width(BlinkDimens.Space8))
             }
+            PlayerIconButton(
+                content = {
+                    FullscreenIcon(
+                        exit = fullscreen,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            ) { toggleLiveFullscreen() }
         }
     }
 
     @Composable
-    private fun PlayerIconButton(text: String, onClick: () -> Unit) {
+    private fun PlayerIconButton(
+        text: String? = null,
+        content: (@Composable () -> Unit)? = null,
+        onClick: () -> Unit
+    ) {
         Box(
             modifier = Modifier
                 .size(BlinkComponent.TouchTarget)
@@ -3095,11 +3181,97 @@ class LivePlayActivity : ComposeActivity() {
                 .clickable(onClick = onClick),
             contentAlignment = Alignment.Center
         ) {
-            Text(
-                text = text,
+            if (content != null) {
+                content()
+            } else {
+                Text(
+                    text = text.orEmpty(),
+                    color = BlinkColors.TextPrimary,
+                    style = LocalBlinkTypography.current.sub
+                )
+            }
+        }
+    }
+
+    /** 电量图标：外框 + 正极 + 按电量填充 */
+    @Composable
+    private fun BatteryIndicator(level: Int, modifier: Modifier = Modifier) {
+        Canvas(modifier = modifier.size(width = 24.dp, height = 12.dp)) {
+            val w = size.width
+            val h = size.height
+            val stroke = 1.5.dp.toPx()
+            val bodyW = w - stroke * 2.2f
+            drawRoundRect(
                 color = BlinkColors.TextPrimary,
-                style = LocalBlinkTypography.current.sub
+                topLeft = Offset(stroke / 2f, stroke / 2f),
+                size = Size(bodyW - stroke, h - stroke),
+                cornerRadius = CornerRadius(2.dp.toPx()),
+                style = Stroke(width = stroke)
             )
+            // 正极
+            drawRoundRect(
+                color = BlinkColors.TextPrimary,
+                topLeft = Offset(bodyW, h * 0.32f),
+                size = Size(stroke * 1.4f, h * 0.36f),
+                cornerRadius = CornerRadius(1.dp.toPx())
+            )
+            // 电量填充
+            val innerPad = stroke * 1.6f
+            val fillMax = bodyW - stroke - innerPad * 2
+            val fillW = fillMax * (level.coerceIn(0, 100) / 100f)
+            if (fillW > 0f) {
+                drawRoundRect(
+                    color = if (level <= 20) BlinkColors.Warning else BlinkColors.TextPrimary,
+                    topLeft = Offset(stroke / 2f + innerPad, innerPad + stroke / 2f),
+                    size = Size(fillW, h - innerPad * 2 - stroke),
+                    cornerRadius = CornerRadius(1.dp.toPx())
+                )
+            }
+        }
+    }
+
+    /** 全屏 / 退出全屏图标 */
+    @Composable
+    private fun FullscreenIcon(exit: Boolean, modifier: Modifier = Modifier) {
+        val color = BlinkColors.TextPrimary
+        Canvas(modifier = modifier) {
+            val s = size.minDimension
+            val stroke = s * 0.10f
+            if (!exit) {
+                // 四角括号：进入全屏
+                val inset = s * 0.14f
+                val arm = s * 0.30f
+                val l = inset
+                val t = inset
+                val r = s - inset
+                val b = s - inset
+                drawLine(color, Offset(l, t), Offset(l + arm, t), stroke, StrokeCap.Round)
+                drawLine(color, Offset(l, t), Offset(l, t + arm), stroke, StrokeCap.Round)
+                drawLine(color, Offset(r, t), Offset(r - arm, t), stroke, StrokeCap.Round)
+                drawLine(color, Offset(r, t), Offset(r, t + arm), stroke, StrokeCap.Round)
+                drawLine(color, Offset(l, b), Offset(l + arm, b), stroke, StrokeCap.Round)
+                drawLine(color, Offset(l, b), Offset(l, b - arm), stroke, StrokeCap.Round)
+                drawLine(color, Offset(r, b), Offset(r - arm, b), stroke, StrokeCap.Round)
+                drawLine(color, Offset(r, b), Offset(r, b - arm), stroke, StrokeCap.Round)
+            } else {
+                // 四角向内箭头：退出全屏
+                val start = s * 0.14f
+                val end = s * 0.46f
+                val head = s * 0.18f
+                val corners = listOf(
+                    Pair(Offset(start, start), Offset(end, end)),
+                    Pair(Offset(s - start, start), Offset(s - end, end)),
+                    Pair(Offset(start, s - start), Offset(end, s - end)),
+                    Pair(Offset(s - start, s - start), Offset(s - end, s - end))
+                )
+                for ((from, to) in corners) {
+                    val dx = if (to.x > from.x) 1f else -1f
+                    val dy = if (to.y > from.y) 1f else -1f
+                    drawLine(color, from, to, stroke, StrokeCap.Round)
+                    drawLine(color, to, Offset(to.x - dx * head, to.y), stroke, StrokeCap.Round)
+                    drawLine(color, to, Offset(to.x, to.y - dy * head), stroke, StrokeCap.Round)
+                }
+            }
         }
     }
 
@@ -3235,65 +3407,24 @@ class LivePlayActivity : ComposeActivity() {
 
     @Composable
     private fun BottomEpgBar(modifier: Modifier = Modifier) {
-        val theme = LocalBlinkTheme.current
         val typography = LocalBlinkTypography.current
-        Row(
-            modifier = modifier
-                .background(BlinkColors.Glass)
-                .padding(
-                    horizontal = BlinkDimens.Space12,
-                    vertical = BlinkDimens.Space8
-                ),
-            verticalAlignment = Alignment.CenterVertically
+        val epgName = curEpgNameText.takeIf { it.isNotEmpty() && it != "暂无信息" }
+        Box(
+            modifier = modifier.padding(
+                start = BlinkDimens.Space16,
+                end = BlinkDimens.Space16,
+                bottom = 54.dp
+            ),
+            contentAlignment = Alignment.Center
         ) {
-            if (channelLogoUrl.isNotEmpty()) {
-                ChannelLogo(modifier = Modifier.size(BlinkComponent.TouchTarget))
-            } else {
-                Box(
-                    modifier = Modifier.size(BlinkComponent.TouchTarget),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = channelNumText,
-                        color = BlinkColors.TextPrimary,
-                        style = typography.headline
-                    )
-                }
-            }
-            Spacer(modifier = Modifier.width(BlinkDimens.Space8))
-            Column(modifier = Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = channelNumText,
-                        color = theme.accent,
-                        style = typography.caption.copy(fontWeight = FontWeight.Bold)
-                    )
-                    Spacer(modifier = Modifier.width(BlinkDimens.Space8))
-                    Text(
-                        text = channelNameText,
-                        color = BlinkColors.TextPrimary,
-                        style = typography.sub.copy(fontWeight = FontWeight.SemiBold),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
+            if (epgName != null) {
                 Text(
-                    text = "$curEpgTimeText  $curEpgNameText",
-                    color = BlinkColors.TextSecondary,
-                    style = typography.caption,
+                    text = epgName,
+                    color = BlinkColors.TextPrimary,
+                    style = typography.sub,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                Text(
-                    text = "$nextEpgTimeText  $nextEpgNameText",
-                    color = BlinkColors.TextTertiary,
-                    style = typography.caption,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            if (sourceText.isNotEmpty()) {
-                Tag(text = sourceText)
             }
         }
     }
