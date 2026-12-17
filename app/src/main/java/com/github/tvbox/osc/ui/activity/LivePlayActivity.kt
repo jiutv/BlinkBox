@@ -165,6 +165,7 @@ class LivePlayActivity : ComposeActivity() {
         private const val RESOLUTION_INFO_RETRY_DELAY = 300L
         private const val POST_TIMEOUT = 6000L
         private const val LONG_PRESS_DELAY = 800L
+        private const val CONTROLS_HIDE_DELAY = 3500L
         private const val DEFAULT_EPG_ADDRESS = "http://epg.51zmt.top:8000/api/diyp/?ch={name}&date={date}"
         private val CATCHUP_TOKEN_PATTERN = Pattern.compile("(\\$?\\{[^}]*\\})")
         private val CATCHUP_TAG_PATTERN = Pattern.compile("\\{([^}]*)\\}")
@@ -262,6 +263,7 @@ class LivePlayActivity : ComposeActivity() {
     private var topStatusVisible by mutableStateOf(false)
     private var batteryLevel by mutableStateOf(-1)
     private var liveFullscreen by mutableStateOf(false)
+    private var controlsVisible by mutableStateOf(true)
 
     private var showChannelNo by mutableStateOf(false)
     private var channelNoText by mutableStateOf("")
@@ -352,6 +354,7 @@ class LivePlayActivity : ComposeActivity() {
         exitingLivePlay = false
         mVideoView?.resume()
         registerBatteryReceiver()
+        showPlayerControls()
     }
 
     override fun onPause() {
@@ -406,6 +409,7 @@ class LivePlayActivity : ComposeActivity() {
         handler.removeCallbacks(mHideTimeshiftRun)
         handler.removeCallbacks(mPlaySelectedChannel)
         handler.removeCallbacks(mTimeshiftTickRun)
+        handler.removeCallbacks(mHideControlsRun)
         mLongPressRunnable?.let { mmHandler.removeCallbacks(it) }
     }
 
@@ -2377,6 +2381,7 @@ class LivePlayActivity : ComposeActivity() {
                 epgBarVisible = true
                 scheduleEpgBarHide()
             }
+            showPlayerControls()
         }
         playing = mVideoView?.isPlaying == true
         if (show) {
@@ -2402,6 +2407,18 @@ class LivePlayActivity : ComposeActivity() {
             scheduleEpgBarHide()
         }
         scheduleTimeshiftHide()
+        showPlayerControls()
+    }
+
+    private val mHideControlsRun = Runnable {
+        if (playing && !showTimeshiftBar) controlsVisible = false
+    }
+
+    /** 显示悬浮控制条，并在播放中延时自动隐藏 */
+    private fun showPlayerControls() {
+        controlsVisible = true
+        handler.removeCallbacks(mHideControlsRun)
+        if (playing) handler.postDelayed(mHideControlsRun, CONTROLS_HIDE_DELAY)
     }
 
     /** 切换直播全屏：进入横屏全屏，退出回到竖屏 */
@@ -2413,6 +2430,7 @@ class LivePlayActivity : ComposeActivity() {
         } else {
             requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         }
+        showPlayerControls()
     }
 
     private fun seekTimeshiftTo(positionMs: Int) {
@@ -2446,7 +2464,13 @@ class LivePlayActivity : ComposeActivity() {
         val controller = LiveController(this)
         controller.setListener(object : LiveController.LiveControlListener {
             override fun singleTap(): Boolean {
-                showChannelList()
+                // 单击画面：显示/隐藏悬浮控制条
+                if (controlsVisible) {
+                    controlsVisible = false
+                    handler.removeCallbacks(mHideControlsRun)
+                } else {
+                    showPlayerControls()
+                }
                 return true
             }
 
@@ -2488,6 +2512,12 @@ class LivePlayActivity : ComposeActivity() {
                     else -> LOG.i("echo-Unexpected live_play state: $playState")
                 }
                 playing = mVideoView?.isPlaying == true
+                if (playing) {
+                    showPlayerControls()
+                } else {
+                    handler.removeCallbacks(mHideControlsRun)
+                    controlsVisible = true
+                }
             }
 
             override fun changeSource(direction: Int) {
@@ -2959,20 +2989,23 @@ class LivePlayActivity : ComposeActivity() {
                     }
                     if (epgBarVisible && !showTimeshiftBar) {
                         BottomEpgBar(
+                            controlsShown = controlsVisible,
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
                                 .fillMaxWidth()
                         )
                     }
-                    PlayerTopBar(
-                        fullscreen = liveFullscreen,
-                        modifier = Modifier.align(Alignment.TopCenter)
-                    )
-                    if (!showTimeshiftBar) {
-                        PlayerControlBar(
+                    if (controlsVisible) {
+                        PlayerTopBar(
                             fullscreen = liveFullscreen,
-                            modifier = Modifier.align(Alignment.BottomCenter)
+                            modifier = Modifier.align(Alignment.TopCenter)
                         )
+                        if (!showTimeshiftBar) {
+                            PlayerControlBar(
+                                fullscreen = liveFullscreen,
+                                modifier = Modifier.align(Alignment.BottomCenter)
+                            )
+                        }
                     }
                 }
                 if (!liveFullscreen) {
@@ -3070,15 +3103,14 @@ class LivePlayActivity : ComposeActivity() {
                         1f to Color.Transparent
                     )
                 )
-                .padding(horizontal = BlinkDimens.Space12, vertical = BlinkDimens.Space8),
+                .padding(horizontal = BlinkDimens.Space8, vertical = BlinkDimens.Space4),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
                 text = "‹",
                 color = BlinkColors.TextPrimary,
-                fontSize = 24.sp,
+                fontSize = 22.sp,
                 modifier = Modifier
-                    .clip(BlinkShapes.Capsule)
                     .clickable { if (fullscreen) toggleLiveFullscreen() else onBackPressed() }
                     .padding(horizontal = BlinkDimens.Space8, vertical = BlinkDimens.Space2)
             )
@@ -3136,16 +3168,20 @@ class LivePlayActivity : ComposeActivity() {
                         1f to BlinkColors.Scrim.copy(alpha = 0.55f)
                     )
                 )
-                .padding(horizontal = BlinkDimens.Space12, vertical = BlinkDimens.Space8),
+                .padding(horizontal = BlinkDimens.Space8, vertical = BlinkDimens.Space4),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            PlayerIconButton(text = if (playing) "❚❚" else "▶") { togglePlayPause() }
-            Spacer(modifier = Modifier.width(BlinkDimens.Space12))
+            PlayerIconButton(text = if (playing) "❚❚" else "▶") {
+                togglePlayPause()
+                showPlayerControls()
+            }
+            Spacer(modifier = Modifier.width(BlinkDimens.Space4))
             PlayerIconButton(text = "⟳") {
                 refreshLiveChannelListAndPlay(
                     getPreferredLiveRefreshChannelName(),
                     getPreferredLiveRefreshSourceIndex()
                 )
+                showPlayerControls()
             }
             Spacer(modifier = Modifier.weight(1f))
             if (isBack) {
@@ -3160,7 +3196,7 @@ class LivePlayActivity : ComposeActivity() {
                 content = {
                     FullscreenIcon(
                         exit = fullscreen,
-                        modifier = Modifier.size(20.dp)
+                        modifier = Modifier.size(16.dp)
                     )
                 }
             ) { toggleLiveFullscreen() }
@@ -3175,9 +3211,8 @@ class LivePlayActivity : ComposeActivity() {
     ) {
         Box(
             modifier = Modifier
-                .size(BlinkComponent.TouchTarget)
+                .size(38.dp)
                 .clip(BlinkShapes.Capsule)
-                .background(BlinkColors.Glass)
                 .clickable(onClick = onClick),
             contentAlignment = Alignment.Center
         ) {
@@ -3187,7 +3222,7 @@ class LivePlayActivity : ComposeActivity() {
                 Text(
                     text = text.orEmpty(),
                     color = BlinkColors.TextPrimary,
-                    style = LocalBlinkTypography.current.sub
+                    fontSize = 15.sp
                 )
             }
         }
@@ -3406,14 +3441,14 @@ class LivePlayActivity : ComposeActivity() {
     }
 
     @Composable
-    private fun BottomEpgBar(modifier: Modifier = Modifier) {
+    private fun BottomEpgBar(controlsShown: Boolean = true, modifier: Modifier = Modifier) {
         val typography = LocalBlinkTypography.current
         val epgName = curEpgNameText.takeIf { it.isNotEmpty() && it != "暂无信息" }
         Box(
             modifier = modifier.padding(
                 start = BlinkDimens.Space16,
                 end = BlinkDimens.Space16,
-                bottom = 54.dp
+                bottom = if (controlsShown) 54.dp else 12.dp
             ),
             contentAlignment = Alignment.Center
         ) {
