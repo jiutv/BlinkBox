@@ -1706,6 +1706,7 @@ class LivePlayActivity : ComposeActivity() {
             ApiConfig.get().refreshLiveApiHistoryItems()
             loadCurrentSourceList()
             settingGroups = ArrayList(getVisibleLiveSettingGroupList())
+            settingItems = emptyList()
             selectedSettingGroupIndex = -1
             val settingGroupIndex = getDefaultSettingGroupIndex()
             selectSettingGroup(settingGroupIndex, false)
@@ -2968,6 +2969,7 @@ class LivePlayActivity : ComposeActivity() {
                         .background(Color.Black)
                 ) {
                     VideoStage(modifier = Modifier.fillMaxSize())
+                    if (emptyLive) EmptyLiveOverlay(modifier = Modifier.fillMaxSize())
                     if (showSnapshot) SnapshotOverlay(modifier = Modifier.fillMaxSize())
                     if (loadingLive) LoadingOverlay(modifier = Modifier.fillMaxSize())
                     if (showChannelNo) ChannelNumberOverlay(modifier = Modifier.fillMaxSize())
@@ -3027,8 +3029,6 @@ class LivePlayActivity : ComposeActivity() {
                     }
                 }
             }
-
-            if (emptyLive) EmptyLiveOverlay(modifier = Modifier.fillMaxSize())
         }
     }
 
@@ -3548,22 +3548,22 @@ class LivePlayActivity : ComposeActivity() {
     private fun EmptyLiveOverlay(modifier: Modifier = Modifier) {
         val typography = LocalBlinkTypography.current
         Box(
-            modifier = modifier.background(BlinkColors.Background),
+            modifier = modifier.background(Color.Black),
             contentAlignment = Alignment.Center
         ) {
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(BlinkDimens.Space12)
+                verticalArrangement = Arrangement.spacedBy(BlinkDimens.Space8)
             ) {
                 Text(
                     text = "直播源加载失败",
                     color = BlinkColors.TextPrimary,
-                    style = typography.headline
+                    style = typography.sub.copy(fontWeight = FontWeight.SemiBold)
                 )
                 Text(
-                    text = "请检查直播源配置或网络后重试",
+                    text = "可在下方「设置」里切换直播源",
                     color = BlinkColors.TextSecondary,
-                    style = typography.sub
+                    style = typography.caption
                 )
                 BlinkButton(
                     text = "重试",
@@ -3571,11 +3571,6 @@ class LivePlayActivity : ComposeActivity() {
                         loadingLiveConfigOnEnter = false
                         initLiveChannelList()
                     }
-                )
-                BlinkButton(
-                    text = "返回",
-                    style = BlinkButtonStyle.Ghost,
-                    onClick = { finish() }
                 )
             }
         }
@@ -3629,9 +3624,12 @@ class LivePlayActivity : ComposeActivity() {
                 ) {
                     EmptyState(
                         title = "暂无频道",
-                        description = "该分组可能需要密码，或直播源为空",
-                        actionText = "节目单",
-                        onAction = { openEpgPanel() }
+                        description = "直播源可能已失效，可在「设置」里切换直播源",
+                        actionText = "重试",
+                        onAction = {
+                            loadingLiveConfigOnEnter = false
+                            initLiveChannelList()
+                        }
                     )
                 }
             } else {
@@ -3883,6 +3881,15 @@ class LivePlayActivity : ComposeActivity() {
         val theme = LocalBlinkTheme.current
         val typography = LocalBlinkTypography.current
         Column(modifier = modifier.fillMaxSize()) {
+            if (settingGroups.isEmpty() && settingItems.isEmpty()) {
+                EmptyState(
+                    title = "直播源未加载",
+                    description = "直播源失效或无配置，可前往配置管理切换直播源",
+                    actionText = "配置管理",
+                    onAction = { jumpActivity(ConfigManagerActivity::class.java) }
+                )
+                return@Column
+            }
             if (settingGroups.isNotEmpty()) {
                 LazyRow(
                     modifier = Modifier.fillMaxWidth(),
