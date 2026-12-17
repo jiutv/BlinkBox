@@ -141,6 +141,17 @@ class ConfigManagerActivity : ComposeActivity() {
         EventBus.getDefault().post(RefreshEvent(RefreshEvent.TYPE_LIVE_SOURCE_CHANGE))
     }
 
+    /** 跟随点播源：清空独立直播地址，直播时使用点播配置里内置的 lives */
+    private fun switchToFollowVod() {
+        if (currentVod.isEmpty()) {
+            toast("请先添加点播源")
+            return
+        }
+        if (currentLive.isEmpty()) return
+        applyLiveUrl("")
+        toast("已切换为跟随点播源内置的直播源")
+    }
+
     private fun scheduleReload() {
         toast("配置已切换,即将重新加载!")
         try {
@@ -365,10 +376,10 @@ class ConfigManagerActivity : ComposeActivity() {
                 Header(onBack = { finish() }, onAdd = { openAddDialog() })
                 TabBar()
                 val list = if (tab == TAB_VOD) vodList else liveList
-                if (list.isEmpty()) {
+                if (tab == TAB_VOD && list.isEmpty()) {
                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Text(
-                            text = if (tab == TAB_VOD) "当前 URL 已清空" else "暂无直播源",
+                            text = "当前 URL 已清空",
                             color = Color(0xBBFFFFFF),
                             fontSize = 13.sp
                         )
@@ -379,6 +390,36 @@ class ConfigManagerActivity : ComposeActivity() {
                         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
+                        if (tab == TAB_LIVE) {
+                            item(key = "follow_vod") {
+                                ConfigRow(
+                                    item = currentVod,
+                                    isCurrent = currentLive.isEmpty(),
+                                    isVod = false,
+                                    menuVisible = false,
+                                    onClick = { switchToFollowVod() },
+                                    onLongClick = {},
+                                    onSwitchChange = { checked ->
+                                        if (checked) {
+                                            switchToFollowVod()
+                                        } else {
+                                            toast("当前使用中的配置不可关闭")
+                                        }
+                                    },
+                                    onMenuClick = {},
+                                    onDismissMenu = {},
+                                    onCopy = {},
+                                    onDelete = {},
+                                    titleOverride = "跟随点播源",
+                                    subtitleOverride = when {
+                                        currentVod.isEmpty() -> "点播配置为空，请先添加点播源"
+                                        currentLive.isEmpty() -> "当前使用 · 点播配置内置的直播源"
+                                        else -> "使用点播配置内置的直播源"
+                                    },
+                                    showMenu = false
+                                )
+                            }
+                        }
                         items(count = list.size) { index ->
                             val item = list[index]
                             ConfigRow(
@@ -486,7 +527,10 @@ class ConfigManagerActivity : ComposeActivity() {
         onMenuClick: () -> Unit,
         onDismissMenu: () -> Unit,
         onCopy: () -> Unit,
-        onDelete: () -> Unit
+        onDelete: () -> Unit,
+        titleOverride: String? = null,
+        subtitleOverride: String? = null,
+        showMenu: Boolean = true
     ) {
         Row(
             modifier = Modifier
@@ -505,14 +549,14 @@ class ConfigManagerActivity : ComposeActivity() {
             Spacer(modifier = Modifier.width(10.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = if (HistoryHelper.isApiLineSource(item)) "[仓] $item" else item,
+                    text = titleOverride ?: if (HistoryHelper.isApiLineSource(item)) "[仓] $item" else item,
                     color = Color.White,
                     fontSize = 13.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = if (isCurrent) "当前使用" else if (isVod) "点播源" else "直播源",
+                    text = subtitleOverride ?: if (isCurrent) "当前使用" else if (isVod) "点播源" else "直播源",
                     color = if (isCurrent) Color(0xFF0CADE2) else Color(0x99FFFFFF),
                     fontSize = 10.sp,
                     maxLines = 1,
@@ -520,18 +564,20 @@ class ConfigManagerActivity : ComposeActivity() {
                     modifier = Modifier.padding(top = 2.dp)
                 )
             }
-            Box {
-                Text(
-                    text = "⋯",
-                    color = Color(0xCCFFFFFF),
-                    fontSize = 16.sp,
-                    modifier = Modifier
-                        .clickable { onMenuClick() }
-                        .padding(horizontal = 8.dp, vertical = 4.dp)
-                )
-                DropdownMenu(expanded = menuVisible, onDismissRequest = onDismissMenu) {
-                    DropdownMenuItem(text = { Text("复制", fontSize = 13.sp) }, onClick = onCopy)
-                    DropdownMenuItem(text = { Text("删除", fontSize = 13.sp) }, onClick = onDelete)
+            if (showMenu) {
+                Box {
+                    Text(
+                        text = "⋯",
+                        color = Color(0xCCFFFFFF),
+                        fontSize = 16.sp,
+                        modifier = Modifier
+                            .clickable { onMenuClick() }
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
+                    DropdownMenu(expanded = menuVisible, onDismissRequest = onDismissMenu) {
+                        DropdownMenuItem(text = { Text("复制", fontSize = 13.sp) }, onClick = onCopy)
+                        DropdownMenuItem(text = { Text("删除", fontSize = 13.sp) }, onClick = onDelete)
+                    }
                 }
             }
             Switch(checked = isCurrent, onCheckedChange = onSwitchChange)
