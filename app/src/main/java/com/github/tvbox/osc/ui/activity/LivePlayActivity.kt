@@ -3578,21 +3578,19 @@ class LivePlayActivity : ComposeActivity() {
                                     .padding(horizontal = BlinkDimens.Space8, vertical = BlinkDimens.Space4)
                             )
                         }
-                        Spacer(modifier = Modifier.width(BlinkDimens.Space8))
-                        // 设置入口
+                        Spacer(modifier = Modifier.width(BlinkDimens.Space4))
+                        // 设置入口（无外圈，简洁图标）
                         Box(
                             modifier = Modifier
-                                .size(BlinkComponent.TouchTarget)
+                                .size(34.dp)
                                 .clip(BlinkShapes.Capsule)
-                                .background(BlinkColors.GhostFill)
-                                .border(BlinkDimens.Stroke, BlinkColors.Stroke, BlinkShapes.Capsule)
                                 .clickable { showSettingGroup() },
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
                                 text = "⚙",
                                 color = theme.accent,
-                                style = typography.sub
+                                fontSize = 16.sp
                             )
                         }
                     }
