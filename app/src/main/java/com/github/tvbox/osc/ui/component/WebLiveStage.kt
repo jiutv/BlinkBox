@@ -94,10 +94,11 @@ fun WebLiveStage(
         )
 
         if (controller.showCover) {
+            // 加载/切台时用不透明黑幕完全遮住底层播放器画面与控件
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.72f)),
+                    .background(Color.Black),
                 contentAlignment = Alignment.Center
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -120,7 +121,7 @@ fun WebLiveStage(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.84f)),
+                    .background(Color.Black),
                 contentAlignment = Alignment.Center
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
