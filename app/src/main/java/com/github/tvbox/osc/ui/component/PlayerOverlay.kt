@@ -85,7 +85,6 @@ fun PlayerOverlay(
     speedProvider: () -> String = { "倍速" },
     onShowEpisodes: () -> Unit = {},
     onShowSpeed: () -> Unit = {},
-    onFullscreenToggle: () -> Unit = {},
     onRotateToggle: () -> Unit = {},
     onShowMore: () -> Unit = {},
     /** 剧单入口：为 null 时不显示 */
@@ -405,7 +404,6 @@ fun PlayerOverlay(
                 },
                 onSpeed = onShowSpeed,
                 onEpisodes = onShowEpisodes,
-                onFullscreen = onFullscreenToggle,
                 onRotate = onRotateToggle,
                 onMore = onShowMore,
                 onDramaList = onShowDramaList
@@ -520,7 +518,6 @@ private fun PlayerOsd(
     onDragFinished: () -> Unit,
     onSpeed: () -> Unit,
     onEpisodes: () -> Unit,
-    onFullscreen: () -> Unit,
     onRotate: () -> Unit,
     onMore: () -> Unit,
     onDramaList: (() -> Unit)? = null
@@ -601,14 +598,6 @@ private fun PlayerOsd(
                 compact = compact,
                 onClick = onSpeed
             )
-            // 仅全屏显示横竖屏切换
-            if (!previewMode) {
-                OsdIconButton(
-                    iconRes = R.drawable.icon_rotate,
-                    desc = "切换横竖屏",
-                    onClick = onRotate
-                )
-            }
             OsdIconButton(
                 iconRes = R.drawable.icon_setting,
                 desc = "更多",
@@ -691,21 +680,23 @@ private fun PlayerOsd(
                 maxLines = 1,
                 modifier = Modifier.widthIn(min = if (compact) 46.dp else 54.dp)
             )
-            // 全屏按钮
-            Box(
-                modifier = Modifier
-                    .size(36.dp)
-                    .clip(CircleShape)
-                    .background(BlinkColors.Scrim.copy(alpha = 0.45f))
-                    .clickable(onClick = onFullscreen),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = if (previewMode) "⤢" else "⤡",
-                    color = BlinkColors.TextPrimary,
-                    fontSize = 18.sp,
-                    style = typography.caption
-                )
+            // 横竖屏切换（从顶栏移到右下角）
+            if (!previewMode) {
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .background(BlinkColors.Scrim.copy(alpha = 0.45f))
+                        .clickable(onClick = onRotate),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        painter = painterResource(id = R.drawable.icon_rotate),
+                        contentDescription = "切换横竖屏",
+                        tint = BlinkColors.TextPrimary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
             }
         }
     }

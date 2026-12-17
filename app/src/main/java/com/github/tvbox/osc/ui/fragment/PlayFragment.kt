@@ -492,7 +492,6 @@ class PlayFragment : BaseLazyFragment() {
                     speedProvider = { currentSpeedLabel() },
                     onShowEpisodes = { episodesVisible = true },
                     onShowSpeed = { performControlClick(R.id.play_speed) },
-                    onFullscreenToggle = { (activity as? DetailActivity)?.toggleFullPreview() },
                     onRotateToggle = {
                         val custom = onRotateRequested
                         if (custom != null) {
