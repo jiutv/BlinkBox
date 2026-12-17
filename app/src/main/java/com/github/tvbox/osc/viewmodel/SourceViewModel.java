@@ -478,16 +478,29 @@ public class SourceViewModel extends ViewModel {
             postSortResult(sourceKey, null);
         }
     }
-    // categoryContent
+    // categoryContent（兼容旧调用：隐式使用首页源）
     public void getList(MovieSort.SortData sortData, int page) {
+        SourceBean home = ApiConfig.get().getHomeSourceBean();
+        getList(home == null ? null : home.getKey(), sortData, page);
+    }
+
+    /** 指定 sourceKey 拉取分类列表，供跨源场景（如短剧模块）使用。 */
+    public void getList(String sourceKey, MovieSort.SortData sortData, int page) {
         if (sortData == null) {
             LOG.i("echo-getList-sortData-null");
             listResult.postValue(null);
             return;
         }
-        SourceBean homeSourceBean = ApiConfig.get().getHomeSourceBean();
-        int type = homeSourceBean.getType();
+        SourceBean sourceBean = ApiConfig.get().getSource(sourceKey);
+        if (sourceBean == null) {
+            LOG.i("echo-getList-source-null--" + sourceKey);
+            listResult.postValue(null);
+            return;
+        }
+        String beanKey = sourceBean.getKey();
+        int type = sourceBean.getType();
         if (type == 3) {
+            SourceBean finalBean = sourceBean;
             spThreadPool.execute(new Runnable() {
                 @Override
                 public void run() {
@@ -495,27 +508,26 @@ public class SourceViewModel extends ViewModel {
                     Future<String> future = executor.submit(new Callable<String>() {
                         @Override
                         public String call() throws Exception {
-                            Spider sp = ApiConfig.get().getCSP(homeSourceBean);
-                            syncDoubanHistory(homeSourceBean, sortData.id, page);
+                            Spider sp = ApiConfig.get().getCSP(finalBean);
+                            syncDoubanHistory(finalBean, sortData.id, page);
                             return sp.categoryContent(sortData.id, page + "", true, sortData.filterSelect);
                         }
                     });
                     String json = null;
                     try {
-                        json = future.get(homeSourceBean.getPlayTimeoutSeconds(), TimeUnit.SECONDS);
-//                        LOG.i("echo-categoryContent:"+json);
+                        json = future.get(finalBean.getPlayTimeoutSeconds(), TimeUnit.SECONDS);
                     } catch (TimeoutException e) {
-                        LOG.i("echo--getList-timeout--" + homeSourceBean.getKey());
+                        LOG.i("echo--getList-timeout--" + beanKey);
                         e.printStackTrace();
                         future.cancel(true);
                     } catch (InterruptedException | ExecutionException e) {
                         Throwable cause = e.getCause();
-                        LOG.i("echo--getList-error--" + homeSourceBean.getKey() + "--" + e.getClass().getSimpleName() + "--" + (cause != null ? cause.getClass().getSimpleName() + ":" + cause.getMessage() : e.getMessage()));
+                        LOG.i("echo--getList-error--" + beanKey + "--" + e.getClass().getSimpleName() + "--" + (cause != null ? cause.getClass().getSimpleName() + ":" + cause.getMessage() : e.getMessage()));
                         e.printStackTrace();
                     } finally {
                         executor.shutdown();
                         if (json != null) {
-                            json(listResult, json,homeSourceBean.getKey());
+                            json(listResult, json, beanKey);
                         } else {
                             listResult.postValue(null);
                         }
@@ -523,8 +535,8 @@ public class SourceViewModel extends ViewModel {
                 }
             });
         } else if (type == 0 || type == 1) {
-            OkGo.<String>get(homeSourceBean.getApi())
-                    .tag(homeSourceBean.getApi())
+            OkGo.<String>get(sourceBean.getApi())
+                    .tag(sourceBean.getApi())
                     .params("ac", type == 0 ? "videolist" : "detail")
                     .params("t", sortData.id)
                     .params("pg", page)
@@ -545,10 +557,10 @@ public class SourceViewModel extends ViewModel {
                         public void onSuccess(Response<String> response) {
                             if (type == 0) {
                                 String xml = response.body();
-                                xml(listResult, xml, homeSourceBean.getKey());
+                                xml(listResult, xml, beanKey);
                             } else {
                                 String json = response.body();
-                                json(listResult, json, homeSourceBean.getKey());
+                                json(listResult, json, beanKey);
                             }
                         }
 
@@ -558,29 +570,29 @@ public class SourceViewModel extends ViewModel {
                             listResult.postValue(null);
                         }
                     });
-        }else if (type == 4) {
-            String ext= "";
-            String extend=homeSourceBean.getExt();
-            extend=getFixUrl(extend);
+        } else if (type == 4) {
+            SourceBean finalBean4 = sourceBean;
+            String ext = "";
+            String extend = finalBean4.getExt();
+            extend = getFixUrl(extend);
             if (sortData.filterSelect != null && sortData.filterSelect.size() > 0) {
                 try {
                     String selectExt = new JSONObject(sortData.filterSelect).toString();
-                    ext = Base64.encodeToString(selectExt.getBytes("UTF-8"), Base64.DEFAULT |  Base64.NO_WRAP);
+                    ext = Base64.encodeToString(selectExt.getBytes("UTF-8"), Base64.DEFAULT | Base64.NO_WRAP);
                 } catch (UnsupportedEncodingException e) {
                     e.printStackTrace();
                 }
-            }else {
-                ext = Base64.encodeToString("{}".getBytes(), Base64.DEFAULT |  Base64.NO_WRAP);
+            } else {
+                ext = Base64.encodeToString("{}".getBytes(), Base64.DEFAULT | Base64.NO_WRAP);
             }
 
-            GetRequest<String> request = OkGo.<String>get(homeSourceBean.getApi())
-                    .tag(homeSourceBean.getApi())
+            GetRequest<String> request = OkGo.<String>get(finalBean4.getApi())
+                    .tag(finalBean4.getApi())
                     .params("ac", "detail")
                     .params("filter", "true")
                     .params("t", sortData.id)
                     .params("pg", page)
                     .params("ext", ext);
-            // 当 extend 不为空且非空字符串时添加参数
             if (extend != null && !extend.isEmpty()) {
                 request.params("extend", extend);
             }
@@ -594,16 +606,15 @@ public class SourceViewModel extends ViewModel {
                                     throw new IllegalStateException("网络请求错误，response body 为 null");
                                 }
                             } catch (Exception e) {
-                                LOG.i("echo-list: convertResponse error"+ e.getMessage());
-                                throw e;  // 重新抛出异常
+                                LOG.i("echo-list: convertResponse error" + e.getMessage());
+                                throw e;
                             }
                         }
 
                         @Override
                         public void onSuccess(Response<String> response) {
                             String json = response.body();
-//                            LOG.i("echo-list: " + json);
-                            json(listResult, json, homeSourceBean.getKey());
+                            json(listResult, json, beanKey);
                         }
 
                         @Override
