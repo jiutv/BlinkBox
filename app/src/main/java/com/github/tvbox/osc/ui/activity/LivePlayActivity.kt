@@ -1361,7 +1361,7 @@ class LivePlayActivity : ComposeActivity() {
             loadEpgAfterChannelStarted()
             return true
         }
-        stopWebLive()
+        hideWebLive()
         if (vv != null) {
             val reusePlayer = canReusePlayer(previousLivePlayerType)
             val keepExoFrame = reusePlayer && previousLivePlayerType == 2
@@ -1424,6 +1424,14 @@ class LivePlayActivity : ComposeActivity() {
         }
     }
 
+    /** 暂时离开网页直播：保留已加载的 WebView，切回网页频道时免重新加载 */
+    private fun hideWebLive() {
+        if (!webLiveActive) return
+        webLiveActive = false
+        webController?.pause()
+    }
+
+    /** 彻底销毁网页直播（刷新源、清空列表、页面销毁时调用） */
     private fun stopWebLive() {
         if (!webLiveActive && webController == null) return
         webLiveActive = false

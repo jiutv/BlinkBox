@@ -32,6 +32,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -83,10 +84,12 @@ fun WebLiveStage(
     val typography = LocalBlinkTypography.current
     controller.onTap = onTap
     controller.onLongPress = onLongPress
+    // 重新进入网页直播（复用已加载的 WebView）时恢复播放
+    LaunchedEffect(controller) { controller.resume() }
     Box(modifier = modifier.background(Color.Black)) {
         AndroidView(
             modifier = Modifier.fillMaxSize(),
-            factory = { ctx -> controller.createWebView(ctx) },
+            factory = { ctx -> controller.obtainWebView(ctx) },
             update = { view ->
                 view.isFocusable = false
                 view.isFocusableInTouchMode = false
@@ -180,10 +183,10 @@ class WebViewLiveController(
     }
 
     private val main = Handler(Looper.getMainLooper())
-    private val scripts = mutableMapOf<String, String>()
 
     private var webView: WebView? = null
     private var seq = 0
+    private var pageInjected = false
     private var mode = Mode.IDLE
     private var timeout: Runnable? = null
     private var retried = false
@@ -220,6 +223,19 @@ class WebViewLiveController(
 
     fun isAttached(): Boolean = webView != null
 
+    val hasError: Boolean
+        get() = errorText != null
+
+    /** 复用已创建的 WebView（切换回网页频道时免重新加载页面） */
+    fun obtainWebView(ctx: Context): WebView {
+        val existing = webView
+        if (existing != null) {
+            (existing.parent as? android.view.ViewGroup)?.removeView(existing)
+            return existing
+        }
+        return createWebView(ctx)
+    }
+
     @SuppressLint("SetJavaScriptEnabled")
     fun createWebView(ctx: Context): WebView {
         val view = WebView(ctx)
@@ -255,6 +271,7 @@ class WebViewLiveController(
         view.webViewClient = object : WebViewClient() {
             override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                 pageReady = false
+                pageInjected = false
                 if (mode == Mode.FULL_LOAD || mode == Mode.RETRY) showCover = true
             }
 
@@ -285,7 +302,7 @@ class WebViewLiveController(
                             "$token, ${quote(pendingName ?: channels.getOrNull(currentIndex)?.name.orEmpty())})",
                         null
                     )
-                }, 350)
+                }, 120)
             }
 
             override fun onReceivedError(
@@ -613,9 +630,20 @@ class WebViewLiveController(
     }
 
     private fun injectScripts() {
+        // 同一页面只注入一次适配脚本，避免进度回调里反复解析大脚本拖慢加载
+        if (pageInjected) {
+            if (playbackPaused) {
+                webView?.evaluateJavascript(
+                    "window.__tvboxPause && window.__tvboxPause()",
+                    null
+                )
+            }
+            return
+        }
         val url = webView?.url ?: pendingUrl ?: channels.getOrNull(currentIndex)?.url
         val script = scriptFor(url)
         if (script.isBlank()) return
+        pageInjected = true
         webView?.evaluateJavascript(script, null)
         if (playbackPaused) {
             webView?.evaluateJavascript(
@@ -637,7 +665,7 @@ class WebViewLiveController(
             isMgtvHost(host) -> "js/mgtv_live.js"
             else -> "js/web_live.js"
         }
-        return scripts.getOrPut(asset) {
+        return scriptCache.getOrPut(asset) {
             runCatching {
                 context.assets.open(asset).bufferedReader().use { it.readText() }
             }.getOrDefault("")
@@ -743,6 +771,8 @@ class WebViewLiveController(
     }
 
     private companion object {
+        // 脚本内容全局缓存，避免每次重建控制器都重新读 assets
+        val scriptCache = mutableMapOf<String, String>()
         const val IN_PAGE_ACCEPT_MS = 3_000L
         const val IN_PAGE_READY_MS = 10_000L
         const val FULL_LOAD_MS = 20_000L
