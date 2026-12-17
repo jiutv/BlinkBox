@@ -88,6 +88,8 @@ fun PlayerOverlay(
     onFullscreenToggle: () -> Unit = {},
     onRotateToggle: () -> Unit = {},
     onShowMore: () -> Unit = {},
+    /** 剧单入口：为 null 时不显示 */
+    onShowDramaList: (() -> Unit)? = null,
     /** 返回按钮：为 null 时默认只收起控制条 */
     onBack: (() -> Unit)? = null,
     modifier: Modifier = Modifier
@@ -405,7 +407,8 @@ fun PlayerOverlay(
                 onEpisodes = onShowEpisodes,
                 onFullscreen = onFullscreenToggle,
                 onRotate = onRotateToggle,
-                onMore = onShowMore
+                onMore = onShowMore,
+                onDramaList = onShowDramaList
             )
         }
 
@@ -519,7 +522,8 @@ private fun PlayerOsd(
     onEpisodes: () -> Unit,
     onFullscreen: () -> Unit,
     onRotate: () -> Unit,
-    onMore: () -> Unit
+    onMore: () -> Unit,
+    onDramaList: (() -> Unit)? = null
 ) {
     val theme = LocalBlinkTheme.current
     val typography = LocalBlinkTypography.current
@@ -582,6 +586,11 @@ private fun PlayerOsd(
                 )
             } else {
                 Spacer(modifier = Modifier.weight(1f))
+            }
+            // 剧单入口（短剧流式播放时提供）
+            val dramaListAction = onDramaList
+            if (dramaListAction != null) {
+                OsdTextButton(text = "剧单", compact = compact, onClick = dramaListAction)
             }
             // 选集入口
             OsdTextButton(text = "选集", compact = compact, onClick = onEpisodes)

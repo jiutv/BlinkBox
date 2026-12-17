@@ -28,6 +28,7 @@ import com.github.tvbox.osc.R
 import com.github.tvbox.osc.drama.DramaSpikeActivity
 import com.github.tvbox.osc.ui.component.BlinkComponent
 import com.github.tvbox.osc.ui.component.BrandColorDialog
+import com.github.tvbox.osc.ui.component.DramaSourceDialog
 import com.github.tvbox.osc.ui.component.GlassSurface
 import com.github.tvbox.osc.ui.component.HomeBottomNav
 import com.github.tvbox.osc.ui.component.MainNav
@@ -59,6 +60,7 @@ import com.github.tvbox.osc.ui.dialog.XWalkInitDialog
 import com.github.tvbox.osc.util.AppManager
 import com.github.tvbox.osc.util.AppUpdate
 import com.github.tvbox.osc.util.DanmuHelper
+import com.github.tvbox.osc.util.DramaSites
 import com.github.tvbox.osc.util.FileUtils
 import com.github.tvbox.osc.util.HawkConfig
 import com.github.tvbox.osc.util.HistoryHelper
@@ -84,6 +86,7 @@ class SettingActivity : ComposeActivity() {
     private var apiLineShown by mutableStateOf(false)
     private var apiLineName by mutableStateOf("")
     private var homeSiteName by mutableStateOf("")
+    private var dramaSourceText by mutableStateOf("")
     private var defaultLoadLive by mutableStateOf(false)
     private var homeRec by mutableStateOf(HawkConfig.DEFAULT_HOME_REC)
     private var homeRecStyle by mutableStateOf(false)
@@ -132,6 +135,7 @@ class SettingActivity : ComposeActivity() {
         debugOpen = Hawk.get(HawkConfig.DEBUG_OPEN, false)
         api = Hawk.get(HawkConfig.API_URL, "")
         homeSiteName = ApiConfig.get().homeSourceBean.name
+        refreshDramaSourceText()
         defaultLoadLive = Hawk.get(HawkConfig.DEFAULT_LOAD_LIVE, false)
         homeRec = Hawk.get(HawkConfig.HOME_REC, HawkConfig.DEFAULT_HOME_REC)
         homeRecStyle = Hawk.get(HawkConfig.HOME_REC_STYLE, false)
@@ -154,11 +158,17 @@ class SettingActivity : ComposeActivity() {
         ijkCachePlay = Hawk.get(HawkConfig.IJK_CACHE_PLAY, false)
     }
 
+    private fun refreshDramaSourceText() {
+        val count = DramaSites.enabledSites().size
+        dramaSourceText = "${count} 个站点 · ${DramaSites.rulesText()}"
+    }
+
     @Composable
     override fun Content() {
         val ui = LocalBlinkTheme.current.prefs
         var showThemePicker by remember { mutableStateOf(false) }
         var showBrandColor by remember { mutableStateOf(false) }
+        var showDramaSourceDialog by remember { mutableStateOf(false) }
         Box(modifier = Modifier.fillMaxSize()) {
             LazyColumn(
                 modifier = Modifier
@@ -414,6 +424,12 @@ class SettingActivity : ComposeActivity() {
                         onClick = { guard { showHomeSiteDialog() } }
                     )
                     SettingsRow(
+                        title = "短剧源",
+                        value = dramaSourceText,
+                        iconRes = R.drawable.icon_drama,
+                        onClick = { guard { showDramaSourceDialog = true } }
+                    )
+                    SettingsRow(
                         title = "首页推荐",
                         value = getHomeRecName(homeRec),
                         iconRes = R.drawable.icon_collect,
@@ -518,6 +534,13 @@ class SettingActivity : ComposeActivity() {
                         showBrandColor = false
                     },
                     onDismiss = { showBrandColor = false }
+                )
+            }
+            if (showDramaSourceDialog) {
+                DramaSourceDialog(
+                    sites = ApiConfig.get().sourceBeanList,
+                    onDismiss = { showDramaSourceDialog = false },
+                    onSaved = { refreshDramaSourceText() }
                 )
             }
         }

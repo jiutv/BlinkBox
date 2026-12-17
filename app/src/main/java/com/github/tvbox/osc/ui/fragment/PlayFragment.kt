@@ -502,6 +502,7 @@ class PlayFragment : BaseLazyFragment() {
                         }
                     },
                     onShowMore = { moreVisible = true },
+                    onShowDramaList = onDramaList,
                     onBack = {
                         val custom = onPlayerBack
                         if (custom != null) {
@@ -1668,7 +1669,12 @@ class PlayFragment : BaseLazyFragment() {
             hasNext = mVodInfo!!.playIndex + 1 < mVodInfo!!.seriesMap!!.get(mVodInfo!!.playFlag)!!.size
         }
         if (!hasNext) {
-            Toast.makeText(requireContext(), "已经是最后一集了!", Toast.LENGTH_SHORT).show()
+            val custom = onNoNextEpisode
+            if (custom != null) {
+                custom()
+            } else {
+                Toast.makeText(requireContext(), "已经是最后一集了!", Toast.LENGTH_SHORT).show()
+            }
             return
         } else {
             mVodInfo!!.playIndex = mVodInfo!!.playIndex + 1
@@ -1686,7 +1692,12 @@ class PlayFragment : BaseLazyFragment() {
             hasPre = mVodInfo!!.playIndex - 1 >= 0
         }
         if (!hasPre) {
-            Toast.makeText(requireContext(), "已经是第一集了!", Toast.LENGTH_SHORT).show()
+            val custom = onNoPreviousEpisode
+            if (custom != null) {
+                custom()
+            } else {
+                Toast.makeText(requireContext(), "已经是第一集了!", Toast.LENGTH_SHORT).show()
+            }
             return
         }
         mVodInfo!!.playIndex = mVodInfo!!.playIndex - 1
@@ -2629,6 +2640,15 @@ class PlayFragment : BaseLazyFragment() {
 
     /** 控制层横竖屏切换回调；为 null 时走详情页逻辑 */
     var onRotateRequested: (() -> Unit)? = null
+
+    /** 已经是最后一集时的回调（短剧流式播放用于切下一部剧）；为 null 时 Toast 提示 */
+    var onNoNextEpisode: (() -> Unit)? = null
+
+    /** 已经是第一集时的回调（短剧流式播放用于切上一部剧）；为 null 时 Toast 提示 */
+    var onNoPreviousEpisode: (() -> Unit)? = null
+
+    /** 控制层「剧单」入口；为 null 时不显示 */
+    var onDramaList: (() -> Unit)? = null
 
     /** 当前视频是否竖屏；尺寸未知时按横屏处理 */
     fun isPortraitVideo(): Boolean {

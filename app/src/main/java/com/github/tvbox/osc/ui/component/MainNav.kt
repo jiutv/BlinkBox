@@ -4,7 +4,7 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import com.github.tvbox.osc.R
-import com.github.tvbox.osc.ui.activity.DramaActivity
+import com.github.tvbox.osc.ui.activity.DramaPlayActivity
 import com.github.tvbox.osc.ui.activity.HomeActivity
 import com.github.tvbox.osc.ui.activity.LivePlayActivity
 import com.github.tvbox.osc.ui.activity.RecordActivity
@@ -55,7 +55,7 @@ object MainNav {
     private fun intentOf(context: Context, key: String): Intent? {
         val target = when (key) {
             KEY_HOME -> HomeActivity::class.java
-            KEY_DRAMA -> DramaActivity::class.java
+            KEY_DRAMA -> DramaPlayActivity::class.java
             KEY_LIVE -> LivePlayActivity::class.java
             KEY_RECORD -> RecordActivity::class.java
             KEY_SETTING -> SettingActivity::class.java
