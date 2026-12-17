@@ -92,6 +92,10 @@ import com.github.tvbox.osc.ui.component.BlinkProgressBar
 import com.github.tvbox.osc.ui.component.EmptyState
 import com.github.tvbox.osc.ui.component.GlassSurface
 import com.github.tvbox.osc.ui.component.Tag
+import com.github.tvbox.osc.ui.component.WebLiveChannel
+import com.github.tvbox.osc.ui.component.WebLiveStage
+import com.github.tvbox.osc.ui.component.WebViewLiveController
+import com.github.tvbox.osc.ui.component.isWebLiveUrl
 import com.github.tvbox.osc.ui.dialog.LivePasswordDialog
 import com.github.tvbox.osc.ui.theme.BlinkColors
 import com.github.tvbox.osc.ui.theme.BlinkDimens
@@ -227,6 +231,9 @@ class LivePlayActivity : ComposeActivity() {
     private var selectedChannelIndex by mutableStateOf(-1)
     private var focusedChannelIndex by mutableStateOf(-1)
     private var channelPanelZone by mutableStateOf(1)
+    // 网页直播（webview:// / video://）
+    private var webLiveActive by mutableStateOf(false)
+    private var webController by mutableStateOf<WebViewLiveController?>(null)
 
     private var epgList by mutableStateOf<List<Epginfo>>(emptyList())
     private var epgDates by mutableStateOf<List<LiveEpgDate>>(emptyList())
@@ -358,14 +365,15 @@ class LivePlayActivity : ComposeActivity() {
     override fun onResume() {
         super.onResume()
         exitingLivePlay = false
-        mVideoView?.resume()
+        if (webLiveActive) webController?.resume() else mVideoView?.resume()
         registerBatteryReceiver()
         showPlayerControls()
     }
 
     override fun onPause() {
         super.onPause()
-        if (!exitingLivePlay) mVideoView?.pause()
+        if (webLiveActive) webController?.pause()
+        else if (!exitingLivePlay) mVideoView?.pause()
         try {
             unregisterReceiver(batteryReceiver)
         } catch (ignored: Throwable) {
@@ -401,6 +409,7 @@ class LivePlayActivity : ComposeActivity() {
         }
         Hawk.put(HawkConfig.PLAYER_IS_LIVE, false)
         hideSwitchChannelSnapshot()
+        stopWebLive()
         mVideoView?.release()
         mVideoView = null
         handler.removeCallbacks(mLoadEpgRun)
@@ -1344,23 +1353,81 @@ class LivePlayActivity : ComposeActivity() {
         updateCurrentChannelIcon()
         showBottomEpg()
         showTimeshiftBar = false
+        val channelUrl = item.url
+        if (isWebLiveUrl(channelUrl)) {
+            startWebLive(item)
+            loadEpgAfterChannelStarted()
+            return true
+        }
+        stopWebLive()
         if (vv != null) {
             val reusePlayer = canReusePlayer(previousLivePlayerType)
             val keepExoFrame = reusePlayer && previousLivePlayerType == 2
             if (showPreviousFrame && !keepExoFrame) showSwitchChannelSnapshot() else hideSwitchChannelSnapshot()
-            val liveUrl = item.url
             if (reusePlayer) {
-                vv.setUrl(liveUrl, liveChannelHeader())
+                vv.setUrl(channelUrl, liveChannelHeader())
                 vv.replay(true)
             } else {
                 vv.release()
-                vv.setUrl(liveUrl, liveChannelHeader())
+                vv.setUrl(channelUrl, liveChannelHeader())
                 vv.start()
             }
             showResolutionAfterChannelSwitch()
         }
         loadEpgAfterChannelStarted()
         return true
+    }
+
+    // ================= 网页直播（webview:// / video://） =================
+
+    private fun collectWebChannels(): List<WebLiveChannel> {
+        val list = ArrayList<WebLiveChannel>()
+        for (group in liveChannelGroupList) {
+            val channels = group.liveChannels ?: continue
+            for (channel in channels) {
+                val url = channel.url
+                if (!isWebLiveUrl(url)) continue
+                val name = channel.channelName ?: ""
+                if (list.any { it.name == name && it.url == url }) continue
+                list.add(WebLiveChannel(name, url))
+            }
+        }
+        return list
+    }
+
+    private fun startWebLive(item: LiveChannelItem) {
+        val channels = collectWebChannels()
+        if (channels.isEmpty()) return
+        var target = channels.indexOfFirst { it.name == (item.channelName ?: "") && it.url == item.url }
+        if (target < 0) target = channels.indexOfFirst { it.url == item.url }
+        if (target < 0) target = 0
+
+        // 先标记为网页直播，避免 VideoView 暂停时的状态回调干扰控制条
+        webLiveActive = true
+        hideSwitchChannelSnapshot()
+        handler.removeCallbacks(mConnectTimeoutChangeSourceRun)
+        loadingLive = false
+        emptyLive = false
+        playing = true
+        val vv = mVideoView
+        if (vv != null && vv.isPlaying) vv.pause()
+
+        val existing = webController
+        if (existing != null && existing.channels == channels && existing.isAttached()) {
+            existing.setPlaybackPaused(false)
+            existing.selectIndex(target)
+        } else {
+            existing?.destroy()
+            webController = WebViewLiveController(this, channels, target)
+        }
+    }
+
+    private fun stopWebLive() {
+        if (!webLiveActive && webController == null) return
+        webLiveActive = false
+        val controller = webController
+        webController = null
+        controller?.destroy()
     }
 
     private fun safeGetChannel(groupIndex: Int, liveChannelIndex: Int): LiveChannelItem? {
@@ -1963,6 +2030,7 @@ class LivePlayActivity : ComposeActivity() {
     }
 
     private fun refreshLiveChannelListAndPlay(channelName: String?, sourceIndex: Int) {
+        stopWebLive()
         refreshingLiveChannelList = true
         pendingLiveRefreshChannelName = channelName
         pendingLiveRefreshSourceIndex = sourceIndex
@@ -2313,6 +2381,7 @@ class LivePlayActivity : ComposeActivity() {
      * 当播放列表为空或加载失败时，设置一个默认的播放列表，保证播放界面不会崩溃
      */
     private fun clearLiveChannelList(releasePlayer: Boolean) {
+        stopWebLive()
         refreshingLiveChannelList = false
         pendingLiveRefreshChannelName = null
         pendingLiveRefreshSourceIndex = -1
@@ -2444,6 +2513,21 @@ class LivePlayActivity : ComposeActivity() {
     }
 
     private fun togglePlayPause() {
+        if (webLiveActive) {
+            val controller = webController ?: return
+            if (playing) {
+                controller.setPlaybackPaused(true)
+                playing = false
+                handler.removeCallbacks(mHideEpgBarRun)
+            } else {
+                controller.setPlaybackPaused(false)
+                playing = true
+                scheduleEpgBarHide()
+            }
+            scheduleTimeshiftHide()
+            showPlayerControls()
+            return
+        }
         val vv = mVideoView ?: return
         if (vv.isPlaying) {
             vv.pause()
@@ -2537,6 +2621,7 @@ class LivePlayActivity : ComposeActivity() {
             }
 
             override fun playStateChanged(playState: Int) {
+                if (webLiveActive) return
                 handler.removeCallbacks(mConnectTimeoutChangeSourceRun)
                 when (playState) {
                     VideoView.STATE_IDLE, VideoView.STATE_PAUSED -> {
@@ -2596,7 +2681,7 @@ class LivePlayActivity : ComposeActivity() {
     private fun switchLivePlayerAndReplay(): Boolean {
         val vv = mVideoView
         val item = currentLiveChannelItem
-        if (!allowLiveSwitchPlayer || item == null || vv == null) return false
+        if (webLiveActive || !allowLiveSwitchPlayer || item == null || vv == null) return false
         handler.removeCallbacks(mConnectTimeoutChangeSourceRun)
         vv.release()
         if (!livePlayerManager.switchLivePlayer(vv)) {
@@ -2611,6 +2696,7 @@ class LivePlayActivity : ComposeActivity() {
     }
 
     private val mConnectTimeoutChangeSourceRun = Runnable {
+        if (webLiveActive) return@Runnable
         if (switchLivePlayerAndReplay()) return@Runnable
         currentLiveChangeSourceTimes++
         val item = currentLiveChannelItem
@@ -3041,6 +3127,12 @@ class LivePlayActivity : ComposeActivity() {
                     }
                 ) {
                     VideoStage(modifier = Modifier.fillMaxSize())
+                    if (webLiveActive) {
+                        val controller = webController
+                        if (controller != null) {
+                            WebLiveStage(controller = controller, modifier = Modifier.fillMaxSize())
+                        }
+                    }
                     if (emptyLive) EmptyLiveOverlay(modifier = Modifier.fillMaxSize())
                     if (showSnapshot) SnapshotOverlay(modifier = Modifier.fillMaxSize())
                     if (loadingLive) LoadingOverlay(modifier = Modifier.fillMaxSize())
@@ -3371,10 +3463,14 @@ class LivePlayActivity : ComposeActivity() {
             }
             Spacer(modifier = Modifier.width(BlinkDimens.Space4))
             PlayerIconButton(text = "⟳") {
-                refreshLiveChannelListAndPlay(
-                    getPreferredLiveRefreshChannelName(),
-                    getPreferredLiveRefreshSourceIndex()
-                )
+                if (webLiveActive) {
+                    webController?.retry()
+                } else {
+                    refreshLiveChannelListAndPlay(
+                        getPreferredLiveRefreshChannelName(),
+                        getPreferredLiveRefreshSourceIndex()
+                    )
+                }
                 showPlayerControls()
             }
             Spacer(modifier = Modifier.weight(1f))

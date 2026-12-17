@@ -362,7 +362,9 @@ object TxtSubscribe {
     }
 
     private fun isUrl(url: String): Boolean {
-        return url.isNotEmpty() && (url.startsWith("http") || url.startsWith("rtp") || url.startsWith("rtsp") || url.startsWith("rtmp"))
+        val lower = url.lowercase()
+        return url.isNotEmpty() && (url.startsWith("http") || url.startsWith("rtp") || url.startsWith("rtsp") || url.startsWith("rtmp")
+            || lower.startsWith("webview://") || lower.startsWith("video://"))
     }
 
     private fun get(line: String, pattern: Pattern): String {
