@@ -297,23 +297,14 @@ class HomeActivity : ComposeActivity() {
         sortRecVideos = absXml?.videoList ?: emptyList()
         val homeKey = ApiConfig.get().homeSourceBean.key
         val classes = absXml?.classes
-        // 站点自己有「推荐 / 首页」分类时就用它的，不再额外插首页推荐页；
-        // 站点没有这类分类时才补一个，保证首页不是空白。
+        // 只用站点自身的分类，不再强行注入「推荐 / 主页」页；
+        // 站点有推荐分类就用它的，没有就直接展示站点实际包含的分类。
         val rawSorts = classes?.sortList
-        val siteHasRecommend = rawSorts?.any { isRecommendSort(it.name) } == true
         val sortList = DefaultConfig.adjustSort(
             homeKey,
             rawSorts ?: ArrayList<MovieSort.SortData>(),
-            !siteHasRecommend
+            false
         )
-        // 首页推荐页按设置命名，避免和站点自己的「推荐」分类混淆
-        sortList.firstOrNull { it.id == "my0" }?.let { tab ->
-            tab.name = when (Hawk.get(HawkConfig.HOME_REC, HawkConfig.DEFAULT_HOME_REC)) {
-                1 -> "推荐"
-                2 -> "历史"
-                else -> "豆瓣热播"
-            }
-        }
         updateTabs(sortList)
         val home = ApiConfig.get().homeSourceBean
         if (home?.name?.isNotEmpty() == true) sourceName = home.name
@@ -321,14 +312,6 @@ class HomeActivity : ComposeActivity() {
         loadingSourceKey = null
         previousHomeName = null
         previousHomeSource = null
-    }
-
-    /** 站点分类里是否已经有「推荐 / 首页」这类首屏分类 */
-    private fun isRecommendSort(name: String?): Boolean {
-        val n = name?.trim().orEmpty()
-        if (n.isEmpty()) return false
-        return n == "推荐" || n == "首页" || n == "主页" || n == "最新" ||
-            n.equals("home", true) || n.equals("recommend", true)
     }
 
     /** 每个站点记住上次停留的分类，切回该站点时恢复 */
