@@ -3081,36 +3081,6 @@ class LivePlayActivity : ComposeActivity() {
                             )
                         }
                     }
-                    // 横屏控制条隐藏时，右上角仍保留频道列表与设置入口
-                    if (liveFullscreen && !controlsVisible) {
-                        Row(
-                            modifier = Modifier
-                                .align(Alignment.TopEnd)
-                                .padding(top = BlinkDimens.Space4, end = BlinkDimens.Space4),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            PlayerIconButton(
-                                content = {
-                                    Text(
-                                        text = "☰",
-                                        color = if (fullscreenChannelsOpen) LocalBlinkTheme.current.accent
-                                        else BlinkColors.TextPrimary,
-                                        fontSize = 16.sp
-                                    )
-                                }
-                            ) { toggleFullscreenChannels() }
-                            PlayerIconButton(
-                                content = {
-                                    Text(
-                                        text = "⚙",
-                                        color = if (fullscreenSettingsOpen) LocalBlinkTheme.current.accent
-                                        else BlinkColors.TextPrimary,
-                                        fontSize = 16.sp
-                                    )
-                                }
-                            ) { toggleFullscreenSettings() }
-                        }
-                    }
                 }
                 if (!liveFullscreen) {
                     // 频道信息卡：节目 + 线路切换 + 设置入口
