@@ -88,6 +88,8 @@ import com.github.tvbox.osc.ui.component.BlinkButton
 import com.github.tvbox.osc.ui.component.BlinkButtonStyle
 import com.github.tvbox.osc.ui.component.BlinkChip
 import com.github.tvbox.osc.ui.component.BlinkComponent
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import com.github.tvbox.osc.ui.component.BlinkProgressBar
 import com.github.tvbox.osc.ui.component.EmptyState
 import com.github.tvbox.osc.ui.component.GlassSurface
@@ -2512,8 +2514,32 @@ class LivePlayActivity : ComposeActivity() {
         }
     }
 
-    /** 单击画面：显示/隐藏悬浮控制条（普通流与网页直播共用） */
-    private fun handlePlayerTap() {
+    /** 单击画面：普通流与网页直播共用。横屏全屏时支持抽屉开合与左右分屏唤起 */
+    private fun handlePlayerTap(xFraction: Float? = null) {
+        if (liveFullscreen) {
+            // 抽屉打开时，点画面其它位置收回
+            if (fullscreenChannelsOpen) {
+                fullscreenChannelsOpen = false
+                showPlayerControls()
+                return
+            }
+            if (fullscreenSettingsOpen) {
+                fullscreenSettingsOpen = false
+                showPlayerControls()
+                return
+            }
+            // 抽屉未打开时：点左面显示左侧频道，点右面显示右侧设置
+            if (xFraction != null) {
+                if (xFraction < 0.32f) {
+                    toggleFullscreenChannels()
+                    return
+                }
+                if (xFraction > 0.68f) {
+                    toggleFullscreenSettings()
+                    return
+                }
+            }
+        }
         if (controlsVisible) {
             controlsVisible = false
             handler.removeCallbacks(mHideControlsRun)
@@ -2610,8 +2636,8 @@ class LivePlayActivity : ComposeActivity() {
         val vv = mVideoView ?: return
         val controller = LiveController(this)
         controller.setListener(object : LiveController.LiveControlListener {
-            override fun singleTap(): Boolean {
-                handlePlayerTap()
+            override fun singleTap(xFraction: Float, yFraction: Float): Boolean {
+                handlePlayerTap(xFraction)
                 return true
             }
 
@@ -3137,7 +3163,7 @@ class LivePlayActivity : ComposeActivity() {
                             WebLiveStage(
                                 controller = controller,
                                 modifier = Modifier.fillMaxSize(),
-                                onTap = { handlePlayerTap() },
+                                onTap = { fx -> handlePlayerTap(fx) },
                                 onLongPress = { showSettingGroup() }
                             )
                         }
@@ -3209,6 +3235,7 @@ class LivePlayActivity : ComposeActivity() {
                         .align(Alignment.CenterStart)
                         .fillMaxHeight()
                         .width(channelDrawerWidth)
+                        .pointerInput(Unit) { detectTapGestures { } }
                         .border(BlinkDimens.Stroke, BlinkColors.Divider)
                 ) {
                     // 抽屉底色跟随软件主题包（渐变 + 光斑）
@@ -3258,6 +3285,7 @@ class LivePlayActivity : ComposeActivity() {
                         .align(Alignment.CenterEnd)
                         .fillMaxHeight()
                         .width(drawerWidth)
+                        .pointerInput(Unit) { detectTapGestures { } }
                         .border(BlinkDimens.Stroke, BlinkColors.Divider)
                 ) {
                     // 抽屉底色跟随软件主题包（渐变 + 光斑）

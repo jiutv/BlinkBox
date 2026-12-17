@@ -76,7 +76,7 @@ fun webLiveRealUrl(raw: String): String {
 fun WebLiveStage(
     controller: WebViewLiveController,
     modifier: Modifier = Modifier,
-    onTap: (() -> Unit)? = null,
+    onTap: ((Float) -> Unit)? = null,
     onLongPress: (() -> Unit)? = null
 ) {
     val theme = LocalBlinkTheme.current
@@ -201,8 +201,8 @@ class WebViewLiveController(
     private var longPressTriggered = false
     private var longPressRunnable: Runnable? = null
 
-    /** 画面单击（用于唤出/隐藏控制条） */
-    var onTap: (() -> Unit)? = null
+    /** 画面单击（参数为点击位置占画面宽度的比例 0~1） */
+    var onTap: ((Float) -> Unit)? = null
     /** 画面长按（用于打开设置面板） */
     var onLongPress: (() -> Unit)? = null
 
@@ -329,7 +329,7 @@ class WebViewLiveController(
 
         // 拦截触摸：网页画面内单击唤出/隐藏控制条，长按打开设置，避免误触网页元素
         val slop = android.view.ViewConfiguration.get(ctx).scaledTouchSlop
-        view.setOnTouchListener { _, event ->
+        view.setOnTouchListener { touchedView, event ->
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     touchDownX = event.x
@@ -360,7 +360,10 @@ class WebViewLiveController(
                     if (!longPressTriggered &&
                         SystemClock.uptimeMillis() - touchDownTime < TAP_MAX_MS
                     ) {
-                        onTap?.invoke()
+                        val fraction = if (touchedView.width > 0) {
+                            event.x / touchedView.width
+                        } else 0.5f
+                        onTap?.invoke(fraction)
                     }
                     true
                 }

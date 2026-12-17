@@ -29,7 +29,7 @@ public class LiveController extends BaseController {
     }
 
     public interface LiveControlListener {
-        boolean singleTap();
+        boolean singleTap(float xFraction, float yFraction);
 
         void longPress();
 
@@ -46,7 +46,9 @@ public class LiveController extends BaseController {
 
     @Override
     public boolean onSingleTapConfirmed(MotionEvent e) {
-        if (listener.singleTap())
+        float xFraction = getWidth() > 0 ? e.getX() / getWidth() : 0.5f;
+        float yFraction = getHeight() > 0 ? e.getY() / getHeight() : 0.5f;
+        if (listener.singleTap(xFraction, yFraction))
             return true;
         return super.onSingleTapConfirmed(e);
     }
