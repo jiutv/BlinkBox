@@ -18,11 +18,16 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -38,6 +43,7 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.github.tvbox.osc.R
 import com.github.tvbox.osc.drama.DramaSpikeActivity
@@ -198,8 +204,9 @@ class SettingActivity : ComposeActivity() {
         var showDramaSourceDialog by remember { mutableStateOf(false) }
         Box(modifier = Modifier.fillMaxSize()) {
             when (subPage) {
-                PAGE_CONTENT -> SettingsPage("内容设置") {
+                PAGE_CONTENT -> SettingsPage("内容设置", "站点、短剧与搜索") {
                     SettingsList {
+                        item { SettingsGroupLabel("站点与线路") }
                         item {
                             SettingCard {
                                 SettingsRow(
@@ -220,8 +227,14 @@ class SettingActivity : ComposeActivity() {
                                     title = "短剧源",
                                     value = dramaSourceText,
                                     iconRes = R.drawable.icon_drama,
-                                    onClick = { guard { showDramaSourceDialog = true } }
+                                    onClick = { guard { showDramaSourceDialog = true } },
+                                    showDivider = false
                                 )
+                            }
+                        }
+                        item { SettingsGroupLabel("首页与搜索") }
+                        item {
+                            SettingCard {
                                 SettingsRow(
                                     title = "首页推荐",
                                     value = getHomeRecName(homeRec),
@@ -252,8 +265,9 @@ class SettingActivity : ComposeActivity() {
                         }
                     }
                 }
-                PAGE_PLAYER -> SettingsPage("播放设置") {
+                PAGE_PLAYER -> SettingsPage("播放设置", "播放器、画面与增强") {
                     SettingsList {
+                        item { SettingsGroupLabel("播放器与画面") }
                         item {
                             SettingCard {
                                 SettingsRow(
@@ -285,8 +299,14 @@ class SettingActivity : ComposeActivity() {
                                     value = if (showPreview) "已开启" else "已关闭",
                                     iconRes = R.drawable.icon_live,
                                     checked = showPreview,
-                                    onCheckedChange = { toggleShowPreview() }
+                                    onCheckedChange = { toggleShowPreview() },
+                                    showDivider = false
                                 )
+                            }
+                        }
+                        item { SettingsGroupLabel("播放增强") }
+                        item {
+                            SettingCard {
                                 SettingsRow(
                                     title = "IJK 缓存",
                                     value = if (ijkCachePlay) "已开启" else "已关闭",
@@ -326,7 +346,7 @@ class SettingActivity : ComposeActivity() {
                         }
                     }
                 }
-                PAGE_APPEARANCE -> SettingsPage("外观设置") {
+                PAGE_APPEARANCE -> SettingsPage("外观设置", "主题、品牌色与布局") {
                     SettingsList {
                         item {
                             Column {
@@ -429,7 +449,7 @@ class SettingActivity : ComposeActivity() {
                         }
                     }
                 }
-                PAGE_NETWORK -> SettingsPage("网络与解析") {
+                PAGE_NETWORK -> SettingsPage("网络与解析", "安全 DNS 与嗅探方式") {
                     SettingsList {
                         item {
                             SettingCard {
@@ -450,7 +470,7 @@ class SettingActivity : ComposeActivity() {
                         }
                     }
                 }
-                PAGE_DATA -> SettingsPage("数据") {
+                PAGE_DATA -> SettingsPage("数据", "历史记录、缓存与备份") {
                     SettingsList {
                         item {
                             SettingCard {
@@ -484,7 +504,7 @@ class SettingActivity : ComposeActivity() {
                         }
                     }
                 }
-                PAGE_ABOUT -> SettingsPage("关于") {
+                PAGE_ABOUT -> SettingsPage("关于", "版本、更新与开源说明") {
                     SettingsList {
                         item {
                             SettingCard {
@@ -510,7 +530,7 @@ class SettingActivity : ComposeActivity() {
                         }
                     }
                 }
-                PAGE_DEBUG -> SettingsPage("调试") {
+                PAGE_DEBUG -> SettingsPage("调试", "调试模式与短剧接口自检") {
                     SettingsList {
                         item {
                             SettingCard {
@@ -578,11 +598,13 @@ class SettingActivity : ComposeActivity() {
         }
     }
 
-    /** 设置首页：分类入口 */
+    /** 设置首页：卡片式分类入口 */
     @Composable
     private fun SettingsHome(ui: UiPrefs) {
         val typography = LocalBlinkTypography.current
-        LazyColumn(
+        val theme = LocalBlinkTheme.current
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(2),
             modifier = Modifier
                 .fillMaxSize()
                 .padding(horizontal = BlinkDimens.PageHorizontal),
@@ -590,24 +612,42 @@ class SettingActivity : ComposeActivity() {
                 top = BlinkDimens.Space16,
                 bottom = BlinkComponent.DockHeight + BlinkDimens.Space24
             ),
-            verticalArrangement = Arrangement.spacedBy(BlinkDimens.Space8)
+            horizontalArrangement = Arrangement.spacedBy(BlinkDimens.Space12),
+            verticalArrangement = Arrangement.spacedBy(BlinkDimens.Space12)
         ) {
-            item {
-                Column(modifier = Modifier.padding(bottom = BlinkDimens.Space8)) {
-                    Text(
-                        text = "设置",
-                        color = BlinkColors.TextPrimary,
-                        style = typography.title
-                    )
-                    Text(
-                        text = "v${getVersionName()} · 按分类管理所有配置",
-                        color = BlinkColors.TextTertiary,
-                        style = typography.caption
-                    )
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(bottom = BlinkDimens.Space4)
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "设置",
+                            color = BlinkColors.TextPrimary,
+                            style = typography.title
+                        )
+                        Text(
+                            text = "按分类管理所有配置",
+                            color = BlinkColors.TextTertiary,
+                            style = typography.caption
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .clip(BlinkShapes.Capsule)
+                            .background(theme.accent.copy(alpha = BlinkDimens.TagAlpha))
+                            .padding(horizontal = BlinkDimens.Space12, vertical = BlinkDimens.Space4)
+                    ) {
+                        Text(
+                            text = "v${getVersionName()}",
+                            color = theme.accent,
+                            style = typography.caption.copy(fontWeight = FontWeight.Medium)
+                        )
+                    }
                 }
             }
-            item {
-                SettingEntry(
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                HeroEntry(
                     iconRes = R.drawable.icon_setting,
                     title = "配置管理",
                     subtitle = api.ifEmpty { "接口、订阅与线路" },
@@ -615,7 +655,7 @@ class SettingActivity : ComposeActivity() {
                 )
             }
             item {
-                SettingEntry(
+                GridEntry(
                     iconRes = R.drawable.icon_home,
                     title = "内容设置",
                     subtitle = "$homeSiteName · ${getHomeRecName(homeRec)}",
@@ -623,7 +663,7 @@ class SettingActivity : ComposeActivity() {
                 )
             }
             item {
-                SettingEntry(
+                GridEntry(
                     iconRes = R.drawable.icon_video,
                     title = "播放设置",
                     subtitle = "${PlayerHelper.getPlayerName(playerType)} · $ijkCodec",
@@ -631,7 +671,7 @@ class SettingActivity : ComposeActivity() {
                 )
             }
             item {
-                SettingEntry(
+                GridEntry(
                     iconRes = R.drawable.icon_filter_color,
                     title = "外观设置",
                     subtitle = "${BlinkThemePacks.of(ui.themePack).name} · ${getAccentName(ui.themeAccent)}",
@@ -639,15 +679,15 @@ class SettingActivity : ComposeActivity() {
                 )
             }
             item {
-                SettingEntry(
+                GridEntry(
                     iconRes = R.drawable.icon_push,
                     title = "网络与解析",
-                    subtitle = "${OkGoHelper.dnsHttpsList.getOrElse(dnsIndex) { "默认" }} · 嗅探 ${if (parseWebView) "系统" else "XWalk"}",
+                    subtitle = "DNS · 嗅探 ${if (parseWebView) "系统" else "XWalk"}",
                     onClick = { subPage = PAGE_NETWORK }
                 )
             }
             item {
-                SettingEntry(
+                GridEntry(
                     iconRes = R.drawable.icon_history,
                     title = "数据",
                     subtitle = "历史记录 · 缓存 · 备份",
@@ -655,19 +695,19 @@ class SettingActivity : ComposeActivity() {
                 )
             }
             item {
-                SettingEntry(
+                GridEntry(
                     iconRes = R.drawable.icon_collect,
                     title = "关于",
-                    subtitle = "v${getVersionName()} · 检查更新与开源说明",
+                    subtitle = "版本 v${getVersionName()} · 检查更新",
                     onClick = { subPage = PAGE_ABOUT }
                 )
             }
             if (debugVisible) {
                 item {
-                    SettingEntry(
+                    GridEntry(
                         iconRes = R.drawable.icon_rotate,
                         title = "调试",
-                        subtitle = "调试模式与短剧接口自检",
+                        subtitle = "调试模式 · 短剧接口自检",
                         onClick = { subPage = PAGE_DEBUG }
                     )
                 }
@@ -675,8 +715,9 @@ class SettingActivity : ComposeActivity() {
         }
     }
 
+    /** 首页顶部主入口卡片 */
     @Composable
-    private fun SettingEntry(iconRes: Int, title: String, subtitle: String, onClick: () -> Unit) {
+    private fun HeroEntry(iconRes: Int, title: String, subtitle: String, onClick: () -> Unit) {
         val theme = LocalBlinkTheme.current
         val typography = LocalBlinkTypography.current
         GlassSurface(
@@ -687,8 +728,70 @@ class SettingActivity : ComposeActivity() {
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .fillMaxWidth()
+                    .background(theme.accent.copy(alpha = 0.10f))
                     .clickable(onClick = onClick)
-                    .padding(horizontal = BlinkDimens.Space16, vertical = BlinkDimens.Space12)
+                    .padding(horizontal = BlinkDimens.Space16, vertical = BlinkDimens.Space16)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(BlinkComponent.TouchTarget)
+                        .clip(RoundedCornerShape(BlinkComponent.IconTileRadius))
+                        .background(theme.accent.copy(alpha = BlinkDimens.TagAlpha)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        painter = painterResource(id = iconRes),
+                        contentDescription = null,
+                        tint = theme.accent,
+                        modifier = Modifier.size(BlinkComponent.IconGlyph)
+                    )
+                }
+                Spacer(modifier = Modifier.width(BlinkDimens.Space12))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = title,
+                        color = BlinkColors.TextPrimary,
+                        style = typography.body.copy(fontWeight = FontWeight.SemiBold),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = subtitle,
+                        color = BlinkColors.TextSecondary,
+                        style = typography.caption,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(top = BlinkDimens.Space2)
+                    )
+                }
+                Icon(
+                    painter = painterResource(id = R.drawable.icon_chevron_down),
+                    contentDescription = null,
+                    tint = theme.accent,
+                    modifier = Modifier
+                        .size(BlinkComponent.IconGlyph)
+                        .rotate(-90f)
+                )
+            }
+        }
+    }
+
+    /** 网格分类卡片 */
+    @Composable
+    private fun GridEntry(iconRes: Int, title: String, subtitle: String, onClick: () -> Unit) {
+        val theme = LocalBlinkTheme.current
+        val typography = LocalBlinkTypography.current
+        GlassSurface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 116.dp),
+            shape = BlinkShapes.Dialog
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clickable(onClick = onClick)
+                    .padding(BlinkDimens.Space12)
             ) {
                 Box(
                     modifier = Modifier
@@ -704,40 +807,34 @@ class SettingActivity : ComposeActivity() {
                         modifier = Modifier.size(BlinkComponent.IconGlyph)
                     )
                 }
-                Spacer(modifier = Modifier.width(BlinkDimens.Space12))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = title,
-                        color = BlinkColors.TextPrimary,
-                        style = typography.sub.copy(fontWeight = FontWeight.SemiBold),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = subtitle,
-                        color = BlinkColors.TextSecondary,
-                        style = typography.caption,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(top = BlinkDimens.Space2)
-                    )
-                }
-                Spacer(modifier = Modifier.width(BlinkDimens.Space8))
-                Icon(
-                    painter = painterResource(id = R.drawable.icon_chevron_down),
-                    contentDescription = null,
-                    tint = BlinkColors.TextTertiary,
-                    modifier = Modifier
-                        .size(BlinkComponent.IconGlyph)
-                        .rotate(-90f)
+                Spacer(modifier = Modifier.height(BlinkDimens.Space8))
+                Text(
+                    text = title,
+                    color = BlinkColors.TextPrimary,
+                    style = typography.sub.copy(fontWeight = FontWeight.SemiBold),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = subtitle,
+                    color = BlinkColors.TextSecondary,
+                    style = typography.caption,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = BlinkDimens.Space2)
                 )
             }
         }
     }
 
-    /** 二级设置页骨架：顶部返回 + 标题，下方列表 */
+    /** 二级设置页骨架：顶部返回 + 标题/副标题，下方内容 */
     @Composable
-    private fun SettingsPage(title: String, content: @Composable ColumnScope.() -> Unit) {
+    private fun SettingsPage(
+        title: String,
+        subtitle: String = "",
+        content: @Composable ColumnScope.() -> Unit
+    ) {
+        val typography = LocalBlinkTypography.current
         Column(modifier = Modifier.fillMaxSize()) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -747,28 +844,59 @@ class SettingActivity : ComposeActivity() {
                         start = BlinkDimens.PageHorizontal,
                         end = BlinkDimens.PageHorizontal,
                         top = BlinkDimens.Space16,
-                        bottom = BlinkDimens.Space12
+                        bottom = BlinkDimens.Space8
                     )
             ) {
-                Text(
-                    text = "‹",
-                    color = BlinkColors.TextPrimary,
-                    fontSize = 22.sp,
+                Box(
                     modifier = Modifier
+                        .size(BlinkComponent.TouchTarget)
                         .clip(BlinkShapes.Capsule)
                         .background(BlinkColors.Glass)
-                        .clickable { subPage = PAGE_HOME }
-                        .padding(horizontal = BlinkDimens.Space12, vertical = BlinkDimens.Space2)
-                )
+                        .clickable { subPage = PAGE_HOME },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "‹",
+                        color = BlinkColors.TextPrimary,
+                        fontSize = 22.sp
+                    )
+                }
                 Spacer(modifier = Modifier.width(BlinkDimens.Space12))
-                Text(
-                    text = title,
-                    color = BlinkColors.TextPrimary,
-                    style = LocalBlinkTypography.current.title
-                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = title,
+                        color = BlinkColors.TextPrimary,
+                        style = typography.title,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (subtitle.isNotEmpty()) {
+                        Text(
+                            text = subtitle,
+                            color = BlinkColors.TextTertiary,
+                            style = typography.caption,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
             }
             content()
         }
+    }
+
+    /** 二级页内的小分组标题 */
+    @Composable
+    private fun SettingsGroupLabel(text: String) {
+        Text(
+            text = text,
+            color = BlinkColors.TextTertiary,
+            style = LocalBlinkTypography.current.caption.copy(fontWeight = FontWeight.Medium),
+            modifier = Modifier.padding(
+                start = BlinkDimens.Space4,
+                top = BlinkDimens.Space8
+            )
+        )
     }
 
     @Composable
