@@ -297,14 +297,15 @@ class HomeActivity : ComposeActivity() {
         sortRecVideos = absXml?.videoList ?: emptyList()
         val homeKey = ApiConfig.get().homeSourceBean.key
         val classes = absXml?.classes
-        // 站点有「推荐 / 首页」这类分类时才显示 app 的推荐（豆瓣热播）页，并保留站点全部分类；
-        // 站点没有推荐分类（如音乐站点）就只展示它自己的分类，不强制显示推荐。
+        // 影视类站点（或自带「推荐 / 首页」分类的站点）显示 app 的推荐（豆瓣热播）页，并保留站点全部分类；
+        // 非影视站点（如音乐站点）只展示它自己的分类，不强制显示推荐。
         val rawSorts = classes?.sortList
         val siteHasRecommend = rawSorts?.any { isRecommendSort(it.name) } == true
+        val isVideoSite = rawSorts.isNullOrEmpty() || rawSorts.any { isVideoSort(it.name) }
         val sortList = DefaultConfig.adjustSort(
             homeKey,
             rawSorts ?: ArrayList<MovieSort.SortData>(),
-            siteHasRecommend
+            siteHasRecommend || isVideoSite
         )
         // 推荐页按设置命名，站点已有同名分类时避让
         sortList.firstOrNull { it.id == "my0" }?.let { tab ->
@@ -335,6 +336,19 @@ class HomeActivity : ComposeActivity() {
         if (n.isEmpty()) return false
         return n == "推荐" || n == "首页" || n == "主页" || n == "最新" ||
             n.equals("home", true) || n.equals("recommend", true)
+    }
+
+    /** 分类名是否属于影视类内容，用于判断是否给该站点显示推荐页 */
+    private fun isVideoSort(name: String?): Boolean {
+        val n = name?.trim().orEmpty()
+        if (n.isEmpty()) return false
+        val lower = n.lowercase()
+        val keywords = listOf(
+            "电影", "剧", "综艺", "动漫", "动画", "纪录", "短剧", "影视", "视频", "筛选",
+            "热播", "影院",
+            "movie", "film", "tv", "drama", "anime", "cinema"
+        )
+        return keywords.any { lower.contains(it) }
     }
 
     /** 每个站点记住上次停留的分类，切回该站点时恢复 */
