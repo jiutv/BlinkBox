@@ -6,6 +6,7 @@ import androidx.recyclerview.widget.DiffUtil
 import com.github.tvbox.osc.R
 import com.github.tvbox.osc.ui.adapter.SelectDialogAdapter
 import com.owen.tvrecyclerview.widget.TvRecyclerView
+import com.owen.tvrecyclerview.widget.V7GridLayoutManager
 
 class SelectDialog<T> : BaseDialog {
 
@@ -19,6 +20,13 @@ class SelectDialog<T> : BaseDialog {
 
     fun setTip(tip: String) {
         findViewById<TextView>(R.id.title).text = tip
+    }
+
+    /** 列表改为多列网格（默认单列） */
+    fun setColumns(columns: Int) {
+        if (columns <= 1) return
+        val tvRecyclerView = findViewById<TvRecyclerView>(R.id.list)
+        tvRecyclerView.layoutManager = V7GridLayoutManager(context, columns)
     }
 
     fun setAdapter(

@@ -730,6 +730,7 @@ class SettingActivity : ComposeActivity() {
         if (sites.isEmpty()) return
         val dialog = SelectDialog<SourceBean>(this)
         dialog.setTip("请选择首页数据源")
+        dialog.setColumns(2)
         var select = sites.indexOf(ApiConfig.get().homeSourceBean)
         if (select < 0) select = 0
         dialog.setAdapter(object : SelectDialogAdapter.SelectDialogInterface<SourceBean> {

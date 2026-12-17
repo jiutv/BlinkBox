@@ -744,7 +744,10 @@ class HomeActivity : ComposeActivity() {
         var select = sites.indexOf(ApiConfig.get().homeSourceBean)
         if (select < 0 || select >= sites.size) select = 0
         if (siteSwitchDialog == null) {
-            siteSwitchDialog = SelectDialog<SourceBean>(this).apply { setTip("请选择首页数据源") }
+            siteSwitchDialog = SelectDialog<SourceBean>(this).apply {
+                setTip("请选择首页数据源")
+                setColumns(2)
+            }
         }
         siteSwitchDialog?.setAdapter(object : SelectDialogAdapter.SelectDialogInterface<SourceBean> {
             override fun click(value: SourceBean, pos: Int) {
