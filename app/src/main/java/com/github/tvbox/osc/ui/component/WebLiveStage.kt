@@ -8,6 +8,7 @@ import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.view.MotionEvent
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
@@ -74,10 +75,14 @@ fun webLiveRealUrl(raw: String): String {
 @Composable
 fun WebLiveStage(
     controller: WebViewLiveController,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onTap: (() -> Unit)? = null,
+    onLongPress: (() -> Unit)? = null
 ) {
     val theme = LocalBlinkTheme.current
     val typography = LocalBlinkTypography.current
+    controller.onTap = onTap
+    controller.onLongPress = onLongPress
     Box(modifier = modifier.background(Color.Black)) {
         AndroidView(
             modifier = Modifier.fillMaxSize(),
@@ -189,6 +194,17 @@ class WebViewLiveController(
     private var pendingIndex: Int? = null
     private var pendingUrl: String? = null
     private var pendingName: String? = null
+
+    private var touchDownX = 0f
+    private var touchDownY = 0f
+    private var touchDownTime = 0L
+    private var longPressTriggered = false
+    private var longPressRunnable: Runnable? = null
+
+    /** 画面单击（用于唤出/隐藏控制条） */
+    var onTap: (() -> Unit)? = null
+    /** 画面长按（用于打开设置面板） */
+    var onLongPress: (() -> Unit)? = null
 
     var currentIndex by mutableStateOf(
         initialIndex.coerceIn(0, channels.lastIndex.coerceAtLeast(0))
@@ -311,6 +327,51 @@ class WebViewLiveController(
             }
         }
 
+        // 拦截触摸：网页画面内单击唤出/隐藏控制条，长按打开设置，避免误触网页元素
+        val slop = android.view.ViewConfiguration.get(ctx).scaledTouchSlop
+        view.setOnTouchListener { _, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    touchDownX = event.x
+                    touchDownY = event.y
+                    touchDownTime = SystemClock.uptimeMillis()
+                    longPressTriggered = false
+                    cancelLongPress()
+                    onLongPress?.let { action ->
+                        val runnable = Runnable {
+                            longPressTriggered = true
+                            action()
+                        }
+                        longPressRunnable = runnable
+                        main.postDelayed(runnable, LONG_PRESS_MS)
+                    }
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    if (kotlin.math.abs(event.x - touchDownX) > slop ||
+                        kotlin.math.abs(event.y - touchDownY) > slop
+                    ) {
+                        cancelLongPress()
+                    }
+                    true
+                }
+                MotionEvent.ACTION_UP -> {
+                    cancelLongPress()
+                    if (!longPressTriggered &&
+                        SystemClock.uptimeMillis() - touchDownTime < TAP_MAX_MS
+                    ) {
+                        onTap?.invoke()
+                    }
+                    true
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    cancelLongPress()
+                    true
+                }
+                else -> true
+            }
+        }
+
         startInitial()
         return view
     }
@@ -396,8 +457,14 @@ class WebViewLiveController(
         )
     }
 
+    private fun cancelLongPress() {
+        longPressRunnable?.let { main.removeCallbacks(it) }
+        longPressRunnable = null
+    }
+
     fun destroy() {
         cancelTimeout()
+        cancelLongPress()
         webView?.let {
             it.removeJavascriptInterface("TvboxWebLive")
             it.stopLoading()
@@ -677,5 +744,7 @@ class WebViewLiveController(
         const val FULL_LOAD_MS = 20_000L
         const val RETRY_MS = 12_000L
         const val STALL_COOLDOWN_MS = 30_000L
+        const val LONG_PRESS_MS = 800L
+        const val TAP_MAX_MS = 500L
     }
 }

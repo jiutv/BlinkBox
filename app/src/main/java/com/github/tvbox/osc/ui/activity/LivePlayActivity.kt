@@ -2512,6 +2512,16 @@ class LivePlayActivity : ComposeActivity() {
         }
     }
 
+    /** 单击画面：显示/隐藏悬浮控制条（普通流与网页直播共用） */
+    private fun handlePlayerTap() {
+        if (controlsVisible) {
+            controlsVisible = false
+            handler.removeCallbacks(mHideControlsRun)
+        } else {
+            showPlayerControls()
+        }
+    }
+
     private fun togglePlayPause() {
         if (webLiveActive) {
             val controller = webController ?: return
@@ -2601,13 +2611,7 @@ class LivePlayActivity : ComposeActivity() {
         val controller = LiveController(this)
         controller.setListener(object : LiveController.LiveControlListener {
             override fun singleTap(): Boolean {
-                // 单击画面：显示/隐藏悬浮控制条
-                if (controlsVisible) {
-                    controlsVisible = false
-                    handler.removeCallbacks(mHideControlsRun)
-                } else {
-                    showPlayerControls()
-                }
+                handlePlayerTap()
                 return true
             }
 
@@ -3130,7 +3134,12 @@ class LivePlayActivity : ComposeActivity() {
                     if (webLiveActive) {
                         val controller = webController
                         if (controller != null) {
-                            WebLiveStage(controller = controller, modifier = Modifier.fillMaxSize())
+                            WebLiveStage(
+                                controller = controller,
+                                modifier = Modifier.fillMaxSize(),
+                                onTap = { handlePlayerTap() },
+                                onLongPress = { showSettingGroup() }
+                            )
                         }
                     }
                     if (emptyLive) EmptyLiveOverlay(modifier = Modifier.fillMaxSize())
