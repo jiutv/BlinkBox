@@ -236,6 +236,28 @@ class SettingActivity : ComposeActivity() {
                         item {
                             SettingCard {
                                 SettingsRow(
+                                    title = "首页布局",
+                                    value = HOME_LAYOUT_NAMES.getOrElse(ui.homeLayout) { "" },
+                                    iconRes = R.drawable.icon_live,
+                                    onClick = {
+                                        showUiOption("首页布局", HOME_LAYOUT_NAMES, ui.homeLayout) {
+                                            ui.setHomeLayout(it)
+                                            Hawk.put(HawkConfig.HOME_REC_STYLE, it == 2)
+                                            homeRecStyle = it == 2
+                                        }
+                                    }
+                                )
+                                SettingsRow(
+                                    title = "卡片密度",
+                                    value = DENSITY_NAMES.getOrElse(ui.cardDensity) { "" },
+                                    iconRes = R.drawable.icon_collect,
+                                    onClick = {
+                                        showUiOption("卡片密度", DENSITY_NAMES, ui.cardDensity) {
+                                            ui.setCardDensity(it)
+                                        }
+                                    }
+                                )
+                                SettingsRow(
                                     title = "首页推荐",
                                     value = getHomeRecName(homeRec),
                                     iconRes = R.drawable.icon_collect,
@@ -389,28 +411,6 @@ class SettingActivity : ComposeActivity() {
                                                     ui.setBgMode(index)
                                                     if (index == 1) downloadWallpaper()
                                                 }
-                                            }
-                                        }
-                                    )
-                                    SettingsRow(
-                                        title = "首页布局",
-                                        value = HOME_LAYOUT_NAMES.getOrElse(ui.homeLayout) { "" },
-                                        iconRes = R.drawable.icon_live,
-                                        onClick = {
-                                            showUiOption("首页布局", HOME_LAYOUT_NAMES, ui.homeLayout) {
-                                                ui.setHomeLayout(it)
-                                                Hawk.put(HawkConfig.HOME_REC_STYLE, it == 2)
-                                                homeRecStyle = it == 2
-                                            }
-                                        }
-                                    )
-                                    SettingsRow(
-                                        title = "卡片密度",
-                                        value = DENSITY_NAMES.getOrElse(ui.cardDensity) { "" },
-                                        iconRes = R.drawable.icon_collect,
-                                        onClick = {
-                                            showUiOption("卡片密度", DENSITY_NAMES, ui.cardDensity) {
-                                                ui.setCardDensity(it)
                                             }
                                         }
                                     )
