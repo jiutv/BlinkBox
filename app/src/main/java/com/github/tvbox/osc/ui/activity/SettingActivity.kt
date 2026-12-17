@@ -189,47 +189,69 @@ class SettingActivity : ComposeActivity() {
                                 value = if (debugOpen) "已打开" else "已关闭",
                                 iconRes = R.drawable.icon_setting,
                                 checked = debugOpen,
-                                onCheckedChange = { toggleDebug() },
+                                onCheckedChange = { toggleDebug() }
+                            )
+                            SettingsRow(
+                                title = "短剧接口自检",
+                                value = "开发用",
+                                iconRes = R.drawable.icon_rotate,
+                                onClick = {
+                                    guard { jumpActivity(DramaSpikeActivity::class.java) }
+                                },
                                 showDivider = false
                             )
                         }
                     }
                 }
             }
-            // 数据
-            item { SettingsSectionTitle("数据") }
+            // 内容
+            item { SettingsSectionTitle("内容") }
             item {
                 SettingCard {
                     SettingsRow(
-                        title = "配置管理",
-                        value = api,
-                        iconRes = R.drawable.icon_setting,
-                        onClick = { guard { jumpActivity(ConfigManagerActivity::class.java) } }
+                        title = "首页站源",
+                        value = homeSiteName,
+                        iconRes = R.drawable.icon_home,
+                        onClick = { guard { showHomeSiteDialog() } }
+                    )
+                    if (apiLineShown) {
+                        SettingsRow(
+                            title = "线路选择",
+                            value = apiLineName,
+                            iconRes = R.drawable.icon_transfer,
+                            onClick = { guard { showApiLineDialog() } }
+                        )
+                    }
+                    SettingsRow(
+                        title = "短剧源",
+                        value = dramaSourceText,
+                        iconRes = R.drawable.icon_drama,
+                        onClick = { guard { showDramaSourceDialog = true } }
                     )
                     SettingsRow(
-                        title = "历史合并",
-                        value = if (historyMerge) "已开启" else "已关闭",
-                        iconRes = R.drawable.icon_history,
-                        checked = historyMerge,
-                        onCheckedChange = { toggleHistoryMerge() }
+                        title = "首页推荐",
+                        value = getHomeRecName(homeRec),
+                        iconRes = R.drawable.icon_collect,
+                        onClick = { guard { showHomeRecDialog() } }
                     )
                     SettingsRow(
-                        title = "历史记录",
-                        value = HistoryHelper.getHistoryNumName(historyNum),
-                        iconRes = R.drawable.icon_history,
-                        onClick = { guard { showHistoryNumDialog() } }
+                        title = "下次进入",
+                        value = if (defaultLoadLive) "直播" else "点播",
+                        iconRes = R.drawable.icon_play,
+                        onClick = { toggleDefaultLoadLive() }
                     )
                     SettingsRow(
-                        title = "清空缓存",
-                        value = "清理缓存文件",
-                        iconRes = R.drawable.icon_delete,
-                        onClick = { guard { clearCache() } }
+                        title = "搜索展示",
+                        value = getSearchViewName(searchView),
+                        iconRes = R.drawable.icon_search,
+                        onClick = { guard { showSearchViewDialog() } }
                     )
                     SettingsRow(
-                        title = "数据备份",
-                        value = "导出或恢复配置",
-                        iconRes = R.drawable.icon_push,
-                        onClick = { guard { showBackupDialog() } },
+                        title = "聚合搜索",
+                        value = if (fastSearch) "已开启" else "已关闭",
+                        iconRes = R.drawable.icon_search,
+                        checked = fastSearch,
+                        onCheckedChange = { toggleFastSearch() },
                         showDivider = false
                     )
                 }
@@ -251,6 +273,39 @@ class SettingActivity : ComposeActivity() {
                         onClick = { guard { showIjkCodecDialog() } }
                     )
                     SettingsRow(
+                        title = "渲染方式",
+                        value = PlayerHelper.getRenderName(renderType),
+                        iconRes = R.drawable.icon_filter,
+                        onClick = { guard { showRenderDialog() } }
+                    )
+                    SettingsRow(
+                        title = "画面缩放",
+                        value = PlayerHelper.getScaleName(scaleType),
+                        iconRes = R.drawable.icon_video,
+                        onClick = { guard { showScaleDialog() } }
+                    )
+                    SettingsRow(
+                        title = "窗口预览",
+                        value = if (showPreview) "已开启" else "已关闭",
+                        iconRes = R.drawable.icon_live,
+                        checked = showPreview,
+                        onCheckedChange = { toggleShowPreview() }
+                    )
+                    SettingsRow(
+                        title = "IJK 缓存",
+                        value = if (ijkCachePlay) "已开启" else "已关闭",
+                        iconRes = R.drawable.icon_clear,
+                        checked = ijkCachePlay,
+                        onCheckedChange = { toggleIjkCachePlay() }
+                    )
+                    SettingsRow(
+                        title = "自动换线",
+                        value = if (autoSwitchLine) "已开启" else "已关闭",
+                        iconRes = R.drawable.icon_transfer,
+                        checked = autoSwitchLine,
+                        onCheckedChange = { toggleAutoSwitchLine() }
+                    )
+                    SettingsRow(
                         title = "去广告",
                         value = if (m3u8Purify) "已开启" else "已关闭",
                         iconRes = R.drawable.icon_clear,
@@ -268,46 +323,7 @@ class SettingActivity : ComposeActivity() {
                         title = "弹幕地址",
                         value = danmuApiText,
                         iconRes = R.drawable.icon_push,
-                        onClick = { guard { showDanmuApiDialog() } }
-                    )
-                    SettingsRow(
-                        title = "渲染方式",
-                        value = PlayerHelper.getRenderName(renderType),
-                        iconRes = R.drawable.icon_filter,
-                        onClick = { guard { showRenderDialog() } }
-                    )
-                    SettingsRow(
-                        title = "画面缩放",
-                        value = PlayerHelper.getScaleName(scaleType),
-                        iconRes = R.drawable.icon_video,
-                        onClick = { guard { showScaleDialog() } }
-                    )
-                    SettingsRow(
-                        title = "自动换线",
-                        value = if (autoSwitchLine) "已开启" else "已关闭",
-                        iconRes = R.drawable.icon_transfer,
-                        checked = autoSwitchLine,
-                        onCheckedChange = { toggleAutoSwitchLine() }
-                    )
-                    SettingsRow(
-                        title = "IJK 缓存",
-                        value = if (ijkCachePlay) "已开启" else "已关闭",
-                        iconRes = R.drawable.icon_clear,
-                        checked = ijkCachePlay,
-                        onCheckedChange = { toggleIjkCachePlay() }
-                    )
-                    SettingsRow(
-                        title = "窗口预览",
-                        value = if (showPreview) "已开启" else "已关闭",
-                        iconRes = R.drawable.icon_live,
-                        checked = showPreview,
-                        onCheckedChange = { toggleShowPreview() }
-                    )
-                    SettingsRow(
-                        title = "安全 DNS",
-                        value = OkGoHelper.dnsHttpsList.getOrElse(dnsIndex) { "默认" },
-                        iconRes = R.drawable.icon_setting,
-                        onClick = { guard { showDnsDialog() } },
+                        onClick = { guard { showDanmuApiDialog() } },
                         showDivider = false
                     )
                 }
@@ -413,60 +429,59 @@ class SettingActivity : ComposeActivity() {
                     )
                 }
             }
-            // 内容
-            item { SettingsSectionTitle("内容") }
+            // 网络与解析
+            item { SettingsSectionTitle("网络与解析") }
             item {
                 SettingCard {
                     SettingsRow(
-                        title = "首页站源",
-                        value = homeSiteName,
-                        iconRes = R.drawable.icon_home,
-                        onClick = { guard { showHomeSiteDialog() } }
+                        title = "安全 DNS",
+                        value = OkGoHelper.dnsHttpsList.getOrElse(dnsIndex) { "默认" },
+                        iconRes = R.drawable.icon_setting,
+                        onClick = { guard { showDnsDialog() } }
                     )
-                    SettingsRow(
-                        title = "短剧源",
-                        value = dramaSourceText,
-                        iconRes = R.drawable.icon_drama,
-                        onClick = { guard { showDramaSourceDialog = true } }
-                    )
-                    SettingsRow(
-                        title = "首页推荐",
-                        value = getHomeRecName(homeRec),
-                        iconRes = R.drawable.icon_collect,
-                        onClick = { guard { showHomeRecDialog() } }
-                    )
-                    SettingsRow(
-                        title = "搜索展示",
-                        value = getSearchViewName(searchView),
-                        iconRes = R.drawable.icon_search,
-                        onClick = { guard { showSearchViewDialog() } }
-                    )
-                    SettingsRow(
-                        title = "聚合搜索",
-                        value = if (fastSearch) "已开启" else "已关闭",
-                        iconRes = R.drawable.icon_search,
-                        checked = fastSearch,
-                        onCheckedChange = { toggleFastSearch() }
-                    )
-                    SettingsRow(
-                        title = "下次进入",
-                        value = if (defaultLoadLive) "直播" else "点播",
-                        iconRes = R.drawable.icon_play,
-                        onClick = { toggleDefaultLoadLive() }
-                    )
-                    if (apiLineShown) {
-                        SettingsRow(
-                            title = "线路选择",
-                            value = apiLineName,
-                            iconRes = R.drawable.icon_transfer,
-                            onClick = { guard { showApiLineDialog() } }
-                        )
-                    }
                     SettingsRow(
                         title = "嗅探 Webview",
                         value = if (parseWebView) "系统" else "XWalk",
                         iconRes = R.drawable.icon_setting,
                         onClick = { guard { toggleParseWebView() } },
+                        showDivider = false
+                    )
+                }
+            }
+            // 数据
+            item { SettingsSectionTitle("数据") }
+            item {
+                SettingCard {
+                    SettingsRow(
+                        title = "配置管理",
+                        value = api,
+                        iconRes = R.drawable.icon_setting,
+                        onClick = { guard { jumpActivity(ConfigManagerActivity::class.java) } }
+                    )
+                    SettingsRow(
+                        title = "历史记录",
+                        value = HistoryHelper.getHistoryNumName(historyNum),
+                        iconRes = R.drawable.icon_history,
+                        onClick = { guard { showHistoryNumDialog() } }
+                    )
+                    SettingsRow(
+                        title = "历史合并",
+                        value = if (historyMerge) "已开启" else "已关闭",
+                        iconRes = R.drawable.icon_history,
+                        checked = historyMerge,
+                        onCheckedChange = { toggleHistoryMerge() }
+                    )
+                    SettingsRow(
+                        title = "清空缓存",
+                        value = "清理缓存文件",
+                        iconRes = R.drawable.icon_delete,
+                        onClick = { guard { clearCache() } }
+                    )
+                    SettingsRow(
+                        title = "数据备份",
+                        value = "导出或恢复配置",
+                        iconRes = R.drawable.icon_push,
+                        onClick = { guard { showBackupDialog() } },
                         showDivider = false
                     )
                 }
@@ -485,14 +500,6 @@ class SettingActivity : ComposeActivity() {
                         value = "在线更新",
                         iconRes = R.drawable.icon_rotate,
                         onClick = { guard { checkAppUpdate() } }
-                    )
-                    SettingsRow(
-                        title = "短剧接口自检",
-                        value = "开发用",
-                        iconRes = R.drawable.icon_rotate,
-                        onClick = {
-                            guard { jumpActivity(DramaSpikeActivity::class.java) }
-                        }
                     )
                     SettingsRow(
                         title = "关于",
