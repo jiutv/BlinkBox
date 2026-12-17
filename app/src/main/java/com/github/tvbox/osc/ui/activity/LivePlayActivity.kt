@@ -4002,45 +4002,56 @@ class LivePlayActivity : ComposeActivity() {
     private fun SettingPanel(modifier: Modifier = Modifier) {
         val theme = LocalBlinkTheme.current
         val typography = LocalBlinkTypography.current
-        Column(modifier = modifier.fillMaxSize()) {
-            if (settingGroups.isEmpty() && settingItems.isEmpty()) {
-                EmptyState(
-                    title = "直播源未加载",
-                    description = "直播源失效或无配置，可前往配置管理切换直播源",
-                    actionText = "配置管理",
-                    onAction = { jumpActivity(ConfigManagerActivity::class.java) }
-                )
-                return@Column
-            }
-            if (settingGroups.isNotEmpty()) {
-                LazyRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    contentPadding = PaddingValues(
-                        horizontal = BlinkDimens.PageHorizontal,
-                        vertical = BlinkDimens.Space4
-                    ),
-                    horizontalArrangement = Arrangement.spacedBy(BlinkDimens.Space8)
-                ) {
-                    items(count = settingGroups.size) { index ->
-                        val group = settingGroups[index]
-                        BlinkChip(
-                            text = group.groupName ?: "",
-                            selected = group.groupIndex == selectedSettingGroupIndex,
-                            onClick = {
+        if (settingGroups.isEmpty() && settingItems.isEmpty()) {
+            EmptyState(
+                title = "直播源未加载",
+                description = "直播源失效或无配置，可前往配置管理切换直播源",
+                actionText = "配置管理",
+                onAction = { jumpActivity(ConfigManagerActivity::class.java) }
+            )
+            return
+        }
+        Row(modifier = modifier.fillMaxSize()) {
+            // 左侧竖排分组导航
+            LazyColumn(
+                modifier = Modifier
+                    .width(92.dp)
+                    .fillMaxHeight()
+                    .padding(start = BlinkDimens.Space8, bottom = BlinkDimens.Space16),
+                verticalArrangement = Arrangement.spacedBy(BlinkDimens.Space4)
+            ) {
+                items(count = settingGroups.size) { index ->
+                    val group = settingGroups[index]
+                    val selected = group.groupIndex == selectedSettingGroupIndex
+                    Text(
+                        text = group.groupName ?: "",
+                        color = if (selected) theme.accent else BlinkColors.TextSecondary,
+                        style = typography.sub.copy(
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+                        ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(BlinkShapes.Radius8)
+                            .background(if (selected) BlinkColors.GhostFill else Color.Transparent)
+                            .clickable {
                                 settingPanelZone = 0
                                 selectSettingGroup(group.groupIndex, false)
                             }
-                        )
-                    }
+                            .padding(horizontal = BlinkDimens.Space8, vertical = BlinkDimens.Space8)
+                    )
                 }
             }
-
+            Spacer(modifier = Modifier.width(BlinkDimens.Space8))
+            // 右侧选择项
             LazyColumn(
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight(),
                 contentPadding = PaddingValues(
-                    start = BlinkDimens.PageHorizontal,
                     end = BlinkDimens.PageHorizontal,
-                    top = BlinkDimens.Space8,
+                    top = BlinkDimens.Space4,
                     bottom = BlinkDimens.Space24
                 ),
                 verticalArrangement = Arrangement.spacedBy(BlinkDimens.Space8)
