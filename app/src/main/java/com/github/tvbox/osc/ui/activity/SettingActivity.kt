@@ -204,6 +204,18 @@ class SettingActivity : ComposeActivity() {
                     }
                 }
             }
+            // 配置管理置顶
+            item {
+                SettingCard {
+                    SettingsRow(
+                        title = "配置管理",
+                        value = api,
+                        iconRes = R.drawable.icon_setting,
+                        onClick = { guard { jumpActivity(ConfigManagerActivity::class.java) } },
+                        showDivider = false
+                    )
+                }
+            }
             // 内容
             item { SettingsSectionTitle("内容") }
             item {
@@ -452,12 +464,6 @@ class SettingActivity : ComposeActivity() {
             item { SettingsSectionTitle("数据") }
             item {
                 SettingCard {
-                    SettingsRow(
-                        title = "配置管理",
-                        value = api,
-                        iconRes = R.drawable.icon_setting,
-                        onClick = { guard { jumpActivity(ConfigManagerActivity::class.java) } }
-                    )
                     SettingsRow(
                         title = "历史记录",
                         value = HistoryHelper.getHistoryNumName(historyNum),
