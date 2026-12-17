@@ -912,7 +912,8 @@ class HomeActivity : ComposeActivity() {
     override fun Content() {
         val blink = LocalBlinkTheme.current
         val hasApi = Hawk.get(HawkConfig.API_URL, "").isNotEmpty()
-        val showBanner = selectedTab == 0 && blink.homeLayout == 0 && hotVideos.isNotEmpty()
+        // 推荐页（tab 0 且为推荐/历史页）有数据就显示轮播，不再受「首页布局」限制
+        val showBanner = selectedTab == 0 && tabs.getOrNull(0)?.isUser == true && hotVideos.isNotEmpty()
         var heroSeed by remember { mutableStateOf<Color?>(null) }
         LaunchedEffect(showBanner) { if (!showBanner) heroSeed = null }
         val pageBg by animateColorAsState(
