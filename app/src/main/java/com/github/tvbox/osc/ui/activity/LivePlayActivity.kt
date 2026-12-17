@@ -17,6 +17,8 @@ import android.view.KeyEvent
 import android.view.ViewGroup
 import android.widget.ImageView
 import android.widget.Toast
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -61,6 +63,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -264,6 +267,7 @@ class LivePlayActivity : ComposeActivity() {
     private var batteryLevel by mutableStateOf(-1)
     private var liveFullscreen by mutableStateOf(false)
     private var controlsVisible by mutableStateOf(true)
+    private var fullscreenSettingsOpen by mutableStateOf(false)
 
     private var showChannelNo by mutableStateOf(false)
     private var channelNoText by mutableStateOf("")
@@ -415,7 +419,12 @@ class LivePlayActivity : ComposeActivity() {
 
     override fun onBackPressed() {
         if (liveFullscreen) {
-            toggleLiveFullscreen()
+            if (fullscreenSettingsOpen) {
+                fullscreenSettingsOpen = false
+                showPlayerControls()
+            } else {
+                toggleLiveFullscreen()
+            }
             return
         }
         if (panelState != PANEL_NONE) {
@@ -1703,23 +1712,42 @@ class LivePlayActivity : ComposeActivity() {
     private fun showSettingGroup() {
         if (panelState == PANEL_CHANNEL || panelState == PANEL_EPG) closePanel()
         if (panelState != PANEL_SETTING) {
-            ApiConfig.get().refreshLiveApiHistoryItems()
-            loadCurrentSourceList()
-            settingGroups = ArrayList(getVisibleLiveSettingGroupList())
-            settingItems = emptyList()
-            selectedSettingGroupIndex = -1
-            val settingGroupIndex = getDefaultSettingGroupIndex()
-            selectSettingGroup(settingGroupIndex, false)
-            settingPanelZone = 0
-            focusedSettingGroupIndex = settingGroupIndex
-            var settingItemIndex = currentLiveChannelItem?.sourceIndex ?: 0
-            if (settingItems.isEmpty() || settingItemIndex < 0 || settingItemIndex >= settingItems.size) settingItemIndex = 0
-            focusedSettingItemIndex = settingItemIndex
+            prepareSettingPanel()
             panelState = PANEL_SETTING
             updateTopStatusVisibility()
             scheduleSettingHide()
         } else {
             closePanel()
+        }
+    }
+
+    /** 初始化设置分组与选项（竖屏设置面板和横屏右侧抽屉共用） */
+    private fun prepareSettingPanel() {
+        ApiConfig.get().refreshLiveApiHistoryItems()
+        loadCurrentSourceList()
+        settingGroups = ArrayList(getVisibleLiveSettingGroupList())
+        settingItems = emptyList()
+        selectedSettingGroupIndex = -1
+        val settingGroupIndex = getDefaultSettingGroupIndex()
+        selectSettingGroup(settingGroupIndex, false)
+        settingPanelZone = 0
+        focusedSettingGroupIndex = settingGroupIndex
+        var settingItemIndex = currentLiveChannelItem?.sourceIndex ?: 0
+        if (settingItems.isEmpty() || settingItemIndex < 0 || settingItemIndex >= settingItems.size) settingItemIndex = 0
+        focusedSettingItemIndex = settingItemIndex
+    }
+
+    /** 横屏全屏时打开/关闭右侧设置抽屉 */
+    private fun toggleFullscreenSettings() {
+        if (!liveFullscreen) return
+        if (fullscreenSettingsOpen) {
+            fullscreenSettingsOpen = false
+            showPlayerControls()
+        } else {
+            prepareSettingPanel()
+            fullscreenSettingsOpen = true
+            controlsVisible = true
+            handler.removeCallbacks(mHideControlsRun)
         }
     }
 
@@ -2412,7 +2440,7 @@ class LivePlayActivity : ComposeActivity() {
     }
 
     private val mHideControlsRun = Runnable {
-        if (playing && !showTimeshiftBar) controlsVisible = false
+        if (playing && !showTimeshiftBar && !fullscreenSettingsOpen) controlsVisible = false
     }
 
     /** 显示悬浮控制条，并在播放中延时自动隐藏 */
@@ -2429,6 +2457,7 @@ class LivePlayActivity : ComposeActivity() {
             PlayerOrientation.enterFullscreen(this, false)
             PlayerOrientation.hideSystemBars(this)
         } else {
+            fullscreenSettingsOpen = false
             requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         }
         showPlayerControls()
@@ -2956,6 +2985,13 @@ class LivePlayActivity : ComposeActivity() {
     @Composable
     override fun Content() {
         val typography = LocalBlinkTypography.current
+        val screenWidth = LocalConfiguration.current.screenWidthDp.dp
+        // 横屏全屏设置抽屉：从右侧滑出，视频区同步缩到左侧（分屏效果）
+        val drawerWidth by animateDpAsState(
+            targetValue = if (liveFullscreen && fullscreenSettingsOpen) screenWidth * 0.42f else 0.dp,
+            animationSpec = tween(240),
+            label = "live-settings-drawer"
+        )
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -2964,9 +3000,17 @@ class LivePlayActivity : ComposeActivity() {
             Column(modifier = Modifier.fillMaxSize()) {
                 // 播放器区（黑底）：竖屏 16:9，全屏时铺满；控制按钮悬浮在画面上
                 Box(
-                    modifier = (if (liveFullscreen) Modifier.fillMaxSize()
-                    else Modifier.fillMaxWidth().aspectRatio(16f / 9f))
-                        .background(Color.Black)
+                    modifier = if (liveFullscreen) {
+                        Modifier
+                            .fillMaxSize()
+                            .background(Color.Black)
+                            .padding(end = drawerWidth)
+                    } else {
+                        Modifier
+                            .fillMaxWidth()
+                            .aspectRatio(16f / 9f)
+                            .background(Color.Black)
+                    }
                 ) {
                     VideoStage(modifier = Modifier.fillMaxSize())
                     if (emptyLive) EmptyLiveOverlay(modifier = Modifier.fillMaxSize())
@@ -3009,6 +3053,22 @@ class LivePlayActivity : ComposeActivity() {
                             )
                         }
                     }
+                    // 横屏控制条隐藏时，右上角仍保留设置入口
+                    if (liveFullscreen && !controlsVisible) {
+                        PlayerIconButton(
+                            content = {
+                                Text(
+                                    text = "⚙",
+                                    color = if (fullscreenSettingsOpen) LocalBlinkTheme.current.accent
+                                    else BlinkColors.TextPrimary,
+                                    fontSize = 16.sp
+                                )
+                            },
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(top = BlinkDimens.Space4, end = BlinkDimens.Space4)
+                        ) { toggleFullscreenSettings() }
+                    }
                 }
                 if (!liveFullscreen) {
                     // 频道信息卡：节目 + 线路切换 + 设置入口
@@ -3026,6 +3086,54 @@ class LivePlayActivity : ComposeActivity() {
                             PANEL_SETTING -> SettingPanel(modifier = Modifier.fillMaxSize())
                             else -> ChannelPanel(modifier = Modifier.fillMaxSize())
                         }
+                    }
+                }
+            }
+            // 横屏设置抽屉（右侧分屏）
+            if (liveFullscreen && drawerWidth > 0.dp) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .fillMaxHeight()
+                        .width(drawerWidth)
+                        .background(BlinkColors.Overlay)
+                        .border(BlinkDimens.Stroke, BlinkColors.Divider)
+                ) {
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(
+                                    start = BlinkDimens.Space16,
+                                    end = BlinkDimens.Space8,
+                                    top = BlinkDimens.Space8,
+                                    bottom = BlinkDimens.Space4
+                                ),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "设置",
+                                color = BlinkColors.TextPrimary,
+                                style = typography.body.copy(fontWeight = FontWeight.SemiBold),
+                                modifier = Modifier.weight(1f)
+                            )
+                            Text(
+                                text = "✕",
+                                color = BlinkColors.TextSecondary,
+                                style = typography.sub,
+                                modifier = Modifier
+                                    .clip(BlinkShapes.Capsule)
+                                    .clickable {
+                                        fullscreenSettingsOpen = false
+                                        showPlayerControls()
+                                    }
+                                    .padding(
+                                        horizontal = BlinkDimens.Space8,
+                                        vertical = BlinkDimens.Space4
+                                    )
+                            )
+                        }
+                        SettingPanel(modifier = Modifier.weight(1f))
                     }
                 }
             }
@@ -3153,6 +3261,19 @@ class LivePlayActivity : ComposeActivity() {
                 Spacer(modifier = Modifier.width(BlinkDimens.Space4))
                 BatteryIndicator(level = batteryLevel)
             }
+            if (fullscreen) {
+                Spacer(modifier = Modifier.width(BlinkDimens.Space4))
+                PlayerIconButton(
+                    content = {
+                        Text(
+                            text = "⚙",
+                            color = if (fullscreenSettingsOpen) LocalBlinkTheme.current.accent
+                            else BlinkColors.TextPrimary,
+                            fontSize = 16.sp
+                        )
+                    }
+                ) { toggleFullscreenSettings() }
+            }
         }
     }
 
@@ -3207,10 +3328,11 @@ class LivePlayActivity : ComposeActivity() {
     private fun PlayerIconButton(
         text: String? = null,
         content: (@Composable () -> Unit)? = null,
+        modifier: Modifier = Modifier,
         onClick: () -> Unit
     ) {
         Box(
-            modifier = Modifier
+            modifier = modifier
                 .size(38.dp)
                 .clip(BlinkShapes.Capsule)
                 .clickable(onClick = onClick),
