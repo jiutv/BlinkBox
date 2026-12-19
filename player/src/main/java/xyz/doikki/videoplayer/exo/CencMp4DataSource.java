@@ -62,6 +62,8 @@ public final class CencMp4DataSource extends BaseDataSource {
         if (total < 0 || prepared == null) {
             ensurePrepared();
         }
+        android.util.Log.i("Tvbox-runtime", "echo-cenc-open pos=" + dataSpec.position
+                + ", total=" + total + ", samples=" + prepared.samples.size());
         position = dataSpec.position;
         if (position > total) {
             throw new IOException("读取位置超出视频长度");
@@ -102,8 +104,9 @@ public final class CencMp4DataSource extends BaseDataSource {
         int read = 0;
         while (read < wanted) {
             if (buffer == null || bufferOffset >= bufferLength) {
-                if (!fillBuffer()) {
-                    return read > 0 ? read : C.RESULT_END_OF_INPUT;
+                // 跨分块读取时 position 尚未在本方法末尾累加，必须带上本次已读偏移
+                if (!fillBuffer(position + read)) {
+                    break;
                 }
             }
             int take = Math.min(bufferLength - bufferOffset, wanted - read);
@@ -111,19 +114,20 @@ public final class CencMp4DataSource extends BaseDataSource {
             bufferOffset += take;
             read += take;
         }
+        if (read == 0) return C.RESULT_END_OF_INPUT;
         position += read;
         remaining -= read;
         bytesTransferred(read);
         return read;
     }
 
-    private boolean fillBuffer() throws IOException {
-        long left = total - position;
+    private boolean fillBuffer(long start) throws IOException {
+        long left = total - start;
         if (left <= 0) return false;
         int chunk = (int) Math.min((long) CHUNK_BYTES, left);
-        byte[] raw = fetch(position, position + chunk - 1);
+        byte[] raw = fetch(start, start + chunk - 1);
         if (raw.length == 0) return false;
-        buffer = CencMp4Crypto.decrypt(raw, position, key, prepared);
+        buffer = CencMp4Crypto.decrypt(raw, start, key, prepared);
         bufferOffset = 0;
         bufferLength = buffer.length;
         return true;

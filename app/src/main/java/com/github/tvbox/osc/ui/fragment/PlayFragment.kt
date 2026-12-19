@@ -177,6 +177,7 @@ class PlayFragment : BaseLazyFragment() {
     private var mVodInfo: VodInfo? = null
     private var pendingSetData: Pair<Bundle, VodInfo?>? = null
     private var hgPlaySeq = 0
+    private var hongguoPlayback = false
     private var mVodPlayerCfg: JSONObject? = null
     private var sourceKey: String? = null
     private var sourceBean: SourceBean? = null
@@ -442,6 +443,19 @@ class PlayFragment : BaseLazyFragment() {
             }
 
             override fun errReplay() {
+                if (hongguoPlayback && !hasHongguoProgress()) {
+                    // 红果加密流尚未真正起播就报错时，不再按“已开播”吞掉提示
+                    cancelPlayTimeout()
+                    stopMusicSessionForFailedPlayback()
+                    if (isAdded) {
+                        requireActivity().runOnUiThread(object : Runnable {
+                            override fun run() {
+                                setTip("视频播放出错，请重试", false, true)
+                            }
+                        })
+                    }
+                    return
+                }
                 errorWithRetry("视频播放出错", false)
             }
 
@@ -2040,6 +2054,7 @@ class PlayFragment : BaseLazyFragment() {
         exitingPreview = false
         val vs = mVodInfo!!.seriesMap!!.get(mVodInfo!!.playFlag)!!.get(mVodInfo!!.playIndex)
         val hgSeq = ++hgPlaySeq
+        hongguoPlayback = false
         EventBus.getDefault().post(RefreshEvent(RefreshEvent.TYPE_REFRESH, mVodInfo))
         if (reusePlayer) {
             mPlayLoadTip.visibility = View.GONE
@@ -2160,6 +2175,7 @@ class PlayFragment : BaseLazyFragment() {
                     mVodPlayerCfg?.put("pl", 2)
                 } catch (_: Throwable) {
                 }
+                hongguoPlayback = true
                 playUrl(resolved.url, headers)
             } catch (e: CancellationException) {
                 throw e
@@ -2393,10 +2409,17 @@ class PlayFragment : BaseLazyFragment() {
     }
 
     fun isPlaybackStarted(): Boolean {
-        if (playbackStarted) return true
         if (mVideoView == null) return false
+        // 红果加密流只有真正产生进度才算开播；缓冲就绪但画面不动时不能当作已开播，否则超时/错误会被吞掉
+        if (hongguoPlayback && !hasHongguoProgress()) return false
+        if (playbackStarted) return true
         val state = mVideoView!!.getCurrentPlayState()
         return isStartedPlayState(state) || hasPlaybackProgress(mVideoView!!.getCurrentPosition()) || mVideoView!!.isPlaying()
+    }
+
+    private fun hasHongguoProgress(): Boolean {
+        if (mVideoView == null) return false
+        return hasPlaybackProgress(mVideoView!!.getCurrentPosition())
     }
 
     fun isStartedPlayState(state: Int): Boolean {

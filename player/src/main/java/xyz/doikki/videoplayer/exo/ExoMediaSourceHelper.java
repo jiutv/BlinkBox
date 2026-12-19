@@ -86,6 +86,7 @@ public final class ExoMediaSourceHelper {
         }
         final byte[] cencKey = CencMp4Registry.keyFor(uri);
         if (cencKey != null) {
+            android.util.Log.i("Tvbox-runtime", "echo-cenc-source:" + uri);
             final String cencUri = uri;
             DataSource.Factory cencFactory = new DataSource.Factory() {
                 @Override
