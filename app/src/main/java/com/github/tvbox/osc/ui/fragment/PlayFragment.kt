@@ -168,6 +168,7 @@ class PlayFragment : BaseLazyFragment() {
     private val videoDuration = -1L
 
     private var mVodInfo: VodInfo? = null
+    private var pendingSetData: Pair<Bundle, VodInfo?>? = null
     private var mVodPlayerCfg: JSONObject? = null
     private var sourceKey: String? = null
     private var sourceBean: SourceBean? = null
@@ -1443,13 +1444,30 @@ class PlayFragment : BaseLazyFragment() {
 
     fun setData(bundle: Bundle) {
 //        mVodInfo = (VodInfo) bundle.getSerializable("VodInfo");
-        mVodInfo = App.getInstance().getVodInfo()
+        val vodInfo = App.getInstance().getVodInfo()
+        if (!isViewCreated || mController == null) {
+            pendingSetData = bundle to vodInfo
+            return
+        }
+        applySetData(bundle, vodInfo)
+    }
+
+    private fun applySetData(bundle: Bundle, vodInfo: VodInfo?) {
+        mVodInfo = vodInfo
         sourceKey = bundle.getString("sourceKey")
         sourceBean = ApiConfig.get().getSource(sourceKey)
         ApiConfig.get().setCurrentPlaySourceKey(sourceKey)
         initPlayerCfg()
         triedLineFlags.clear()
         play(false)
+    }
+
+    override fun onFragmentResume() {
+        super.onFragmentResume()
+        val pending = pendingSetData ?: return
+        pendingSetData = null
+        if (!isViewCreated || mController == null) return
+        applySetData(pending.first, pending.second)
     }
 
     private fun initData() {
@@ -1491,7 +1509,7 @@ class PlayFragment : BaseLazyFragment() {
             }
         } catch (th: Throwable) {
         }
-        mController!!.setPlayerConfig(mVodPlayerCfg)
+        mController?.setPlayerConfig(mVodPlayerCfg)
     }
 
     fun onBackPressed(): Boolean {
@@ -1657,7 +1675,7 @@ class PlayFragment : BaseLazyFragment() {
         }
         stopLoadWebView(true)
         stopParse()
-        mController!!.stopOther()
+        mController?.stopOther()
     }
 
     fun playNext(isProgress: Boolean) {
@@ -2262,6 +2280,7 @@ class PlayFragment : BaseLazyFragment() {
     }
 
     fun cancelPlayTimeout() {
+        if (!::mHandler.isInitialized) return
         mHandler.removeMessages(MSG_RESOLVE_PLAY_URL_TIMEOUT)
         mHandler.removeMessages(MSG_SWITCH_LINE_PLAY_TIMEOUT)
     }
