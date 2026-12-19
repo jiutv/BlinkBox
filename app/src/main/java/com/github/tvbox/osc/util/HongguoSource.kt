@@ -58,8 +58,35 @@ object HongguoSource {
         val cursor: String
     )
 
+    private data class CachedPlay(val play: ResolvedPlay, val expiresAt: Long)
+
+    private val playCache = LinkedHashMap<String, CachedPlay>(8, 0.75f, true)
+
     @Volatile
     private var client: OpenhongguoClient? = null
+
+    private fun cachedPlay(episodeId: String): ResolvedPlay? {
+        synchronized(playCache) {
+            val entry = playCache[episodeId] ?: return null
+            if (System.currentTimeMillis() + 30_000L >= entry.expiresAt) {
+                playCache.remove(episodeId)
+                return null
+            }
+            return entry.play
+        }
+    }
+
+    private fun cachePlay(episodeId: String, play: ResolvedPlay, expiresAtSeconds: Long) {
+        val now = System.currentTimeMillis()
+        val expiresAt = if (expiresAtSeconds > 0) expiresAtSeconds * 1000L else now + 10 * 60_000L
+        synchronized(playCache) {
+            playCache[episodeId] = CachedPlay(play, expiresAt)
+            while (playCache.size > 12) {
+                val oldest = playCache.keys.firstOrNull() ?: break
+                playCache.remove(oldest)
+            }
+        }
+    }
 
     private suspend fun <T> withSdk(
         timeoutMs: Long,
@@ -219,6 +246,7 @@ object HongguoSource {
         episodeId: String,
         allowReset: Boolean
     ): ResolvedPlay {
+        cachedPlay(episodeId)?.let { return it }
         val sdk = client(context)
         var result: PlaybackResult? = null
         var failure: OpenhongguoException? = null
@@ -262,12 +290,14 @@ object HongguoSource {
             }
             keyHex = key
         }
-        return ResolvedPlay(
+        val play = ResolvedPlay(
             url = stream.url,
             backupUrl = stream.backupUrl,
             keyHex = keyHex,
             quality = stream.definition
         )
+        cachePlay(episodeId, play, resolved.expiresAt)
+        return play
     }
 
     private fun isUnsupportedCodec(codec: String): Boolean {

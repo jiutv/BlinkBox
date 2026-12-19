@@ -171,8 +171,9 @@ dependencies {
     implementation 'com.orhanobut:hawk:2.0.1'
     implementation 'com.github.ctiao:DanmakuFlameMaster:0.9.25'
 
-    // 红果短剧非官方 SDK（短剧模块链路自检用）
-    implementation 'io.github.beilunyang:openhongguo:0.4.1'
+    // 红果短剧非官方 SDK（本地 AAR：已合入播放请求 x-medusa/x-gorgon 设备风险位修复，避免匿名播放返回空响应）
+    implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.2'
+    implementation files('libs/openhongguo-0.4.1-fixed.aar')
 
     implementation project(":player")
     implementation project(":quickjs")
