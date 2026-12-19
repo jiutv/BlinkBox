@@ -80,6 +80,13 @@ import kotlinx.coroutines.withContext
  */
 class DramaActivity : ComposeActivity() {
 
+    private companion object {
+        /** 首屏/切换筛选时连续预加载的页数（每页 18 部） */
+        const val PREFETCH_PAGES = 4
+        /** 每次下滑加载更多时连续拉取的页数 */
+        const val LOAD_MORE_PAGES = 3
+    }
+
     private var panelRows by mutableStateOf<List<HongguoSource.FilterGroup>>(emptyList())
     /** 当前选中的筛选条件，key 与筛选面板一致（genre / category_dim_theme 等） */
     private var selections by mutableStateOf<Map<String, String>>(emptyMap())
@@ -153,7 +160,7 @@ class DramaActivity : ComposeActivity() {
         episodes = emptyList()
     )
 
-    /** 重新加载分类面板和第一页列表（体裁切换、刷新、重置筛选时调用） */
+    /** 重新加载分类面板与列表（体裁切换、刷新、重置筛选时调用） */
     private fun refreshAll() {
         val seq = ++requestSeq
         loading = true
@@ -165,30 +172,35 @@ class DramaActivity : ComposeActivity() {
         val genre = picked["genre"].orEmpty()
         lifecycleScope.launch {
             try {
-                val result = withContext(Dispatchers.IO) {
-                    val rows = HongguoSource.loadFilterPanel(this@DramaActivity, genre)
-                    val page = HongguoSource.loadFilterPage(this@DramaActivity, picked, null)
-                    rows to page
+                val rows = withContext(Dispatchers.IO) {
+                    HongguoSource.loadFilterPanel(this@DramaActivity, genre)
                 }
                 if (seq != requestSeq) return@launch
-                panelRows = result.first
-                applyPage(result.second, replace = true)
-                loading = false
-                error = false
-                status = successStatus()
+                panelRows = rows
+                fillListPages(
+                    seq = seq,
+                    picked = picked,
+                    startCursor = null,
+                    replaceFirst = true,
+                    maxPages = PREFETCH_PAGES
+                )
             } catch (e: CancellationException) {
-                if (seq == requestSeq) loading = false
+                if (seq == requestSeq) {
+                    loading = false
+                    loadingMore = false
+                }
                 throw e
             } catch (e: Throwable) {
                 if (seq != requestSeq) return@launch
                 loading = false
+                loadingMore = false
                 error = true
                 status = e.message ?: "加载失败，请重试"
             }
         }
     }
 
-    /** 只重新加载第一页列表（面板不变的分类/筛选变化时调用） */
+    /** 只重新加载列表（面板不变的分类/筛选变化时调用） */
     private fun refreshListOnly() {
         val seq = ++requestSeq
         loading = true
@@ -199,20 +211,23 @@ class DramaActivity : ComposeActivity() {
         val picked = selections
         lifecycleScope.launch {
             try {
-                val page = withContext(Dispatchers.IO) {
-                    HongguoSource.loadFilterPage(this@DramaActivity, picked, null)
-                }
-                if (seq != requestSeq) return@launch
-                applyPage(page, replace = true)
-                loading = false
-                error = false
-                status = successStatus()
+                fillListPages(
+                    seq = seq,
+                    picked = picked,
+                    startCursor = null,
+                    replaceFirst = true,
+                    maxPages = PREFETCH_PAGES
+                )
             } catch (e: CancellationException) {
-                if (seq == requestSeq) loading = false
+                if (seq == requestSeq) {
+                    loading = false
+                    loadingMore = false
+                }
                 throw e
             } catch (e: Throwable) {
                 if (seq != requestSeq) return@launch
                 loading = false
+                loadingMore = false
                 error = true
                 status = e.message ?: "加载失败，请重试"
             }
@@ -223,18 +238,18 @@ class DramaActivity : ComposeActivity() {
         if (loading || loadingMore || !hasMore) return
         val seq = requestSeq
         loadingMore = true
+        error = false
         val picked = selections
         val nextCursor = cursor.ifEmpty { null }
         lifecycleScope.launch {
             try {
-                val page = withContext(Dispatchers.IO) {
-                    HongguoSource.loadFilterPage(this@DramaActivity, picked, nextCursor)
-                }
-                if (seq != requestSeq) return@launch
-                applyPage(page, replace = false)
-                loadingMore = false
-                error = false
-                status = successStatus()
+                fillListPages(
+                    seq = seq,
+                    picked = picked,
+                    startCursor = nextCursor,
+                    replaceFirst = false,
+                    maxPages = LOAD_MORE_PAGES
+                )
             } catch (e: CancellationException) {
                 if (seq == requestSeq) loadingMore = false
                 throw e
@@ -245,6 +260,40 @@ class DramaActivity : ComposeActivity() {
                 status = e.message ?: "加载更多失败，请重试"
             }
         }
+    }
+
+    /** 连续拉取多页并逐步追加到列表：第一页到达就立刻展示，后续页在后台补齐。 */
+    private suspend fun fillListPages(
+        seq: Int,
+        picked: Map<String, String>,
+        startCursor: String?,
+        replaceFirst: Boolean,
+        maxPages: Int
+    ) {
+        var nextCursor = startCursor
+        var replace = replaceFirst
+        for (i in 0 until maxPages) {
+            val page = withContext(Dispatchers.IO) {
+                HongguoSource.loadFilterPage(this@DramaActivity, picked, nextCursor)
+            }
+            if (seq != requestSeq) return
+            applyPage(page, replace = replace)
+            replace = false
+            if (replaceFirst && i == 0) loading = false
+            error = false
+            status = successStatus()
+            val canContinue = page.hasMore && page.cursor.isNotEmpty() && page.items.isNotEmpty()
+            if (!canContinue) {
+                hasMore = false
+                cursor = page.cursor
+                break
+            }
+            nextCursor = page.cursor
+            if (i + 1 < maxPages) loadingMore = true
+        }
+        loadingMore = false
+        loading = false
+        status = successStatus()
     }
 
     private fun searchSuccessStatus(): String {
@@ -463,7 +512,6 @@ class DramaActivity : ComposeActivity() {
                 DramaHeader(
                     typography = typography,
                     searchMode = searchMode,
-                    count = if (searchMode) searchResults.size else dramas.size,
                     onToggleSearch = { if (searchMode) exitSearch() else enterSearch() }
                 )
                 if (searchMode) {
@@ -563,7 +611,6 @@ class DramaActivity : ComposeActivity() {
     private fun DramaHeader(
         typography: com.github.tvbox.osc.ui.theme.BlinkTypography,
         searchMode: Boolean,
-        count: Int,
         onToggleSearch: () -> Unit
     ) {
         Row(
@@ -586,7 +633,7 @@ class DramaActivity : ComposeActivity() {
             Spacer(modifier = Modifier.weight(1f))
             if (!searchMode) {
                 Text(
-                    text = "★ 红果 · ${count}部",
+                    text = "★ 红果短剧",
                     color = Color.White.copy(alpha = 0.6f),
                     fontSize = 12.sp,
                     maxLines = 1,
