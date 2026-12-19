@@ -1437,7 +1437,7 @@ object ApkDramaParser {
     private fun looksEpisodeUrlString(s: String): Boolean {
         val u = s.trim()
         if (u.length < 8) return false
-        if (u.contains("{") || u.contains("}") || u.contains("${") || u.contains("%s")) return false
+        if (u.contains("{") || u.contains("}") || u.contains("\${") || u.contains("%s")) return false
         val lower = u.lowercase(Locale.ROOT)
         val looksUrl = lower.startsWith("http://") || lower.startsWith("https://") ||
             lower.startsWith("/") || lower.startsWith("//") ||
@@ -1603,7 +1603,7 @@ object ApkDramaParser {
         val u = url.trim()
         if (u.length < 8) return false
         // 过滤地址模板（如 /play/{id}、%s 占位符）
-        if (u.contains("{") || u.contains("}") || u.contains("${") || u.contains("%s")) return false
+        if (u.contains("{") || u.contains("}") || u.contains("\${") || u.contains("%s")) return false
         val lower = u.lowercase(Locale.ROOT)
         if (lower.startsWith("javascript:") || lower.startsWith("about:") ||
             lower.startsWith("data:") || lower.startsWith("tel:") || lower.startsWith("mailto:")
