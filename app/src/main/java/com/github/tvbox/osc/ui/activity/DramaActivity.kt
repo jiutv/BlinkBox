@@ -1,6 +1,7 @@
 package com.github.tvbox.osc.ui.activity
 
 import android.os.Bundle
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -28,6 +29,9 @@ import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
@@ -41,8 +45,12 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -53,8 +61,6 @@ import com.github.tvbox.osc.base.ComposeActivity
 import com.github.tvbox.osc.ui.component.BlinkButton
 import com.github.tvbox.osc.ui.component.BlinkButtonStyle
 import com.github.tvbox.osc.ui.component.BlinkChip
-import com.github.tvbox.osc.ui.component.HomeBottomNav
-import com.github.tvbox.osc.ui.component.MainNav
 import com.github.tvbox.osc.ui.component.PosterImage
 import com.github.tvbox.osc.ui.theme.BlinkColors
 import com.github.tvbox.osc.ui.theme.BlinkDimens
@@ -89,6 +95,19 @@ class DramaActivity : ComposeActivity() {
     private var showFilterDialog by mutableStateOf(false)
     private var draftSelections by mutableStateOf<Map<String, String>>(emptyMap())
     private var requestSeq = 0
+
+    // 搜索状态（红果 App 搜索接口）
+    private var searchMode by mutableStateOf(false)
+    private var searchInput by mutableStateOf("")
+    private var searchQuery by mutableStateOf("")
+    private var searchResults by mutableStateOf<List<ApkDramaItem>>(emptyList())
+    private var searchCursor by mutableStateOf("")
+    private var searchHasMore by mutableStateOf(false)
+    private var searching by mutableStateOf(false)
+    private var searchLoadingMore by mutableStateOf(false)
+    private var searchStatus by mutableStateOf("")
+    private var searchError by mutableStateOf(false)
+    private var searchSeq = 0
 
     override fun init() {
         super.init()
@@ -228,6 +247,99 @@ class DramaActivity : ComposeActivity() {
         }
     }
 
+    private fun searchSuccessStatus(): String {
+        val count = searchResults.size
+        if (count == 0) return "没有找到「$searchQuery」相关短剧"
+        return if (searchHasMore) "找到 $count 部相关短剧 · 下滑加载更多" else "找到 $count 部相关短剧"
+    }
+
+    private fun enterSearch() {
+        searchMode = true
+        if (searchResults.isEmpty() && !searching) {
+            searchStatus = ""
+            searchError = false
+        }
+    }
+
+    private fun exitSearch() {
+        searchMode = false
+    }
+
+    private fun submitSearch() {
+        val keyword = searchInput.trim()
+        if (keyword.isEmpty()) {
+            searchStatus = "请输入要搜索的剧名"
+            searchError = false
+            searchResults = emptyList()
+            searchHasMore = false
+            return
+        }
+        searchQuery = keyword
+        val seq = ++searchSeq
+        searching = true
+        searchLoadingMore = false
+        searchError = false
+        searchResults = emptyList()
+        searchCursor = ""
+        searchHasMore = false
+        searchStatus = "正在搜索「$keyword」…"
+        lifecycleScope.launch {
+            try {
+                val page = withContext(Dispatchers.IO) {
+                    HongguoSource.searchPage(this@DramaActivity, keyword, null)
+                }
+                if (seq != searchSeq) return@launch
+                searchResults = page.items.map { it.toApkDramaItem() }
+                searchCursor = page.cursor
+                searchHasMore = page.hasMore
+                searching = false
+                searchError = false
+                searchStatus = searchSuccessStatus()
+            } catch (e: CancellationException) {
+                if (seq == searchSeq) searching = false
+                throw e
+            } catch (e: Throwable) {
+                if (seq != searchSeq) return@launch
+                searching = false
+                searchError = true
+                searchStatus = e.message ?: "搜索失败，请重试"
+            }
+        }
+    }
+
+    private fun loadMoreSearch() {
+        if (searching || searchLoadingMore || !searchHasMore) return
+        val keyword = searchQuery.trim()
+        if (keyword.isEmpty()) return
+        val seq = searchSeq
+        searchLoadingMore = true
+        val nextCursor = searchCursor.ifEmpty { null }
+        lifecycleScope.launch {
+            try {
+                val page = withContext(Dispatchers.IO) {
+                    HongguoSource.searchPage(this@DramaActivity, keyword, nextCursor)
+                }
+                if (seq != searchSeq) return@launch
+                val known = searchResults.map { it.id }.toHashSet()
+                val fresh = page.items.map { it.toApkDramaItem() }.filter { known.add(it.id) }
+                searchResults = searchResults + fresh
+                searchCursor = page.cursor
+                searchHasMore = page.hasMore && fresh.isNotEmpty()
+                searchLoadingMore = false
+                searchError = false
+                searchStatus = searchSuccessStatus()
+            } catch (e: CancellationException) {
+                if (seq == searchSeq) searchLoadingMore = false
+                throw e
+            } catch (e: Throwable) {
+                if (seq != searchSeq) return@launch
+                searchLoadingMore = false
+                searchError = true
+                searchStatus = e.message ?: "加载更多失败，请重试"
+            }
+        }
+    }
+
     private fun changeGenre(value: String) {
         if (selections["genre"].orEmpty() == value) return
         selections = if (value.isEmpty()) emptyMap() else mapOf("genre" to value)
@@ -255,11 +367,17 @@ class DramaActivity : ComposeActivity() {
         }
     }
 
-    private fun onDramaClick(drama: ApkDramaItem) {
+    private fun onDramaClick(drama: ApkDramaItem, fromSearch: Boolean) {
         if (detailLoading) return
         detailLoading = true
-        error = false
-        status = "正在获取《${drama.title}》的剧集…"
+        val loadingTip = "正在获取《${drama.title}》的剧集…"
+        if (fromSearch) {
+            searchError = false
+            searchStatus = loadingTip
+        } else {
+            error = false
+            status = loadingTip
+        }
         lifecycleScope.launch {
             try {
                 val eps = withContext(Dispatchers.IO) {
@@ -268,16 +386,28 @@ class DramaActivity : ComposeActivity() {
                 detailLoading = false
                 val updated = drama.copy(episodes = eps)
                 dramas = dramas.map { if (it.id == updated.id) updated else it }
+                searchResults = searchResults.map { if (it.id == updated.id) updated else it }
                 episodeDialogDrama = updated
-                error = false
-                status = successStatus()
+                if (fromSearch) {
+                    searchError = false
+                    searchStatus = searchSuccessStatus()
+                } else {
+                    error = false
+                    status = successStatus()
+                }
             } catch (e: CancellationException) {
                 detailLoading = false
                 throw e
             } catch (e: Throwable) {
                 detailLoading = false
-                error = true
-                status = e.message ?: "获取剧集失败，请重试"
+                val message = e.message ?: "获取剧集失败，请重试"
+                if (fromSearch) {
+                    searchError = true
+                    searchStatus = message
+                } else {
+                    error = true
+                    status = message
+                }
             }
         }
     }
@@ -327,43 +457,88 @@ class DramaActivity : ComposeActivity() {
     @Composable
     override fun Content() {
         val typography = LocalBlinkTypography.current
+        BackHandler(enabled = searchMode) { exitSearch() }
         Box(modifier = Modifier.fillMaxSize()) {
             Column(modifier = Modifier.fillMaxSize()) {
-                DramaHeader()
-                HongguoCard(
+                DramaHeader(
                     typography = typography,
-                    onRefresh = { refreshAll() }
+                    searchMode = searchMode,
+                    count = if (searchMode) searchResults.size else dramas.size,
+                    onToggleSearch = { if (searchMode) exitSearch() else enterSearch() }
                 )
-                GenreBar(
-                    options = genreOptions(),
-                    selected = selections["genre"].orEmpty(),
-                    onSelect = { changeGenre(it) }
-                )
-                val themeGroup = panelRows.firstOrNull { it.key == "category_dim_theme" }
-                CategoryBar(
-                    group = themeGroup,
-                    selected = selections["category_dim_theme"].orEmpty(),
-                    extraCount = extraFilterCount(),
-                    onSelect = { selectCategory("category_dim_theme", it) },
-                    onOpenFilter = {
-                        draftSelections = selections
-                        showFilterDialog = true
+                if (searchMode) {
+                    SearchBar(
+                        typography = typography,
+                        input = searchInput,
+                        searching = searching,
+                        onInput = { searchInput = it },
+                        onSubmit = { submitSearch() }
+                    )
+                    SearchStatusBar(
+                        typography = typography,
+                        status = searchStatus,
+                        loading = searching || searchLoadingMore || detailLoading,
+                        error = searchError
+                    )
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                    ) {
+                        DramaGridContent(
+                            items = searchResults,
+                            loading = searching,
+                            loadingMore = searchLoadingMore,
+                            error = searchError,
+                            hasMore = searchHasMore,
+                            status = searchStatus,
+                            emptyText = if (searchQuery.isBlank()) "输入剧名搜索红果短剧" else "没有找到相关短剧",
+                            onRetry = { submitSearch() },
+                            onLoadMore = { loadMoreSearch() },
+                            onItemClick = { onDramaClick(it, true) }
+                        )
                     }
-                )
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                ) {
-                    DramaListContent(typography = typography)
+                } else {
+                    HongguoCard(
+                        typography = typography,
+                        onRefresh = { refreshAll() }
+                    )
+                    GenreBar(
+                        options = genreOptions(),
+                        selected = selections["genre"].orEmpty(),
+                        onSelect = { changeGenre(it) }
+                    )
+                    val themeGroup = panelRows.firstOrNull { it.key == "category_dim_theme" }
+                    CategoryBar(
+                        group = themeGroup,
+                        selected = selections["category_dim_theme"].orEmpty(),
+                        extraCount = extraFilterCount(),
+                        onSelect = { selectCategory("category_dim_theme", it) },
+                        onOpenFilter = {
+                            draftSelections = selections
+                            showFilterDialog = true
+                        }
+                    )
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                    ) {
+                        DramaGridContent(
+                            items = dramas,
+                            loading = loading,
+                            loadingMore = loadingMore,
+                            error = error,
+                            hasMore = hasMore,
+                            status = status,
+                            emptyText = "该分类暂无短剧，换个条件试试",
+                            onRetry = { refreshAll() },
+                            onLoadMore = { loadMore() },
+                            onItemClick = { onDramaClick(it, false) }
+                        )
+                    }
                 }
             }
-            HomeBottomNav(
-                actions = MainNav.items(this@DramaActivity),
-                onAction = { MainNav.navigate(this@DramaActivity, it, MainNav.KEY_DRAMA) },
-                selectedKey = MainNav.KEY_DRAMA,
-                modifier = Modifier.align(Alignment.BottomCenter)
-            )
         }
         if (showFilterDialog) {
             FilterDialog(
@@ -385,7 +560,12 @@ class DramaActivity : ComposeActivity() {
     }
 
     @Composable
-    private fun DramaHeader() {
+    private fun DramaHeader(
+        typography: com.github.tvbox.osc.ui.theme.BlinkTypography,
+        searchMode: Boolean,
+        count: Int,
+        onToggleSearch: () -> Unit
+    ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -398,18 +578,122 @@ class DramaActivity : ComposeActivity() {
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "短剧",
+                text = if (searchMode) "短剧搜索" else "短剧",
                 color = Color.White,
                 fontSize = 22.sp,
                 fontWeight = FontWeight.Bold
             )
             Spacer(modifier = Modifier.weight(1f))
+            if (!searchMode) {
+                Text(
+                    text = "★ 红果 · ${count}部",
+                    color = Color.White.copy(alpha = 0.6f),
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(modifier = Modifier.width(BlinkDimens.Space8))
+            }
+            BlinkChip(
+                text = if (searchMode) "返回列表" else "搜索",
+                selected = searchMode,
+                onClick = onToggleSearch
+            )
+        }
+    }
+
+    @Composable
+    private fun SearchBar(
+        typography: com.github.tvbox.osc.ui.theme.BlinkTypography,
+        input: String,
+        searching: Boolean,
+        onInput: (String) -> Unit,
+        onSubmit: () -> Unit
+    ) {
+        val focusRequester = remember { FocusRequester() }
+        val shape = BlinkShapes.Radius8
+        LaunchedEffect(Unit) {
+            try {
+                focusRequester.requestFocus()
+            } catch (_: Throwable) {
+            }
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = BlinkDimens.PageHorizontal, vertical = BlinkDimens.Space4),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(shape)
+                    .background(BlinkColors.GhostFill)
+                    .border(BlinkDimens.Stroke, BlinkColors.Stroke, shape)
+                    .padding(horizontal = BlinkDimens.Space12, vertical = BlinkDimens.Space8)
+            ) {
+                if (input.isEmpty()) {
+                    Text(
+                        text = "搜索红果短剧，如：重生、爱情…",
+                        color = BlinkColors.TextTertiary,
+                        style = typography.caption
+                    )
+                }
+                BasicTextField(
+                    value = input,
+                    onValueChange = onInput,
+                    singleLine = true,
+                    textStyle = typography.caption.copy(color = BlinkColors.TextPrimary),
+                    cursorBrush = SolidColor(BlinkColors.Brand),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = { onSubmit() }),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .focusRequester(focusRequester)
+                )
+            }
+            Spacer(modifier = Modifier.width(BlinkDimens.Space8))
+            BlinkButton(
+                text = if (searching) "搜索中…" else "搜索",
+                onClick = onSubmit,
+                enabled = !searching,
+                contentPadding = PaddingValues(
+                    horizontal = BlinkDimens.Space12,
+                    vertical = BlinkDimens.Space8
+                )
+            )
+        }
+    }
+
+    @Composable
+    private fun SearchStatusBar(
+        typography: com.github.tvbox.osc.ui.theme.BlinkTypography,
+        status: String,
+        loading: Boolean,
+        error: Boolean
+    ) {
+        if (status.isEmpty()) return
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = BlinkDimens.PageHorizontal, vertical = BlinkDimens.Space2),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (loading) {
+                CircularProgressIndicator(
+                    color = BlinkColors.Brand,
+                    strokeWidth = 2.dp,
+                    modifier = Modifier.size(14.dp)
+                )
+                Spacer(modifier = Modifier.width(BlinkDimens.Space8))
+            }
             Text(
-                text = "★ 红果短剧 · ${dramas.size}部",
-                color = Color.White.copy(alpha = 0.6f),
-                fontSize = 12.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                text = status,
+                color = if (error) BlinkColors.Error else BlinkColors.TextSecondary,
+                style = typography.caption,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
             )
         }
     }
@@ -568,11 +852,21 @@ class DramaActivity : ComposeActivity() {
     }
 
     @Composable
-    private fun DramaListContent(
-        typography: com.github.tvbox.osc.ui.theme.BlinkTypography
+    private fun DramaGridContent(
+        items: List<ApkDramaItem>,
+        loading: Boolean,
+        loadingMore: Boolean,
+        error: Boolean,
+        hasMore: Boolean,
+        status: String,
+        emptyText: String,
+        onRetry: () -> Unit,
+        onLoadMore: () -> Unit,
+        onItemClick: (ApkDramaItem) -> Unit
     ) {
+        val typography = LocalBlinkTypography.current
         when {
-            loading && dramas.isEmpty() -> {
+            loading && items.isEmpty() -> {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         CircularProgressIndicator(
@@ -582,14 +876,14 @@ class DramaActivity : ComposeActivity() {
                         )
                         Spacer(modifier = Modifier.width(BlinkDimens.Space8))
                         Text(
-                            text = "正在加载红果短剧…",
+                            text = "正在加载…",
                             color = BlinkColors.TextSecondary,
                             style = typography.caption
                         )
                     }
                 }
             }
-            error && dramas.isEmpty() -> {
+            error && items.isEmpty() -> {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -605,7 +899,7 @@ class DramaActivity : ComposeActivity() {
                         Spacer(modifier = Modifier.height(BlinkDimens.Space12))
                         BlinkButton(
                             text = "重试",
-                            onClick = { refreshAll() },
+                            onClick = onRetry,
                             contentPadding = PaddingValues(
                                 horizontal = BlinkDimens.Space20,
                                 vertical = BlinkDimens.Space8
@@ -614,10 +908,10 @@ class DramaActivity : ComposeActivity() {
                     }
                 }
             }
-            dramas.isEmpty() -> {
+            items.isEmpty() -> {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Text(
-                        text = "该分类暂无短剧，换个条件试试",
+                        text = emptyText,
                         color = BlinkColors.TextTertiary,
                         style = typography.caption
                     )
@@ -625,12 +919,12 @@ class DramaActivity : ComposeActivity() {
             }
             else -> {
                 val gridState = rememberLazyGridState()
-                LaunchedEffect(dramas.size, loading, loadingMore, hasMore) {
+                LaunchedEffect(items.size, loading, loadingMore, hasMore) {
                     snapshotFlow { gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1 }
                         .distinctUntilChanged()
                         .collect { last ->
-                            if (!loading && !loadingMore && hasMore && dramas.isNotEmpty() && last >= dramas.size - 4) {
-                                loadMore()
+                            if (!loading && !loadingMore && hasMore && items.isNotEmpty() && last >= items.size - 4) {
+                                onLoadMore()
                             }
                         }
                 }
@@ -642,16 +936,22 @@ class DramaActivity : ComposeActivity() {
                         start = BlinkDimens.PageHorizontal,
                         end = BlinkDimens.PageHorizontal,
                         top = BlinkDimens.Space4,
-                        bottom = 96.dp
+                        bottom = BlinkDimens.Space24
                     ),
                     horizontalArrangement = Arrangement.spacedBy(BlinkDimens.CardGap),
                     verticalArrangement = Arrangement.spacedBy(BlinkDimens.Space12)
                 ) {
-                    itemsIndexed(dramas, key = { idx, item -> "${item.id}_$idx" }) { _, item ->
-                        ApkDramaCard(item = item, onClick = { onDramaClick(item) })
+                    itemsIndexed(items, key = { idx, item -> "${item.id}_$idx" }) { _, item ->
+                        ApkDramaCard(item = item, onClick = { onItemClick(item) })
                     }
                     item(span = { GridItemSpan(2) }) {
-                        ListFooter(typography = typography)
+                        GridFooter(
+                            typography = typography,
+                            loadingMore = loadingMore,
+                            error = error,
+                            hasMore = hasMore,
+                            onLoadMore = onLoadMore
+                        )
                     }
                 }
             }
@@ -659,8 +959,12 @@ class DramaActivity : ComposeActivity() {
     }
 
     @Composable
-    private fun ListFooter(
-        typography: com.github.tvbox.osc.ui.theme.BlinkTypography
+    private fun GridFooter(
+        typography: com.github.tvbox.osc.ui.theme.BlinkTypography,
+        loadingMore: Boolean,
+        error: Boolean,
+        hasMore: Boolean,
+        onLoadMore: () -> Unit
     ) {
         Box(
             modifier = Modifier
@@ -690,7 +994,7 @@ class DramaActivity : ComposeActivity() {
                     style = typography.caption,
                     modifier = Modifier
                         .clip(BlinkShapes.Capsule)
-                        .clickable { loadMore() }
+                        .clickable { onLoadMore() }
                         .padding(horizontal = BlinkDimens.Space12, vertical = BlinkDimens.Space4)
                 )
                 hasMore -> Text(
@@ -699,7 +1003,7 @@ class DramaActivity : ComposeActivity() {
                     style = typography.caption,
                     modifier = Modifier
                         .clip(BlinkShapes.Capsule)
-                        .clickable { loadMore() }
+                        .clickable { onLoadMore() }
                         .padding(horizontal = BlinkDimens.Space12, vertical = BlinkDimens.Space4)
                 )
                 else -> Text(

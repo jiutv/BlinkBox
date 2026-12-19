@@ -378,10 +378,11 @@ fun PlayerOverlay(
                 dragging = dragging,
                 dragValue = dragValue,
                 previewMode = inPreview,
-                onDismiss = onBack ?: {
+                onDismiss = {
                     controllerProvider()?.hide()
                     Unit
                 },
+                onBack = onBack,
                 onPlayToggle = {
                     val videoView = videoViewProvider()
                     if (videoView != null) {
@@ -513,6 +514,7 @@ private fun PlayerOsd(
     dragValue: Float,
     previewMode: Boolean,
     onDismiss: () -> Unit,
+    onBack: (() -> Unit)?,
     onPlayToggle: () -> Unit,
     onDrag: (Float) -> Unit,
     onDragFinished: () -> Unit,
@@ -567,7 +569,7 @@ private fun PlayerOsd(
                 OsdIconButton(
                     iconRes = R.drawable.icon_back,
                     desc = "返回",
-                    onClick = onDismiss
+                    onClick = { onBack?.invoke() ?: onDismiss() }
                 )
             }
             if (title.isNotEmpty()) {

@@ -7,6 +7,8 @@ import dev.openhongguo.ErrorCode
 import dev.openhongguo.OpenhongguoClient
 import dev.openhongguo.OpenhongguoException
 import dev.openhongguo.PlaybackResult
+import dev.openhongguo.SearchOptions
+import dev.openhongguo.SeriesSummary
 import dev.openhongguo.ShortFilterQuery
 import dev.openhongguo.Stream
 import kotlinx.coroutines.CancellationException
@@ -102,22 +104,50 @@ object HongguoSource {
                 if (value.isNotBlank()) picked[key] = listOf(value)
             }
             val page = client(context).shortFilter(ShortFilterQuery(if (picked.isEmpty()) null else picked, cursor))
-            val items = ArrayList<Drama>()
-            for (item in page.items) {
-                val id = item.id.trim()
-                if (id.isEmpty()) continue
-                items.add(
-                    Drama(
-                        id = id,
-                        title = item.title.trim().ifEmpty { "未命名短剧" },
-                        cover = item.coverUrl.trim(),
-                        episodeCount = item.episodeCount,
-                        category = item.category.trim()
-                    )
-                )
-            }
-            DramaPage(items, page.hasMore, page.cursor)
+            DramaPage(mapSummaries(page.items), page.hasMore, page.cursor)
         }
+    }
+
+    /** 红果搜索短剧，分页返回。 */
+    suspend fun searchPage(context: Context, query: String, cursor: String? = null): DramaPage {
+        val keyword = query.trim()
+        if (keyword.isEmpty()) throw IllegalStateException("请输入要搜索的剧名")
+        return try {
+            withTimeout(20_000) {
+                val page = client(context).search(keyword, SearchOptions(cursor, null, null, null))
+                DramaPage(mapSummaries(page.items), page.hasMore, page.cursor)
+            }
+        } catch (e: TimeoutCancellationException) {
+            throw IllegalStateException("搜索红果短剧超时，请检查网络后重试")
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: OpenhongguoException) {
+            if (e.code == ErrorCode.ANONYMOUS_LIMITED) {
+                DramaPage(emptyList(), false, "")
+            } else {
+                throw IllegalStateException(friendlyMessage(e))
+            }
+        } catch (e: Throwable) {
+            throw IllegalStateException(e.message?.takeIf { it.isNotBlank() } ?: "搜索红果短剧失败，请稍后重试")
+        }
+    }
+
+    private fun mapSummaries(items: List<SeriesSummary>): List<Drama> {
+        val out = ArrayList<Drama>()
+        for (item in items) {
+            val id = item.id.trim()
+            if (id.isEmpty()) continue
+            out.add(
+                Drama(
+                    id = id,
+                    title = item.title.trim().ifEmpty { "未命名短剧" },
+                    cover = item.coverUrl.trim(),
+                    episodeCount = item.episodeCount,
+                    category = item.category.trim()
+                )
+            )
+        }
+        return out
     }
 
     private fun client(context: Context): OpenhongguoClient {
