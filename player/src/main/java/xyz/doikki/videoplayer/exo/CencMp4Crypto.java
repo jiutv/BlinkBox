@@ -88,6 +88,10 @@ final class CencMp4Crypto {
         return new String(d, at, len, StandardCharsets.US_ASCII);
     }
 
+    private static Box box(byte[] data, int at) {
+        return box(data, at, data.length);
+    }
+
     private static Box box(byte[] data, int at, int limit) {
         if (at < 0 || at + 8 > limit) return null;
         long size = u32(data, at);
