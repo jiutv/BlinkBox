@@ -76,9 +76,8 @@ object HongguoSource {
         }
     }
 
-    private fun cachePlay(episodeId: String, play: ResolvedPlay, expiresAtSeconds: Long) {
-        val now = System.currentTimeMillis()
-        val expiresAt = if (expiresAtSeconds > 0) expiresAtSeconds * 1000L else now + 10 * 60_000L
+    private fun cachePlay(episodeId: String, play: ResolvedPlay) {
+        val expiresAt = System.currentTimeMillis() + 10 * 60_000L
         synchronized(playCache) {
             playCache[episodeId] = CachedPlay(play, expiresAt)
             while (playCache.size > 12) {
@@ -296,7 +295,7 @@ object HongguoSource {
             keyHex = keyHex,
             quality = stream.definition
         )
-        cachePlay(episodeId, play, resolved.expiresAt)
+        cachePlay(episodeId, play)
         return play
     }
 
