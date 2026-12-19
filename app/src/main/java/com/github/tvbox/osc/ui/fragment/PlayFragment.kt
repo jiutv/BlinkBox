@@ -33,6 +33,7 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.lifecycle.Observer
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.lifecycleScope
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -115,9 +116,15 @@ import org.xwalk.core.XWalkWebResourceRequest
 import org.xwalk.core.XWalkWebResourceResponse
 import tv.danmaku.ijk.media.player.IMediaPlayer
 import tv.danmaku.ijk.media.player.IjkTimedText
+import xyz.doikki.videoplayer.exo.CencMp4Registry
 import xyz.doikki.videoplayer.player.AbstractPlayer
 import xyz.doikki.videoplayer.player.ProgressManager
 import xyz.doikki.videoplayer.player.VideoView
+import com.github.tvbox.osc.util.HongguoSource
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.net.URLEncoder
@@ -169,6 +176,7 @@ class PlayFragment : BaseLazyFragment() {
 
     private var mVodInfo: VodInfo? = null
     private var pendingSetData: Pair<Bundle, VodInfo?>? = null
+    private var hgPlaySeq = 0
     private var mVodPlayerCfg: JSONObject? = null
     private var sourceKey: String? = null
     private var sourceBean: SourceBean? = null
@@ -2031,6 +2039,7 @@ class PlayFragment : BaseLazyFragment() {
         playArtwork = ""
         exitingPreview = false
         val vs = mVodInfo!!.seriesMap!!.get(mVodInfo!!.playFlag)!!.get(mVodInfo!!.playIndex)
+        val hgSeq = ++hgPlaySeq
         EventBus.getDefault().post(RefreshEvent(RefreshEvent.TYPE_REFRESH, mVodInfo))
         if (reusePlayer) {
             mPlayLoadTip.visibility = View.GONE
@@ -2090,6 +2099,11 @@ class PlayFragment : BaseLazyFragment() {
             }
         }
 
+        if (vs.url.startsWith(HongguoSource.EPISODE_PREFIX)) {
+            cancelPlayTimeout()
+            playHongguoEpisode(vs.url.removePrefix(HongguoSource.EPISODE_PREFIX), hgSeq)
+            return
+        }
         if (Jianpian.isJpUrl(vs.url) == true) {//荐片地址特殊判断
             val jpUrl = vs.url
             mController!!.showParse(false)
@@ -2119,7 +2133,41 @@ class PlayFragment : BaseLazyFragment() {
             mController!!.showParse(false)
             return
         }
-        sourceViewModel!!.getPlay(sourceKey, mVodInfo!!.playFlag, progressKey, vs.url, subtitleCacheKey)
+        sourceViewModel?.getPlay(sourceKey, mVodInfo!!.playFlag, progressKey, vs.url, subtitleCacheKey)
+    }
+
+    private fun playHongguoEpisode(episodeId: String, seq: Int) {
+        val appContext = context?.applicationContext ?: return
+        setTip("正在获取红果播放地址", true, false)
+        // 加密视频只有 ExoPlayer 数据源能解密，禁止自动切换播放器
+        allowSwitchPlayer = false
+        lifecycleScope.launch {
+            try {
+                val resolved = withContext(Dispatchers.IO) {
+                    HongguoSource.resolvePlay(appContext, episodeId)
+                }
+                if (seq != hgPlaySeq || !isAdded) return@launch
+                val headers = HashMap<String, String>()
+                headers["User-Agent"] = HongguoSource.VIDEO_UA
+                headers["Referer"] = HongguoSource.REFERER
+                if (!resolved.keyHex.isNullOrEmpty()) {
+                    CencMp4Registry.registerKey(resolved.url, resolved.keyHex)
+                    if (!resolved.backupUrl.isNullOrEmpty()) {
+                        CencMp4Registry.registerKey(resolved.backupUrl, resolved.keyHex)
+                    }
+                }
+                try {
+                    mVodPlayerCfg?.put("pl", 2)
+                } catch (_: Throwable) {
+                }
+                playUrl(resolved.url, headers)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                if (seq != hgPlaySeq || !isAdded) return@launch
+                setTip(e.message?.takeIf { it.isNotBlank() } ?: "获取红果播放地址失败", false, true)
+            }
+        }
     }
 
     private fun inheritProgressIfNeeded() {

@@ -1,0 +1,198 @@
+package com.github.tvbox.osc.util
+
+import android.content.Context
+import dev.openhongguo.Episode
+import dev.openhongguo.EpisodeOptions
+import dev.openhongguo.ErrorCode
+import dev.openhongguo.OpenhongguoClient
+import dev.openhongguo.OpenhongguoException
+import dev.openhongguo.PlaybackResult
+import dev.openhongguo.Stream
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.withTimeout
+import java.util.Locale
+
+/**
+ * 内置红果短剧数据源：通过匿名 SDK 获取完整分集列表与可播放地址（含 CENC 内容密钥）。
+ * 播放地址形如 hgplay:<episodeId>，由播放器在真正播放前调用 [resolvePlay] 解析。
+ */
+object HongguoSource {
+
+    const val EPISODE_PREFIX = "hgplay:"
+    const val VIDEO_UA =
+        "com.phoenix.read/71332 (Linux; U; Android 16; zh_CN; 25053RT47C; " +
+            "Build/BP2A.250605.031.A3; Cronet/TTNetVersion:04657795 2026-01-23 " +
+            "QuicVersion:c67e9834 2025-09-08)"
+    const val REFERER = "https://novel.snssdk.com/"
+
+    data class ResolvedPlay(
+        val url: String,
+        val backupUrl: String = "",
+        val keyHex: String? = null,
+        val quality: String = ""
+    )
+
+    @Volatile
+    private var client: OpenhongguoClient? = null
+
+    private fun client(context: Context): OpenhongguoClient {
+        client?.let { return it }
+        synchronized(this) {
+            client?.let { return it }
+            val app = context.applicationContext ?: context
+            val created = OpenhongguoClient.create(app)
+            client = created
+            return created
+        }
+    }
+
+    /** 获取一部红果短剧的完整分集列表。 */
+    suspend fun listEpisodes(context: Context, seriesId: String): List<ApkDramaEpisode> {
+        if (seriesId.isBlank()) throw IllegalStateException("短剧 ID 无效")
+        return try {
+            withTimeout(20_000) { listEpisodesInternal(context, seriesId) }
+        } catch (e: TimeoutCancellationException) {
+            throw IllegalStateException("获取红果剧集列表超时，请检查网络后重试")
+        }
+    }
+
+    private suspend fun listEpisodesInternal(context: Context, seriesId: String): List<ApkDramaEpisode> {
+        val sdk = client(context)
+        val all = ArrayList<Episode>()
+        var cursor: String? = null
+        for (page in 0 until 20) {
+            val fetched = try {
+                if (cursor == null) {
+                    sdk.listEpisodes(seriesId)
+                } else {
+                    sdk.listEpisodes(seriesId, EpisodeOptions(cursor, null))
+                }
+            } catch (e: OpenhongguoException) {
+                if (all.isEmpty()) throw IllegalStateException(friendlyMessage(e))
+                null
+            }
+            val result = fetched ?: break
+            all.addAll(result.items)
+            if (!result.hasMore || result.cursor.isEmpty()) break
+            cursor = result.cursor
+        }
+        val episodes = ArrayList<ApkDramaEpisode>()
+        val seen = HashSet<String>()
+        for (raw in all) {
+            val id = raw.id.trim()
+            if (id.isEmpty() || !seen.add(id)) continue
+            val number = if (raw.number > 0) raw.number else episodes.size + 1
+            val title = raw.title.trim().ifEmpty { "第${number}集" }
+            episodes.add(ApkDramaEpisode(episodes.size + 1, title, EPISODE_PREFIX + id))
+        }
+        if (episodes.isEmpty()) throw IllegalStateException("红果没有返回可播放的剧集")
+        return episodes
+    }
+
+    /** 解析某一集的播放地址与（加密时的）CENC 内容密钥。 */
+    suspend fun resolvePlay(context: Context, episodeId: String): ResolvedPlay {
+        if (episodeId.isBlank()) throw IllegalStateException("剧集信息无效")
+        return try {
+            withTimeout(25_000) { resolvePlayInternal(context, episodeId, true) }
+        } catch (e: TimeoutCancellationException) {
+            throw IllegalStateException("获取红果播放地址超时，请检查网络后重试")
+        }
+    }
+
+    private suspend fun resolvePlayInternal(
+        context: Context,
+        episodeId: String,
+        allowReset: Boolean
+    ): ResolvedPlay {
+        val sdk = client(context)
+        var result: PlaybackResult? = null
+        var failure: OpenhongguoException? = null
+        try {
+            result = sdk.resolvePlayback(episodeId)
+        } catch (e: OpenhongguoException) {
+            failure = e
+            if (allowReset && (e.code == ErrorCode.ANONYMOUS_LIMITED || e.code == ErrorCode.DEVICE_REJECTED)) {
+                // 匿名设备播放额度用尽：换一台匿名设备再试一次
+                try {
+                    sdk.resetDevice()
+                } catch (_: Throwable) {
+                }
+                try {
+                    result = sdk.resolvePlayback(episodeId)
+                } catch (e2: OpenhongguoException) {
+                    failure = e2
+                }
+            }
+        }
+        val resolved = result ?: throw IllegalStateException(friendlyMessage(failure))
+        if (resolved.playback.streams.isEmpty() && allowReset) {
+            try {
+                sdk.resetDevice()
+            } catch (_: Throwable) {
+            }
+            return resolvePlayInternal(context, episodeId, false)
+        }
+        val playback = resolved.playback
+        val stream = playback.streams
+            .filter { it.url.startsWith("http") && !it.hls && !it.dash && !isUnsupportedCodec(it.codec) }
+            .maxByOrNull { streamScore(it) }
+            ?: throw IllegalStateException("红果没有返回可播放的视频地址，请稍后重试")
+        val encrypted = playback.protected || stream.protected || stream.encryption.isNotEmpty()
+        var keyHex: String? = null
+        if (encrypted) {
+            val key = resolved.contentKey?.key?.trim().orEmpty()
+            if (key.length != 32) {
+                val reason = resolved.contentKeyError?.let { friendlyMessage(it) }
+                throw IllegalStateException(reason ?: "视频已加密，但未能获取解密密钥，请稍后重试")
+            }
+            keyHex = key
+        }
+        return ResolvedPlay(
+            url = stream.url,
+            backupUrl = stream.backupUrl,
+            keyHex = keyHex,
+            quality = stream.definition
+        )
+    }
+
+    private fun isUnsupportedCodec(codec: String): Boolean {
+        val lower = codec.lowercase(Locale.ROOT)
+        return lower.contains("bytevc") || lower.contains("bvc2")
+    }
+
+    private fun streamScore(stream: Stream): Int {
+        val codec = stream.codec.lowercase(Locale.ROOT)
+        val codecScore = when {
+            codec.contains("264") || codec.contains("avc") -> 4_000_000
+            codec.contains("265") || codec.contains("hevc") || codec.contains("hev1") -> 1_000_000
+            codec.isEmpty() -> 0
+            else -> -100_000
+        }
+        val height = if (stream.height in 1..2160) stream.height else parseHeight(stream.definition)
+        val capScore = if (height > 1080) -500_000 else 0
+        return capScore + codecScore + height
+    }
+
+    private fun parseHeight(definition: String): Int {
+        val matcher = Regex("(\\d{3,4})[pP]").find(definition) ?: return 0
+        return matcher.groupValues[1].toIntOrNull() ?: 0
+    }
+
+    private fun friendlyMessage(error: OpenhongguoException?): String {
+        if (error == null) return "红果接口请求失败，请稍后重试"
+        return when (error.code) {
+            ErrorCode.ANONYMOUS_LIMITED -> "红果限制了匿名播放次数，请稍后重试"
+            ErrorCode.DEVICE_REJECTED -> "红果设备校验失败，请稍后重试"
+            ErrorCode.RATE_LIMITED -> "红果接口请求过于频繁，请稍后重试"
+            ErrorCode.CHALLENGE_REQUIRED -> "红果接口要求人机验证，暂时无法播放"
+            ErrorCode.AUTHENTICATION_REQUIRED -> "该内容需要登录红果账号后观看"
+            ErrorCode.CONTENT_UNAVAILABLE -> "该短剧或剧集已下架，暂时无法播放"
+            ErrorCode.SIGNATURE_REJECTED -> "红果接口校验失败，请稍后重试"
+            ErrorCode.PARAM_INVALID -> "红果接口参数异常，请稍后重试"
+            ErrorCode.TRANSPORT -> "网络异常，请检查网络后重试"
+            ErrorCode.SIGNER_UNAVAILABLE -> "红果签名服务不可用"
+            ErrorCode.PROFILE_NOT_FOUND -> "红果匿名设备信息缺失，请重试"
+            else -> error.message?.takeIf { it.isNotBlank() } ?: "红果接口请求失败，请稍后重试"
+        }
+    }
+}

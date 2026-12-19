@@ -72,12 +72,14 @@ import com.github.tvbox.osc.ui.theme.BlinkShapes
 import com.github.tvbox.osc.ui.theme.LocalBlinkTheme
 import com.github.tvbox.osc.ui.theme.LocalBlinkTypography
 import com.github.tvbox.osc.util.ApkDramaCache
+import com.github.tvbox.osc.util.ApkDramaEpisode
 import com.github.tvbox.osc.util.ApkDramaItem
 import com.github.tvbox.osc.util.ApkDramaParser
 import com.github.tvbox.osc.util.ApkDramaResult
 import com.github.tvbox.osc.util.ApkParseException
 import com.github.tvbox.osc.util.DramaJsonSource
 import com.github.tvbox.osc.util.HawkConfig
+import com.github.tvbox.osc.util.HongguoSource
 import com.github.tvbox.osc.viewmodel.SourceViewModel
 import com.orhanobut.hawk.Hawk
 import kotlinx.coroutines.CancellationException
@@ -259,20 +261,43 @@ class DramaActivity : ComposeActivity() {
 
     private fun onJsonDramaClick(drama: ApkDramaItem) {
         val cfg = jsonConfig ?: return
-        // 内置红果：列表只有第 1 集 vid，点开时再拉详情页补齐网页可试看的几集
-        if (cfg.name == "红果短剧" && drama.episodes.size <= 1) {
+        // 内置红果：通过匿名 SDK 拉取完整分集；失败时回退网页详情页的试看集
+        if (cfg.name == "红果短剧" && drama.episodes.none { it.url.startsWith(HongguoSource.EPISODE_PREFIX) }) {
             if (jsonDetailLoading) return
             jsonDetailLoading = true
             jsonError = false
             jsonStatus = "获取剧集中…"
             lifecycleScope.launch {
-                val eps = withContext(Dispatchers.IO) {
-                    DramaJsonSource.loadHongguoDetailEpisodes(drama.id)
+                var eps: List<ApkDramaEpisode> = emptyList()
+                var appError: String? = null
+                try {
+                    eps = withContext(Dispatchers.IO) {
+                        try {
+                            HongguoSource.listEpisodes(this@DramaActivity, drama.id)
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Throwable) {
+                            appError = e.message
+                            try {
+                                DramaJsonSource.loadHongguoDetailEpisodes(drama.id)
+                            } catch (fallbackError: CancellationException) {
+                                throw fallbackError
+                            } catch (_: Throwable) {
+                                emptyList()
+                            }
+                        }
+                    }
+                } catch (e: CancellationException) {
+                    jsonDetailLoading = false
+                    throw e
+                } catch (e: Throwable) {
+                    appError = e.message
+                } finally {
+                    jsonDetailLoading = false
                 }
-                jsonDetailLoading = false
                 val finalEps = if (eps.isNotEmpty()) eps else drama.episodes
                 if (finalEps.isEmpty()) {
-                    jsonStatus = "未获取到剧集"
+                    jsonStatus = appError ?: "未获取到剧集"
                     jsonError = true
                     return@launch
                 }

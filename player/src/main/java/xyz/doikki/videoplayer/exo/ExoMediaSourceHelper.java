@@ -34,6 +34,7 @@ public final class ExoMediaSourceHelper {
     private OkHttpDataSource.Factory mHttpDataSourceFactory;
     private Cache mCache;
     private OkHttpClient mClient;
+    private OkHttpClient mCencClient;
 
     private ExoMediaSourceHelper(Context context) {
         mAppContext = context.getApplicationContext();
@@ -82,6 +83,18 @@ public final class ExoMediaSourceHelper {
                     .createMediaSource(MediaItem.fromUri(contentUri));
         } else if ("rtsp".equals(contentUri.getScheme())) {
             return new RtspMediaSource.Factory().createMediaSource(MediaItem.fromUri(contentUri));
+        }
+        final byte[] cencKey = CencMp4Registry.keyFor(uri);
+        if (cencKey != null) {
+            final String cencUri = uri;
+            DataSource.Factory cencFactory = new DataSource.Factory() {
+                @Override
+                public DataSource createDataSource() {
+                    return new CencMp4DataSource(getCencClient(), cencUri, cencKey);
+                }
+            };
+            return new ProgressiveMediaSource.Factory(cencFactory)
+                    .createMediaSource(MediaItem.fromUri(contentUri));
         }
         DataSource.Factory factory;
         if (isCache) {
@@ -215,6 +228,17 @@ public final class ExoMediaSourceHelper {
             mHttpDataSourceFactory = new OkHttpDataSource.Factory(client);
         }
         return mHttpDataSourceFactory;
+    }
+
+    private OkHttpClient getCencClient() {
+        if (mClient != null) return mClient;
+        if (mCencClient == null) {
+            mCencClient = new OkHttpClient.Builder()
+                    .connectTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
+                    .readTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
+                    .build();
+        }
+        return mCencClient;
     }
 
     private void applyHeaders(Map<String, String> headers) {
