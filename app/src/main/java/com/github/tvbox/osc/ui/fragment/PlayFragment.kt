@@ -120,6 +120,7 @@ import xyz.doikki.videoplayer.exo.CencMp4Registry
 import xyz.doikki.videoplayer.player.AbstractPlayer
 import xyz.doikki.videoplayer.player.ProgressManager
 import xyz.doikki.videoplayer.player.VideoView
+import com.github.tvbox.osc.util.DramaCollectStore
 import com.github.tvbox.osc.util.HongguoSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -525,6 +526,9 @@ class PlayFragment : BaseLazyFragment() {
                     },
                     onShowMore = { moreVisible = true },
                     onShowDramaList = onDramaList,
+                    favoriteSupportedProvider = { currentDramaSeriesId().isNotEmpty() },
+                    favoriteProvider = { isCurrentDramaFavorite() },
+                    onToggleFavorite = { toggleCurrentDramaFavorite() },
                     onBack = {
                         val custom = onPlayerBack
                         if (custom != null) {
@@ -2420,6 +2424,37 @@ class PlayFragment : BaseLazyFragment() {
     private fun hasHongguoProgress(): Boolean {
         if (mVideoView == null) return false
         return hasPlaybackProgress(mVideoView!!.getCurrentPosition())
+    }
+
+    /** 红果短剧播放时返回剧集 ID（来自 VodInfo.id 的 hongguo_ 前缀），普通影片返回空串 */
+    private fun currentDramaSeriesId(): String {
+        val id = mVodInfo?.id.orEmpty()
+        return if (id.startsWith("hongguo_")) id.removePrefix("hongguo_") else ""
+    }
+
+    fun isCurrentDramaFavorite(): Boolean {
+        val sid = currentDramaSeriesId()
+        return sid.isNotEmpty() && DramaCollectStore.contains(sid)
+    }
+
+    private fun toggleCurrentDramaFavorite() {
+        val sid = currentDramaSeriesId()
+        if (sid.isEmpty()) return
+        val info = mVodInfo
+        val adding = !DramaCollectStore.contains(sid)
+        if (adding) {
+            DramaCollectStore.add(
+                seriesId = sid,
+                title = info?.name.orEmpty(),
+                cover = info?.pic.orEmpty()
+            )
+        } else {
+            DramaCollectStore.remove(sid)
+        }
+        EventBus.getDefault().post(RefreshEvent(RefreshEvent.TYPE_HISTORY_REFRESH))
+        if (isAdded) {
+            Toast.makeText(mContext, if (adding) "已收藏短剧" else "已取消收藏", Toast.LENGTH_SHORT).show()
+        }
     }
 
     fun isStartedPlayState(state: Int): Boolean {

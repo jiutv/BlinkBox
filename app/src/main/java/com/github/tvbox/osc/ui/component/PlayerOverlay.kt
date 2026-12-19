@@ -89,6 +89,12 @@ fun PlayerOverlay(
     onShowMore: () -> Unit = {},
     /** 剧单入口：为 null 时不显示 */
     onShowDramaList: (() -> Unit)? = null,
+    /** 当前是否可收藏（短剧） */
+    favoriteSupportedProvider: () -> Boolean = { false },
+    /** 当前短剧是否已收藏 */
+    favoriteProvider: () -> Boolean = { false },
+    /** 点击收藏/取消收藏 */
+    onToggleFavorite: (() -> Unit)? = null,
     /** 返回按钮：为 null 时默认只收起控制条 */
     onBack: (() -> Unit)? = null,
     modifier: Modifier = Modifier
@@ -109,6 +115,8 @@ fun PlayerOverlay(
     var playing by remember { mutableStateOf(false) }
     var dragging by remember { mutableStateOf(false) }
     var dragValue by remember { mutableStateOf(0f) }
+    var favoriteSupported by remember { mutableStateOf(false) }
+    var favorite by remember { mutableStateOf(false) }
 
     // 锁屏后锁头自动隐藏定时器（3 秒）
     LaunchedEffect(lockButtonVisible) {
@@ -134,6 +142,8 @@ fun PlayerOverlay(
                 if (!dragging) position = videoView.currentPosition.coerceAtLeast(0L)
                 playing = videoView.isPlaying
             }
+            favoriteSupported = favoriteSupportedProvider()
+            if (favoriteSupported) favorite = favoriteProvider()
             delay(400L)
         }
     }
@@ -407,32 +417,51 @@ fun PlayerOverlay(
                 onEpisodes = onShowEpisodes,
                 onRotate = onRotateToggle,
                 onMore = onShowMore,
-                onDramaList = onShowDramaList
+                onDramaList = onShowDramaList,
+                isDrama = onShowDramaList != null
             )
         }
 
         // 锁按钮：未锁屏时控制条可见就显示；已锁屏时 lockButtonVisible 为 true 也显示
         val showLock = if (locked) lockButtonVisible else controllerVisible
-        if (showLock) {
-            LockButton(
-                locked = locked,
+        // 收藏按钮：短剧播放时显示在锁头下方（锁屏态不显示）
+        val showFavorite = !locked && controllerVisible && favoriteSupported && onToggleFavorite != null
+        if (showLock || showFavorite) {
+            Column(
                 modifier = Modifier
                     .align(Alignment.CenterEnd)
                     .padding(end = BlinkDimens.Space12),
-                onClick = {
-                    if (locked) {
-                        // 点击锁头 → 解锁
-                        val controller = controllerProvider() ?: return@LockButton
-                        controller.setLocked(false)
-                        locked = false
-                        lockButtonVisible = false
-                        controller.show()
-                    } else {
-                        // 未锁屏 → 锁定
-                        lockPlayback()
-                    }
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(BlinkDimens.Space12)
+            ) {
+                if (showLock) {
+                    LockButton(
+                        locked = locked,
+                        onClick = {
+                            if (locked) {
+                                // 点击锁头 → 解锁
+                                val controller = controllerProvider() ?: return@LockButton
+                                controller.setLocked(false)
+                                locked = false
+                                lockButtonVisible = false
+                                controller.show()
+                            } else {
+                                // 未锁屏 → 锁定
+                                lockPlayback()
+                            }
+                        }
+                    )
                 }
-            )
+                if (showFavorite) {
+                    FavoriteButton(
+                        favorite = favorite,
+                        onClick = {
+                            onToggleFavorite?.invoke()
+                            favorite = favoriteProvider()
+                        }
+                    )
+                }
+            }
         }
 
         if (hint != null) {
@@ -443,6 +472,28 @@ fun PlayerOverlay(
                     .padding(top = BlinkDimens.Space24)
             )
         }
+    }
+}
+
+/** 短剧收藏按钮：与锁头同款玻璃圆形按钮，位于锁头下方 */
+@Composable
+private fun FavoriteButton(
+    favorite: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    GlassSurface(
+        modifier = modifier
+            .size(BlinkComponent.TouchTarget)
+            .clickable(onClick = onClick),
+        shape = BlinkShapes.Capsule
+    ) {
+        Text(
+            text = if (favorite) "★" else "☆",
+            color = if (favorite) Color(0xFFFFD54F) else BlinkColors.TextPrimary,
+            fontSize = 18.sp,
+            modifier = Modifier.align(Alignment.Center)
+        )
     }
 }
 
@@ -522,7 +573,8 @@ private fun PlayerOsd(
     onEpisodes: () -> Unit,
     onRotate: () -> Unit,
     onMore: () -> Unit,
-    onDramaList: (() -> Unit)? = null
+    onDramaList: (() -> Unit)? = null,
+    isDrama: Boolean = false
 ) {
     val theme = LocalBlinkTheme.current
     val typography = LocalBlinkTypography.current
@@ -591,8 +643,10 @@ private fun PlayerOsd(
             if (dramaListAction != null) {
                 OsdTextButton(text = "剧单", compact = compact, onClick = dramaListAction)
             }
-            // 选集入口
-            OsdTextButton(text = "选集", compact = compact, onClick = onEpisodes)
+            // 选集入口：短剧模式下移到播放进度下方长条按钮
+            if (!isDrama) {
+                OsdTextButton(text = "选集", compact = compact, onClick = onEpisodes)
+            }
             // 倍速入口：非 1x 时直接显示 "1.5x" 并高亮
             OsdTextButton(
                 text = speedText.ifEmpty { "倍速" },
@@ -607,8 +661,9 @@ private fun PlayerOsd(
             )
         }
 
-        // 底部控制条：⏸ + 时间 + Slider + 时间 + ⤢
-        Row(
+        // 底部控制区：短剧模式在进度条下方额外放一条居中的长条「选集」按钮，
+        // 播放/进度/旋转行整体上提；旋转按钮位置与样式保持不变。
+        Column(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
@@ -619,84 +674,108 @@ private fun PlayerOsd(
                     end = BlinkDimens.Space12,
                     bottom = BlinkDimens.Space12
                 ),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(
-                if (compact) BlinkDimens.Space4 else BlinkDimens.Space8
-            )
+            verticalArrangement = Arrangement.spacedBy(if (isDrama) BlinkDimens.Space8 else 0.dp)
         ) {
-            // 播放/暂停（小图标）
-            Box(
-                modifier = Modifier
-                    .size(36.dp)
-                    .clip(CircleShape)
-                    .background(BlinkColors.Scrim.copy(alpha = 0.45f))
-                    .clickable(onClick = onPlayToggle),
-                contentAlignment = Alignment.Center
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(
+                    if (compact) BlinkDimens.Space4 else BlinkDimens.Space8
+                )
             ) {
-                if (playing) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                        repeat(2) {
-                            Box(
-                                modifier = Modifier
-                                    .width(3.dp)
-                                    .height(12.dp)
-                                    .clip(RoundedCornerShape(1.dp))
-                                    .background(BlinkColors.TextPrimary)
-                            )
-                        }
-                    }
-                } else {
-                    Icon(
-                        painter = painterResource(id = R.drawable.icon_play),
-                        contentDescription = "播放",
-                        tint = BlinkColors.TextPrimary,
-                        modifier = Modifier.size(16.dp)
-                    )
-                }
-            }
-            Text(
-                text = PlayProgressStore.formatTime(displayed),
-                color = BlinkColors.TextPrimary,
-                // tnum：数字等宽，时间进位时 Slider 不会被挤压抖动
-                style = typography.caption.copy(fontFeatureSettings = "tnum"),
-                textAlign = TextAlign.End,
-                maxLines = 1,
-                modifier = Modifier.widthIn(min = if (compact) 46.dp else 54.dp)
-            )
-            Slider(
-                value = if (dragging) dragValue else progress,
-                onValueChange = onDrag,
-                onValueChangeFinished = onDragFinished,
-                colors = SliderDefaults.colors(
-                    thumbColor = theme.accent,
-                    activeTrackColor = theme.accent,
-                    inactiveTrackColor = BlinkColors.Stroke.copy(alpha = 0.5f)
-                ),
-                modifier = Modifier.weight(1f)
-            )
-            Text(
-                text = PlayProgressStore.formatTime(duration),
-                color = BlinkColors.TextPrimary,
-                style = typography.caption.copy(fontFeatureSettings = "tnum"),
-                textAlign = TextAlign.Start,
-                maxLines = 1,
-                modifier = Modifier.widthIn(min = if (compact) 46.dp else 54.dp)
-            )
-            // 横竖屏切换（从顶栏移到右下角）
-            if (!previewMode) {
+                // 播放/暂停（小图标）
                 Box(
                     modifier = Modifier
                         .size(36.dp)
                         .clip(CircleShape)
                         .background(BlinkColors.Scrim.copy(alpha = 0.45f))
-                        .clickable(onClick = onRotate),
+                        .clickable(onClick = onPlayToggle),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(
-                        painter = painterResource(id = R.drawable.icon_rotate),
-                        contentDescription = "切换横竖屏",
-                        tint = BlinkColors.TextPrimary,
-                        modifier = Modifier.size(18.dp)
+                    if (playing) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                            repeat(2) {
+                                Box(
+                                    modifier = Modifier
+                                        .width(3.dp)
+                                        .height(12.dp)
+                                        .clip(RoundedCornerShape(1.dp))
+                                        .background(BlinkColors.TextPrimary)
+                                )
+                            }
+                        }
+                    } else {
+                        Icon(
+                            painter = painterResource(id = R.drawable.icon_play),
+                            contentDescription = "播放",
+                            tint = BlinkColors.TextPrimary,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
+                Text(
+                    text = PlayProgressStore.formatTime(displayed),
+                    color = BlinkColors.TextPrimary,
+                    // tnum：数字等宽，时间进位时 Slider 不会被挤压抖动
+                    style = typography.caption.copy(fontFeatureSettings = "tnum"),
+                    textAlign = TextAlign.End,
+                    maxLines = 1,
+                    modifier = Modifier.widthIn(min = if (compact) 46.dp else 54.dp)
+                )
+                Slider(
+                    value = if (dragging) dragValue else progress,
+                    onValueChange = onDrag,
+                    onValueChangeFinished = onDragFinished,
+                    colors = SliderDefaults.colors(
+                        thumbColor = theme.accent,
+                        activeTrackColor = theme.accent,
+                        inactiveTrackColor = BlinkColors.Stroke.copy(alpha = 0.5f)
+                    ),
+                    modifier = Modifier.weight(1f)
+                )
+                Text(
+                    text = PlayProgressStore.formatTime(duration),
+                    color = BlinkColors.TextPrimary,
+                    style = typography.caption.copy(fontFeatureSettings = "tnum"),
+                    textAlign = TextAlign.Start,
+                    maxLines = 1,
+                    modifier = Modifier.widthIn(min = if (compact) 46.dp else 54.dp)
+                )
+                // 横竖屏切换（从顶栏移到右下角）
+                if (!previewMode) {
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(CircleShape)
+                            .background(BlinkColors.Scrim.copy(alpha = 0.45f))
+                            .clickable(onClick = onRotate),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            painter = painterResource(id = R.drawable.icon_rotate),
+                            contentDescription = "切换横竖屏",
+                            tint = BlinkColors.TextPrimary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+            }
+            if (isDrama) {
+                // 长条选集按钮
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(36.dp)
+                        .clip(BlinkShapes.Capsule)
+                        .background(BlinkColors.Scrim.copy(alpha = 0.55f))
+                        .clickable(onClick = onEpisodes),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "选集",
+                        color = BlinkColors.TextPrimary,
+                        style = typography.caption,
+                        maxLines = 1
                     )
                 }
             }
