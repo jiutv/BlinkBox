@@ -1,13 +1,10 @@
 package com.github.tvbox.osc.ui.activity
 
-import android.net.Uri
 import android.os.Bundle
-import android.provider.OpenableColumns
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,14 +20,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -44,22 +42,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
-import com.github.tvbox.osc.api.ApiConfig
 import com.github.tvbox.osc.base.ComposeActivity
-import com.github.tvbox.osc.bean.AbsSortXml
-import com.github.tvbox.osc.bean.AbsXml
-import com.github.tvbox.osc.bean.Movie
-import com.github.tvbox.osc.bean.MovieSort
 import com.github.tvbox.osc.ui.component.BlinkButton
 import com.github.tvbox.osc.ui.component.BlinkButtonStyle
 import com.github.tvbox.osc.ui.component.BlinkChip
@@ -69,426 +59,227 @@ import com.github.tvbox.osc.ui.component.PosterImage
 import com.github.tvbox.osc.ui.theme.BlinkColors
 import com.github.tvbox.osc.ui.theme.BlinkDimens
 import com.github.tvbox.osc.ui.theme.BlinkShapes
-import com.github.tvbox.osc.ui.theme.LocalBlinkTheme
 import com.github.tvbox.osc.ui.theme.LocalBlinkTypography
-import com.github.tvbox.osc.util.ApkDramaCache
-import com.github.tvbox.osc.util.ApkDramaEpisode
 import com.github.tvbox.osc.util.ApkDramaItem
-import com.github.tvbox.osc.util.ApkDramaParser
-import com.github.tvbox.osc.util.ApkDramaResult
-import com.github.tvbox.osc.util.ApkParseException
-import com.github.tvbox.osc.util.DramaJsonSource
-import com.github.tvbox.osc.util.HawkConfig
 import com.github.tvbox.osc.util.HongguoSource
-import com.github.tvbox.osc.viewmodel.SourceViewModel
-import com.orhanobut.hawk.Hawk
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.File
 
 /**
- * 短剧模块：
- * - 启动时并行扫描所有站点，找出有「短剧分类」的源
- * - 默认聚合展示所有短剧源的卡片（跨源去重 + 统一列表）
- * - 顶部源条：「全部」+ 各短剧源；切到某个源就只看它自己的
- * - 卡片点进 DramaPlayActivity，竖屏全屏自动连播
+ * 短剧模块：只保留红果短剧，列表与分类均走 App 接口（匿名 SDK）。
+ * 支持体裁切换、主题快捷分类、完整条件筛选与分页加载，点卡片拉取全部分集后选集播放。
  */
 class DramaActivity : ComposeActivity() {
 
-    private lateinit var viewModel: SourceViewModel
-
-    /** sourceKey → 分类列表 */
-    private val sortMap = HashMap<String, List<MovieSort.SortData>>()
-    /** 每个短剧源选中的分类（默认 index=0 的短剧分类） */
-    private val selectedCatIndex = HashMap<String, Int>()
-    /** 单源列表状态：sourceKey → 分页状态 */
-    private val sourceListState = HashMap<String, SourcePageState>()
-
-    /** 可用短剧源（按 key 去重，动态累加） */
-    private var dramaSources by mutableStateOf<List<Pair<String, String>>>(emptyList())
-    /** 当前选中的源 key；空代表「全部」聚合 */
-    private var currentSourceKey by mutableStateOf<String?>(null)
-
-    /** 聚合流（计算属性） */
-    private var videos by mutableStateOf<List<Movie.Video>>(emptyList())
+    private var panelRows by mutableStateOf<List<HongguoSource.FilterGroup>>(emptyList())
+    /** 当前选中的筛选条件，key 与筛选面板一致（genre / category_dim_theme 等） */
+    private var selections by mutableStateOf<Map<String, String>>(emptyMap())
+    private var dramas by mutableStateOf<List<ApkDramaItem>>(emptyList())
+    private var cursor by mutableStateOf("")
+    private var hasMore by mutableStateOf(false)
     private var loading by mutableStateOf(false)
-    private var tip by mutableStateOf("")
-
-    // ================= APK 解析状态 =================
-
-    /** 0 = 订阅源，1 = APK 解析结果，2 = JSON 配置 */
-    private var mainTab by mutableStateOf(0)
-    /** 0 = 本地 APK，1 = 下载链接 */
-    private var apkInputMode by mutableStateOf(0)
-    private var selectedApkUri by mutableStateOf<Uri?>(null)
-    private var selectedApkName by mutableStateOf("")
-    private var parseUrl by mutableStateOf("")
-    private var parseStatus by mutableStateOf("")
-    private var parseError by mutableStateOf(false)
-    private var parsing by mutableStateOf(false)
-    private var apkResult by mutableStateOf<ApkDramaResult?>(null)
-    private var apkCategory by mutableStateOf("全部")
+    private var loadingMore by mutableStateOf(false)
+    private var status by mutableStateOf("")
+    private var error by mutableStateOf(false)
+    private var detailLoading by mutableStateOf(false)
     private var episodeDialogDrama by mutableStateOf<ApkDramaItem?>(null)
-
-    // ================= 红果内置短剧源状态 =================
-
-    private var jsonConfig by mutableStateOf<DramaJsonSource.Config?>(null)
-    private var jsonResult by mutableStateOf<ApkDramaResult?>(null)
-    private var jsonCategory by mutableStateOf("全部")
-    private var jsonStatus by mutableStateOf("")
-    private var jsonError by mutableStateOf(false)
-    private var jsonLoading by mutableStateOf(false)
-    private var jsonDetailLoading by mutableStateOf(false)
+    private var showFilterDialog by mutableStateOf(false)
+    private var draftSelections by mutableStateOf<Map<String, String>>(emptyMap())
+    private var requestSeq = 0
 
     override fun init() {
-        viewModel = ViewModelProvider(this).get(SourceViewModel::class.java)
-        viewModel.sortResult.observe(this) { onSort(it) }
-        viewModel.listResult.observe(this) { onList(it) }
-        apkResult = ApkDramaCache.load(this)
-        jsonConfig = try {
-            DramaJsonSource.parseConfig(DramaJsonSource.BUILTIN_HONGGUO_JSON)
-        } catch (ignored: Throwable) {
-            null
-        }
-        jsonResult = DramaJsonSource.loadSavedResult(this)?.takeIf { it.source == "红果短剧" }
-        mainTab = when {
-            apkResult != null -> 1
-            jsonResult != null -> 2
-            else -> 0
-        }
         super.init()
-
-        val all = ApiConfig.get().sourceBeanList ?: emptyList()
-        if (all.isEmpty()) {
-            tip = "没有可用站点，请先在设置里添加"
-            loading = false
-            return
-        }
-        all.forEach { viewModel.getSort(it.key) }
+        refreshAll()
     }
 
-    private fun publishStatus(text: String, error: Boolean = false) {
-        runOnUiThread {
-            parseStatus = text
-            parseError = error
-        }
+    private fun successStatus(): String {
+        val count = dramas.size
+        if (count == 0) return "暂无短剧"
+        return if (hasMore) "已加载 $count 部短剧 · 下滑加载更多" else "已加载 $count 部短剧 · 已全部加载"
     }
 
-    private fun clearApkCache() {
-        ApkDramaCache.clear(this)
-        apkResult = null
-        apkCategory = "全部"
-        try {
-            File(cacheDir, "drama_apk_input.apk").delete()
-        } catch (ignored: Throwable) {
-        }
-        parseStatus = "已清除缓存"
-        parseError = false
+    private fun clearList() {
+        dramas = emptyList()
+        cursor = ""
+        hasMore = false
     }
 
-    private fun ensureBuiltinLoaded() {
-        if (jsonLoading) return
-        val result = jsonResult
-        if (result != null && result.dramas.isNotEmpty()) return
-        refreshBuiltin()
-    }
-
-    private fun refreshBuiltin() {
-        if (jsonLoading) return
-        val cfg = jsonConfig ?: return
-        jsonLoading = true
-        jsonError = false
-        jsonStatus = "请求接口中…"
-        val text = DramaJsonSource.BUILTIN_HONGGUO_JSON
-        lifecycleScope.launch {
-            try {
-                val result = withContext(Dispatchers.IO) {
-                    val r = DramaJsonSource.fetchList(cfg, "全部")
-                    DramaJsonSource.save(this@DramaActivity, text, r)
-                    r
-                }
-                jsonResult = result
-                if (jsonCategory != "全部" && result.dramas.none { it.category == jsonCategory }) {
-                    jsonCategory = "全部"
-                }
-                jsonLoading = false
-                jsonStatus = "加载成功：共 ${result.dramas.size} 部短剧"
-                jsonError = false
-            } catch (e: CancellationException) {
-                jsonLoading = false
-                throw e
-            } catch (e: Throwable) {
-                jsonLoading = false
-                jsonStatus = e.message ?: "加载失败，请重试"
-                jsonError = true
-            }
-        }
-    }
-
-    private fun selectJsonCategory(category: String) {
-        if (category == jsonCategory) return
-        jsonCategory = category
-        val cfg = jsonConfig ?: return
-        // 列表接口没有分类占位符时，直接在本地按分类过滤
-        val remoteFilter = cfg.listParams.values.any { it.contains("{category}") || it.contains("{categoryId}") }
-        if (cfg.listUrl.isEmpty() || !remoteFilter) return
-        if (jsonLoading) return
-        jsonLoading = true
-        jsonError = false
-        jsonStatus = "请求接口中…"
-        val text = DramaJsonSource.BUILTIN_HONGGUO_JSON
-        lifecycleScope.launch {
-            try {
-                val result = withContext(Dispatchers.IO) { DramaJsonSource.fetchList(cfg, category) }
-                jsonResult = result
-                withContext(Dispatchers.IO) { DramaJsonSource.save(this@DramaActivity, text, result) }
-                jsonLoading = false
-                jsonStatus = "加载成功：共 ${result.dramas.size} 部短剧"
-                jsonError = false
-            } catch (e: CancellationException) {
-                jsonLoading = false
-                throw e
-            } catch (e: Throwable) {
-                jsonLoading = false
-                jsonStatus = e.message ?: "接口请求失败"
-                jsonError = true
-            }
-        }
-    }
-
-    private fun onJsonDramaClick(drama: ApkDramaItem) {
-        val cfg = jsonConfig ?: return
-        // 内置红果：通过匿名 SDK 拉取完整分集；失败时回退网页详情页的试看集
-        if (cfg.name == "红果短剧" && drama.episodes.none { it.url.startsWith(HongguoSource.EPISODE_PREFIX) }) {
-            if (jsonDetailLoading) return
-            jsonDetailLoading = true
-            jsonError = false
-            jsonStatus = "获取剧集中…"
-            lifecycleScope.launch {
-                var eps: List<ApkDramaEpisode> = emptyList()
-                var appError: String? = null
-                try {
-                    eps = withContext(Dispatchers.IO) {
-                        try {
-                            HongguoSource.listEpisodes(this@DramaActivity, drama.id)
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (e: Throwable) {
-                            appError = e.message
-                            try {
-                                DramaJsonSource.loadHongguoDetailEpisodes(drama.id)
-                            } catch (fallbackError: CancellationException) {
-                                throw fallbackError
-                            } catch (_: Throwable) {
-                                emptyList()
-                            }
-                        }
-                    }
-                } catch (e: CancellationException) {
-                    jsonDetailLoading = false
-                    throw e
-                } catch (e: Throwable) {
-                    appError = e.message
-                } finally {
-                    jsonDetailLoading = false
-                }
-                val finalEps = if (eps.isNotEmpty()) eps else drama.episodes
-                if (finalEps.isEmpty()) {
-                    jsonStatus = appError ?: "未获取到剧集"
-                    jsonError = true
-                    return@launch
-                }
-                val updated = drama.copy(episodes = finalEps)
-                val cur = jsonResult
-                if (cur != null) {
-                    val updatedResult = cur.copy(
-                        dramas = cur.dramas.map { if (it.id == updated.id) updated else it }
-                    )
-                    jsonResult = updatedResult
-                    launch(Dispatchers.IO) {
-                        DramaJsonSource.save(this@DramaActivity, DramaJsonSource.BUILTIN_HONGGUO_JSON, updatedResult)
-                    }
-                }
-                episodeDialogDrama = updated
-                jsonStatus = "共 ${finalEps.size} 集"
-                jsonError = false
-            }
-            return
-        }
-        if (drama.episodes.isNotEmpty()) {
-            episodeDialogDrama = drama
-            return
-        }
-        if (jsonDetailLoading) return
-        if (cfg.detailUrl.isEmpty()) {
-            jsonStatus = "该短剧没有播放地址，JSON 中也未配置 detail.url"
-            jsonError = true
-            return
-        }
-        jsonDetailLoading = true
-        jsonError = false
-        jsonStatus = "获取剧集中…"
-        lifecycleScope.launch {
-            try {
-                val eps = withContext(Dispatchers.IO) { DramaJsonSource.loadEpisodes(cfg, drama) }
-                val updated = drama.copy(episodes = eps)
-                val cur = jsonResult
-                if (cur != null) {
-                    val updatedResult = cur.copy(
-                        dramas = cur.dramas.map { if (it.id == updated.id) updated else it }
-                    )
-                    jsonResult = updatedResult
-                    withContext(Dispatchers.IO) {
-                        DramaJsonSource.save(this@DramaActivity, DramaJsonSource.BUILTIN_HONGGUO_JSON, updatedResult)
-                    }
-                }
-                episodeDialogDrama = updated
-                jsonStatus = "共 ${eps.size} 集"
-                jsonError = false
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Throwable) {
-                jsonStatus = e.message ?: "获取剧集失败"
-                jsonError = true
-            } finally {
-                jsonDetailLoading = false
-            }
-        }
-    }
-
-    private fun startApkParse() {
-        if (parsing) return
-        val mode = apkInputMode
-        if (mode == 0) {
-            if (selectedApkUri == null) {
-                parseStatus = "请先选择本地 APK 文件"
-                parseError = true
-                return
-            }
+    private fun applyPage(page: HongguoSource.DramaPage, replace: Boolean) {
+        val mapped = page.items.map { it.toApkDramaItem() }
+        if (replace) {
+            dramas = mapped
         } else {
-            val link = parseUrl.trim()
-            if (link.isEmpty()) {
-                parseStatus = "请输入 APK 下载链接"
-                parseError = true
+            val known = dramas.map { it.id }.toHashSet()
+            val fresh = mapped.filter { known.add(it.id) }
+            if (fresh.isEmpty()) {
+                hasMore = false
+                cursor = page.cursor
                 return
             }
-            if (!link.startsWith("http://", true) && !link.startsWith("https://", true)) {
-                parseStatus = "链接格式不正确，请输入 http/https 链接"
-                parseError = true
-                return
-            }
+            dramas = dramas + fresh
         }
-        parsing = true
-        parseError = false
-        parseStatus = if (mode == 0) "文件校验中…" else "下载 APK 中…"
-        val uri = selectedApkUri
-        val localName = selectedApkName
-        val link = parseUrl.trim()
+        cursor = page.cursor
+        hasMore = page.hasMore
+    }
+
+    private fun HongguoSource.Drama.toApkDramaItem() = ApkDramaItem(
+        id = id,
+        title = title,
+        cover = cover,
+        category = category,
+        note = if (episodeCount > 0) "共${episodeCount}集" else "",
+        episodes = emptyList()
+    )
+
+    /** 重新加载分类面板和第一页列表（体裁切换、刷新、重置筛选时调用） */
+    private fun refreshAll() {
+        val seq = ++requestSeq
+        loading = true
+        loadingMore = false
+        error = false
+        clearList()
+        status = "正在加载红果短剧…"
+        val picked = selections
+        val genre = picked["genre"].orEmpty()
         lifecycleScope.launch {
             try {
                 val result = withContext(Dispatchers.IO) {
-                    val ctx = this@DramaActivity
-                    val target = File(cacheDir, "drama_apk_input.apk")
-                    if (target.exists()) target.delete()
-                    val sourceLabel: String
-                    if (mode == 0) {
-                        if (uri == null) throw ApkParseException("请先选择本地 APK 文件")
-                        publishStatus("文件校验中…")
-                        copyUriToFile(uri, target)
-                        sourceLabel = localName.ifEmpty { "本地 APK" }
-                    } else {
-                        publishStatus("下载 APK 中…")
-                        ApkDramaParser.downloadApk(link, target) { msg -> publishStatus(msg) }
-                        sourceLabel = link
-                    }
-                    val parsed = ApkDramaParser.parseOrThrow(ctx, target, sourceLabel) { msg ->
-                        publishStatus(msg)
-                    }
-                    try {
-                        target.delete()
-                    } catch (ignored: Throwable) {
-                    }
-                    ApkDramaCache.save(ctx, parsed)
-                    parsed
+                    val rows = HongguoSource.loadFilterPanel(this@DramaActivity, genre)
+                    val page = HongguoSource.loadFilterPage(this@DramaActivity, picked, null)
+                    rows to page
                 }
-                apkResult = result
-                apkCategory = "全部"
-                mainTab = 1
-                parsing = false
-                parseStatus = "解析成功：共 ${result.dramas.size} 部短剧"
-                parseError = false
+                if (seq != requestSeq) return@launch
+                panelRows = result.first
+                applyPage(result.second, replace = true)
+                loading = false
+                error = false
+                status = successStatus()
             } catch (e: CancellationException) {
-                parsing = false
+                if (seq == requestSeq) loading = false
                 throw e
             } catch (e: Throwable) {
-                parsing = false
-                parseStatus = e.message ?: "解析失败，请重试"
-                parseError = true
+                if (seq != requestSeq) return@launch
+                loading = false
+                error = true
+                status = e.message ?: "加载失败，请重试"
             }
         }
     }
 
-    private fun copyUriToFile(uri: Uri, target: File) {
-        val resolver = contentResolver
-        val descriptor = try {
-            resolver.openAssetFileDescriptor(uri, "r")
-        } catch (ignored: Throwable) {
-            null
-        }
-        descriptor?.use { afd ->
-            val total = afd.length
-            if (total > ApkDramaParser.MAX_APK_SIZE) {
-                throw ApkParseException("APK 文件过大（超过 300MB）")
-            }
-        }
-        val input = try {
-            resolver.openInputStream(uri)
-        } catch (ignored: Throwable) {
-            null
-        } ?: throw ApkParseException("无法读取所选文件")
-        target.parentFile?.mkdirs()
-        try {
-            input.use { stream ->
-                target.outputStream().use { output ->
-                    val buffer = ByteArray(64 * 1024)
-                    var total = 0L
-                    while (true) {
-                        val read = stream.read(buffer)
-                        if (read <= 0) break
-                        total += read
-                        if (total > ApkDramaParser.MAX_APK_SIZE) {
-                            output.close()
-                            target.delete()
-                            throw ApkParseException("APK 文件过大（超过 300MB）")
-                        }
-                        output.write(buffer, 0, read)
-                    }
+    /** 只重新加载第一页列表（面板不变的分类/筛选变化时调用） */
+    private fun refreshListOnly() {
+        val seq = ++requestSeq
+        loading = true
+        loadingMore = false
+        error = false
+        clearList()
+        status = "正在加载红果短剧…"
+        val picked = selections
+        lifecycleScope.launch {
+            try {
+                val page = withContext(Dispatchers.IO) {
+                    HongguoSource.loadFilterPage(this@DramaActivity, picked, null)
                 }
+                if (seq != requestSeq) return@launch
+                applyPage(page, replace = true)
+                loading = false
+                error = false
+                status = successStatus()
+            } catch (e: CancellationException) {
+                if (seq == requestSeq) loading = false
+                throw e
+            } catch (e: Throwable) {
+                if (seq != requestSeq) return@launch
+                loading = false
+                error = true
+                status = e.message ?: "加载失败，请重试"
             }
-        } catch (e: ApkParseException) {
-            throw e
-        } catch (e: Throwable) {
-            throw ApkParseException("读取所选文件失败")
-        }
-        if (!target.exists() || target.length() <= 0) {
-            throw ApkParseException("不是有效的 APK 文件")
         }
     }
 
-    private fun queryDisplayName(uri: Uri): String {
-        try {
-            contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
-                if (cursor.moveToFirst()) {
-                    val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                    if (idx >= 0) return cursor.getString(idx) ?: ""
+    private fun loadMore() {
+        if (loading || loadingMore || !hasMore) return
+        val seq = requestSeq
+        loadingMore = true
+        val picked = selections
+        val nextCursor = cursor.ifEmpty { null }
+        lifecycleScope.launch {
+            try {
+                val page = withContext(Dispatchers.IO) {
+                    HongguoSource.loadFilterPage(this@DramaActivity, picked, nextCursor)
                 }
+                if (seq != requestSeq) return@launch
+                applyPage(page, replace = false)
+                loadingMore = false
+                error = false
+                status = successStatus()
+            } catch (e: CancellationException) {
+                if (seq == requestSeq) loadingMore = false
+                throw e
+            } catch (e: Throwable) {
+                if (seq != requestSeq) return@launch
+                loadingMore = false
+                error = true
+                status = e.message ?: "加载更多失败，请重试"
             }
-        } catch (ignored: Throwable) {
         }
-        return uri.lastPathSegment.orEmpty()
+    }
+
+    private fun changeGenre(value: String) {
+        if (selections["genre"].orEmpty() == value) return
+        selections = if (value.isEmpty()) emptyMap() else mapOf("genre" to value)
+        refreshAll()
+    }
+
+    private fun selectCategory(key: String, value: String) {
+        if (selections[key].orEmpty() == value) return
+        val next = LinkedHashMap(selections)
+        if (value.isEmpty()) next.remove(key) else next[key] = value
+        selections = next
+        refreshListOnly()
+    }
+
+    private fun confirmFilter() {
+        showFilterDialog = false
+        val oldGenre = selections["genre"].orEmpty()
+        val newGenre = draftSelections["genre"].orEmpty()
+        val changed = draftSelections != selections
+        selections = draftSelections
+        if (newGenre != oldGenre) {
+            refreshAll()
+        } else if (changed) {
+            refreshListOnly()
+        }
+    }
+
+    private fun onDramaClick(drama: ApkDramaItem) {
+        if (detailLoading) return
+        detailLoading = true
+        error = false
+        status = "正在获取《${drama.title}》的剧集…"
+        lifecycleScope.launch {
+            try {
+                val eps = withContext(Dispatchers.IO) {
+                    HongguoSource.listEpisodes(this@DramaActivity, drama.id)
+                }
+                detailLoading = false
+                val updated = drama.copy(episodes = eps)
+                dramas = dramas.map { if (it.id == updated.id) updated else it }
+                episodeDialogDrama = updated
+                error = false
+                status = successStatus()
+            } catch (e: CancellationException) {
+                detailLoading = false
+                throw e
+            } catch (e: Throwable) {
+                detailLoading = false
+                error = true
+                status = e.message ?: "获取剧集失败，请重试"
+            }
+        }
     }
 
     private fun openApkDrama(drama: ApkDramaItem, episodeIndex: Int) {
@@ -496,7 +287,6 @@ class DramaActivity : ComposeActivity() {
         val episodes = drama.episodes
         if (episodes.isEmpty()) return
         val index = episodeIndex.coerceIn(0, episodes.size - 1)
-        // 过滤掉还没换成真实地址的 playid 剧集，并修正选中下标
         val usable = ArrayList<com.github.tvbox.osc.util.ApkDramaEpisode>()
         var outIndex = 0
         episodes.forEachIndexed { i, ep ->
@@ -517,233 +307,55 @@ class DramaActivity : ComposeActivity() {
         jumpActivity(DramaPlayActivity::class.java, bundle)
     }
 
-    /** 选集：如果剧集只有 playid，先用 JSON 的 play 接口换出真实地址 */
-    private fun onEpisodePick(drama: ApkDramaItem, index: Int) {
-        val ep = drama.episodes.getOrNull(index) ?: return
-        if (!ep.url.startsWith("playid:")) {
-            openApkDrama(drama, index)
-            return
-        }
-        val cfg = jsonConfig
-        if (cfg == null || cfg.playUrl.isEmpty()) {
-            jsonStatus = "该剧集只有播放 ID，JSON 中未配置 play.url"
-            jsonError = true
-            return
-        }
-        if (jsonDetailLoading) return
-        jsonDetailLoading = true
-        jsonError = false
-        jsonStatus = "获取播放地址中…"
-        val ref = ep.url.removePrefix("playid:")
-        lifecycleScope.launch {
-            try {
-                val url = withContext(Dispatchers.IO) { DramaJsonSource.resolvePlayUrl(cfg, ref) }
-                val updated = drama.copy(
-                    episodes = drama.episodes.mapIndexed { i, e -> if (i == index) e.copy(url = url) else e }
-                )
-                val cur = jsonResult
-                if (cur != null) {
-                    val updatedResult = cur.copy(
-                        dramas = cur.dramas.map { if (it.id == updated.id) updated else it }
-                    )
-                    jsonResult = updatedResult
-                    withContext(Dispatchers.IO) {
-                        DramaJsonSource.save(this@DramaActivity, DramaJsonSource.BUILTIN_HONGGUO_JSON, updatedResult)
-                    }
-                }
-                jsonStatus = ""
-                jsonError = false
-                jsonDetailLoading = false
-                openApkDrama(updated, index)
-            } catch (e: CancellationException) {
-                jsonDetailLoading = false
-                throw e
-            } catch (e: Throwable) {
-                jsonDetailLoading = false
-                jsonStatus = e.message ?: "获取播放地址失败"
-                jsonError = true
-            }
-        }
-    }
-
-    private fun isDramaCategory(name: String?): Boolean {
-        val text = name ?: return false
-        return text.contains("短剧") || text.contains("短劇") ||
-            text.contains("微短剧") || text.contains("竖屏") ||
-            text.lowercase().contains("drama")
-    }
-
-    private fun onSort(xml: AbsSortXml?) {
-        val key = xml?.sourceKey ?: return
-        val all = xml.classes?.sortList.orEmpty()
-        sortMap[key] = all
-        val drama = all.filter { isDramaCategory(it.name) }
-        if (drama.isEmpty()) return // 不纳入短剧模块
-        // 挑出名称短（通常是真正的短剧/微短剧分类）的那个，作为默认分类
-        val best = drama.minByOrNull { it.name.orEmpty().length } ?: drama.first()
-        val idx = all.indexOfFirst { it.id == best.id }
-        selectedCatIndex[key] = idx.coerceAtLeast(0)
-
-        val name = ApiConfig.get().getSource(key)?.name ?: key
-        if (dramaSources.none { it.first == key }) {
-            dramaSources = dramaSources + (key to name)
-        }
-        // 为这个源拉第一页
-        sourceListState.getOrPut(key) { SourcePageState(key) }
-            .also { if (!it.initialized) loadSourcePage(key, reset = true) }
-        refreshAggregate()
-    }
-
-    private fun loadSourcePage(sourceKey: String, reset: Boolean) {
-        val state = sourceListState[sourceKey] ?: return
-        val cats = sortMap[sourceKey].orEmpty()
-        val catIndex = selectedCatIndex[sourceKey] ?: 0
-        if (cats.isEmpty() || catIndex !in cats.indices) return
-        if (reset) {
-            state.reset()
-        }
-        if (state.noMore || state.loading) return
-        state.loading = true
-        loading = true
-        viewModel.getList(sourceKey, cats[catIndex], state.page)
-    }
-
-    private fun onList(xml: AbsXml?) {
-        val sourceKey = xml?.sourceKey ?: return
-        val state = sourceListState[sourceKey] ?: return
-        state.loading = false
-        loading = sourceListState.values.any { it.loading }
-        val list = xml.movie?.videoList?.toList().orEmpty()
-        if (list.isEmpty()) {
-            state.noMore = true
-        } else {
-            state.videos.addAll(list)
-            state.page += 1
-        }
-        refreshAggregate()
-    }
-
-    private fun refreshAggregate() {
-        val target = currentSourceKey
-        if (target.isNullOrEmpty()) {
-            // 全部：聚合所有短剧源
-            val merged = ArrayList<Movie.Video>()
-            val seen = HashSet<String>()
-            // 按源名排序稳定输出
-            dramaSources.forEach { (key, _) ->
-                sourceListState[key]?.videos?.forEach { v ->
-                    val dedup = "${v.sourceKey ?: key}_${v.id}"
-                    if (seen.add(dedup)) merged.add(v)
-                }
-            }
-            videos = merged
-            tip = if (merged.isEmpty() && dramaSources.isNotEmpty()) "短剧源正在加载或暂无内容" else ""
-        } else {
-            videos = sourceListState[target]?.videos?.toList().orEmpty()
-        }
-    }
-
-    private fun switchSource(key: String?) {
-        currentSourceKey = key
-        refreshAggregate()
-    }
-
-    /** 聚合触底：让正在展示的每个源各自翻下一页 */
-    private fun loadMoreVisibleSources() {
-        if (loading) return
-        val targets = if (currentSourceKey.isNullOrEmpty()) {
-            dramaSources.map { it.first }
-        } else {
-            listOf(currentSourceKey!!)
-        }
-        var triggered = false
-        targets.forEach { key ->
-            val st = sourceListState[key] ?: return@forEach
-            if (!st.noMore && !st.loading) {
-                loadSourcePage(key, reset = false)
-                triggered = true
-            }
-        }
-        if (!triggered) {
-            // 所有源都没更多，隐藏 loadMore 提示
-        }
-    }
-
-    private fun openDrama(video: Movie.Video) {
-        val bundle = Bundle()
-        bundle.putString(DramaPlayActivity.EXTRA_VOD_ID, video.id)
-        bundle.putString(
-            DramaPlayActivity.EXTRA_SOURCE_KEY,
-            video.sourceKey?.takeIf { it.isNotEmpty() }
-                ?: currentSourceKey
-                ?: sourceListState.entries.firstOrNull { it.value.videos.any { v -> v.id == video.id } }?.key
-                ?: ""
+    private fun genreOptions(): List<HongguoSource.FilterOption> {
+        val row = panelRows.firstOrNull { it.key == "genre" }
+        val options = row?.options.orEmpty()
+        if (options.isNotEmpty()) return options
+        return listOf(
+            HongguoSource.FilterOption("真人剧", "short_play"),
+            HongguoSource.FilterOption("漫剧", "comic_series"),
+            HongguoSource.FilterOption("AI剧", "ai_series")
         )
-        bundle.putString(DramaPlayActivity.EXTRA_TITLE, video.name)
-        bundle.putString(DramaPlayActivity.EXTRA_PICTURE, video.pic)
-        jumpActivity(DramaPlayActivity::class.java, bundle)
+    }
+
+    private fun extraFilterCount(): Int {
+        return selections.count { (key, value) ->
+            key != "genre" && key != "category_dim_theme" && value.isNotBlank()
+        }
     }
 
     @Composable
     override fun Content() {
-        val theme = LocalBlinkTheme.current
         val typography = LocalBlinkTypography.current
-        val apkPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-            if (uri != null) {
-                selectedApkUri = uri
-                selectedApkName = queryDisplayName(uri)
-                apkInputMode = 0
-                parseStatus = "已选择：${selectedApkName.ifEmpty { "本地 APK" }}"
-                parseError = false
-            }
-        }
         Box(modifier = Modifier.fillMaxSize()) {
             Column(modifier = Modifier.fillMaxSize()) {
                 DramaHeader()
-                if (mainTab == 2) {
-                    BuiltinDramaCard(
-                        themeAccent = theme.accent,
-                        typography = typography,
-                        onRefresh = { refreshBuiltin() }
-                    )
-                } else {
-                    ApkParseCard(
-                        themeAccent = theme.accent,
-                        typography = typography,
-                        onPickApk = { apkPicker.launch(arrayOf("*/*")) },
-                        onUrlChange = {
-                            parseUrl = it
-                            if (it.isNotEmpty()) apkInputMode = 1
-                        },
-                        onStart = { startApkParse() },
-                        onClearCache = { clearApkCache() }
-                    )
-                }
-                MainTabs(
-                    selected = mainTab,
-                    subscriptionCount = videos.size,
-                    apkCount = apkResult?.dramas?.size ?: 0,
-                    jsonCount = jsonResult?.dramas?.size ?: 0,
-                    onSelect = {
-                        mainTab = it
-                        if (it == 2) ensureBuiltinLoaded()
+                HongguoCard(
+                    typography = typography,
+                    onRefresh = { refreshAll() }
+                )
+                GenreBar(
+                    options = genreOptions(),
+                    selected = selections["genre"].orEmpty(),
+                    onSelect = { changeGenre(it) }
+                )
+                val themeGroup = panelRows.firstOrNull { it.key == "category_dim_theme" }
+                CategoryBar(
+                    group = themeGroup,
+                    selected = selections["category_dim_theme"].orEmpty(),
+                    extraCount = extraFilterCount(),
+                    onSelect = { selectCategory("category_dim_theme", it) },
+                    onOpenFilter = {
+                        draftSelections = selections
+                        showFilterDialog = true
                     }
                 )
-                Box(modifier = Modifier.fillMaxSize()) {
-                    when (mainTab) {
-                        0 -> SubscriptionContent(
-                            sources = dramaSources,
-                            currentSourceKey = currentSourceKey,
-                            videos = videos,
-                            loading = loading,
-                            tip = tip,
-                            onSelectSource = { switchSource(it) },
-                            onLoadMore = { loadMoreVisibleSources() },
-                            onItemClick = { openDrama(it) }
-                        )
-                        1 -> ApkResultContent()
-                        else -> JsonResultContent()
-                    }
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                ) {
+                    DramaListContent(typography = typography)
                 }
             }
             HomeBottomNav(
@@ -753,152 +365,57 @@ class DramaActivity : ComposeActivity() {
                 modifier = Modifier.align(Alignment.BottomCenter)
             )
         }
+        if (showFilterDialog) {
+            FilterDialog(
+                rows = panelRows.filter { it.key != "genre" },
+                draft = draftSelections,
+                onDraftChange = { draftSelections = it },
+                onReset = { draftSelections = emptyMap() },
+                onConfirm = { confirmFilter() },
+                onDismiss = { showFilterDialog = false }
+            )
+        }
         episodeDialogDrama?.let { drama ->
             EpisodeDialog(
                 drama = drama,
                 onDismiss = { episodeDialogDrama = null },
-                onSelect = { index -> onEpisodePick(drama, index) }
+                onSelect = { index -> openApkDrama(drama, index) }
             )
         }
     }
 
     @Composable
-    private fun ApkParseCard(
-        themeAccent: Color,
-        typography: com.github.tvbox.osc.ui.theme.BlinkTypography,
-        onPickApk: () -> Unit,
-        onUrlChange: (String) -> Unit,
-        onStart: () -> Unit,
-        onClearCache: () -> Unit
-    ) {
-        val shape = BlinkShapes.Card
-        Column(
+    private fun DramaHeader() {
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = BlinkDimens.PageHorizontal, vertical = BlinkDimens.Space4)
-                .clip(shape)
-                .background(BlinkColors.Card)
-                .border(BlinkDimens.Stroke, BlinkColors.Stroke, shape)
-                .padding(BlinkDimens.Space12)
+                .padding(
+                    start = BlinkDimens.PageHorizontal,
+                    end = BlinkDimens.PageHorizontal,
+                    top = BlinkDimens.Space12,
+                    bottom = BlinkDimens.Space4
+                ),
+            verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "APK 本地解析",
-                color = BlinkColors.TextPrimary,
-                style = typography.sub.copy(fontWeight = FontWeight.SemiBold)
+                text = "短剧",
+                color = Color.White,
+                fontSize = 22.sp,
+                fontWeight = FontWeight.Bold
             )
-            Spacer(modifier = Modifier.height(BlinkDimens.Space8))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                BlinkButton(
-                    text = "选择本地 APK",
-                    onClick = onPickApk,
-                    style = BlinkButtonStyle.Ghost,
-                    enabled = !parsing,
-                    contentPadding = PaddingValues(
-                        horizontal = BlinkDimens.Space12,
-                        vertical = BlinkDimens.Space8
-                    )
-                )
-                Spacer(modifier = Modifier.width(BlinkDimens.Space8))
-                Text(
-                    text = if (selectedApkUri != null) selectedApkName.ifEmpty { "已选择 APK" } else "未选择文件",
-                    color = if (selectedApkUri != null) BlinkColors.TextPrimary else BlinkColors.TextTertiary,
-                    style = typography.caption,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-            }
-            Spacer(modifier = Modifier.height(BlinkDimens.Space8))
-            BasicTextField(
-                value = parseUrl,
-                onValueChange = onUrlChange,
-                singleLine = true,
-                enabled = !parsing,
-                textStyle = typography.caption.copy(color = BlinkColors.TextPrimary),
-                cursorBrush = SolidColor(themeAccent),
-                modifier = Modifier.fillMaxWidth(),
-                decorationBox = { innerTextField ->
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(BlinkShapes.Radius8)
-                            .background(BlinkColors.GhostFill)
-                            .border(BlinkDimens.Stroke, BlinkColors.Stroke, BlinkShapes.Radius8)
-                            .padding(horizontal = BlinkDimens.Space12, vertical = BlinkDimens.Space12),
-                        contentAlignment = Alignment.CenterStart
-                    ) {
-                        if (parseUrl.isEmpty()) {
-                            Text(
-                                text = "输入 APK 下载链接（http/https）",
-                                color = BlinkColors.TextTertiary,
-                                style = typography.caption
-                            )
-                        }
-                        innerTextField()
-                    }
-                }
+            Spacer(modifier = Modifier.weight(1f))
+            Text(
+                text = "★ 红果短剧 · ${dramas.size}部",
+                color = Color.White.copy(alpha = 0.6f),
+                fontSize = 12.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
-            Spacer(modifier = Modifier.height(BlinkDimens.Space8))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(BlinkDimens.Space8)
-            ) {
-                BlinkButton(
-                    text = if (parsing) "解析中…" else "开始解析",
-                    onClick = onStart,
-                    enabled = !parsing,
-                    contentPadding = PaddingValues(
-                        horizontal = BlinkDimens.Space16,
-                        vertical = BlinkDimens.Space8
-                    )
-                )
-                BlinkButton(
-                    text = "清除缓存",
-                    onClick = onClearCache,
-                    style = BlinkButtonStyle.Ghost,
-                    enabled = !parsing,
-                    contentPadding = PaddingValues(
-                        horizontal = BlinkDimens.Space12,
-                        vertical = BlinkDimens.Space8
-                    )
-                )
-                Spacer(modifier = Modifier.weight(1f))
-                if (parsing) {
-                    CircularProgressIndicator(
-                        color = themeAccent,
-                        strokeWidth = 2.dp,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(modifier = Modifier.width(BlinkDimens.Space4))
-                }
-                if (apkResult != null) {
-                    Text(
-                        text = "已缓存 ${apkResult?.dramas?.size ?: 0} 部",
-                        color = BlinkColors.TextTertiary,
-                        style = typography.caption
-                    )
-                }
-            }
-            if (parseStatus.isNotEmpty()) {
-                Spacer(modifier = Modifier.height(BlinkDimens.Space8))
-                Text(
-                    text = parseStatus,
-                    color = if (parseError) BlinkColors.Error else BlinkColors.TextSecondary,
-                    style = typography.caption,
-                    maxLines = 3,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
         }
     }
 
     @Composable
-    private fun BuiltinDramaCard(
-        themeAccent: Color,
+    private fun HongguoCard(
         typography: com.github.tvbox.osc.ui.theme.BlinkTypography,
         onRefresh: () -> Unit
     ) {
@@ -923,15 +440,17 @@ class DramaActivity : ComposeActivity() {
                         style = typography.sub.copy(fontWeight = FontWeight.SemiBold)
                     )
                     Text(
-                        text = "内置源 · 网页接口，免配置直接加载",
+                        text = "App 接口 · 免配置直接加载 · 支持分类筛选",
                         color = BlinkColors.TextTertiary,
-                        style = typography.caption
+                        style = typography.caption,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
                 BlinkButton(
-                    text = if (jsonLoading) "加载中…" else "刷新列表",
+                    text = if (loading) "加载中…" else "刷新列表",
                     onClick = onRefresh,
-                    enabled = !jsonLoading,
+                    enabled = !loading,
                     contentPadding = PaddingValues(
                         horizontal = BlinkDimens.Space12,
                         vertical = BlinkDimens.Space8
@@ -943,9 +462,9 @@ class DramaActivity : ComposeActivity() {
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                if (jsonLoading || jsonDetailLoading) {
+                if (loading || loadingMore || detailLoading) {
                     CircularProgressIndicator(
-                        color = themeAccent,
+                        color = BlinkColors.Brand,
                         strokeWidth = 2.dp,
                         modifier = Modifier.size(16.dp)
                     )
@@ -953,11 +472,11 @@ class DramaActivity : ComposeActivity() {
                 }
                 Text(
                     text = when {
-                        jsonStatus.isNotEmpty() -> jsonStatus
-                        jsonResult != null -> "已缓存 ${jsonResult?.dramas?.size ?: 0} 部短剧"
-                        else -> "点「刷新列表」加载短剧"
+                        status.isNotEmpty() -> status
+                        dramas.isNotEmpty() -> "已加载 ${dramas.size} 部短剧"
+                        else -> "点「刷新列表」加载红果短剧"
                     },
-                    color = if (jsonError) BlinkColors.Error else BlinkColors.TextSecondary,
+                    color = if (error) BlinkColors.Error else BlinkColors.TextSecondary,
                     style = typography.caption,
                     maxLines = 3,
                     overflow = TextOverflow.Ellipsis,
@@ -968,140 +487,156 @@ class DramaActivity : ComposeActivity() {
     }
 
     @Composable
-    private fun MainTabs(
-        selected: Int,
-        subscriptionCount: Int,
-        apkCount: Int,
-        jsonCount: Int,
-        onSelect: (Int) -> Unit
+    private fun GenreBar(
+        options: List<HongguoSource.FilterOption>,
+        selected: String,
+        onSelect: (String) -> Unit
+    ) {
+        LazyRow(
+            modifier = Modifier.fillMaxWidth(),
+            contentPadding = PaddingValues(
+                horizontal = BlinkDimens.PageHorizontal,
+                vertical = BlinkDimens.Space4
+            ),
+            horizontalArrangement = Arrangement.spacedBy(BlinkDimens.CardGap)
+        ) {
+            item {
+                BlinkChip(
+                    text = "全部",
+                    selected = selected.isEmpty(),
+                    onClick = { onSelect("") }
+                )
+            }
+            items(count = options.size) { index ->
+                val opt = options[index]
+                BlinkChip(
+                    text = opt.name,
+                    selected = selected == opt.value,
+                    onClick = { onSelect(opt.value) }
+                )
+            }
+        }
+    }
+
+    @Composable
+    private fun CategoryBar(
+        group: HongguoSource.FilterGroup?,
+        selected: String,
+        extraCount: Int,
+        onSelect: (String) -> Unit,
+        onOpenFilter: () -> Unit
     ) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = BlinkDimens.PageHorizontal, vertical = BlinkDimens.Space4),
-            horizontalArrangement = Arrangement.spacedBy(BlinkDimens.Space8),
+            modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            BlinkChip(
-                text = if (subscriptionCount > 0) "订阅源 $subscriptionCount" else "订阅源",
-                selected = selected == 0,
-                onClick = { if (selected != 0) onSelect(0) }
-            )
-            BlinkChip(
-                text = if (apkCount > 0) "APK解析结果 $apkCount" else "APK解析结果",
-                selected = selected == 1,
-                onClick = { if (selected != 1) onSelect(1) }
-            )
-            BlinkChip(
-                text = if (jsonCount > 0) "红果短剧 $jsonCount" else "红果短剧",
-                selected = selected == 2,
-                onClick = { if (selected != 2) onSelect(2) }
-            )
-        }
-    }
-
-    @Composable
-    private fun SubscriptionContent(
-        sources: List<Pair<String, String>>,
-        currentSourceKey: String?,
-        videos: List<Movie.Video>,
-        loading: Boolean,
-        tip: String,
-        onSelectSource: (String?) -> Unit,
-        onLoadMore: () -> Unit,
-        onItemClick: (Movie.Video) -> Unit
-    ) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            if (sources.isNotEmpty()) {
-                SourceBar(
-                    sources = listOf(null to "全部") + sources,
-                    currentKey = currentSourceKey,
-                    onSelect = onSelectSource
-                )
-            }
-            Box(modifier = Modifier.fillMaxSize()) {
-                when {
-                    sources.isEmpty() -> CircularProgressIndicator(
-                        modifier = Modifier.align(Alignment.Center),
-                        color = BlinkColors.Brand
-                    )
-                    videos.isEmpty() && loading -> CircularProgressIndicator(
-                        modifier = Modifier.align(Alignment.Center),
-                        color = BlinkColors.Brand
-                    )
-                    videos.isEmpty() -> Text(
-                        text = "暂无短剧内容",
-                        color = BlinkColors.TextTertiary,
-                        modifier = Modifier.align(Alignment.Center)
-                    )
-                    else -> DramaGrid(
-                        videos = videos,
-                        loading = loading,
-                        onLoadMore = onLoadMore,
-                        onItemClick = onItemClick
-                    )
-                }
-                if (tip.isNotEmpty()) {
-                    Text(
-                        text = tip,
-                        color = BlinkColors.TextTertiary,
-                        fontSize = 12.sp,
-                        modifier = Modifier
-                            .align(Alignment.TopCenter)
-                            .padding(top = BlinkDimens.Space4)
-                    )
-                }
-            }
-        }
-    }
-
-    @Composable
-    private fun ApkResultContent() {
-        val result = apkResult
-        if (result == null) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text(
-                    text = if (parsing) parseStatus.ifEmpty { "解析中…" } else "暂无 APK 解析结果\n可在上方选择 APK 或输入链接开始解析",
-                    color = BlinkColors.TextTertiary,
-                    style = LocalBlinkTypography.current.caption,
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                    modifier = Modifier.padding(horizontal = BlinkDimens.PageHorizontal)
-                )
-            }
-            return
-        }
-        val categories = result.categories.ifEmpty { listOf("全部") }
-        val filtered = if (apkCategory == "全部" || apkCategory.isEmpty()) {
-            result.dramas
-        } else {
-            result.dramas.filter { it.category == apkCategory }
-        }
-        Column(modifier = Modifier.fillMaxSize()) {
             LazyRow(
-                modifier = Modifier.fillMaxWidth(),
-                contentPadding = PaddingValues(horizontal = BlinkDimens.PageHorizontal, vertical = BlinkDimens.Space2),
+                modifier = Modifier.weight(1f),
+                contentPadding = PaddingValues(
+                    start = BlinkDimens.PageHorizontal,
+                    end = BlinkDimens.Space8,
+                    top = BlinkDimens.Space2,
+                    bottom = BlinkDimens.Space4
+                ),
                 horizontalArrangement = Arrangement.spacedBy(BlinkDimens.CardGap)
             ) {
-                items(count = categories.size) { index ->
-                    val cat = categories[index]
+                item {
                     BlinkChip(
-                        text = cat,
-                        selected = cat == apkCategory,
-                        onClick = { apkCategory = cat }
+                        text = "全部",
+                        selected = selected.isEmpty(),
+                        onClick = { onSelect("") }
+                    )
+                }
+                val options = group?.options.orEmpty()
+                items(count = options.size) { index ->
+                    val opt = options[index]
+                    BlinkChip(
+                        text = opt.name,
+                        selected = selected == opt.value,
+                        onClick = { onSelect(opt.value) }
                     )
                 }
             }
-            if (filtered.isEmpty()) {
+            Box(modifier = Modifier.padding(end = BlinkDimens.PageHorizontal)) {
+                BlinkChip(
+                    text = if (extraCount > 0) "筛选($extraCount)" else "筛选",
+                    selected = extraCount > 0,
+                    onClick = onOpenFilter
+                )
+            }
+        }
+    }
+
+    @Composable
+    private fun DramaListContent(
+        typography: com.github.tvbox.osc.ui.theme.BlinkTypography
+    ) {
+        when {
+            loading && dramas.isEmpty() -> {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator(
+                            color = BlinkColors.Brand,
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(BlinkDimens.Space8))
+                        Text(
+                            text = "正在加载红果短剧…",
+                            color = BlinkColors.TextSecondary,
+                            style = typography.caption
+                        )
+                    }
+                }
+            }
+            error && dramas.isEmpty() -> {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier.padding(horizontal = BlinkDimens.PageHorizontal)
+                    ) {
+                        Text(
+                            text = status.ifEmpty { "加载失败" },
+                            color = BlinkColors.Error,
+                            style = typography.caption,
+                            maxLines = 4,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Spacer(modifier = Modifier.height(BlinkDimens.Space12))
+                        BlinkButton(
+                            text = "重试",
+                            onClick = { refreshAll() },
+                            contentPadding = PaddingValues(
+                                horizontal = BlinkDimens.Space20,
+                                vertical = BlinkDimens.Space8
+                            )
+                        )
+                    }
+                }
+            }
+            dramas.isEmpty() -> {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Text(
-                        text = "该分类暂无短剧",
+                        text = "该分类暂无短剧，换个条件试试",
                         color = BlinkColors.TextTertiary,
-                        style = LocalBlinkTypography.current.caption
+                        style = typography.caption
                     )
                 }
-            } else {
+            }
+            else -> {
+                val gridState = rememberLazyGridState()
+                LaunchedEffect(dramas.size, loading, loadingMore, hasMore) {
+                    snapshotFlow { gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1 }
+                        .distinctUntilChanged()
+                        .collect { last ->
+                            if (!loading && !loadingMore && hasMore && dramas.isNotEmpty() && last >= dramas.size - 4) {
+                                loadMore()
+                            }
+                        }
+                }
                 LazyVerticalGrid(
                     columns = GridCells.Fixed(2),
+                    state = gridState,
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(
                         start = BlinkDimens.PageHorizontal,
@@ -1112,8 +647,11 @@ class DramaActivity : ComposeActivity() {
                     horizontalArrangement = Arrangement.spacedBy(BlinkDimens.CardGap),
                     verticalArrangement = Arrangement.spacedBy(BlinkDimens.Space12)
                 ) {
-                    itemsIndexed(filtered) { _, item ->
-                        ApkDramaCard(item = item, onClick = { episodeDialogDrama = item })
+                    itemsIndexed(dramas, key = { idx, item -> "${item.id}_$idx" }) { _, item ->
+                        ApkDramaCard(item = item, onClick = { onDramaClick(item) })
+                    }
+                    item(span = { GridItemSpan(2) }) {
+                        ListFooter(typography = typography)
                     }
                 }
             }
@@ -1121,86 +659,185 @@ class DramaActivity : ComposeActivity() {
     }
 
     @Composable
-    private fun JsonResultContent() {
-        val result = jsonResult
-        if (result == null) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text(
-                    text = if (jsonLoading) jsonStatus.ifEmpty { "加载中…" } else "点击上方「刷新列表」加载红果短剧",
+    private fun ListFooter(
+        typography: com.github.tvbox.osc.ui.theme.BlinkTypography
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = BlinkDimens.Space12),
+            contentAlignment = Alignment.Center
+        ) {
+            when {
+                loadingMore -> {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator(
+                            color = BlinkColors.Brand,
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(BlinkDimens.Space8))
+                        Text(
+                            text = "正在加载更多…",
+                            color = BlinkColors.TextSecondary,
+                            style = typography.caption
+                        )
+                    }
+                }
+                error -> Text(
+                    text = "加载更多失败，点击重试",
+                    color = BlinkColors.Error,
+                    style = typography.caption,
+                    modifier = Modifier
+                        .clip(BlinkShapes.Capsule)
+                        .clickable { loadMore() }
+                        .padding(horizontal = BlinkDimens.Space12, vertical = BlinkDimens.Space4)
+                )
+                hasMore -> Text(
+                    text = "点击加载更多",
+                    color = BlinkColors.TextSecondary,
+                    style = typography.caption,
+                    modifier = Modifier
+                        .clip(BlinkShapes.Capsule)
+                        .clickable { loadMore() }
+                        .padding(horizontal = BlinkDimens.Space12, vertical = BlinkDimens.Space4)
+                )
+                else -> Text(
+                    text = "已加载全部短剧",
                     color = BlinkColors.TextTertiary,
-                    style = LocalBlinkTypography.current.caption,
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                    modifier = Modifier.padding(horizontal = BlinkDimens.PageHorizontal)
+                    style = typography.caption
                 )
             }
-            return
         }
-        val categories = result.categories.ifEmpty { listOf("全部") }
-        val dataMode = jsonConfig?.listUrl.isNullOrEmpty()
-        val filtered = if (jsonCategory == "全部" || jsonCategory.isEmpty()) {
-            result.dramas
-        } else {
-            val local = result.dramas.filter { it.category == jsonCategory }
-            if (local.isEmpty() && !dataMode) result.dramas else local
-        }
-        Column(modifier = Modifier.fillMaxSize()) {
-            LazyRow(
-                modifier = Modifier.fillMaxWidth(),
-                contentPadding = PaddingValues(horizontal = BlinkDimens.PageHorizontal, vertical = BlinkDimens.Space2),
-                horizontalArrangement = Arrangement.spacedBy(BlinkDimens.CardGap)
+    }
+
+    @Composable
+    private fun FilterDialog(
+        rows: List<HongguoSource.FilterGroup>,
+        draft: Map<String, String>,
+        onDraftChange: (Map<String, String>) -> Unit,
+        onReset: () -> Unit,
+        onConfirm: () -> Unit,
+        onDismiss: () -> Unit
+    ) {
+        val typography = LocalBlinkTypography.current
+        val shape = BlinkShapes.Card
+        Dialog(
+            onDismissRequest = onDismiss,
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.55f))
+                    .clickable { onDismiss() },
+                contentAlignment = Alignment.Center
             ) {
-                items(count = categories.size) { index ->
-                    val cat = categories[index]
-                    BlinkChip(
-                        text = cat,
-                        selected = cat == jsonCategory,
-                        onClick = { selectJsonCategory(cat) }
-                    )
-                }
-            }
-            if (jsonLoading) {
-                Row(
+                Column(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = BlinkDimens.PageHorizontal, vertical = BlinkDimens.Space4),
-                    verticalAlignment = Alignment.CenterVertically
+                        .fillMaxWidth(0.94f)
+                        .clip(shape)
+                        .background(BlinkColors.OverlayElevated)
+                        .border(BlinkDimens.Stroke, BlinkColors.Stroke, shape)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null
+                        ) { }
+                        .padding(BlinkDimens.Space16)
                 ) {
-                    CircularProgressIndicator(
-                        color = BlinkColors.Brand,
-                        strokeWidth = 2.dp,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(modifier = Modifier.width(BlinkDimens.Space8))
-                    Text(
-                        text = jsonStatus.ifEmpty { "加载中…" },
-                        color = BlinkColors.TextSecondary,
-                        style = LocalBlinkTypography.current.caption
-                    )
-                }
-            }
-            if (filtered.isEmpty()) {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text(
-                        text = "该分类暂无短剧",
-                        color = BlinkColors.TextTertiary,
-                        style = LocalBlinkTypography.current.caption
-                    )
-                }
-            } else {
-                LazyVerticalGrid(
-                    columns = GridCells.Fixed(2),
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(
-                        start = BlinkDimens.PageHorizontal,
-                        end = BlinkDimens.PageHorizontal,
-                        top = BlinkDimens.Space4,
-                        bottom = 96.dp
-                    ),
-                    horizontalArrangement = Arrangement.spacedBy(BlinkDimens.CardGap),
-                    verticalArrangement = Arrangement.spacedBy(BlinkDimens.Space12)
-                ) {
-                    itemsIndexed(filtered, key = { idx, item -> "${item.id}_$idx" }) { _, item ->
-                        ApkDramaCard(item = item, onClick = { onJsonDramaClick(item) })
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "筛选",
+                            color = BlinkColors.TextPrimary,
+                            style = typography.sub.copy(fontWeight = FontWeight.SemiBold)
+                        )
+                        Spacer(modifier = Modifier.weight(1f))
+                        Text(
+                            text = "✕",
+                            color = BlinkColors.TextSecondary,
+                            style = typography.sub,
+                            modifier = Modifier
+                                .clip(BlinkShapes.Capsule)
+                                .clickable { onDismiss() }
+                                .padding(horizontal = BlinkDimens.Space8, vertical = BlinkDimens.Space4)
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(BlinkDimens.Space8))
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 380.dp)
+                            .verticalScroll(rememberScrollState())
+                    ) {
+                        if (rows.isEmpty()) {
+                            Text(
+                                text = "暂无可选分类",
+                                color = BlinkColors.TextTertiary,
+                                style = typography.caption
+                            )
+                        }
+                        rows.forEach { group ->
+                            val selected = draft[group.key].orEmpty()
+                            Text(
+                                text = group.name,
+                                color = BlinkColors.TextSecondary,
+                                style = typography.caption.copy(fontWeight = FontWeight.SemiBold),
+                                modifier = Modifier.padding(top = BlinkDimens.Space8, bottom = BlinkDimens.Space4)
+                            )
+                            LazyRow(
+                                horizontalArrangement = Arrangement.spacedBy(BlinkDimens.CardGap)
+                            ) {
+                                item {
+                                    BlinkChip(
+                                        text = "全部",
+                                        selected = selected.isEmpty(),
+                                        onClick = {
+                                            val next = LinkedHashMap(draft)
+                                            next.remove(group.key)
+                                            onDraftChange(next)
+                                        }
+                                    )
+                                }
+                                items(count = group.options.size) { index ->
+                                    val opt = group.options[index]
+                                    BlinkChip(
+                                        text = opt.name,
+                                        selected = selected == opt.value,
+                                        onClick = {
+                                            val next = LinkedHashMap(draft)
+                                            if (selected == opt.value) {
+                                                next.remove(group.key)
+                                            } else {
+                                                next[group.key] = opt.value
+                                            }
+                                            onDraftChange(next)
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(BlinkDimens.Space12))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(BlinkDimens.Space8)
+                    ) {
+                        BlinkButton(
+                            text = "重置",
+                            onClick = onReset,
+                            style = BlinkButtonStyle.Ghost,
+                            modifier = Modifier.weight(1f),
+                            contentPadding = PaddingValues(vertical = BlinkDimens.Space8)
+                        )
+                        BlinkButton(
+                            text = "确定",
+                            onClick = onConfirm,
+                            modifier = Modifier.weight(1f),
+                            contentPadding = PaddingValues(vertical = BlinkDimens.Space8)
+                        )
                     }
                 }
             }
@@ -1273,7 +910,6 @@ class DramaActivity : ComposeActivity() {
         onDismiss: () -> Unit,
         onSelect: (Int) -> Unit
     ) {
-        val theme = LocalBlinkTheme.current
         val typography = LocalBlinkTypography.current
         val shape = BlinkShapes.Card
         Dialog(
@@ -1358,192 +994,6 @@ class DramaActivity : ComposeActivity() {
                     }
                 }
             }
-        }
-    }
-
-    @Composable
-    private fun DramaHeader() {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(
-                    start = BlinkDimens.PageHorizontal,
-                    end = BlinkDimens.PageHorizontal,
-                    top = BlinkDimens.Space12,
-                    bottom = BlinkDimens.Space4
-                ),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = "短剧",
-                color = Color.White,
-                fontSize = 22.sp,
-                fontWeight = FontWeight.Bold
-            )
-            Spacer(modifier = Modifier.weight(1f))
-            val cur = currentSourceKey
-            val name = if (cur == null) "全部源" else ApiConfig.get().getSource(cur)?.name.orEmpty()
-            val count = if (cur == null) dramaSources.size else 1
-            Text(
-                text = "★ $name · ${count}个源",
-                color = Color.White.copy(alpha = 0.6f),
-                fontSize = 12.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-    }
-
-    @Composable
-    private fun SourceBar(
-        sources: List<Pair<String?, String>>,
-        currentKey: String?,
-        onSelect: (String?) -> Unit
-    ) {
-        LazyRow(
-            modifier = Modifier.fillMaxWidth(),
-            contentPadding = PaddingValues(
-                horizontal = BlinkDimens.PageHorizontal,
-                vertical = BlinkDimens.Space2
-            ),
-            horizontalArrangement = Arrangement.spacedBy(BlinkDimens.CardGap)
-        ) {
-            items(count = sources.size) { index ->
-                val (key, name) = sources[index]
-                BlinkChip(
-                    text = name,
-                    selected = key == currentKey,
-                    count = 0,
-                    onClick = { if (key != currentKey) onSelect(key) }
-                )
-            }
-        }
-    }
-
-    @Composable
-    private fun DramaGrid(
-        videos: List<Movie.Video>,
-        loading: Boolean,
-        onLoadMore: () -> Unit,
-        onItemClick: (Movie.Video) -> Unit
-    ) {
-        val gridState = rememberLazyGridState()
-        LaunchedEffect(currentSourceKey) { gridState.scrollToItem(0) }
-        LaunchedEffect(videos.size, loading) {
-            snapshotFlow { gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1 }
-                .distinctUntilChanged()
-                .collect { last ->
-                    if (!loading && last >= videos.size - 4 && videos.isNotEmpty()) {
-                        onLoadMore()
-                    }
-                }
-        }
-        LazyVerticalGrid(
-            columns = GridCells.Fixed(2),
-            state = gridState,
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(
-                start = BlinkDimens.PageHorizontal,
-                end = BlinkDimens.PageHorizontal,
-                top = BlinkDimens.Space4,
-                bottom = 96.dp
-            ),
-            horizontalArrangement = Arrangement.spacedBy(BlinkDimens.CardGap),
-            verticalArrangement = Arrangement.spacedBy(BlinkDimens.Space12)
-        ) {
-            items(count = videos.size) { index ->
-                DramaCard(video = videos[index], onClick = { onItemClick(videos[index]) })
-            }
-        }
-    }
-
-    @Composable
-    private fun DramaCard(video: Movie.Video, onClick: () -> Unit) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable { onClick() }
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(3f / 4f)
-            ) {
-                PosterImage(
-                    url = video.pic.orEmpty(),
-                    label = video.name.orEmpty(),
-                    modifier = Modifier.fillMaxSize(),
-                    cornerRadius = 12.dp
-                )
-                val note = video.note?.takeIf { it.isNotEmpty() }
-                if (!note.isNullOrEmpty()) {
-                    Text(
-                        text = note,
-                        color = Color.White,
-                        fontSize = 10.sp,
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(6.dp)
-                            .background(
-                                color = Color(0xCC000000),
-                                shape = RoundedCornerShape(6.dp)
-                            )
-                            .padding(horizontal = 5.dp, vertical = 2.dp)
-                    )
-                }
-                val srcName = sourceKeyShort(video.sourceKey)
-                if (srcName.isNotEmpty()) {
-                    Text(
-                        text = srcName,
-                        color = Color.White,
-                        fontSize = 9.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier
-                            .align(Alignment.BottomStart)
-                            .padding(6.dp)
-                            .background(
-                                color = BlinkColors.Brand.copy(alpha = 0.85f),
-                                shape = RoundedCornerShape(6.dp)
-                            )
-                            .padding(horizontal = 5.dp, vertical = 2.dp)
-                    )
-                }
-            }
-            Spacer(modifier = Modifier.height(BlinkDimens.Space4))
-            Text(
-                text = video.name.orEmpty(),
-                color = Color.White,
-                fontSize = 13.sp,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-    }
-
-    private fun sourceKeyShort(key: String?): String {
-        if (key.isNullOrEmpty()) return ""
-        val name = ApiConfig.get().getSource(key)?.name ?: key
-        // 取第一个 / 或空格前的片段，短的好看
-        val slash = name.indexOf('/')
-        val space = name.indexOf(' ')
-        val cut = listOf(slash, space).filter { it > 0 }.minOrNull() ?: name.length
-        return name.substring(0, cut).take(8)
-    }
-
-    /** 单源分页状态 */
-    private class SourcePageState(val key: String) {
-        var initialized = false
-        var loading = false
-        var noMore = false
-        var page = 1
-        val videos = ArrayList<Movie.Video>()
-        fun reset() {
-            initialized = true
-            loading = false
-            noMore = false
-            page = 1
-            videos.clear()
         }
     }
 }

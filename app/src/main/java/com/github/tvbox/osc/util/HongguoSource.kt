@@ -7,7 +7,9 @@ import dev.openhongguo.ErrorCode
 import dev.openhongguo.OpenhongguoClient
 import dev.openhongguo.OpenhongguoException
 import dev.openhongguo.PlaybackResult
+import dev.openhongguo.ShortFilterQuery
 import dev.openhongguo.Stream
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.withTimeout
 import java.util.Locale
@@ -32,8 +34,91 @@ object HongguoSource {
         val quality: String = ""
     )
 
+    /** 红果筛选面板中的一个选项 */
+    data class FilterOption(val name: String, val value: String)
+
+    /** 红果筛选面板中的一组条件（主题 / 设定 / 背景 / 排序 / 受众 / 时间…） */
+    data class FilterGroup(val key: String, val name: String, val options: List<FilterOption>)
+
+    /** 红果列表中的一部短剧 */
+    data class Drama(
+        val id: String,
+        val title: String,
+        val cover: String,
+        val episodeCount: Int,
+        val category: String = ""
+    )
+
+    /** 红果筛选列表的一页 */
+    data class DramaPage(
+        val items: List<Drama>,
+        val hasMore: Boolean,
+        val cursor: String
+    )
+
     @Volatile
     private var client: OpenhongguoClient? = null
+
+    private suspend fun <T> withSdk(
+        timeoutMs: Long,
+        timeoutMessage: String,
+        block: suspend () -> T
+    ): T {
+        return try {
+            withTimeout(timeoutMs) { block() }
+        } catch (e: TimeoutCancellationException) {
+            throw IllegalStateException(timeoutMessage)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: OpenhongguoException) {
+            throw IllegalStateException(friendlyMessage(e))
+        } catch (e: Throwable) {
+            throw IllegalStateException(e.message?.takeIf { it.isNotBlank() } ?: "红果接口请求失败，请稍后重试")
+        }
+    }
+
+    /** 获取红果短剧的筛选面板；genre 为空表示全部体裁。 */
+    suspend fun loadFilterPanel(context: Context, genre: String = ""): List<FilterGroup> {
+        return withSdk(15_000, "加载红果分类超时，请检查网络后重试") {
+            client(context).shortFilterPanel(genre).map { row ->
+                FilterGroup(
+                    key = row.key,
+                    name = row.name,
+                    options = row.options.map { FilterOption(it.name, it.value) }
+                )
+            }
+        }
+    }
+
+    /** 按筛选条件分页加载红果短剧列表。 */
+    suspend fun loadFilterPage(
+        context: Context,
+        selections: Map<String, String>,
+        cursor: String? = null
+    ): DramaPage {
+        return withSdk(20_000, "加载红果短剧列表超时，请检查网络后重试") {
+            val picked = LinkedHashMap<String, List<String>>()
+            for ((key, value) in selections) {
+                if (value.isNotBlank()) picked[key] = listOf(value)
+            }
+            val page = client(context).shortFilter(ShortFilterQuery(if (picked.isEmpty()) null else picked, cursor))
+            val items = ArrayList<Drama>()
+            for (item in page.items) {
+                val id = item.id.trim()
+                if (id.isEmpty()) continue
+                items.add(
+                    Drama(
+                        id = id,
+                        title = item.title.trim().ifEmpty { "未命名短剧" },
+                        cover = item.coverUrl.trim(),
+                        episodeCount = item.episodeCount,
+                        category = item.category.trim()
+                    )
+                )
+            }
+            DramaPage(items, page.hasMore, page.cursor)
+        }
+    }
 
     private fun client(context: Context): OpenhongguoClient {
         client?.let { return it }
