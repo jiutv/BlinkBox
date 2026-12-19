@@ -2,6 +2,7 @@ package com.github.tvbox.osc.util
 
 import android.content.Context
 import android.net.Uri
+import android.util.Base64
 import com.google.gson.Gson
 import com.google.gson.GsonBuilder
 import com.google.gson.JsonArray
@@ -110,6 +111,7 @@ object ApkDramaParser {
     private const val MAX_PROBE_COUNT = 20
     private const val PROBE_BATCH = 4
     private const val MAX_DEX_STRINGS = 800_000
+    private const val MAX_ENRICH_SUMMARIES = 8
 
     private val gson = Gson()
 
@@ -184,6 +186,16 @@ object ApkDramaParser {
     private val EPISODE_NAME_KEYS = listOf(
         "name", "title", "episodename", "episode_name", "episodetitle", "episode_title",
         "epnum", "ep_num", "num", "index", "episode", "ordernum", "order", "sort", "jishu"
+    )
+    private val DRAMA_ID_KEYS = listOf(
+        "id", "dramaId", "drama_id", "bookId", "book_id", "shortId", "short_id",
+        "vid", "vodId", "vod_id", "playletId", "playlet_id", "seriesId", "series_id", "cid"
+    )
+    private val COMMON_DETAIL_PATHS = listOf(
+        "/api/drama/detail", "/api/drama/info", "/api/drama/episodes", "/api/drama/chapter",
+        "/api/drama/getDetail", "/api/drama/playList", "/api/short/detail", "/api/short/info",
+        "/api/video/detail", "/api/detail", "/api/episode/list", "/api/play/episodes",
+        "/api/drama/detailV2", "/api/short/episodes"
     )
     private val LOGIN_HINTS = listOf(
         "请先登录", "请登录", "未登录", "登录失效", "登录过期", "需要登录",
@@ -298,6 +310,8 @@ object ApkDramaParser {
         var loginHint = false
         var encryptedHint = false
         var formatHint = false
+        var serverMessage = ""
+        var bestSummary: Pair<String, ParsedPayload>? = null
         var done = 0
         status("请求接口中（0/${candidates.size}）…")
 
@@ -313,6 +327,7 @@ object ApkDramaParser {
                 if (res.loginHint) loginHint = true
                 if (res.encryptedHint) encryptedHint = true
                 if (res.formatHint) formatHint = true
+                if (serverMessage.isEmpty() && res.message.isNotEmpty()) serverMessage = res.message
                 val payload = res.payload
                 if (payload != null && payload.dramas.isNotEmpty()) {
                     return@withContext ApkDramaResult(
@@ -323,14 +338,39 @@ object ApkDramaParser {
                         dramas = payload.dramas
                     )
                 }
+                if (payload != null && payload.summaries.isNotEmpty()) {
+                    if (bestSummary == null || payload.summaries.size > bestSummary!!.second.summaries.size) {
+                        bestSummary = res.apiUrl to payload
+                    }
+                }
             }
+        }
+
+        // 列表接口成功但列表项里没有播放地址：尝试请求详情接口补齐剧集
+        val summaryHit = bestSummary
+        if (summaryHit != null) {
+            status("获取剧集中…")
+            val enriched = enrichSummaries(staticInfo, summaryHit.first, summaryHit.second)
+            if (enriched.dramas.isNotEmpty()) {
+                return@withContext ApkDramaResult(
+                    source = sourceLabel,
+                    api = summaryHit.first,
+                    createdAt = System.currentTimeMillis(),
+                    categories = enriched.categories,
+                    dramas = enriched.dramas
+                )
+            }
+            throw ApkParseException(
+                "已获取短剧列表（${summaryHit.second.summaries.size} 部），但未能提取播放地址（接口可能需要签名或剧集接口未找到）"
+            )
         }
 
         throw ApkParseException(
             when {
                 loginHint -> "接口需要登录或验证码，无法自动解析"
                 encryptedHint -> "接口返回加密数据，暂无法自动解析"
-                formatHint -> "返回数据格式不正确，未找到短剧内容"
+                formatHint -> "返回数据格式不正确，未找到短剧内容" +
+                    if (serverMessage.isNotEmpty()) "（接口提示：$serverMessage）" else ""
                 else -> "未找到可用短剧接口（接口可能已更换或需要签名）"
             }
         )
@@ -396,6 +436,7 @@ object ApkDramaParser {
                         if (pkg.isNotEmpty()) packageName = pkg
                         strings.forEach { s ->
                             if (PACKER_MARKERS.any { s.lowercase(Locale.ROOT).contains(it) }) packed = true
+                            collectFromText(s, urlSet, hostSet)
                         }
                         continue
                     }
@@ -410,7 +451,9 @@ object ApkDramaParser {
                         }
                         continue
                     }
-                    if (!entry.isDirectory && lower.startsWith("assets/") && isConfigAsset(lower, entry.size) &&
+                    if (!entry.isDirectory && isConfigAsset(lower, entry.size) &&
+                        (lower.startsWith("assets/") || lower.startsWith("res/raw/") ||
+                            lower.count { it == '/' } <= 1) &&
                         assetBuffers.size < 80 && assetBytes < 4L * 1024 * 1024
                     ) {
                         val bytes = readEntryBytes(zip, entry, 512 * 1024) ?: continue
@@ -801,12 +844,22 @@ object ApkDramaParser {
         val payload: ParsedPayload? = null,
         val loginHint: Boolean = false,
         val encryptedHint: Boolean = false,
-        val formatHint: Boolean = false
+        val formatHint: Boolean = false,
+        val message: String = ""
+    )
+
+    private data class DramaSummary(
+        val id: String,
+        val title: String,
+        val cover: String,
+        val category: String,
+        val note: String
     )
 
     private data class ParsedPayload(
         val categories: List<String>,
-        val dramas: List<ApkDramaItem>
+        val dramas: List<ApkDramaItem>,
+        val summaries: List<DramaSummary> = emptyList()
     )
 
     private fun probeEndpoint(url: String): ProbeResult {
@@ -828,8 +881,12 @@ object ApkDramaParser {
                 result = result.copy(
                     loginHint = result.loginHint || second.loginHint,
                     encryptedHint = result.encryptedHint || second.encryptedHint,
-                    formatHint = result.formatHint || second.formatHint
+                    formatHint = result.formatHint || second.formatHint,
+                    message = if (result.message.isNotEmpty()) result.message else second.message
                 )
+                if (result.payload == null && second.payload != null) {
+                    result = result.copy(payload = second.payload)
+                }
             }
         }
         return result
@@ -846,26 +903,27 @@ object ApkDramaParser {
         if (text.isEmpty()) return ProbeResult(apiUrl = apiUrl)
         if (text.startsWith("<")) return ProbeResult(apiUrl = apiUrl)
         return try {
-            val root = JsonParser.parseString(text)
+            val rawRoot = parseJsonLoose(text) ?: tryDecodeBase64Json(text)
+            val root = rawRoot?.let { unwrapStringRoot(it) }
             if (root == null || (!root.isJsonObject && !root.isJsonArray)) {
-                return ProbeResult(apiUrl = apiUrl, formatHint = true)
+                val b64 = text.length > 80 && BASE64_LONG_REGEX.matches(text)
+                return ProbeResult(apiUrl = apiUrl, encryptedHint = b64, formatHint = !b64)
             }
             val scan = scanForHints(root)
             var login = scan.first
             val encrypted = scan.second
             val payload = extractDramas(root, apiUrl)
-            if (payload.dramas.isNotEmpty()) {
+            if (payload.dramas.isNotEmpty() || payload.summaries.isNotEmpty()) {
                 return ProbeResult(apiUrl = apiUrl, payload = payload)
             }
-            if (!login && !encrypted) {
-                val errText = findErrorMessage(root)
-                if (errText.isNotEmpty() && containsLoginHint(errText)) login = true
-            }
+            val errText = findErrorMessage(root)
+            if (!login && !encrypted && errText.isNotEmpty() && containsLoginHint(errText)) login = true
             ProbeResult(
                 apiUrl = apiUrl,
                 loginHint = login,
                 encryptedHint = encrypted,
-                formatHint = !login && !encrypted
+                formatHint = !login && !encrypted,
+                message = errText.trim().replace(Regex("\\s+"), " ").take(60)
             )
         } catch (e: Throwable) {
             val b64 = text.length > 80 && BASE64_LONG_REGEX.matches(text)
@@ -877,6 +935,51 @@ object ApkDramaParser {
         }
     }
 
+    /** 宽松解析 JSON：兼容 JSONP、首尾杂字符，以及被字符串包裹的 JSON */
+    private fun parseJsonLoose(text: String): JsonElement? {
+        var t = text.trim()
+        if (t.isEmpty()) return null
+        if (!t.startsWith("{") && !t.startsWith("[")) {
+            val s1 = t.indexOf('{')
+            val s2 = t.indexOf('[')
+            val starts = listOf(s1, s2).filter { it >= 0 }
+            if (starts.isEmpty()) return null
+            val start = starts.minOrNull() ?: return null
+            val end = maxOf(t.lastIndexOf('}'), t.lastIndexOf(']'))
+            if (end <= start) return null
+            t = t.substring(start, end + 1)
+        }
+        return try {
+            JsonParser.parseString(t)
+        } catch (e: Throwable) {
+            null
+        }
+    }
+
+    private fun tryDecodeBase64Json(text: String): JsonElement? {
+        val t = text.trim()
+        if (t.length < 16 || t.length > MAX_TEXT_BYTES) return null
+        return try {
+            val decoded = Base64.decode(t, Base64.DEFAULT)
+            if (decoded.isEmpty() || decoded.size > MAX_TEXT_BYTES) return null
+            val str = String(decoded, Charsets.UTF_8).trim()
+            if (!str.startsWith("{") && !str.startsWith("[")) return null
+            parseJsonLoose(str)
+        } catch (e: Throwable) {
+            null
+        }
+    }
+
+    /** 根节点或 data 字段是字符串时，尝试当 JSON 展开 */
+    private fun unwrapStringRoot(root: JsonElement): JsonElement {
+        if (root.isJsonPrimitive && root.asJsonPrimitive.isString) {
+            val s = root.asString.trim()
+            parseJsonLoose(s)?.let { return unwrapStringRoot(it) }
+            tryDecodeBase64Json(s)?.let { return unwrapStringRoot(it) }
+        }
+        return root
+    }
+
     /** 返回 (是否需要登录, 是否疑似加密数据) */
     private fun scanForHints(root: JsonElement): Pair<Boolean, Boolean> {
         var login = false
@@ -885,12 +988,22 @@ object ApkDramaParser {
             if (depth > 8) return
             if (element.isJsonPrimitive && element.asJsonPrimitive.isString) {
                 val s = element.asString
+                val trimmed = s.trim()
+                if (trimmed.length in 4..MAX_TEXT_BYTES && (trimmed.startsWith("{") || trimmed.startsWith("["))) {
+                    parseJsonLoose(trimmed)?.let { walk(it, depth + 1) }
+                    return
+                }
                 val lower = s.lowercase(Locale.ROOT)
                 if (s.length <= 120 && LOGIN_HINTS.any { lower.contains(it.lowercase(Locale.ROOT)) }) {
                     login = true
                 }
                 if (s.length >= 100 && BASE64_LONG_REGEX.matches(s)) {
-                    encrypted = true
+                    val decoded = tryDecodeBase64Json(s)
+                    if (decoded != null) {
+                        walk(decoded, depth + 1)
+                    } else {
+                        encrypted = true
+                    }
                 }
                 return
             }
@@ -923,9 +1036,211 @@ object ApkDramaParser {
         return ""
     }
 
+    private data class DetailProbe(val urlTemplate: String, val bodyTemplate: String? = null)
+
+    /** 列表只有标题/封面、没有播放地址时，尝试详情接口把剧集补齐 */
+    private suspend fun enrichSummaries(
+        info: StaticInfo,
+        listApiUrl: String,
+        payload: ParsedPayload
+    ): ParsedPayload {
+        val ordered = payload.summaries.sortedByDescending { it.note.isNotEmpty() }
+        if (ordered.isEmpty()) return ParsedPayload(payload.categories, emptyList(), emptyList())
+        val probes = buildDetailProbes(info, listApiUrl)
+        if (probes.isEmpty()) return ParsedPayload(payload.categories, emptyList(), ordered)
+
+        val dramas = ArrayList<ApkDramaItem>()
+        val first = ordered.first()
+        var working: DetailProbe? = null
+        for (batch in probes.chunked(PROBE_BATCH)) {
+            val matches = coroutineScope {
+                batch.map { probe ->
+                    async(Dispatchers.IO) { probe to fetchDetailEpisodes(probe, first.id) }
+                }.awaitAll()
+            }
+            for ((probe, eps) in matches) {
+                if (eps.isNotEmpty()) {
+                    working = probe
+                    dramas.add(
+                        ApkDramaItem(
+                            id = first.id, title = first.title, cover = first.cover,
+                            category = first.category, note = first.note, episodes = eps
+                        )
+                    )
+                    break
+                }
+            }
+            if (working != null) break
+        }
+        val active = working ?: return ParsedPayload(payload.categories, emptyList(), ordered)
+
+        val rest = ordered.drop(1).take(MAX_ENRICH_SUMMARIES - 1)
+        for (batch in rest.chunked(PROBE_BATCH)) {
+            val results = coroutineScope {
+                batch.map { summary ->
+                    async(Dispatchers.IO) { summary to fetchDetailEpisodes(active, summary.id) }
+                }.awaitAll()
+            }
+            for ((summary, eps) in results) {
+                if (eps.isNotEmpty()) {
+                    dramas.add(
+                        ApkDramaItem(
+                            id = summary.id, title = summary.title, cover = summary.cover,
+                            category = summary.category, note = summary.note, episodes = eps
+                        )
+                    )
+                }
+            }
+        }
+        return ParsedPayload(payload.categories, dramas, ordered)
+    }
+
+    private fun buildDetailProbes(info: StaticInfo, listApiUrl: String): List<DetailProbe> {
+        val base = try {
+            val uri = Uri.parse(listApiUrl)
+            val scheme = uri.scheme ?: "https"
+            val authority = uri.authority ?: return emptyList()
+            "$scheme://$authority"
+        } catch (ignored: Throwable) {
+            return emptyList()
+        }
+        val paths = LinkedHashSet<String>()
+        info.paths.filter {
+            val l = it.lowercase(Locale.ROOT)
+            l.contains("detail") || l.contains("info") || l.contains("episode") ||
+                l.contains("chapter") || l.contains("play") || l.contains("video") ||
+                l.contains("content") || l.contains("drama")
+        }.forEach { if (scorePath(it) >= 0) paths.add(it) }
+        COMMON_DETAIL_PATHS.forEach { paths.add(it) }
+        // 部分接口直接用列表接口 + id 参数查详情
+        try {
+            Uri.parse(listApiUrl).path?.takeIf { it.isNotEmpty() && it != "/" }?.let { paths.add(it) }
+        } catch (ignored: Throwable) {
+        }
+
+        val out = ArrayList<DetailProbe>()
+        val query = "?id={ID}&dramaId={ID}&bookId={ID}&vid={ID}&playletId={ID}&page=1&pageSize=500"
+        val minQuery = "?id={ID}"
+        val body = "{\"id\":\"__ID__\",\"dramaId\":\"__ID__\",\"bookId\":\"__ID__\",\"vid\":\"__ID__\",\"playletId\":\"__ID__\",\"page\":1,\"pageSize\":500}"
+        val pathList = paths.toList()
+        for (path in pathList.take(6)) {
+            out.add(DetailProbe(base + path + query))
+        }
+        for (path in pathList.take(6)) {
+            out.add(DetailProbe(base + path + minQuery))
+        }
+        for (path in pathList.take(4)) {
+            out.add(DetailProbe(base + path, body))
+        }
+        return out
+    }
+
+    private fun fetchDetailEpisodes(probe: DetailProbe, id: String): List<ApkDramaEpisode> {
+        val url = probe.urlTemplate.replace("{ID}", Uri.encode(id))
+        val resp = try {
+            if (probe.bodyTemplate != null) {
+                val escaped = id.replace("\\", "\\\\").replace("\"", "\\\"")
+                requestText(url, post = true, body = probe.bodyTemplate.replace("__ID__", escaped))
+            } else {
+                requestText(url, post = false)
+            }
+        } catch (ignored: Throwable) {
+            null
+        }
+        if (resp == null || resp.code !in 200..299) return emptyList()
+        val text = resp.text?.trim().orEmpty()
+        if (text.isEmpty() || text.startsWith("<")) return emptyList()
+        val root = try {
+            parseJsonLoose(text)?.let { unwrapStringRoot(it) }
+        } catch (ignored: Throwable) {
+            null
+        } ?: return emptyList()
+        val out = ArrayList<ApkDramaEpisode>()
+        collectEpisodesFromElement(root, url, out, 0)
+        return out
+    }
+
+    private fun collectEpisodesFromElement(
+        element: JsonElement,
+        apiUrl: String,
+        out: MutableList<ApkDramaEpisode>,
+        depth: Int
+    ) {
+        if (depth > 8 || out.size >= MAX_EPISODES_PER_DRAMA) return
+        if (element.isJsonPrimitive && element.asJsonPrimitive.isString) {
+            val s = element.asString.trim()
+            if (s.length >= 4 && (s.startsWith("{") || s.startsWith("["))) {
+                parseJsonLoose(s)?.let { collectEpisodesFromElement(it, apiUrl, out, depth + 1) }
+            } else if (s.length >= 80 && BASE64_LONG_REGEX.matches(s)) {
+                tryDecodeBase64Json(s)?.let { collectEpisodesFromElement(it, apiUrl, out, depth + 1) }
+            }
+            return
+        }
+        if (element.isJsonArray) {
+            val arr = element.asJsonArray
+            if (isEpisodeContainer(element)) {
+                var idx = 1
+                for (item in arr) {
+                    val ep = parseEpisode(item, apiUrl, idx)
+                    if (ep != null) {
+                        out.add(ep.copy(index = idx))
+                        idx++
+                    }
+                    if (out.size >= MAX_EPISODES_PER_DRAMA) break
+                }
+                return
+            }
+            for (item in arr) {
+                collectEpisodesFromElement(item, apiUrl, out, depth + 1)
+                if (out.size >= MAX_EPISODES_PER_DRAMA) return
+            }
+            return
+        }
+        if (!element.isJsonObject) return
+        val obj = element.asJsonObject
+        val container = findEpisodeArray(obj)
+        if (container != null) {
+            val value = container.second
+            if (value.isJsonArray) {
+                var idx = 1
+                for (item in value.asJsonArray) {
+                    val ep = parseEpisode(item, apiUrl, idx)
+                    if (ep != null) {
+                        out.add(ep.copy(index = idx))
+                        idx++
+                    }
+                    if (out.size >= MAX_EPISODES_PER_DRAMA) break
+                }
+                if (out.isNotEmpty()) return
+            } else if (value.isJsonObject) {
+                var idx = 1
+                for ((epKey, item) in value.asJsonObject.entrySet()) {
+                    val urlRaw = if (item.isJsonPrimitive && item.asJsonPrimitive.isString) {
+                        item.asString.trim()
+                    } else if (item.isJsonObject) {
+                        findEpisodeUrl(item.asJsonObject)
+                    } else ""
+                    val u = resolveUrl(apiUrl, urlRaw)
+                    if (looksPlayableUrl(u)) {
+                        out.add(ApkDramaEpisode(idx, "第${epKey}集", u))
+                        idx++
+                    }
+                    if (out.size >= MAX_EPISODES_PER_DRAMA) break
+                }
+                if (out.isNotEmpty()) return
+            }
+        }
+        for ((_, v) in obj.entrySet()) {
+            collectEpisodesFromElement(v, apiUrl, out, depth + 1)
+            if (out.size >= MAX_EPISODES_PER_DRAMA) return
+        }
+    }
+
     private fun extractDramas(root: JsonElement, apiUrl: String): ParsedPayload {
         val dramas = ArrayList<ApkDramaItem>()
+        val summaries = ArrayList<DramaSummary>()
         val seenTitles = HashSet<String>()
+        val seenSummaryKeys = HashSet<String>()
         val categorySet = LinkedHashSet<String>()
         val observedCategories = LinkedHashSet<String>()
 
@@ -938,8 +1253,38 @@ object ApkDramaParser {
             if (item.category.isNotEmpty()) observedCategories.add(item.category)
         }
 
+        fun addSummary(obj: JsonObject, category: String) {
+            if (summaries.size >= MAX_DRAMAS) return
+            val title = findString(obj, TITLE_KEYS)
+            val coverRaw = findString(obj, COVER_KEYS)
+            val id = findScalar(obj, DRAMA_ID_KEYS)
+            if (title.isEmpty() || id.isEmpty() || coverRaw.isEmpty()) return
+            val key = if (id.isNotEmpty()) id else title
+            if (!seenSummaryKeys.add(key)) return
+            val note = findString(obj, listOf("note", "remark", "subtitle", "desc", "description", "status", "episodeCount", "episode_count", "totalEpisodes", "total_episodes", "total"))
+            summaries.add(
+                DramaSummary(
+                    id = id,
+                    title = title,
+                    cover = resolveUrl(apiUrl, coverRaw),
+                    category = category,
+                    note = note
+                )
+            )
+        }
+
         fun scan(element: JsonElement, inheritedCategory: String, depth: Int) {
             if (depth > 8) return
+            // 兼容 data 字段为 JSON 字符串 / Base64 的情况
+            if (element.isJsonPrimitive && element.asJsonPrimitive.isString) {
+                val s = element.asString.trim()
+                if (s.length >= 4 && (s.startsWith("{") || s.startsWith("["))) {
+                    parseJsonLoose(s)?.let { scan(it, inheritedCategory, depth + 1) }
+                } else if (s.length >= 80 && BASE64_LONG_REGEX.matches(s)) {
+                    tryDecodeBase64Json(s)?.let { scan(it, inheritedCategory, depth + 1) }
+                }
+                return
+            }
             if (element.isJsonArray) {
                 val arr = element.asJsonArray
                 // 分类数组
@@ -967,13 +1312,12 @@ object ApkDramaParser {
                 if (drama != null) addDrama(drama)
                 return
             }
-            for ((k, v) in obj.entrySet()) {
-                val lk = k.lowercase(Locale.ROOT)
-                // 这类字段本身可能是分类/列表容器
-                val childCategory = if (lk.contains("category") || lk.contains("type") ||
-                    lk.contains("channel") || lk.contains("column") || lk.contains("class")
-                ) ownCategory else ownCategory
-                scan(v, childCategory, depth + 1)
+            if (looksLikeDramaSummary(obj)) {
+                addSummary(obj, ownCategory)
+                return
+            }
+            for ((_, v) in obj.entrySet()) {
+                scan(v, ownCategory, depth + 1)
             }
         }
 
@@ -983,7 +1327,35 @@ object ApkDramaParser {
         categories.add("全部")
         categorySet.forEach { categories.add(it) }
         observedCategories.forEach { categories.add(it) }
-        return ParsedPayload(categories.toList(), dramas)
+        summaries.forEach { if (it.category.isNotEmpty()) categories.add(it.category) }
+        return ParsedPayload(categories.toList(), dramas, summaries)
+    }
+
+    /** 读取字符串或数字类型的标量字段（用于 id、集号等可能是数字的字段） */
+    private fun findScalar(obj: JsonObject, keys: List<String>): String {
+        for (key in keys) {
+            val v = obj.get(key) ?: continue
+            if (v.isJsonPrimitive) {
+                val p = v.asJsonPrimitive
+                if (p.isString || p.isNumber) {
+                    val s = p.asString.trim()
+                    if (s.isNotEmpty()) return s
+                }
+            }
+        }
+        val lowerKeys = keys.map { it.lowercase(Locale.ROOT) }
+        for ((k, v) in obj.entrySet()) {
+            val lk = k.lowercase(Locale.ROOT)
+            if (lk !in lowerKeys) continue
+            if (v.isJsonPrimitive) {
+                val p = v.asJsonPrimitive
+                if (p.isString || p.isNumber) {
+                    val s = p.asString.trim()
+                    if (s.isNotEmpty()) return s
+                }
+            }
+        }
+        return ""
     }
 
     private fun findString(obj: JsonObject, keys: List<String>): String {
@@ -994,9 +1366,10 @@ object ApkDramaParser {
                 if (s.isNotEmpty()) return s
             }
         }
+        val lowerKeys = keys.map { it.lowercase(Locale.ROOT) }
         for ((k, v) in obj.entrySet()) {
             val lk = k.lowercase(Locale.ROOT)
-            if (lk !in keys) continue
+            if (lk !in lowerKeys) continue
             if (v.isJsonPrimitive && v.asJsonPrimitive.isString) {
                 val s = v.asString.trim()
                 if (s.isNotEmpty()) return s
@@ -1042,6 +1415,18 @@ object ApkDramaParser {
         return hasEpisodes || (hasDirectUrl && hasCover)
     }
 
+    private fun looksLikeDramaSummary(obj: JsonObject): Boolean {
+        val title = findString(obj, TITLE_KEYS)
+        if (title.isEmpty() || title.length > 80) return false
+        if (title.startsWith("http") || title.startsWith("{") || title.startsWith("[")) return false
+        if (looksLikeEpisode(obj)) return false
+        if (findEpisodeArray(obj) != null) return false
+        val cover = findString(obj, COVER_KEYS)
+        val hasCover = cover.startsWith("http") || cover.startsWith("/") || cover.startsWith("//")
+        val id = findScalar(obj, DRAMA_ID_KEYS)
+        return hasCover && id.isNotEmpty() && id.length <= 64
+    }
+
     private fun looksLikeEpisode(obj: JsonObject): Boolean {
         val url = findEpisodeUrl(obj)
         if (url.isEmpty()) return false
@@ -1052,6 +1437,7 @@ object ApkDramaParser {
     private fun looksEpisodeUrlString(s: String): Boolean {
         val u = s.trim()
         if (u.length < 8) return false
+        if (u.contains("{") || u.contains("}") || u.contains("${") || u.contains("%s")) return false
         val lower = u.lowercase(Locale.ROOT)
         val looksUrl = lower.startsWith("http://") || lower.startsWith("https://") ||
             lower.startsWith("/") || lower.startsWith("//") ||
@@ -1184,7 +1570,7 @@ object ApkDramaParser {
         if (episodes.isEmpty()) return null
 
         val note = findString(obj, listOf("note", "remark", "subtitle", "desc", "description", "status", "episodeCount", "episode_count", "totalEpisodes", "total_episodes", "total"))
-        val id = findString(obj, listOf("id", "dramaId", "drama_id", "bookId", "book_id", "shortId", "short_id", "vid", "vodId", "vod_id"))
+        val id = findScalar(obj, DRAMA_ID_KEYS)
             .ifEmpty { "apk_${index}_${title.hashCode()}" }
         return ApkDramaItem(
             id = id,
@@ -1208,7 +1594,7 @@ object ApkDramaParser {
         val url = resolveUrl(apiUrl, urlRaw)
         if (!looksPlayableUrl(url)) return null
         val name = findString(obj, EPISODE_NAME_KEYS).ifEmpty { "第${fallbackIndex}集" }
-        val numRaw = findString(obj, listOf("epindex", "ep_index", "epnum", "ep_num", "num", "index", "episode", "order", "sort"))
+        val numRaw = findScalar(obj, listOf("epindex", "ep_index", "epnum", "ep_num", "num", "index", "episode", "order", "sort"))
         val num = numRaw.toIntOrNull() ?: fallbackIndex
         return ApkDramaEpisode(num, name, url)
     }
@@ -1216,6 +1602,8 @@ object ApkDramaParser {
     private fun looksPlayableUrl(url: String): Boolean {
         val u = url.trim()
         if (u.length < 8) return false
+        // 过滤地址模板（如 /play/{id}、%s 占位符）
+        if (u.contains("{") || u.contains("}") || u.contains("${") || u.contains("%s")) return false
         val lower = u.lowercase(Locale.ROOT)
         if (lower.startsWith("javascript:") || lower.startsWith("about:") ||
             lower.startsWith("data:") || lower.startsWith("tel:") || lower.startsWith("mailto:")
