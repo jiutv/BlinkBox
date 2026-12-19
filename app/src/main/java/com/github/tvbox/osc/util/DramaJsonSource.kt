@@ -66,6 +66,12 @@ object DramaJsonSource {
         val epUrl: String = "",
         val epName: String = "",
         val epIndex: String = "",
+        val epId: String = "id",
+        val playUrl: String = "",
+        val playMethod: String = "GET",
+        val playParams: Map<String, String> = emptyMap(),
+        val playBody: String? = null,
+        val playUrlPath: String = "",
         val detailUrl: String = "",
         val detailMethod: String = "GET",
         val detailParams: Map<String, String> = emptyMap(),
@@ -116,6 +122,14 @@ object DramaJsonSource {
         "index", "epIndex", "ep_index", "epNum", "ep_num", "episode", "episodeIndex",
         "episode_index", "order", "sort", "num"
     )
+    private val EP_ID_DEFAULTS = listOf(
+        "id", "vid", "item_id", "itemId", "vid_id", "episodeId", "episode_id",
+        "videoId", "video_id", "chapterId", "chapter_id", "episode"
+    )
+    private val PLAY_URL_KEYS = listOf(
+        "main_url", "mainUrl", "play_url", "playUrl", "video_url", "videoUrl",
+        "url", "play_addr", "playAddr", "src", "m3u8", "address"
+    )
     private val EP_KEYS = listOf(
         "episodes", "episodeList", "episode_list", "chapters", "chapterList",
         "chapter_list", "playList", "play_list", "videoList", "video_list",
@@ -147,6 +161,7 @@ object DramaJsonSource {
 
         val listObj = obj.get("list")?.takeIf { it.isJsonObject }?.asJsonObject
         val detailObj = obj.get("detail")?.takeIf { it.isJsonObject }?.asJsonObject
+        val playObj = obj.get("play")?.takeIf { it.isJsonObject }?.asJsonObject
         val fieldsObj = obj.get("fields")?.takeIf { it.isJsonObject }?.asJsonObject
         val epObj = obj.get("episode")?.takeIf { it.isJsonObject }?.asJsonObject
             ?: obj.get("episodeFields")?.takeIf { it.isJsonObject }?.asJsonObject
@@ -198,6 +213,18 @@ object DramaJsonSource {
         val epIndex = optStr(epObj, "index", "num")
             .ifEmpty { optStr(obj, "episodeIndex", "episode_index", "epIndex") }
             .ifEmpty { optStr(fieldsObj, "episodeIndex", "episode_index", "epIndex") }
+        val epId = optStr(epObj, "id", "vid", "itemId", "item_id")
+            .ifEmpty { optStr(obj, "episodeIdField", "episode_id_field") }
+            .ifEmpty { "id" }
+
+        val playUrl = optStr(playObj, "url", "api", "endpoint")
+            .ifEmpty { optStr(obj, "playUrl", "play_url", "playApi", "play_api") }
+        val parsedPlayBody = bodyToString(playObj?.get("body"))
+        val playMethod = optStr(playObj, "method").ifEmpty { optStr(obj, "playMethod") }
+            .ifEmpty { if (parsedPlayBody != null) "POST" else "GET" }
+            .uppercase(Locale.ROOT)
+        val playParams = parseMap(playObj?.get("params"))
+        val playUrlPath = optStr(playObj, "urlPath", "url_path", "resultPath", "result_path", "urlField", "url_field")
 
         val listPath = optStr(obj, "listPath", "list_path", "dataPath", "data_path")
             .ifEmpty { optStr(listObj, "listPath", "list_path", "dataPath", "data_path") }
@@ -238,6 +265,12 @@ object DramaJsonSource {
             epUrl = epUrl,
             epName = epName,
             epIndex = epIndex,
+            epId = epId,
+            playUrl = playUrl,
+            playMethod = playMethod,
+            playParams = playParams,
+            playBody = parsedPlayBody,
+            playUrlPath = playUrlPath,
             detailUrl = detailUrl,
             detailMethod = detailMethod,
             detailParams = detailParams,
@@ -431,6 +464,93 @@ object DramaJsonSource {
         eps
     }
 
+    /** 通过 play 接口把剧集 ID 换成真实播放地址 */
+    suspend fun resolvePlayUrl(config: Config, episodeRef: String): String = withContext(Dispatchers.IO) {
+        if (config.playUrl.isEmpty()) throw ApkParseException("JSON 未配置 play.url")
+        val ref = episodeRef.trim()
+        if (ref.isEmpty()) throw ApkParseException("剧集 ID 为空")
+        val vars = mapOf(
+            "id" to ref,
+            "vid" to ref,
+            "itemId" to ref,
+            "item_id" to ref,
+            "episodeId" to ref,
+            "episode_id" to ref,
+            "episode" to ref
+        )
+        val requestUrl = buildUrl(config.baseUrl, config.playUrl, vars)
+        val base = config.baseUrl.ifEmpty { originOf(requestUrl) }
+        val text = executeRequest(
+            config, requestUrl, config.playMethod, config.playParams,
+            config.contentType, config.playBody, vars
+        )
+        val root = parseLoose(text) ?: throw ApkParseException("播放接口返回格式不正确（不是 JSON）")
+        val node = if (config.playUrlPath.isNotEmpty()) resolvePath(root, config.playUrlPath) else findPlayUrlNode(root)
+        val raw = scalarString(node)
+        val url = resolveUrl(base, raw)
+        if (!looksPlayableUrl(url)) {
+            val msg = errorMessage(text)
+            throw ApkParseException(
+                if (msg.isNotEmpty()) "播放接口未返回可用地址：$msg"
+                else "播放接口未返回可用地址，请检查 play.urlPath 配置"
+            )
+        }
+        url
+    }
+
+    private fun scalarString(element: JsonElement?): String {
+        if (element == null || element.isJsonNull) return ""
+        if (element.isJsonPrimitive) {
+            val p = element.asJsonPrimitive
+            if (p.isString || p.isNumber) return p.asString.trim()
+        }
+        if (element.isJsonArray) {
+            for (item in element.asJsonArray) {
+                val s = scalarString(item)
+                if (s.isNotEmpty()) return s
+            }
+        }
+        if (element.isJsonObject) {
+            val obj = element.asJsonObject
+            for (key in PLAY_URL_KEYS) {
+                val v = obj.get(key) ?: continue
+                val s = scalarString(v)
+                if (s.isNotEmpty()) return s
+            }
+        }
+        return ""
+    }
+
+    private fun findPlayUrlNode(root: JsonElement): JsonElement? {
+        fun walk(element: JsonElement, depth: Int): JsonElement? {
+            if (depth > 5) return null
+            if (element.isJsonPrimitive && element.asJsonPrimitive.isString) {
+                val s = element.asString.trim()
+                if (s.length >= 4 && (s.startsWith("{") || s.startsWith("["))) {
+                    parseLoose(s)?.let { return walk(it, depth + 1) }
+                }
+                return null
+            }
+            if (element.isJsonObject) {
+                val obj = element.asJsonObject
+                for (key in PLAY_URL_KEYS) {
+                    val v = obj.get(key) ?: continue
+                    val s = scalarString(v)
+                    if (looksPlayableUrl(s) || s.startsWith("http") || s.startsWith("//")) return v
+                }
+                for ((_, v) in obj.entrySet()) {
+                    walk(v, depth + 1)?.let { return it }
+                }
+            } else if (element.isJsonArray) {
+                for (item in element.asJsonArray) {
+                    walk(item, depth + 1)?.let { return it }
+                }
+            }
+            return null
+        }
+        return walk(root, 0)
+    }
+
     private fun findEpisodesNode(root: JsonElement, config: Config, base: String): JsonElement? {
         fun walk(element: JsonElement, depth: Int): JsonElement? {
             if (depth > 6) return null
@@ -503,6 +623,9 @@ object DramaJsonSource {
                     if (looksPlayableUrl(url)) {
                         out.add(ApkDramaEpisode(seq, "第${epKey}集", url))
                         seq++
+                    } else if (config.playUrl.isNotEmpty() && looksEpisodeRef(raw)) {
+                        out.add(ApkDramaEpisode(seq, "第${epKey}集", "playid:$raw"))
+                        seq++
                     }
                 } else if (item.isJsonObject) {
                     val ep = parseEpisodeItem(item, config, base, seq)
@@ -517,21 +640,42 @@ object DramaJsonSource {
         return out
     }
 
+    private fun looksEpisodeRef(raw: String): Boolean {
+        val r = raw.trim()
+        if (r.isEmpty() || r.length > 120) return false
+        if (r.contains("/") || r.contains(" ") || r.contains("{") || r.contains("}")) return false
+        if (r.startsWith("http", true)) return false
+        return r.length >= 4
+    }
+
     private fun parseEpisodeItem(item: JsonElement, config: Config, base: String, seq: Int): ApkDramaEpisode? {
         if (item.isJsonPrimitive && item.asJsonPrimitive.isString) {
-            val url = resolveUrl(base, item.asString.trim())
-            if (!looksPlayableUrl(url)) return null
-            return ApkDramaEpisode(seq, "第${seq}集", url)
+            val raw = item.asString.trim()
+            val url = resolveUrl(base, raw)
+            if (looksPlayableUrl(url)) return ApkDramaEpisode(seq, "第${seq}集", url)
+            if (config.playUrl.isNotEmpty() && looksEpisodeRef(raw)) {
+                return ApkDramaEpisode(seq, "第${seq}集", "playid:$raw")
+            }
+            return null
         }
         if (!item.isJsonObject) return null
         val obj = item.asJsonObject
         val rawUrl = pickStr(obj, config.epUrl, EP_URL_DEFAULTS)
         val url = resolveUrl(base, rawUrl)
-        if (!looksPlayableUrl(url)) return null
         val name = pickStr(obj, config.epName, EP_NAME_DEFAULTS)
         val idxRaw = pickScalar(obj, config.epIndex, EP_INDEX_DEFAULTS)
         val idx = idxRaw.toIntOrNull()?.takeIf { it > 0 } ?: seq
-        return ApkDramaEpisode(idx, name.ifEmpty { "第${idx}集" }, url)
+        if (looksPlayableUrl(url)) {
+            return ApkDramaEpisode(idx, name.ifEmpty { "第${idx}集" }, url)
+        }
+        // 接口只给剧集 ID，播放地址需要走 play 接口换
+        if (config.playUrl.isNotEmpty()) {
+            val ref = pickScalar(obj, config.epId, EP_ID_DEFAULTS)
+            if (ref.isNotEmpty() && looksEpisodeRef(ref)) {
+                return ApkDramaEpisode(idx, name.ifEmpty { "第${idx}集" }, "playid:$ref")
+            }
+        }
+        return null
     }
 
     // ================= HTTP =================

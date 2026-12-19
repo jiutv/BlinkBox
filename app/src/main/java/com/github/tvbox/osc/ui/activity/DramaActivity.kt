@@ -468,15 +468,75 @@ class DramaActivity : ComposeActivity() {
         val episodes = drama.episodes
         if (episodes.isEmpty()) return
         val index = episodeIndex.coerceIn(0, episodes.size - 1)
+        // 过滤掉还没换成真实地址的 playid 剧集，并修正选中下标
+        val usable = ArrayList<com.github.tvbox.osc.util.ApkDramaEpisode>()
+        var outIndex = 0
+        episodes.forEachIndexed { i, ep ->
+            if (!ep.url.startsWith("playid:") && ep.url.isNotBlank()) {
+                if (i == index) outIndex = usable.size
+                usable.add(ep)
+            }
+        }
+        if (usable.isEmpty()) return
         val bundle = Bundle()
         bundle.putString(DramaPlayActivity.EXTRA_APK_TITLE, drama.title)
         bundle.putString(DramaPlayActivity.EXTRA_APK_PICTURE, drama.cover)
         bundle.putString(
             DramaPlayActivity.EXTRA_APK_EPISODES,
-            com.google.gson.Gson().toJson(episodes)
+            com.google.gson.Gson().toJson(usable)
         )
-        bundle.putInt(DramaPlayActivity.EXTRA_APK_INDEX, index)
+        bundle.putInt(DramaPlayActivity.EXTRA_APK_INDEX, outIndex)
         jumpActivity(DramaPlayActivity::class.java, bundle)
+    }
+
+    /** 选集：如果剧集只有 playid，先用 JSON 的 play 接口换出真实地址 */
+    private fun onEpisodePick(drama: ApkDramaItem, index: Int) {
+        val ep = drama.episodes.getOrNull(index) ?: return
+        if (!ep.url.startsWith("playid:")) {
+            openApkDrama(drama, index)
+            return
+        }
+        val cfg = jsonConfig
+        if (cfg == null || cfg.playUrl.isEmpty()) {
+            jsonStatus = "该剧集只有播放 ID，JSON 中未配置 play.url"
+            jsonError = true
+            return
+        }
+        if (jsonDetailLoading) return
+        jsonDetailLoading = true
+        jsonError = false
+        jsonStatus = "获取播放地址中…"
+        val ref = ep.url.removePrefix("playid:")
+        lifecycleScope.launch {
+            try {
+                val url = withContext(Dispatchers.IO) { DramaJsonSource.resolvePlayUrl(cfg, ref) }
+                val updated = drama.copy(
+                    episodes = drama.episodes.mapIndexed { i, e -> if (i == index) e.copy(url = url) else e }
+                )
+                val cur = jsonResult
+                if (cur != null) {
+                    val updatedResult = cur.copy(
+                        dramas = cur.dramas.map { if (it.id == updated.id) updated else it }
+                    )
+                    jsonResult = updatedResult
+                    val text = jsonInput
+                    if (text.isNotEmpty()) {
+                        withContext(Dispatchers.IO) { DramaJsonSource.save(this@DramaActivity, text, updatedResult) }
+                    }
+                }
+                jsonStatus = ""
+                jsonError = false
+                jsonDetailLoading = false
+                openApkDrama(updated, index)
+            } catch (e: CancellationException) {
+                jsonDetailLoading = false
+                throw e
+            } catch (e: Throwable) {
+                jsonDetailLoading = false
+                jsonStatus = e.message ?: "获取播放地址失败"
+                jsonError = true
+            }
+        }
     }
 
     private fun isDramaCategory(name: String?): Boolean {
@@ -692,7 +752,7 @@ class DramaActivity : ComposeActivity() {
             EpisodeDialog(
                 drama = drama,
                 onDismiss = { episodeDialogDrama = null },
-                onSelect = { index -> openApkDrama(drama, index) }
+                onSelect = { index -> onEpisodePick(drama, index) }
             )
         }
     }
