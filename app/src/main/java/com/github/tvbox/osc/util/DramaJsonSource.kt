@@ -8,6 +8,7 @@ import com.google.gson.JsonArray
 import com.google.gson.JsonElement
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
+import com.google.gson.stream.JsonReader
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType
@@ -15,6 +16,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody
 import java.io.File
+import java.io.StringReader
 import java.net.URL
 import java.net.URLEncoder
 import java.util.Locale
@@ -491,6 +493,44 @@ object DramaJsonSource {
         val eps = parseEpisodes(node, config, base)
         if (eps.isEmpty()) throw ApkParseException("详情接口未解析到可播放地址，请检查 episode.url 字段配置")
         eps
+    }
+
+    /** 读取红果详情页 SSR 数据里的可播放剧集（网页版仅开放少量试看集） */
+    suspend fun loadHongguoDetailEpisodes(seriesId: String): List<ApkDramaEpisode> = withContext(Dispatchers.IO) {
+        val id = seriesId.trim()
+        if (id.isEmpty()) return@withContext emptyList()
+        try {
+            val req = Request.Builder()
+                .url("https://hongguoduanju.com/detail?series_id=$id")
+                .header("User-Agent", mobileUa())
+                .header("Accept", "text/html,application/xhtml+xml")
+                .build()
+            val html = client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@withContext emptyList()
+                resp.body()?.string().orEmpty()
+            }
+            val marker = "_ROUTER_DATA = "
+            val idx = html.indexOf(marker)
+            if (idx < 0) return@withContext emptyList()
+            val reader = JsonReader(StringReader(html.substring(idx + marker.length)))
+            val root = JsonParser.parseReader(reader)
+            val loader = root.asJsonObject.getAsJsonObject("loaderData") ?: return@withContext emptyList()
+            val page = loader.getAsJsonObject("detail_page") ?: return@withContext emptyList()
+            val detail = page.getAsJsonObject("seriesDetail") ?: return@withContext emptyList()
+            val vids = detail.getAsJsonArray("vid_list") ?: return@withContext emptyList()
+            val out = ArrayList<ApkDramaEpisode>()
+            var seq = 1
+            for (v in vids) {
+                if (!v.isJsonPrimitive || !v.asJsonPrimitive.isString) continue
+                val vid = v.asString.trim()
+                if (vid.isEmpty()) continue
+                out.add(ApkDramaEpisode(seq, "第${seq}集", "playid:$vid"))
+                seq++
+            }
+            out
+        } catch (ignored: Throwable) {
+            emptyList()
+        }
     }
 
     /** 通过 play 接口把剧集 ID 换成真实播放地址 */

@@ -258,12 +258,46 @@ class DramaActivity : ComposeActivity() {
     }
 
     private fun onJsonDramaClick(drama: ApkDramaItem) {
+        val cfg = jsonConfig ?: return
+        // 内置红果：列表只有第 1 集 vid，点开时再拉详情页补齐网页可试看的几集
+        if (cfg.name == "红果短剧" && drama.episodes.size <= 1) {
+            if (jsonDetailLoading) return
+            jsonDetailLoading = true
+            jsonError = false
+            jsonStatus = "获取剧集中…"
+            lifecycleScope.launch {
+                val eps = withContext(Dispatchers.IO) {
+                    DramaJsonSource.loadHongguoDetailEpisodes(drama.id)
+                }
+                jsonDetailLoading = false
+                val finalEps = if (eps.isNotEmpty()) eps else drama.episodes
+                if (finalEps.isEmpty()) {
+                    jsonStatus = "未获取到剧集"
+                    jsonError = true
+                    return@launch
+                }
+                val updated = drama.copy(episodes = finalEps)
+                val cur = jsonResult
+                if (cur != null) {
+                    val updatedResult = cur.copy(
+                        dramas = cur.dramas.map { if (it.id == updated.id) updated else it }
+                    )
+                    jsonResult = updatedResult
+                    launch(Dispatchers.IO) {
+                        DramaJsonSource.save(this@DramaActivity, DramaJsonSource.BUILTIN_HONGGUO_JSON, updatedResult)
+                    }
+                }
+                episodeDialogDrama = updated
+                jsonStatus = "共 ${finalEps.size} 集"
+                jsonError = false
+            }
+            return
+        }
         if (drama.episodes.isNotEmpty()) {
             episodeDialogDrama = drama
             return
         }
         if (jsonDetailLoading) return
-        val cfg = jsonConfig ?: return
         if (cfg.detailUrl.isEmpty()) {
             jsonStatus = "该短剧没有播放地址，JSON 中也未配置 detail.url"
             jsonError = true
