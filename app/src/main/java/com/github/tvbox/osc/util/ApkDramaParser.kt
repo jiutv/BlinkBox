@@ -1101,7 +1101,7 @@ object ApkDramaParser {
                 if (contentType.contains("text/html")) return null
                 val body = response.body() ?: return null
                 if (body.contentLength() > MAX_TEXT_BYTES) return null
-                readonlyText(body.byteStream(), MAX_TEXT_BYTES)
+                readonlyText(body.byteStream(), MAX_TEXT_BYTES.toLong())
             }
         } catch (e: SocketTimeoutException) {
             null
