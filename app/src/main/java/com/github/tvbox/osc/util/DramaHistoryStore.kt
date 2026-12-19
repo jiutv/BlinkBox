@@ -104,4 +104,17 @@ object DramaHistoryStore {
 
     @Synchronized
     fun entry(seriesId: String): Entry? = load().firstOrNull { it.seriesId == seriesId }
+
+    @Synchronized
+    fun remove(seriesId: String) {
+        val id = seriesId.trim()
+        if (id.isEmpty()) return
+        val list = load()
+        if (list.removeAll { it.seriesId == id }) save(list)
+    }
+
+    @Synchronized
+    fun clear() {
+        Hawk.delete(KEY)
+    }
 }

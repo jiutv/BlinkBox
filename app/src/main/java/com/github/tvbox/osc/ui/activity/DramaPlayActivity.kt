@@ -129,7 +129,9 @@ class DramaPlayActivity : BaseActivity() {
             if (fromList) {
                 finish()
             } else {
+                // 从记录页等其他入口进入时，切到剧单页并结束当前播放页，避免返回栈里残留播放页
                 startActivity(Intent(this, DramaActivity::class.java))
+                finish()
             }
         }
         supportFragmentManager.beginTransaction()

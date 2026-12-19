@@ -27,6 +27,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
+import androidx.lifecycle.lifecycleScope
 import com.github.tvbox.osc.R
 import com.github.tvbox.osc.api.ApiConfig
 import com.github.tvbox.osc.base.ComposeActivity
@@ -47,8 +48,16 @@ import com.github.tvbox.osc.ui.theme.BlinkColors
 import com.github.tvbox.osc.ui.theme.BlinkDimens
 import com.github.tvbox.osc.ui.theme.LocalBlinkTheme
 import com.github.tvbox.osc.ui.theme.LocalBlinkTypography
+import com.github.tvbox.osc.util.DramaCollectStore
+import com.github.tvbox.osc.util.DramaHistoryStore
 import com.github.tvbox.osc.util.HawkConfig
+import com.github.tvbox.osc.util.HongguoSource
+import com.google.gson.Gson
 import com.orhanobut.hawk.Hawk
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.greenrobot.eventbus.EventBus
 import org.greenrobot.eventbus.Subscribe
 import org.greenrobot.eventbus.ThreadMode
@@ -62,21 +71,33 @@ class RecordActivity : ComposeActivity() {
         const val EXTRA_TAB = "record_tab"
         const val TAB_HISTORY = 0
         const val TAB_COLLECT = 1
+        const val TAB_DRAMA_HISTORY = 2
+        const val TAB_DRAMA_COLLECT = 3
     }
 
     private var tab by mutableStateOf(TAB_HISTORY)
     private var deleteMode by mutableStateOf(false)
     private var historyRecords by mutableStateOf<List<VodInfo>>(emptyList())
     private var collectRecords by mutableStateOf<List<VodCollect>>(emptyList())
+    private var dramaHistoryRecords by mutableStateOf<List<DramaHistoryStore.Entry>>(emptyList())
+    private var dramaCollectRecords by mutableStateOf<List<DramaCollectStore.Entry>>(emptyList())
+    private var dramaOpening by mutableStateOf(false)
     private var sheetTitle by mutableStateOf("")
     private var sheetActions by mutableStateOf<List<SheetAction>>(emptyList())
     private var lastClickAt = 0L
 
     override fun init() {
         super.init()
-        tab = intent?.getIntExtra(EXTRA_TAB, TAB_HISTORY)?.coerceIn(TAB_HISTORY, TAB_COLLECT)
+        tab = intent?.getIntExtra(EXTRA_TAB, TAB_HISTORY)
+            ?.coerceIn(TAB_HISTORY, TAB_DRAMA_COLLECT)
             ?: TAB_HISTORY
         EventBus.getDefault().register(this)
+        loadData()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // 从播放页/短剧页返回后刷新记录与收藏
         loadData()
     }
 
@@ -88,6 +109,8 @@ class RecordActivity : ComposeActivity() {
             info
         }
         collectRecords = RoomDataManger.getAllVodCollect()
+        dramaHistoryRecords = DramaHistoryStore.recent(100)
+        dramaCollectRecords = DramaCollectStore.all()
     }
 
     private fun switchTab(index: Int) {
@@ -157,6 +180,110 @@ class RecordActivity : ComposeActivity() {
             val bundle = Bundle().apply { putString("title", item.name) }
             jumpActivity(SearchActivity::class.java, bundle)
         }
+    }
+
+    /** 点击短剧记录/收藏：拉取红果分集后直接进入播放页 */
+    private fun openDrama(seriesId: String, title: String, cover: String, startIndex: Int) {
+        if (dramaOpening) return
+        val id = seriesId.trim()
+        if (id.isEmpty()) return
+        dramaOpening = true
+        lifecycleScope.launch {
+            try {
+                val episodes = withContext(Dispatchers.IO) {
+                    HongguoSource.listEpisodes(this@RecordActivity, id)
+                }
+                val usable = episodes.filter { it.url.isNotBlank() }
+                if (usable.isEmpty()) {
+                    Toast.makeText(this@RecordActivity, "该短剧没有可播放的剧集", Toast.LENGTH_SHORT).show()
+                    return@launch
+                }
+                val index = startIndex.coerceIn(0, usable.size - 1)
+                val bundle = Bundle().apply {
+                    putString(DramaPlayActivity.EXTRA_DRAMA_ID, id)
+                    putBoolean(DramaPlayActivity.EXTRA_FROM_LIST, false)
+                    putString(DramaPlayActivity.EXTRA_APK_TITLE, title.ifBlank { "短剧" })
+                    putString(DramaPlayActivity.EXTRA_APK_PICTURE, cover)
+                    putString(DramaPlayActivity.EXTRA_APK_EPISODES, Gson().toJson(usable))
+                    putInt(DramaPlayActivity.EXTRA_APK_INDEX, index)
+                }
+                jumpActivity(DramaPlayActivity::class.java, bundle)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                Toast.makeText(
+                    this@RecordActivity,
+                    e.message?.takeIf { it.isNotBlank() } ?: "获取剧集失败，请重试",
+                    Toast.LENGTH_SHORT
+                ).show()
+            } finally {
+                dramaOpening = false
+            }
+        }
+    }
+
+    private fun onDramaHistoryClicked(item: DramaHistoryStore.Entry) {
+        if (!acceptClick()) return
+        if (deleteMode) {
+            DramaHistoryStore.remove(item.seriesId)
+            loadData()
+            return
+        }
+        openDrama(item.seriesId, item.title, item.cover, item.episodeIndex)
+    }
+
+    private fun onDramaCollectClicked(item: DramaCollectStore.Entry) {
+        if (!acceptClick()) return
+        if (deleteMode) {
+            DramaCollectStore.remove(item.seriesId)
+            loadData()
+            return
+        }
+        val resumeIndex = DramaHistoryStore.entry(item.seriesId)?.episodeIndex ?: 0
+        openDrama(item.seriesId, item.title, item.cover, resumeIndex)
+    }
+
+    private fun showDramaHistorySheet(item: DramaHistoryStore.Entry) {
+        sheetTitle = item.title
+        sheetActions = listOf(
+            SheetAction(
+                label = "继续播放",
+                iconRes = R.drawable.icon_play,
+                onClick = { openDrama(item.seriesId, item.title, item.cover, item.episodeIndex) }
+            ),
+            SheetAction(
+                label = "删除",
+                iconRes = R.drawable.icon_delete,
+                destructive = true,
+                onClick = {
+                    DramaHistoryStore.remove(item.seriesId)
+                    loadData()
+                }
+            )
+        )
+    }
+
+    private fun showDramaCollectSheet(item: DramaCollectStore.Entry) {
+        sheetTitle = item.title
+        sheetActions = listOf(
+            SheetAction(
+                label = "播放",
+                iconRes = R.drawable.icon_play,
+                onClick = {
+                    val resumeIndex = DramaHistoryStore.entry(item.seriesId)?.episodeIndex ?: 0
+                    openDrama(item.seriesId, item.title, item.cover, resumeIndex)
+                }
+            ),
+            SheetAction(
+                label = "取消收藏",
+                iconRes = R.drawable.icon_delete,
+                destructive = true,
+                onClick = {
+                    DramaCollectStore.remove(item.seriesId)
+                    loadData()
+                }
+            )
+        )
     }
 
     private fun searchSameName(title: String?) {
@@ -256,6 +383,8 @@ class RecordActivity : ComposeActivity() {
                 RecordHeader()
                 when (tab) {
                     TAB_COLLECT -> CollectContent(spanCount = blink.spanCount)
+                    TAB_DRAMA_HISTORY -> DramaHistoryContent(spanCount = blink.spanCount)
+                    TAB_DRAMA_COLLECT -> DramaCollectContent(spanCount = blink.spanCount)
                     else -> HistoryContent(spanCount = blink.spanCount)
                 }
             }
@@ -284,6 +413,18 @@ class RecordActivity : ComposeActivity() {
     private fun RecordHeader() {
         val typography = LocalBlinkTypography.current
         val theme = LocalBlinkTheme.current
+        val deleteHint = when (tab) {
+            TAB_HISTORY -> "点击封面删除当前记录"
+            TAB_COLLECT -> "点击封面删除当前收藏"
+            TAB_DRAMA_HISTORY -> "点击封面删除短剧记录"
+            else -> "点击封面取消短剧收藏"
+        }
+        val clearType = when (tab) {
+            TAB_HISTORY -> "History"
+            TAB_COLLECT -> "Collect"
+            TAB_DRAMA_HISTORY -> "DramaHistory"
+            else -> "DramaCollect"
+        }
         Column(modifier = Modifier.fillMaxWidth()) {
             Row(
                 modifier = Modifier
@@ -302,7 +443,7 @@ class RecordActivity : ComposeActivity() {
                 Spacer(modifier = Modifier.weight(1f))
                 if (deleteMode) {
                     Text(
-                        text = if (tab == TAB_HISTORY) "点击封面删除当前记录" else "点击封面删除当前收藏",
+                        text = deleteHint,
                         color = BlinkColors.TextSecondary,
                         style = typography.caption,
                         modifier = Modifier.padding(end = BlinkDimens.Space8)
@@ -317,10 +458,7 @@ class RecordActivity : ComposeActivity() {
                     )
                 }
                 IconButton(onClick = {
-                    ConfirmClearDialog(
-                        mContext,
-                        if (tab == TAB_HISTORY) "History" else "Collect"
-                    ).show()
+                    ConfirmClearDialog(mContext, clearType).show()
                 }) {
                     Icon(
                         painter = painterResource(id = R.drawable.icon_clear),
@@ -342,6 +480,12 @@ class RecordActivity : ComposeActivity() {
                 })
                 BlinkChip(text = "收藏", selected = tab == TAB_COLLECT, onClick = {
                     switchTab(TAB_COLLECT)
+                })
+                BlinkChip(text = "短剧历史", selected = tab == TAB_DRAMA_HISTORY, onClick = {
+                    switchTab(TAB_DRAMA_HISTORY)
+                })
+                BlinkChip(text = "短剧收藏", selected = tab == TAB_DRAMA_COLLECT, onClick = {
+                    switchTab(TAB_DRAMA_COLLECT)
                 })
             }
         }
@@ -427,6 +571,92 @@ class RecordActivity : ComposeActivity() {
                     deleteMode = deleteMode,
                     onClick = { onCollectClicked(item) },
                     onLongClick = { showCollectSheet(item) }
+                )
+            }
+        }
+    }
+
+    @Composable
+    private fun DramaHistoryContent(spanCount: Int) {
+        if (dramaHistoryRecords.isEmpty()) {
+            EmptyState(
+                title = "还没有短剧观看记录",
+                description = "看过的红果短剧会出现在这里，方便继续观看",
+                actionText = "去短剧",
+                onAction = {
+                    MainNav.navigate(this@RecordActivity, MainNav.KEY_DRAMA, MainNav.KEY_RECORD)
+                }
+            )
+            return
+        }
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(spanCount),
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(
+                start = BlinkDimens.PageHorizontal,
+                end = BlinkDimens.PageHorizontal,
+                top = BlinkDimens.Space8,
+                bottom = BlinkComponent.DockHeight + BlinkDimens.Space24
+            ),
+            horizontalArrangement = Arrangement.spacedBy(BlinkDimens.CardGap),
+            verticalArrangement = Arrangement.spacedBy(BlinkDimens.CardGapLarge)
+        ) {
+            items(
+                items = dramaHistoryRecords,
+                key = { it.seriesId },
+                contentType = { "poster" }
+            ) { item ->
+                VodPosterCard(
+                    pic = item.cover,
+                    title = item.title,
+                    badge = "红果短剧",
+                    note = "上次看到${item.episodeLabel()}",
+                    deleteMode = deleteMode,
+                    onClick = { onDramaHistoryClicked(item) },
+                    onLongClick = { showDramaHistorySheet(item) }
+                )
+            }
+        }
+    }
+
+    @Composable
+    private fun DramaCollectContent(spanCount: Int) {
+        if (dramaCollectRecords.isEmpty()) {
+            EmptyState(
+                title = "还没有收藏短剧",
+                description = "在短剧列表或选集弹窗点 ☆ 收藏，就会出现在这里",
+                actionText = "去短剧",
+                onAction = {
+                    MainNav.navigate(this@RecordActivity, MainNav.KEY_DRAMA, MainNav.KEY_RECORD)
+                }
+            )
+            return
+        }
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(spanCount),
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(
+                start = BlinkDimens.PageHorizontal,
+                end = BlinkDimens.PageHorizontal,
+                top = BlinkDimens.Space8,
+                bottom = BlinkComponent.DockHeight + BlinkDimens.Space24
+            ),
+            horizontalArrangement = Arrangement.spacedBy(BlinkDimens.CardGap),
+            verticalArrangement = Arrangement.spacedBy(BlinkDimens.CardGapLarge)
+        ) {
+            items(
+                items = dramaCollectRecords,
+                key = { it.seriesId },
+                contentType = { "poster" }
+            ) { item ->
+                VodPosterCard(
+                    pic = item.cover,
+                    title = item.title,
+                    badge = "红果短剧",
+                    note = item.category.ifBlank { item.note },
+                    deleteMode = deleteMode,
+                    onClick = { onDramaCollectClicked(item) },
+                    onLongClick = { showDramaCollectSheet(item) }
                 )
             }
         }

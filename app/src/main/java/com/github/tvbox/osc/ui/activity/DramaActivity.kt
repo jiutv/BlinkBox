@@ -28,6 +28,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -57,6 +58,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.lifecycleScope
+import android.widget.Toast
 import com.github.tvbox.osc.base.ComposeActivity
 import com.github.tvbox.osc.ui.component.BlinkButton
 import com.github.tvbox.osc.ui.component.BlinkButtonStyle
@@ -67,6 +69,7 @@ import com.github.tvbox.osc.ui.theme.BlinkDimens
 import com.github.tvbox.osc.ui.theme.BlinkShapes
 import com.github.tvbox.osc.ui.theme.LocalBlinkTypography
 import com.github.tvbox.osc.util.ApkDramaItem
+import com.github.tvbox.osc.util.DramaCollectStore
 import com.github.tvbox.osc.util.DramaHistoryStore
 import com.github.tvbox.osc.util.HongguoSource
 import kotlinx.coroutines.CancellationException
@@ -102,6 +105,7 @@ class DramaActivity : ComposeActivity() {
     private var episodeDialogDrama by mutableStateOf<ApkDramaItem?>(null)
     private var episodeDialogResumeIndex by mutableStateOf<Int?>(null)
     private var historyEntries by mutableStateOf<List<DramaHistoryStore.Entry>>(emptyList())
+    private var favoriteIds by mutableStateOf<Set<String>>(emptySet())
     private var showFilterDialog by mutableStateOf(false)
     private var draftSelections by mutableStateOf<Map<String, String>>(emptyMap())
     private var requestSeq = 0
@@ -133,6 +137,25 @@ class DramaActivity : ComposeActivity() {
 
     private fun loadHistory() {
         historyEntries = DramaHistoryStore.recent(12)
+        favoriteIds = DramaCollectStore.ids()
+    }
+
+    /** 收藏/取消收藏短剧，列表与选集弹窗共用 */
+    private fun toggleFavorite(drama: ApkDramaItem) {
+        val adding = !favoriteIds.contains(drama.id)
+        if (adding) {
+            DramaCollectStore.add(
+                seriesId = drama.id,
+                title = drama.title,
+                cover = drama.cover,
+                category = drama.category,
+                note = drama.note
+            )
+        } else {
+            DramaCollectStore.remove(drama.id)
+        }
+        favoriteIds = DramaCollectStore.ids()
+        Toast.makeText(this, if (adding) "已收藏短剧" else "已取消收藏", Toast.LENGTH_SHORT).show()
     }
 
     private fun successStatus(): String {
@@ -594,6 +617,7 @@ class DramaActivity : ComposeActivity() {
                             status = searchStatus,
                             emptyText = if (searchQuery.isBlank()) "输入剧名搜索红果短剧" else "没有找到相关短剧",
                             historyMap = historyMap,
+                            favoriteIds = favoriteIds,
                             onRetry = { submitSearch() },
                             onLoadMore = { loadMoreSearch() },
                             onItemClick = { onDramaClick(it, true) }
@@ -641,6 +665,7 @@ class DramaActivity : ComposeActivity() {
                             status = status,
                             emptyText = "该分类暂无短剧，换个条件试试",
                             historyMap = historyMap,
+                            favoriteIds = favoriteIds,
                             onRetry = { refreshAll() },
                             onLoadMore = { loadMore() },
                             onItemClick = { onDramaClick(it, false) }
@@ -664,6 +689,8 @@ class DramaActivity : ComposeActivity() {
             EpisodeDialog(
                 drama = drama,
                 resumeIndex = resumeIndex,
+                isFavorite = favoriteIds.contains(drama.id),
+                onToggleFavorite = { toggleFavorite(drama) },
                 onResume = { resumeIndex?.let { openApkDrama(drama, it) } },
                 onDismiss = {
                     episodeDialogDrama = null
@@ -1041,6 +1068,7 @@ class DramaActivity : ComposeActivity() {
         status: String,
         emptyText: String,
         historyMap: Map<String, DramaHistoryStore.Entry> = emptyMap(),
+        favoriteIds: Set<String> = emptySet(),
         onRetry: () -> Unit,
         onLoadMore: () -> Unit,
         onItemClick: (ApkDramaItem) -> Unit
@@ -1126,6 +1154,8 @@ class DramaActivity : ComposeActivity() {
                         ApkDramaCard(
                             item = item,
                             history = historyMap[item.id],
+                            isFavorite = favoriteIds.contains(item.id),
+                            onToggleFavorite = { toggleFavorite(item) },
                             onClick = { onItemClick(item) }
                         )
                     }
@@ -1337,6 +1367,8 @@ class DramaActivity : ComposeActivity() {
     private fun ApkDramaCard(
         item: ApkDramaItem,
         history: DramaHistoryStore.Entry? = null,
+        isFavorite: Boolean = false,
+        onToggleFavorite: (() -> Unit)? = null,
         onClick: () -> Unit
     ) {
         Column(
@@ -1355,6 +1387,25 @@ class DramaActivity : ComposeActivity() {
                     modifier = Modifier.fillMaxSize(),
                     cornerRadius = 12.dp
                 )
+                if (onToggleFavorite != null) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(6.dp)
+                            .size(26.dp)
+                            .clip(CircleShape)
+                            .background(Color(0x99000000))
+                            .clickable { onToggleFavorite() },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = if (isFavorite) "★" else "☆",
+                            color = if (isFavorite) Color(0xFFFFD54F) else Color.White,
+                            fontSize = 14.sp,
+                            lineHeight = 14.sp
+                        )
+                    }
+                }
                 val note = item.note.takeIf { it.isNotEmpty() }
                     ?: if (item.episodes.isNotEmpty()) "共${item.episodes.size}集" else ""
                 if (note.isNotEmpty()) {
@@ -1415,6 +1466,8 @@ class DramaActivity : ComposeActivity() {
     private fun EpisodeDialog(
         drama: ApkDramaItem,
         resumeIndex: Int? = null,
+        isFavorite: Boolean = false,
+        onToggleFavorite: (() -> Unit)? = null,
         onResume: (() -> Unit)? = null,
         onDismiss: () -> Unit,
         onSelect: (Int) -> Unit
@@ -1462,6 +1515,14 @@ class DramaActivity : ComposeActivity() {
                                 color = BlinkColors.TextTertiary,
                                 style = typography.caption
                             )
+                        }
+                        if (onToggleFavorite != null) {
+                            BlinkChip(
+                                text = if (isFavorite) "★ 已收藏" else "☆ 收藏",
+                                selected = isFavorite,
+                                onClick = onToggleFavorite
+                            )
+                            Spacer(modifier = Modifier.width(BlinkDimens.Space4))
                         }
                         Text(
                             text = "✕",

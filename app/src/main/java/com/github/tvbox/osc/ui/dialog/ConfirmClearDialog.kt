@@ -5,6 +5,8 @@ import android.widget.TextView
 import com.github.tvbox.osc.R
 import com.github.tvbox.osc.cache.RoomDataManger
 import com.github.tvbox.osc.event.RefreshEvent
+import com.github.tvbox.osc.util.DramaCollectStore
+import com.github.tvbox.osc.util.DramaHistoryStore
 import org.greenrobot.eventbus.EventBus
 
 class ConfirmClearDialog(context: Context, type: String) : BaseDialog(context) {
@@ -16,13 +18,13 @@ class ConfirmClearDialog(context: Context, type: String) : BaseDialog(context) {
         val tvNo = findViewById<TextView>(R.id.btnCancel)
 
         tvYes.setOnClickListener {
-            if ("Collect" == type) {
-                RoomDataManger.deleteVodCollectAll()
-                EventBus.getDefault().post(RefreshEvent(RefreshEvent.TYPE_HISTORY_REFRESH))
-            } else if ("History" == type) {
-                RoomDataManger.deleteVodRecordAll()
-                EventBus.getDefault().post(RefreshEvent(RefreshEvent.TYPE_HISTORY_REFRESH))
+            when (type) {
+                "Collect" -> RoomDataManger.deleteVodCollectAll()
+                "History" -> RoomDataManger.deleteVodRecordAll()
+                "DramaCollect" -> DramaCollectStore.clear()
+                "DramaHistory" -> DramaHistoryStore.clear()
             }
+            EventBus.getDefault().post(RefreshEvent(RefreshEvent.TYPE_HISTORY_REFRESH))
             dismiss()
         }
         tvNo.setOnClickListener { dismiss() }
