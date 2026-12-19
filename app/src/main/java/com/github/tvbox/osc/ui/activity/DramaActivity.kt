@@ -131,9 +131,8 @@ class DramaActivity : ComposeActivity() {
     private var apkCategory by mutableStateOf("全部")
     private var episodeDialogDrama by mutableStateOf<ApkDramaItem?>(null)
 
-    // ================= JSON 配置状态 =================
+    // ================= 红果内置短剧源状态 =================
 
-    private var jsonInput by mutableStateOf("")
     private var jsonConfig by mutableStateOf<DramaJsonSource.Config?>(null)
     private var jsonResult by mutableStateOf<ApkDramaResult?>(null)
     private var jsonCategory by mutableStateOf("全部")
@@ -147,15 +146,12 @@ class DramaActivity : ComposeActivity() {
         viewModel.sortResult.observe(this) { onSort(it) }
         viewModel.listResult.observe(this) { onList(it) }
         apkResult = ApkDramaCache.load(this)
-        jsonInput = DramaJsonSource.loadSavedConfig(this).orEmpty()
-        jsonResult = DramaJsonSource.loadSavedResult(this)
-        jsonConfig = if (jsonInput.isNotEmpty()) {
-            try {
-                DramaJsonSource.parseConfig(jsonInput)
-            } catch (ignored: Throwable) {
-                null
-            }
-        } else null
+        jsonConfig = try {
+            DramaJsonSource.parseConfig(DramaJsonSource.BUILTIN_HONGGUO_JSON)
+        } catch (ignored: Throwable) {
+            null
+        }
+        jsonResult = DramaJsonSource.loadSavedResult(this)?.takeIf { it.source == "红果短剧" }
         mainTab = when {
             apkResult != null -> 1
             jsonResult != null -> 2
@@ -191,66 +187,40 @@ class DramaActivity : ComposeActivity() {
         parseError = false
     }
 
-    private fun publishJsonStatus(text: String, error: Boolean = false) {
-        runOnUiThread {
-            jsonStatus = text
-            jsonError = error
-        }
+    private fun ensureBuiltinLoaded() {
+        if (jsonLoading) return
+        val result = jsonResult
+        if (result != null && result.dramas.isNotEmpty()) return
+        refreshBuiltin()
     }
 
-    private fun clearJsonCache() {
+    private fun refreshBuiltin() {
         if (jsonLoading) return
-        DramaJsonSource.clear(this)
-        jsonInput = ""
-        jsonConfig = null
-        jsonResult = null
-        jsonCategory = "全部"
-        jsonStatus = "已清除 JSON 缓存"
-        jsonError = false
-    }
-
-    private fun startJsonLoad() {
-        if (jsonLoading) return
-        val raw = jsonInput.trim()
-        if (raw.isEmpty()) {
-            jsonStatus = "请粘贴 JSON 配置，或选择 JSON 文件"
-            jsonError = true
-            return
-        }
+        val cfg = jsonConfig ?: return
         jsonLoading = true
         jsonError = false
-        jsonStatus = if (raw.startsWith("{") || raw.startsWith("[")) "解析 JSON 中…" else "加载 JSON 中…"
+        jsonStatus = "请求接口中…"
+        val text = DramaJsonSource.BUILTIN_HONGGUO_JSON
         lifecycleScope.launch {
             try {
-                val text = if (!raw.startsWith("{") && !raw.startsWith("[") &&
-                    (raw.startsWith("http://", true) || raw.startsWith("https://", true))
-                ) {
-                    publishJsonStatus("下载 JSON 中…")
-                    withContext(Dispatchers.IO) { DramaJsonSource.fetchText(raw) }
-                } else raw
-                if (text != raw) {
-                    publishJsonStatus("解析 JSON 中…")
-                    runOnUiThread { jsonInput = text }
+                val result = withContext(Dispatchers.IO) {
+                    val r = DramaJsonSource.fetchList(cfg, "全部")
+                    DramaJsonSource.save(this@DramaActivity, text, r)
+                    r
                 }
-                publishJsonStatus("请求接口中…")
-                val parsed = withContext(Dispatchers.IO) {
-                    val p = DramaJsonSource.load(text, "全部")
-                    DramaJsonSource.save(this@DramaActivity, text, p.result)
-                    p
+                jsonResult = result
+                if (jsonCategory != "全部" && result.dramas.none { it.category == jsonCategory }) {
+                    jsonCategory = "全部"
                 }
-                jsonConfig = parsed.config
-                jsonResult = parsed.result
-                jsonCategory = "全部"
-                mainTab = 2
                 jsonLoading = false
-                jsonStatus = "加载成功：${parsed.result.source} · 共 ${parsed.result.dramas.size} 部短剧"
+                jsonStatus = "加载成功：共 ${result.dramas.size} 部短剧"
                 jsonError = false
             } catch (e: CancellationException) {
                 jsonLoading = false
                 throw e
             } catch (e: Throwable) {
                 jsonLoading = false
-                jsonStatus = e.message ?: "加载失败，请检查 JSON 配置"
+                jsonStatus = e.message ?: "加载失败，请重试"
                 jsonError = true
             }
         }
@@ -260,19 +230,19 @@ class DramaActivity : ComposeActivity() {
         if (category == jsonCategory) return
         jsonCategory = category
         val cfg = jsonConfig ?: return
-        if (cfg.listUrl.isEmpty()) return // 数据模式：本地按分类过滤
+        // 列表接口没有分类占位符时，直接在本地按分类过滤
+        val remoteFilter = cfg.listParams.values.any { it.contains("{category}") || it.contains("{categoryId}") }
+        if (cfg.listUrl.isEmpty() || !remoteFilter) return
         if (jsonLoading) return
         jsonLoading = true
         jsonError = false
         jsonStatus = "请求接口中…"
+        val text = DramaJsonSource.BUILTIN_HONGGUO_JSON
         lifecycleScope.launch {
             try {
                 val result = withContext(Dispatchers.IO) { DramaJsonSource.fetchList(cfg, category) }
                 jsonResult = result
-                val text = jsonInput
-                if (text.isNotEmpty()) {
-                    withContext(Dispatchers.IO) { DramaJsonSource.save(this@DramaActivity, text, result) }
-                }
+                withContext(Dispatchers.IO) { DramaJsonSource.save(this@DramaActivity, text, result) }
                 jsonLoading = false
                 jsonStatus = "加载成功：共 ${result.dramas.size} 部短剧"
                 jsonError = false
@@ -312,9 +282,8 @@ class DramaActivity : ComposeActivity() {
                         dramas = cur.dramas.map { if (it.id == updated.id) updated else it }
                     )
                     jsonResult = updatedResult
-                    val text = jsonInput
-                    if (text.isNotEmpty()) {
-                        withContext(Dispatchers.IO) { DramaJsonSource.save(this@DramaActivity, text, updatedResult) }
+                    withContext(Dispatchers.IO) {
+                        DramaJsonSource.save(this@DramaActivity, DramaJsonSource.BUILTIN_HONGGUO_JSON, updatedResult)
                     }
                 }
                 episodeDialogDrama = updated
@@ -519,9 +488,8 @@ class DramaActivity : ComposeActivity() {
                         dramas = cur.dramas.map { if (it.id == updated.id) updated else it }
                     )
                     jsonResult = updatedResult
-                    val text = jsonInput
-                    if (text.isNotEmpty()) {
-                        withContext(Dispatchers.IO) { DramaJsonSource.save(this@DramaActivity, text, updatedResult) }
+                    withContext(Dispatchers.IO) {
+                        DramaJsonSource.save(this@DramaActivity, DramaJsonSource.BUILTIN_HONGGUO_JSON, updatedResult)
                     }
                 }
                 jsonStatus = ""
@@ -670,39 +638,14 @@ class DramaActivity : ComposeActivity() {
                 parseError = false
             }
         }
-        val jsonPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-            if (uri != null) {
-                lifecycleScope.launch {
-                    try {
-                        val text = withContext(Dispatchers.IO) {
-                            contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
-                        }
-                        if (text.isBlank()) {
-                            jsonStatus = "所选 JSON 文件内容为空"
-                            jsonError = true
-                        } else {
-                            jsonInput = text
-                            jsonStatus = "已选择 JSON 文件：${queryDisplayName(uri)}，点击「加载 JSON」"
-                            jsonError = false
-                        }
-                    } catch (e: Throwable) {
-                        jsonStatus = "读取 JSON 文件失败"
-                        jsonError = true
-                    }
-                }
-            }
-        }
         Box(modifier = Modifier.fillMaxSize()) {
             Column(modifier = Modifier.fillMaxSize()) {
                 DramaHeader()
                 if (mainTab == 2) {
-                    JsonConfigCard(
+                    BuiltinDramaCard(
                         themeAccent = theme.accent,
                         typography = typography,
-                        onPickJson = { jsonPicker.launch(arrayOf("application/json", "text/*", "*/*")) },
-                        onInputChange = { jsonInput = it },
-                        onStart = { startJsonLoad() },
-                        onClear = { clearJsonCache() }
+                        onRefresh = { refreshBuiltin() }
                     )
                 } else {
                     ApkParseCard(
@@ -722,7 +665,10 @@ class DramaActivity : ComposeActivity() {
                     subscriptionCount = videos.size,
                     apkCount = apkResult?.dramas?.size ?: 0,
                     jsonCount = jsonResult?.dramas?.size ?: 0,
-                    onSelect = { mainTab = it }
+                    onSelect = {
+                        mainTab = it
+                        if (it == 2) ensureBuiltinLoaded()
+                    }
                 )
                 Box(modifier = Modifier.fillMaxSize()) {
                     when (mainTab) {
@@ -892,13 +838,10 @@ class DramaActivity : ComposeActivity() {
     }
 
     @Composable
-    private fun JsonConfigCard(
+    private fun BuiltinDramaCard(
         themeAccent: Color,
         typography: com.github.tvbox.osc.ui.theme.BlinkTypography,
-        onPickJson: () -> Unit,
-        onInputChange: (String) -> Unit,
-        onStart: () -> Unit,
-        onClear: () -> Unit
+        onRefresh: () -> Unit
     ) {
         val shape = BlinkShapes.Card
         Column(
@@ -910,113 +853,56 @@ class DramaActivity : ComposeActivity() {
                 .border(BlinkDimens.Stroke, BlinkColors.Stroke, shape)
                 .padding(BlinkDimens.Space12)
         ) {
-            Text(
-                text = "JSON 短剧配置",
-                color = BlinkColors.TextPrimary,
-                style = typography.sub.copy(fontWeight = FontWeight.SemiBold)
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "红果短剧",
+                        color = BlinkColors.TextPrimary,
+                        style = typography.sub.copy(fontWeight = FontWeight.SemiBold)
+                    )
+                    Text(
+                        text = "内置源 · 网页接口，免配置直接加载",
+                        color = BlinkColors.TextTertiary,
+                        style = typography.caption
+                    )
+                }
+                BlinkButton(
+                    text = if (jsonLoading) "加载中…" else "刷新列表",
+                    onClick = onRefresh,
+                    enabled = !jsonLoading,
+                    contentPadding = PaddingValues(
+                        horizontal = BlinkDimens.Space12,
+                        vertical = BlinkDimens.Space8
+                    )
+                )
+            }
             Spacer(modifier = Modifier.height(BlinkDimens.Space8))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                BlinkButton(
-                    text = "选择 JSON 文件",
-                    onClick = onPickJson,
-                    style = BlinkButtonStyle.Ghost,
-                    enabled = !jsonLoading,
-                    contentPadding = PaddingValues(
-                        horizontal = BlinkDimens.Space12,
-                        vertical = BlinkDimens.Space8
-                    )
-                )
-                Spacer(modifier = Modifier.width(BlinkDimens.Space8))
-                Text(
-                    text = if (jsonConfig != null) "当前：${jsonConfig?.name.orEmpty()}" else "未加载配置",
-                    color = if (jsonConfig != null) BlinkColors.TextPrimary else BlinkColors.TextTertiary,
-                    style = typography.caption,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-            }
-            Spacer(modifier = Modifier.height(BlinkDimens.Space8))
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(96.dp)
-                    .clip(BlinkShapes.Radius8)
-                    .background(BlinkColors.GhostFill)
-                    .border(BlinkDimens.Stroke, BlinkColors.Stroke, BlinkShapes.Radius8)
-                    .padding(horizontal = BlinkDimens.Space12, vertical = BlinkDimens.Space8),
-                contentAlignment = Alignment.TopStart
-            ) {
-                BasicTextField(
-                    value = jsonInput,
-                    onValueChange = onInputChange,
-                    enabled = !jsonLoading,
-                    textStyle = typography.caption.copy(color = BlinkColors.TextPrimary),
-                    cursorBrush = SolidColor(themeAccent),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                if (jsonInput.isEmpty()) {
-                    Text(
-                        text = "粘贴 JSON 配置（接口配置或 dramas 数据），也可填 JSON 链接",
-                        color = BlinkColors.TextTertiary,
-                        style = typography.caption
-                    )
-                }
-            }
-            Spacer(modifier = Modifier.height(BlinkDimens.Space8))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(BlinkDimens.Space8)
-            ) {
-                BlinkButton(
-                    text = if (jsonLoading) "加载中…" else "加载 JSON",
-                    onClick = onStart,
-                    enabled = !jsonLoading,
-                    contentPadding = PaddingValues(
-                        horizontal = BlinkDimens.Space16,
-                        vertical = BlinkDimens.Space8
-                    )
-                )
-                BlinkButton(
-                    text = "清除 JSON",
-                    onClick = onClear,
-                    style = BlinkButtonStyle.Ghost,
-                    enabled = !jsonLoading,
-                    contentPadding = PaddingValues(
-                        horizontal = BlinkDimens.Space12,
-                        vertical = BlinkDimens.Space8
-                    )
-                )
-                Spacer(modifier = Modifier.weight(1f))
                 if (jsonLoading || jsonDetailLoading) {
                     CircularProgressIndicator(
                         color = themeAccent,
                         strokeWidth = 2.dp,
                         modifier = Modifier.size(16.dp)
                     )
-                    Spacer(modifier = Modifier.width(BlinkDimens.Space4))
+                    Spacer(modifier = Modifier.width(BlinkDimens.Space8))
                 }
-                if (jsonResult != null) {
-                    Text(
-                        text = "共 ${jsonResult?.dramas?.size ?: 0} 部",
-                        color = BlinkColors.TextTertiary,
-                        style = typography.caption
-                    )
-                }
-            }
-            if (jsonStatus.isNotEmpty()) {
-                Spacer(modifier = Modifier.height(BlinkDimens.Space8))
                 Text(
-                    text = jsonStatus,
+                    text = when {
+                        jsonStatus.isNotEmpty() -> jsonStatus
+                        jsonResult != null -> "已缓存 ${jsonResult?.dramas?.size ?: 0} 部短剧"
+                        else -> "点「刷新列表」加载短剧"
+                    },
                     color = if (jsonError) BlinkColors.Error else BlinkColors.TextSecondary,
                     style = typography.caption,
                     maxLines = 3,
-                    overflow = TextOverflow.Ellipsis
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
                 )
             }
         }
@@ -1048,7 +934,7 @@ class DramaActivity : ComposeActivity() {
                 onClick = { if (selected != 1) onSelect(1) }
             )
             BlinkChip(
-                text = if (jsonCount > 0) "JSON短剧 $jsonCount" else "JSON配置",
+                text = if (jsonCount > 0) "红果短剧 $jsonCount" else "红果短剧",
                 selected = selected == 2,
                 onClick = { if (selected != 2) onSelect(2) }
             )
@@ -1181,7 +1067,7 @@ class DramaActivity : ComposeActivity() {
         if (result == null) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text(
-                    text = if (jsonLoading) jsonStatus.ifEmpty { "加载中…" } else "暂无 JSON 短剧数据\n可在上方粘贴 JSON 配置或选择 JSON 文件",
+                    text = if (jsonLoading) jsonStatus.ifEmpty { "加载中…" } else "点击上方「刷新列表」加载红果短剧",
                     color = BlinkColors.TextTertiary,
                     style = LocalBlinkTypography.current.caption,
                     textAlign = androidx.compose.ui.text.style.TextAlign.Center,

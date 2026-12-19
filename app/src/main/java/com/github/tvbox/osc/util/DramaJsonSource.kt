@@ -32,6 +32,35 @@ object DramaJsonSource {
     private const val MAX_EPISODES = 500
     private const val MAX_DRAMAS = 500
 
+    /** 内置红果短剧（网页版公开接口）配置 */
+    val BUILTIN_HONGGUO_JSON = """
+        {
+          "name": "红果短剧",
+          "api": "https://hongguoduanju.com",
+          "list": {
+            "url": "/api/home/theater",
+            "method": "GET",
+            "params": { "kind": "drama", "category": "", "sort": "hot", "page": "{page}", "count": 50 }
+          },
+          "listPath": "sections.0.videos",
+          "fields": {
+            "id": "series_id",
+            "title": "series_name",
+            "cover": "series_cover",
+            "note": "episode_right_text",
+            "category": "tags.0",
+            "episodes": "vid_list"
+          },
+          "episode": { "id": "id" },
+          "play": {
+            "url": "/api/video/protected/fallback-play-info",
+            "method": "POST",
+            "body": { "item_id": "{id}", "force_refresh": false },
+            "urlPath": "main_url"
+          }
+        }
+    """.trimIndent()
+
     private val gson = Gson()
     private val cacheGson: Gson = GsonBuilder().create()
 
