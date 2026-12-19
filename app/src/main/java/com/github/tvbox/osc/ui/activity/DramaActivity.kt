@@ -67,6 +67,7 @@ import com.github.tvbox.osc.ui.theme.BlinkDimens
 import com.github.tvbox.osc.ui.theme.BlinkShapes
 import com.github.tvbox.osc.ui.theme.LocalBlinkTypography
 import com.github.tvbox.osc.util.ApkDramaItem
+import com.github.tvbox.osc.util.DramaHistoryStore
 import com.github.tvbox.osc.util.HongguoSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -99,6 +100,8 @@ class DramaActivity : ComposeActivity() {
     private var error by mutableStateOf(false)
     private var detailLoading by mutableStateOf(false)
     private var episodeDialogDrama by mutableStateOf<ApkDramaItem?>(null)
+    private var episodeDialogResumeIndex by mutableStateOf<Int?>(null)
+    private var historyEntries by mutableStateOf<List<DramaHistoryStore.Entry>>(emptyList())
     private var showFilterDialog by mutableStateOf(false)
     private var draftSelections by mutableStateOf<Map<String, String>>(emptyMap())
     private var requestSeq = 0
@@ -118,7 +121,18 @@ class DramaActivity : ComposeActivity() {
 
     override fun init() {
         super.init()
+        loadHistory()
         refreshAll()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // 从播放页返回后同步最新观看进度
+        loadHistory()
+    }
+
+    private fun loadHistory() {
+        historyEntries = DramaHistoryStore.recent(12)
     }
 
     private fun successStatus(): String {
@@ -416,7 +430,26 @@ class DramaActivity : ComposeActivity() {
         }
     }
 
-    private fun onDramaClick(drama: ApkDramaItem, fromSearch: Boolean) {
+    /** 点击「继续观看」：拉取该剧分集后直接从上次看到的集数续播 */
+    private fun resumeHistory(entry: DramaHistoryStore.Entry) {
+        if (detailLoading) return
+        val drama = ApkDramaItem(
+            id = entry.seriesId,
+            title = entry.title,
+            cover = entry.cover,
+            category = "",
+            note = "",
+            episodes = emptyList()
+        )
+        onDramaClick(drama, false, resumeIndex = entry.episodeIndex, autoPlay = true)
+    }
+
+    private fun onDramaClick(
+        drama: ApkDramaItem,
+        fromSearch: Boolean,
+        resumeIndex: Int? = null,
+        autoPlay: Boolean = false
+    ) {
         if (detailLoading) return
         detailLoading = true
         val loadingTip = "正在获取《${drama.title}》的剧集…"
@@ -436,7 +469,14 @@ class DramaActivity : ComposeActivity() {
                 val updated = drama.copy(episodes = eps)
                 dramas = dramas.map { if (it.id == updated.id) updated else it }
                 searchResults = searchResults.map { if (it.id == updated.id) updated else it }
-                episodeDialogDrama = updated
+                if (autoPlay) {
+                    openApkDrama(updated, resumeIndex ?: 0)
+                } else {
+                    val savedIndex = resumeIndex
+                        ?: DramaHistoryStore.entry(drama.id)?.episodeIndex
+                    episodeDialogResumeIndex = savedIndex?.takeIf { it in eps.indices }
+                    episodeDialogDrama = updated
+                }
                 if (fromSearch) {
                     searchError = false
                     searchStatus = searchSuccessStatus()
@@ -463,6 +503,7 @@ class DramaActivity : ComposeActivity() {
 
     private fun openApkDrama(drama: ApkDramaItem, episodeIndex: Int) {
         episodeDialogDrama = null
+        episodeDialogResumeIndex = null
         val episodes = drama.episodes
         if (episodes.isEmpty()) return
         val index = episodeIndex.coerceIn(0, episodes.size - 1)
@@ -475,7 +516,17 @@ class DramaActivity : ComposeActivity() {
             }
         }
         if (usable.isEmpty()) return
+        // 打开即写入观看记录，播放中切集后由播放页在 onPause 时更新
+        DramaHistoryStore.record(
+            seriesId = drama.id,
+            title = drama.title,
+            cover = drama.cover,
+            episodeIndex = outIndex,
+            episodeName = usable[outIndex].name
+        )
         val bundle = Bundle()
+        bundle.putString(DramaPlayActivity.EXTRA_DRAMA_ID, drama.id)
+        bundle.putBoolean(DramaPlayActivity.EXTRA_FROM_LIST, true)
         bundle.putString(DramaPlayActivity.EXTRA_APK_TITLE, drama.title)
         bundle.putString(DramaPlayActivity.EXTRA_APK_PICTURE, drama.cover)
         bundle.putString(
@@ -506,6 +557,7 @@ class DramaActivity : ComposeActivity() {
     @Composable
     override fun Content() {
         val typography = LocalBlinkTypography.current
+        val historyMap = historyEntries.associateBy { it.seriesId }
         BackHandler(enabled = searchMode) { exitSearch() }
         Box(modifier = Modifier.fillMaxSize()) {
             Column(modifier = Modifier.fillMaxSize()) {
@@ -541,6 +593,7 @@ class DramaActivity : ComposeActivity() {
                             hasMore = searchHasMore,
                             status = searchStatus,
                             emptyText = if (searchQuery.isBlank()) "输入剧名搜索红果短剧" else "没有找到相关短剧",
+                            historyMap = historyMap,
                             onRetry = { submitSearch() },
                             onLoadMore = { loadMoreSearch() },
                             onItemClick = { onDramaClick(it, true) }
@@ -567,6 +620,13 @@ class DramaActivity : ComposeActivity() {
                             showFilterDialog = true
                         }
                     )
+                    if (historyEntries.isNotEmpty()) {
+                        ContinueWatchingRow(
+                            typography = typography,
+                            entries = historyEntries,
+                            onClick = { resumeHistory(it) }
+                        )
+                    }
                     Box(
                         modifier = Modifier
                             .weight(1f)
@@ -580,6 +640,7 @@ class DramaActivity : ComposeActivity() {
                             hasMore = hasMore,
                             status = status,
                             emptyText = "该分类暂无短剧，换个条件试试",
+                            historyMap = historyMap,
                             onRetry = { refreshAll() },
                             onLoadMore = { loadMore() },
                             onItemClick = { onDramaClick(it, false) }
@@ -599,11 +660,83 @@ class DramaActivity : ComposeActivity() {
             )
         }
         episodeDialogDrama?.let { drama ->
+            val resumeIndex = episodeDialogResumeIndex?.takeIf { it in drama.episodes.indices }
             EpisodeDialog(
                 drama = drama,
-                onDismiss = { episodeDialogDrama = null },
+                resumeIndex = resumeIndex,
+                onResume = { resumeIndex?.let { openApkDrama(drama, it) } },
+                onDismiss = {
+                    episodeDialogDrama = null
+                    episodeDialogResumeIndex = null
+                },
                 onSelect = { index -> openApkDrama(drama, index) }
             )
+        }
+    }
+
+    /** 短剧页顶部「继续观看」：最近看过的短剧，点击直接续播上次集数 */
+    @Composable
+    private fun ContinueWatchingRow(
+        typography: com.github.tvbox.osc.ui.theme.BlinkTypography,
+        entries: List<DramaHistoryStore.Entry>,
+        onClick: (DramaHistoryStore.Entry) -> Unit
+    ) {
+        Column(modifier = Modifier.fillMaxWidth().padding(top = BlinkDimens.Space4)) {
+            Text(
+                text = "继续观看",
+                color = BlinkColors.TextSecondary,
+                style = typography.caption.copy(fontWeight = FontWeight.SemiBold),
+                modifier = Modifier.padding(horizontal = BlinkDimens.PageHorizontal)
+            )
+            Spacer(modifier = Modifier.height(BlinkDimens.Space4))
+            LazyRow(
+                modifier = Modifier.fillMaxWidth(),
+                contentPadding = PaddingValues(horizontal = BlinkDimens.PageHorizontal),
+                horizontalArrangement = Arrangement.spacedBy(BlinkDimens.CardGap)
+            ) {
+                items(count = entries.size, key = { entries[it].seriesId }) { index ->
+                    val entry = entries[index]
+                    Column(
+                        modifier = Modifier
+                            .width(96.dp)
+                            .clickable { onClick(entry) }
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .aspectRatio(3f / 4f)
+                        ) {
+                            PosterImage(
+                                url = entry.cover,
+                                label = entry.title,
+                                modifier = Modifier.fillMaxSize(),
+                                cornerRadius = 10.dp
+                            )
+                            Text(
+                                text = "看到${entry.episodeLabel()}",
+                                color = Color.White,
+                                fontSize = 9.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier
+                                    .align(Alignment.BottomStart)
+                                    .fillMaxWidth()
+                                    .background(Color(0xCC000000))
+                                    .padding(horizontal = 4.dp, vertical = 2.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = entry.title,
+                            color = BlinkColors.TextPrimary,
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(BlinkDimens.Space8))
         }
     }
 
@@ -907,6 +1040,7 @@ class DramaActivity : ComposeActivity() {
         hasMore: Boolean,
         status: String,
         emptyText: String,
+        historyMap: Map<String, DramaHistoryStore.Entry> = emptyMap(),
         onRetry: () -> Unit,
         onLoadMore: () -> Unit,
         onItemClick: (ApkDramaItem) -> Unit
@@ -989,7 +1123,11 @@ class DramaActivity : ComposeActivity() {
                     verticalArrangement = Arrangement.spacedBy(BlinkDimens.Space12)
                 ) {
                     itemsIndexed(items, key = { idx, item -> "${item.id}_$idx" }) { _, item ->
-                        ApkDramaCard(item = item, onClick = { onItemClick(item) })
+                        ApkDramaCard(
+                            item = item,
+                            history = historyMap[item.id],
+                            onClick = { onItemClick(item) }
+                        )
                     }
                     item(span = { GridItemSpan(2) }) {
                         GridFooter(
@@ -1196,7 +1334,11 @@ class DramaActivity : ComposeActivity() {
     }
 
     @Composable
-    private fun ApkDramaCard(item: ApkDramaItem, onClick: () -> Unit) {
+    private fun ApkDramaCard(
+        item: ApkDramaItem,
+        history: DramaHistoryStore.Entry? = null,
+        onClick: () -> Unit
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1243,6 +1385,20 @@ class DramaActivity : ComposeActivity() {
                             .padding(horizontal = 5.dp, vertical = 2.dp)
                     )
                 }
+                if (history != null) {
+                    Text(
+                        text = "看到${history.episodeLabel()}",
+                        color = Color.White,
+                        fontSize = 9.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(6.dp)
+                            .background(Color(0xCC000000), RoundedCornerShape(6.dp))
+                            .padding(horizontal = 5.dp, vertical = 2.dp)
+                    )
+                }
             }
             Spacer(modifier = Modifier.height(BlinkDimens.Space4))
             Text(
@@ -1258,6 +1414,8 @@ class DramaActivity : ComposeActivity() {
     @Composable
     private fun EpisodeDialog(
         drama: ApkDramaItem,
+        resumeIndex: Int? = null,
+        onResume: (() -> Unit)? = null,
         onDismiss: () -> Unit,
         onSelect: (Int) -> Unit
     ) {
@@ -1316,6 +1474,18 @@ class DramaActivity : ComposeActivity() {
                         )
                     }
                     Spacer(modifier = Modifier.height(BlinkDimens.Space12))
+                    if (resumeIndex != null) {
+                        val resumedName = drama.episodes.getOrNull(resumeIndex)?.name
+                            .orEmpty()
+                            .ifBlank { "第${resumeIndex + 1}集" }
+                        BlinkButton(
+                            text = "继续播放 · $resumedName",
+                            onClick = { onResume?.invoke() },
+                            modifier = Modifier.fillMaxWidth(),
+                            contentPadding = PaddingValues(vertical = BlinkDimens.Space8)
+                        )
+                        Spacer(modifier = Modifier.height(BlinkDimens.Space8))
+                    }
                     LazyVerticalGrid(
                         columns = GridCells.Fixed(4),
                         modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp),
@@ -1323,19 +1493,27 @@ class DramaActivity : ComposeActivity() {
                         verticalArrangement = Arrangement.spacedBy(BlinkDimens.Space8)
                     ) {
                         itemsIndexed(drama.episodes) { index, ep ->
+                            val watched = index == resumeIndex
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(BlinkShapes.Radius8)
-                                    .background(BlinkColors.GhostFill)
-                                    .border(BlinkDimens.Stroke, BlinkColors.Stroke, BlinkShapes.Radius8)
+                                    .background(
+                                        if (watched) BlinkColors.Brand.copy(alpha = 0.18f)
+                                        else BlinkColors.GhostFill
+                                    )
+                                    .border(
+                                        BlinkDimens.Stroke,
+                                        if (watched) BlinkColors.Brand else BlinkColors.Stroke,
+                                        BlinkShapes.Radius8
+                                    )
                                     .clickable { onSelect(index) }
                                     .padding(horizontal = BlinkDimens.Space8, vertical = BlinkDimens.Space12),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
                                     text = ep.name.ifBlank { "第${index + 1}集" },
-                                    color = BlinkColors.TextPrimary,
+                                    color = if (watched) BlinkColors.Brand else BlinkColors.TextPrimary,
                                     style = typography.caption,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
