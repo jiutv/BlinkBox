@@ -561,7 +561,7 @@ object DramaJsonSource {
 
         val isPost = method.equals("POST", true)
         if (isPost) {
-            val mediaType: MediaType = if (contentType == "form") {
+            val mediaType = if (contentType == "form") {
                 MediaType.parse("application/x-www-form-urlencoded; charset=utf-8")
             } else {
                 MediaType.parse("application/json; charset=utf-8")
