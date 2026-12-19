@@ -275,8 +275,9 @@ object HongguoSource {
             return resolvePlayInternal(context, episodeId, false)
         }
         val playback = resolved.playback
-        val stream = playback.streams
-            .filter { it.url.startsWith("http") && !it.hls && !it.dash && !isUnsupportedCodec(it.codec) }
+        val httpStreams = playback.streams.filter { it.url.startsWith("http") }
+        val mp4Streams = httpStreams.filter { !it.hls && !it.dash && !isUnsupportedCodec(it.codec) }
+        val stream = (if (mp4Streams.isNotEmpty()) mp4Streams else httpStreams)
             .maxByOrNull { streamScore(it) }
             ?: throw IllegalStateException("红果没有返回可播放的视频地址，请稍后重试")
         val encrypted = playback.protected || stream.protected || stream.encryption.isNotEmpty()
@@ -301,14 +302,15 @@ object HongguoSource {
 
     private fun isUnsupportedCodec(codec: String): Boolean {
         val lower = codec.lowercase(Locale.ROOT)
-        return lower.contains("bytevc") || lower.contains("bvc2")
+        // bytevc1 是红果的 HEVC/H.265，ExoPlayer 可以解；bytevc2 为其自研编码，无法解码
+        return lower.contains("bytevc2") || lower.contains("bvc2")
     }
 
     private fun streamScore(stream: Stream): Int {
         val codec = stream.codec.lowercase(Locale.ROOT)
         val codecScore = when {
             codec.contains("264") || codec.contains("avc") -> 4_000_000
-            codec.contains("265") || codec.contains("hevc") || codec.contains("hev1") -> 1_000_000
+            codec.contains("265") || codec.contains("hevc") || codec.contains("hev1") || codec.contains("bytevc1") -> 1_000_000
             codec.isEmpty() -> 0
             else -> -100_000
         }
