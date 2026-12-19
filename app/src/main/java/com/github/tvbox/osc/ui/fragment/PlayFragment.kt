@@ -1467,7 +1467,8 @@ class PlayFragment : BaseLazyFragment() {
         }
         try {
             if (!mVodPlayerCfg!!.has("pl")) {
-                mVodPlayerCfg!!.put("pl", if (sourceBean!!.playerType == -1) Hawk.get(HawkConfig.PLAY_TYPE, 2) else sourceBean!!.playerType)
+                val bean = sourceBean
+                mVodPlayerCfg!!.put("pl", if (bean == null || bean.playerType == -1) Hawk.get(HawkConfig.PLAY_TYPE, 2) else bean.playerType)
             }
             if (mVodPlayerCfg!!.optInt("pl", 2) == 0) {
                 mVodPlayerCfg!!.put("pl", 2)

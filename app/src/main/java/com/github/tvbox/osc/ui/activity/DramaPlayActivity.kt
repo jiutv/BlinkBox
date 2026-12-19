@@ -24,8 +24,11 @@ import com.github.tvbox.osc.cache.RoomDataManger
 import com.github.tvbox.osc.event.RefreshEvent
 import com.github.tvbox.osc.player.PlayerOrientation
 import com.github.tvbox.osc.ui.fragment.PlayFragment
+import com.github.tvbox.osc.util.ApkDramaEpisode
 import com.github.tvbox.osc.util.DramaSites
 import com.github.tvbox.osc.viewmodel.SourceViewModel
+import com.google.gson.Gson
+import com.google.gson.reflect.TypeToken
 import org.greenrobot.eventbus.EventBus
 
 /**
@@ -41,9 +44,14 @@ class DramaPlayActivity : BaseActivity() {
         const val EXTRA_VOD_ID = "id"
         const val EXTRA_TITLE = "title"
         const val EXTRA_PICTURE = "picture"
+        const val EXTRA_APK_TITLE = "apkTitle"
+        const val EXTRA_APK_PICTURE = "apkPicture"
+        const val EXTRA_APK_EPISODES = "apkEpisodes"
+        const val EXTRA_APK_INDEX = "apkIndex"
     }
 
     private var feedMode = false
+    private var apkMode = false
 
     // 单剧模式入参
     private var singleSourceKey = ""
@@ -90,7 +98,14 @@ class DramaPlayActivity : BaseActivity() {
         singleTitle = intent?.getStringExtra(EXTRA_TITLE).orEmpty()
         singlePicture = intent?.getStringExtra(EXTRA_PICTURE).orEmpty()
 
-        feedMode = singleVodId.isEmpty()
+        val apkEpisodes = intent?.getStringExtra(EXTRA_APK_EPISODES).orEmpty()
+        apkMode = apkEpisodes.isNotEmpty()
+        feedMode = !apkMode && singleVodId.isEmpty()
+
+        if (apkMode) {
+            startApkDrama(apkEpisodes)
+            return
+        }
 
         val vm = ViewModelProvider(this).get(SourceViewModel::class.java)
         viewModel = vm
@@ -103,6 +118,49 @@ class DramaPlayActivity : BaseActivity() {
         } else {
             startSingle()
         }
+    }
+
+    // ====================== APK 解析结果播放 ======================
+
+    private fun startApkDrama(episodesJson: String) {
+        val title = intent?.getStringExtra(EXTRA_APK_TITLE).orEmpty().ifEmpty { "短剧" }
+        val pic = intent?.getStringExtra(EXTRA_APK_PICTURE).orEmpty()
+        val startIndex = intent?.getIntExtra(EXTRA_APK_INDEX, 0) ?: 0
+        val episodes: List<ApkDramaEpisode> = try {
+            Gson().fromJson(episodesJson, object : TypeToken<List<ApkDramaEpisode>>() {}.type) ?: emptyList()
+        } catch (ignored: Throwable) {
+            emptyList()
+        }
+        val valid = episodes.filter { it.url.isNotBlank() }
+        if (valid.isEmpty()) {
+            failTip("没有可播放的剧集")
+            return
+        }
+        val series = ArrayList<VodInfo.VodSeries>()
+        valid.forEachIndexed { i, ep ->
+            val name = ep.name.ifBlank { "第${i + 1}集" }
+            series.add(VodInfo.VodSeries(name, ep.url))
+        }
+        val flag = "APK解析"
+        val info = VodInfo()
+        info.id = "apk_${title.hashCode()}_${valid.size}"
+        info.name = title
+        info.pic = pic
+        info.sourceKey = "push_fallback"
+        info.playFlag = flag
+        info.seriesFlags = ArrayList<VodInfo.VodSeriesFlag>().apply {
+            add(VodInfo.VodSeriesFlag(flag).apply { selected = true })
+        }
+        info.seriesMap = LinkedHashMap<String, MutableList<VodInfo.VodSeries>>().apply {
+            put(flag, series)
+        }
+        info.playIndex = startIndex.coerceIn(0, series.size - 1)
+        info.playNote = series[info.playIndex].name ?: ""
+        hideLoading()
+        App.getInstance().setVodInfo(info)
+        val bundle = Bundle()
+        bundle.putString("sourceKey", info.sourceKey)
+        ensurePlayFragment()?.setData(bundle)
     }
 
     // ====================== 单剧模式 ======================
