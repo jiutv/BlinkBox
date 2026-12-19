@@ -115,6 +115,11 @@ object ApkDramaParser {
 
     private val URL_REGEX = Regex("""https?://[A-Za-z0-9._~:/?#\[\]@!$&'()*+,;=%-]{4,220}""")
     private val HOST_REGEX = Regex("""(?i)\b(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:com|cn|net|tv|cc|top|xyz|vip|io|me|org|info|site|club|app|shop|pro|co)\b""")
+    private val HOST_PORT_REGEX = Regex("""(?i)\b(?:[a-z0-9-]+\.)+[a-z]{2,8}:\d{2,5}\b""")
+    private val PATH_LIKE_REGEX = Regex("""^/[A-Za-z0-9_\-]+(/[A-Za-z0-9_\-]+){0,4}$""")
+    private val PATH_FIND_REGEX = Regex("""(?<![A-Za-z0-9_])/[A-Za-z0-9_\-]+(?:/[A-Za-z0-9_\-]+){0,4}""")
+    private val PARAM_ERROR_HINTS = listOf("参数错误", "缺少参数", "参数不能为空", "缺少", "required", "invalid param", "bad request", "非法请求", "必填")
+    private const val COMMON_POST_BODY = """{"page":1,"pageNum":1,"pageSize":20,"size":20,"limit":20,"type":"","categoryId":"","keyword":""}"""
     private val PACKAGE_REGEX = Regex("""^[a-zA-Z][a-zA-Z0-9_]*(\.[a-zA-Z][a-zA-Z0-9_]*)+$""")
     private val BASE64_LONG_REGEX = Regex("""^[A-Za-z0-9+/=\s]{80,}$""")
 
@@ -162,16 +167,19 @@ object ApkDramaParser {
         "image", "img", "picurlbig"
     )
     private val EPISODE_KEYS = listOf(
-        "episodes", "episodelist", "episode_list", "chapterlist", "chapter_list",
-        "chapters", "plays", "playlist", "play_list", "videolist", "video_list",
-        "videos", "urllist", "url_list", "resourcelist", "resource_list",
-        "serieslist", "series_list", "episodeurls", "episode_urls", "list"
+        "episodes", "episodelist", "episode_list", "eps", "ep_list", "eplist",
+        "chapterlist", "chapter_list", "chapters", "chapter", "plays", "playlist",
+        "play_list", "videolist", "video_list", "videos", "urllist", "url_list",
+        "urls", "play_urls", "playurls", "video_urls", "resourcelist", "resource_list",
+        "serieslist", "series_list", "episodeurls", "episode_urls", "episodesdata", "list"
     )
     private val EPISODE_URL_KEYS = listOf(
         "url", "playurl", "play_url", "videourl", "video_url", "playaddr", "play_addr",
         "src", "streamurl", "stream_url", "m3u8", "address", "episodeurl", "episode_url",
         "fileurl", "file_url", "path", "playpath", "play_path", "video", "link",
-        "playurls", "play_urls", "vodurl", "vod_url"
+        "playurls", "play_urls", "vodurl", "vod_url", "playlink", "play_link",
+        "mediaurl", "media_url", "stream", "downloadurl", "download_url",
+        "videopath", "video_path", "mp4url", "m3u8url", "m3u8_url", "video_urls"
     )
     private val EPISODE_NAME_KEYS = listOf(
         "name", "title", "episodename", "episode_name", "episodetitle", "episode_title",
@@ -359,12 +367,14 @@ object ApkDramaParser {
         val packageName: String = "",
         val packed: Boolean = false,
         val endpoints: List<String> = emptyList(),
-        val hosts: List<String> = emptyList()
+        val hosts: List<String> = emptyList(),
+        val paths: List<String> = emptyList()
     )
 
     private fun staticAnalyze(file: File): StaticInfo {
         val urlSet = LinkedHashSet<String>()
         val hostSet = LinkedHashSet<String>()
+        val pathSet = LinkedHashSet<String>()
         var packed = false
         var packageName = ""
         val assetBuffers = ArrayList<Pair<String, ByteArray>>()
@@ -396,6 +406,7 @@ object ApkDramaParser {
                             count++
                             if (PACKER_MARKERS.any { s.lowercase(Locale.ROOT).contains(it) }) packed = true
                             collectFromText(s, urlSet, hostSet)
+                            collectPathFromString(s, pathSet)
                         }
                         continue
                     }
@@ -420,7 +431,12 @@ object ApkDramaParser {
             } catch (ignored: Throwable) {
                 ""
             }
-            if (text.isNotEmpty()) collectFromText(text, urlSet, hostSet)
+            if (text.isNotEmpty()) {
+                collectFromText(text, urlSet, hostSet)
+                PATH_FIND_REGEX.findAll(text).forEach { m ->
+                    collectPathCandidate(m.value, pathSet)
+                }
+            }
         }
 
         val endpoints = urlSet.filter { isCandidateEndpoint(it) }
@@ -430,7 +446,64 @@ object ApkDramaParser {
             .filter { h -> !isSkippedHost(h) }
             .sortedByDescending { scoreHost(it, urlSet) }
             .take(8)
-        return StaticInfo(packageName, packed, endpoints, hosts)
+        val paths = pathSet
+            .filter { scorePath(it) > -2 }
+            .sortedByDescending { scorePath(it) }
+            .take(24)
+        return StaticInfo(packageName, packed, endpoints, hosts, paths)
+    }
+
+    private fun collectPathFromString(raw: String, paths: MutableSet<String>) {
+        val t = raw.trim()
+        if (t.length !in 2..90) return
+        if (raw.length > 200) return
+        if (t.startsWith("http", true)) return
+        if (t.any { it == ' ' || it == '{' || it == '}' || it == '$' || it == '%' || it == '"' || it == '\'' || it == '?' || it == '#' }) return
+        val candidate = when {
+            t.startsWith("/") -> t
+            !t.contains(".") && t.contains("/") && t[0].isLetter() -> "/$t"
+            else -> return
+        }
+        collectPathCandidate(candidate, paths)
+    }
+
+    private fun collectPathCandidate(candidateRaw: String, paths: MutableSet<String>) {
+        if (paths.size > 200) return
+        val candidate = candidateRaw.trim()
+        if (candidate.length !in 2..90) return
+        if (!PATH_LIKE_REGEX.matches(candidate)) return
+        val lower = candidate.lowercase(Locale.ROOT)
+        if (lower.startsWith("/android") || lower.startsWith("/java") || lower.startsWith("/kotlin") ||
+            lower.startsWith("/com/") || lower.startsWith("/org/") || lower.startsWith("/io/") ||
+            lower.startsWith("/net/") || lower.startsWith("/assets/") || lower.startsWith("/res/") ||
+            lower.startsWith("/lib/") || lower.startsWith("/mnt/") || lower.startsWith("/system/") ||
+            lower.startsWith("/data/") || lower.startsWith("/storage/") || lower.startsWith("/proc/")
+        ) return
+        if (SKIP_EXTENSIONS.any { lower.contains(it) }) return
+        paths.add(candidate)
+    }
+
+    private fun scorePath(path: String): Int {
+        val lower = path.lowercase(Locale.ROOT)
+        var score = 0
+        if (lower.contains("api")) score += 2
+        if (lower.contains("drama") || lower.contains("short") || lower.contains("episode") ||
+            lower.contains("duanju") || lower.contains("juben") || lower.contains("playlet")
+        ) score += 4
+        if (lower.contains("list") || lower.contains("home") || lower.contains("index") ||
+            lower.contains("play") || lower.contains("video") || lower.contains("category") ||
+            lower.contains("recommend") || lower.contains("feed") || lower.contains("search")
+        ) score += 2
+        if (lower.contains("login") || lower.contains("user") || lower.contains("pay") ||
+            lower.contains("order") || lower.contains("vip") || lower.contains("wallet") ||
+            lower.contains("member") || lower.contains("auth")
+        ) score -= 4
+        if (lower.contains("config") || lower.contains("version") || lower.contains("update") ||
+            lower.contains("init") || lower.contains("splash") || lower.contains("advert") ||
+            lower.contains("report") || lower.contains("track") || lower.contains("log") ||
+            lower.contains("stat") || lower.contains("feedback") || lower.contains("about")
+        ) score -= 4
+        return score
     }
 
     private fun isConfigAsset(lower: String, size: Long): Boolean {
@@ -598,6 +671,9 @@ object ApkDramaParser {
         HOST_REGEX.findAll(text).forEach { match ->
             hosts.add(match.value.lowercase(Locale.ROOT))
         }
+        HOST_PORT_REGEX.findAll(text).forEach { match ->
+            hosts.add(match.value.lowercase(Locale.ROOT))
+        }
     }
 
     private fun isCandidateEndpoint(url: String): Boolean {
@@ -661,26 +737,63 @@ object ApkDramaParser {
     private fun buildCandidates(info: StaticInfo): List<String> {
         val out = LinkedHashSet<String>()
         info.endpoints.forEach { url ->
-            if (out.size < 14) out.add(url)
+            if (out.size < 10) out.add(url)
             // 带 query 的接口也尝试不带 query 的基础路径
             try {
                 val uri = Uri.parse(url)
                 if (!uri.query.isNullOrEmpty()) {
                     val base = "${uri.scheme}://${uri.authority}${uri.path}"
-                    if (out.size < 18) out.add(base)
+                    if (out.size < 14) out.add(base)
                 }
             } catch (ignored: Throwable) {
             }
         }
         val hosts = info.hosts.filter { !isSkippedHost(it) }
-        for (host in hosts.take(6)) {
-            for (path in COMMON_API_PATHS) {
+        fun prefixOf(host: String): String =
+            if (host.contains(":")) "http://$host" else "https://$host"
+
+        // 发现路径（dex/assets 里提取到的接口路径）优先与域名拼接
+        val goodPaths = info.paths.filter { scorePath(it) >= 0 }.sortedByDescending { scorePath(it) }
+        for (host in hosts) {
+            for (path in goodPaths.take(3)) {
                 if (out.size >= MAX_PROBE_COUNT) break
-                out.add("https://$host$path")
+                out.add(prefixOf(host) + path)
             }
             if (out.size >= MAX_PROBE_COUNT) break
         }
+        // 再用常见短剧接口路径兜底
+        for (host in hosts.take(6)) {
+            for (path in COMMON_API_PATHS) {
+                if (out.size >= MAX_PROBE_COUNT) break
+                out.add(prefixOf(host) + path)
+            }
+            if (out.size >= MAX_PROBE_COUNT) break
+        }
+        // 仍有空位时补充剩余发现路径
+        if (out.size < MAX_PROBE_COUNT) {
+            for (host in hosts.take(4)) {
+                for (path in info.paths.take(12)) {
+                    if (out.size >= MAX_PROBE_COUNT) break
+                    out.add(prefixOf(host) + path)
+                }
+                if (out.size >= MAX_PROBE_COUNT) break
+            }
+        }
         return out.take(MAX_PROBE_COUNT)
+    }
+
+    private data class HttpText(val code: Int, val text: String?)
+
+    private fun looksLikeParamError(text: String): Boolean {
+        if (text.isEmpty() || text.length > 1200) return false
+        val lower = text.lowercase(Locale.ROOT)
+        return PARAM_ERROR_HINTS.any { lower.contains(it) }
+    }
+
+    private fun containsLoginHint(text: String): Boolean {
+        if (text.isEmpty()) return false
+        val lower = text.lowercase(Locale.ROOT)
+        return LOGIN_HINTS.any { lower.contains(it.lowercase(Locale.ROOT)) }
     }
 
     private data class ProbeResult(
@@ -697,51 +810,69 @@ object ApkDramaParser {
     )
 
     private fun probeEndpoint(url: String): ProbeResult {
-        val text = requestText(url, post = false)
-        var login = false
-        var encrypted = false
-        var format = false
-        var bodyText = text
-        if (bodyText == null) {
-            // 部分接口只接受 POST
-            val fallback = requestText(url, post = true)
-            if (fallback != null) bodyText = fallback
+        val resp = requestText(url, post = false)
+            ?: requestText(url, post = true)
+            ?: return ProbeResult(apiUrl = url)
+        var result = evaluateResponse(url, resp)
+        val firstPayload = result.payload
+        if (firstPayload != null && firstPayload.dramas.isNotEmpty()) return result
+
+        val text = resp.text.orEmpty()
+        val needRetry = resp.code == 405 || resp.code == 415 || resp.code == 400 ||
+            (resp.code !in 401..403 && looksLikeParamError(text))
+        if (needRetry) {
+            val postResp = requestText(url, post = true, body = COMMON_POST_BODY)
+            if (postResp != null) {
+                val second = evaluateResponse(url, postResp)
+                if (second.payload != null && second.payload.dramas.isNotEmpty()) return second
+                result = result.copy(
+                    loginHint = result.loginHint || second.loginHint,
+                    encryptedHint = result.encryptedHint || second.encryptedHint,
+                    formatHint = result.formatHint || second.formatHint
+                )
+            }
         }
-        if (bodyText == null) return ProbeResult(apiUrl = url)
-        val trimmed = bodyText.trim()
-        if (trimmed.isEmpty()) return ProbeResult(apiUrl = url, loginHint = true)
-        if (trimmed.startsWith("<")) return ProbeResult(apiUrl = url)
-        try {
-            val root = JsonParser.parseString(trimmed)
+        return result
+    }
+
+    private fun evaluateResponse(apiUrl: String, resp: HttpText?): ProbeResult {
+        if (resp == null) return ProbeResult(apiUrl = apiUrl)
+        val text = resp.text?.trim().orEmpty()
+        if (resp.code == 401 || resp.code == 403) {
+            // 只有明确返回登录/验证码提示才算需要登录，避免误判普通鉴权接口
+            return ProbeResult(apiUrl = apiUrl, loginHint = containsLoginHint(text))
+        }
+        if (resp.code < 200 || resp.code >= 300) return ProbeResult(apiUrl = apiUrl)
+        if (text.isEmpty()) return ProbeResult(apiUrl = apiUrl)
+        if (text.startsWith("<")) return ProbeResult(apiUrl = apiUrl)
+        return try {
+            val root = JsonParser.parseString(text)
             if (root == null || (!root.isJsonObject && !root.isJsonArray)) {
-                return ProbeResult(apiUrl = url, formatHint = true)
+                return ProbeResult(apiUrl = apiUrl, formatHint = true)
             }
             val scan = scanForHints(root)
-            login = scan.first
-            encrypted = scan.second
-            val payload = extractDramas(root, url)
+            var login = scan.first
+            val encrypted = scan.second
+            val payload = extractDramas(root, apiUrl)
             if (payload.dramas.isNotEmpty()) {
-                return ProbeResult(apiUrl = url, payload = payload)
+                return ProbeResult(apiUrl = apiUrl, payload = payload)
             }
             if (!login && !encrypted) {
-                // 判断是否是接口返回了错误信息
                 val errText = findErrorMessage(root)
-                if (errText.isNotEmpty()) {
-                    val l = errText.lowercase(Locale.ROOT)
-                    if (LOGIN_HINTS.any { l.contains(it.lowercase(Locale.ROOT)) }) login = true
-                }
+                if (errText.isNotEmpty() && containsLoginHint(errText)) login = true
             }
-            return ProbeResult(
-                apiUrl = url,
+            ProbeResult(
+                apiUrl = apiUrl,
                 loginHint = login,
                 encryptedHint = encrypted,
                 formatHint = !login && !encrypted
             )
         } catch (e: Throwable) {
-            return ProbeResult(
-                apiUrl = url,
-                encryptedHint = trimmed.length > 80 && BASE64_LONG_REGEX.matches(trimmed),
-                formatHint = trimmed.length <= 80 || !BASE64_LONG_REGEX.matches(trimmed)
+            val b64 = text.length > 80 && BASE64_LONG_REGEX.matches(text)
+            ProbeResult(
+                apiUrl = apiUrl,
+                encryptedHint = b64,
+                formatHint = !b64
             )
         }
     }
@@ -905,16 +1036,48 @@ object ApkDramaParser {
         if (title.startsWith("http") || title.startsWith("{") || title.startsWith("[")) return false
         if (looksLikeEpisode(obj)) return false
         val hasEpisodes = findEpisodeArray(obj) != null
-        val hasDirectUrl = findString(obj, EPISODE_URL_KEYS).let { it.startsWith("http") || it.startsWith("/") }
+        val directUrl = findEpisodeUrl(obj)
+        val hasDirectUrl = directUrl.startsWith("http") || directUrl.startsWith("/")
         val hasCover = findString(obj, COVER_KEYS).isNotEmpty()
         return hasEpisodes || (hasDirectUrl && hasCover)
     }
 
     private fun looksLikeEpisode(obj: JsonObject): Boolean {
-        val url = findString(obj, EPISODE_URL_KEYS)
+        val url = findEpisodeUrl(obj)
         if (url.isEmpty()) return false
         return (url.startsWith("http") || url.startsWith("/") || url.startsWith("//")) &&
             url.length > 8
+    }
+
+    private fun looksEpisodeUrlString(s: String): Boolean {
+        val u = s.trim()
+        if (u.length < 8) return false
+        val lower = u.lowercase(Locale.ROOT)
+        val looksUrl = lower.startsWith("http://") || lower.startsWith("https://") ||
+            lower.startsWith("/") || lower.startsWith("//") ||
+            lower.contains(".m3u8") || lower.contains(".mp4") ||
+            lower.contains(".flv") || lower.contains(".mkv")
+        return looksUrl && looksPlayableUrl(u)
+    }
+
+    /** 先按已知字段名找播放地址，找不到时再扫描对象内带播放语义字段的字符串值（排除图片等静态资源） */
+    private fun findEpisodeUrl(obj: JsonObject): String {
+        val direct = findString(obj, EPISODE_URL_KEYS)
+        if (direct.isNotEmpty() && looksEpisodeUrlString(direct)) return direct
+        val urlKeyHints = listOf("url", "play", "video", "m3u8", "stream", "src", "link", "file", "path", "address", "media")
+        for ((k, v) in obj.entrySet()) {
+            if (!v.isJsonPrimitive || !v.asJsonPrimitive.isString) continue
+            val lk = k.lowercase(Locale.ROOT)
+            if (lk.contains("cover") || lk.contains("pic") || lk.contains("img") ||
+                lk.contains("image") || lk.contains("poster") || lk.contains("icon") ||
+                lk.contains("logo") || lk.contains("share") || lk.contains("web") || lk.contains("h5")
+            ) continue
+            if (urlKeyHints.none { lk.contains(it) }) continue
+            val s = v.asString.trim()
+            if (s.length > 400) continue
+            if (looksEpisodeUrlString(s)) return s
+        }
+        return ""
     }
 
     private fun findEpisodeArray(obj: JsonObject): Pair<String, JsonElement>? {
@@ -926,9 +1089,13 @@ object ApkDramaParser {
         for ((k, v) in obj.entrySet()) {
             val lk = k.lowercase(Locale.ROOT)
             if (lk in EPISODE_KEYS) continue
-            if ((lk.contains("episode") || lk.contains("chapter") || lk.contains("play")) &&
-                isEpisodeContainer(v)
+            if ((lk.contains("episode") || lk.contains("chapter") || lk.contains("play") ||
+                    lk.contains("ep") || lk.contains("url")) && isEpisodeContainer(v)
             ) return k to v
+        }
+        // 兜底：字段名不认识时，按内容判断是否为剧集数组
+        for ((k, v) in obj.entrySet()) {
+            if (isEpisodeContainer(v)) return k to v
         }
         return null
     }
@@ -947,7 +1114,7 @@ object ApkDramaParser {
                 val o = first.asJsonObject
                 if (looksLikeEpisode(o)) return true
                 // 有些章节对象结构：{name, url}
-                val hasUrl = findString(o, EPISODE_URL_KEYS).let {
+                val hasUrl = findEpisodeUrl(o).let {
                     it.startsWith("http") || it.startsWith("/") || it.contains(".m3u8") || it.contains(".mp4")
                 }
                 return hasUrl
@@ -995,7 +1162,7 @@ object ApkDramaParser {
                         val urlRaw = if (item.isJsonPrimitive && item.asJsonPrimitive.isString) {
                             item.asString.trim()
                         } else if (item.isJsonObject) {
-                            findString(item.asJsonObject, EPISODE_URL_KEYS)
+                            findEpisodeUrl(item.asJsonObject)
                         } else ""
                         val url = resolveUrl(apiUrl, urlRaw)
                         if (looksPlayableUrl(url)) {
@@ -1008,7 +1175,7 @@ object ApkDramaParser {
             }
         }
         if (episodes.isEmpty()) {
-            val urlRaw = findString(obj, EPISODE_URL_KEYS)
+            val urlRaw = findEpisodeUrl(obj)
             val url = resolveUrl(apiUrl, urlRaw)
             if (looksPlayableUrl(url)) {
                 episodes.add(ApkDramaEpisode(1, "第1集", url))
@@ -1037,7 +1204,7 @@ object ApkDramaParser {
         }
         if (!item.isJsonObject) return null
         val obj = item.asJsonObject
-        val urlRaw = findString(obj, EPISODE_URL_KEYS)
+        val urlRaw = findEpisodeUrl(obj)
         val url = resolveUrl(apiUrl, urlRaw)
         if (!looksPlayableUrl(url)) return null
         val name = findString(obj, EPISODE_NAME_KEYS).ifEmpty { "第${fallbackIndex}集" }
@@ -1079,7 +1246,7 @@ object ApkDramaParser {
         }
     }
 
-    private fun requestText(url: String, post: Boolean): String? {
+    private fun requestText(url: String, post: Boolean, body: String = "{}"): HttpText? {
         return try {
             val builder = Request.Builder()
                 .url(url)
@@ -1087,21 +1254,21 @@ object ApkDramaParser {
                 .header("Accept", "application/json, text/plain, */*")
                 .header("Accept-Language", "zh-CN,zh;q=0.9")
             if (post) {
-                val body = RequestBody.create(MediaType.parse("application/json; charset=utf-8"), "{}")
-                builder.post(body)
+                val requestBody = RequestBody.create(MediaType.parse("application/json; charset=utf-8"), body)
+                builder.post(requestBody)
             } else {
                 builder.get()
             }
             client.newCall(builder.build()).execute().use { response ->
                 val code = response.code()
-                if (code == 401 || code == 403) return ""
-                if (code == 405 || code == 415 || code == 400) return null
-                if (!response.isSuccessful) return null
                 val contentType = response.header("Content-Type").orEmpty().lowercase(Locale.ROOT)
-                if (contentType.contains("text/html")) return null
-                val body = response.body() ?: return null
-                if (body.contentLength() > MAX_TEXT_BYTES) return null
-                readonlyText(body.byteStream(), MAX_TEXT_BYTES.toLong())
+                if (contentType.contains("text/html") && code in 200..299) return HttpText(code, null)
+                val respBody = response.body()
+                if (respBody != null && respBody.contentLength() > MAX_TEXT_BYTES) {
+                    return HttpText(code, null)
+                }
+                val text = respBody?.let { readonlyText(it.byteStream(), MAX_TEXT_BYTES.toLong()) }
+                HttpText(code, text)
             }
         } catch (e: SocketTimeoutException) {
             null
