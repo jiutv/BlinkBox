@@ -20,6 +20,7 @@ import okhttp3.Request
 import java.io.File
 import java.security.MessageDigest
 import java.util.Locale
+import java.util.concurrent.Callable
 import java.util.concurrent.ExecutorCompletionService
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -203,7 +204,7 @@ object AppUpdate {
             Thread(r).apply { isDaemon = true }
         }
         val completion = ExecutorCompletionService<Pair<String, Long>>(pool)
-        urls.forEach { url -> completion.submit<Pair<String, Long>> { probeUrl(url) } }
+        urls.forEach { url -> completion.submit(Callable { probeUrl(url) }) }
         val ranked = ArrayList<Pair<String, Long>>()
         var completed = 0
         val deadline = System.currentTimeMillis() + 9000L
@@ -259,7 +260,7 @@ object AppUpdate {
         try {
             call.execute().use { response ->
                 if (!response.isSuccessful) return url to -1L
-                val body = response.body ?: return url to -1L
+                val body = response.body() ?: return url to -1L
                 val input = body.byteStream()
                 val buffer = ByteArray(16 * 1024)
                 var got = 0
@@ -306,7 +307,7 @@ object AppUpdate {
                 if (!response.isSuccessful) {
                     return Outcome(null, "HTTP ${response.code()}", false)
                 }
-                val body = response.body ?: return Outcome(null, "响应为空", false)
+                val body = response.body() ?: return Outcome(null, "响应为空", false)
                 contentLength = body.contentLength().takeIf { it > 0L } ?: info.size
                 if (contentLength > MAX_APK_BYTES) {
                     return Outcome(null, "安装包体积异常", false)
