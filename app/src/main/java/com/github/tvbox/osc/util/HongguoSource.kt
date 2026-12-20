@@ -178,11 +178,13 @@ object HongguoSource {
             emptyList()
         }
         if (details.isEmpty()) return items
-        val byId = details.associateBy { it.series.id }
+        val byId = details.mapNotNull { detail ->
+            detail.series?.let { series -> series.id to series }
+        }.toMap()
         return items.map { item ->
-            val detail = byId[item.id] ?: return@map item
-            val cover = item.coverUrl.ifBlank { detail.series.coverUrl.trim() }
-            val count = if (item.episodeCount > 0) item.episodeCount else detail.series.episodeCount
+            val series = byId[item.id] ?: return@map item
+            val cover = item.coverUrl.ifBlank { series.coverUrl.trim() }
+            val count = if (item.episodeCount > 0) item.episodeCount else series.episodeCount
             if (cover == item.coverUrl && count == item.episodeCount) {
                 item
             } else {
