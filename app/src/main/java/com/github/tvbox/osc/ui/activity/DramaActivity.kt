@@ -20,8 +20,10 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -72,8 +74,10 @@ import com.github.tvbox.osc.util.ApkDramaItem
 import com.github.tvbox.osc.util.DramaCollectStore
 import com.github.tvbox.osc.util.DramaHistoryStore
 import com.github.tvbox.osc.util.HongguoSource
+import com.github.tvbox.osc.util.SearchHistoryStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -120,6 +124,37 @@ class DramaActivity : ComposeActivity() {
     private var searchStatus by mutableStateOf("")
     private var searchError by mutableStateOf(false)
     private var searchSeq = 0
+    private var hotKeywords by mutableStateOf<List<String>>(emptyList())
+    private var hotLoading by mutableStateOf(false)
+    private var searchHistory by mutableStateOf<List<String>>(emptyList())
+    private var suggestions by mutableStateOf<List<String>>(emptyList())
+    private var suggestSeq = 0
+
+    // 榜单状态（红果短剧榜单，按内容分类 + 榜单 + 分页；同榜单 10 分钟内缓存）
+    private var rankMode by mutableStateOf(false)
+    private var rankContents by mutableStateOf<List<HongguoSource.RankContentItem>>(emptyList())
+    private var rankContent by mutableStateOf("")
+    private var rankBoard by mutableStateOf("")
+    private var rankItems by mutableStateOf<List<HongguoSource.RankDrama>>(emptyList())
+    private var rankCursor by mutableStateOf("")
+    private var rankHasMore by mutableStateOf(false)
+    private var rankLoading by mutableStateOf(false)
+    private var rankLoadingMore by mutableStateOf(false)
+    private var rankStatus by mutableStateOf("")
+    private var rankError by mutableStateOf(false)
+    private var rankSeq = 0
+
+    private data class RankCacheEntry(
+        val contents: List<HongguoSource.RankContentItem>,
+        val content: String,
+        val board: String,
+        val items: List<HongguoSource.RankDrama>,
+        val cursor: String,
+        val hasMore: Boolean,
+        val at: Long
+    )
+
+    private val rankCache = HashMap<String, RankCacheEntry>()
 
     override fun init() {
         super.init()
@@ -136,6 +171,7 @@ class DramaActivity : ComposeActivity() {
     private fun loadHistory() {
         historyEntries = DramaHistoryStore.recent(12)
         favoriteIds = DramaCollectStore.ids()
+        searchHistory = SearchHistoryStore.recent()
     }
 
     /** 收藏/取消收藏短剧，列表与选集弹窗共用 */
@@ -343,21 +379,62 @@ class DramaActivity : ComposeActivity() {
             searchStatus = ""
             searchError = false
         }
+        searchHistory = SearchHistoryStore.recent()
+        if (hotKeywords.isEmpty() && !hotLoading) loadHotKeywords()
     }
 
     private fun exitSearch() {
         searchMode = false
     }
 
-    private fun submitSearch() {
-        val keyword = searchInput.trim()
-        if (keyword.isEmpty()) {
+    private fun loadHotKeywords() {
+        hotLoading = true
+        lifecycleScope.launch {
+            val list = withContext(Dispatchers.IO) {
+                HongguoSource.hotSearchKeywords(this@DramaActivity)
+            }
+            hotKeywords = list
+            hotLoading = false
+        }
+    }
+
+    /** 输入变化时防抖请求联想词 */
+    private fun onSearchInputChanged(value: String) {
+        searchInput = value
+        suggestions = emptyList()
+        val seq = ++suggestSeq
+        val prefix = value.trim()
+        if (prefix.isEmpty()) return
+        lifecycleScope.launch {
+            delay(250L)
+            if (seq != suggestSeq) return@launch
+            val list = withContext(Dispatchers.IO) {
+                HongguoSource.suggestKeywords(this@DramaActivity, prefix)
+            }
+            if (seq == suggestSeq) suggestions = list
+        }
+    }
+
+    private fun clearSearchHistory() {
+        SearchHistoryStore.clear()
+        searchHistory = emptyList()
+    }
+
+    private fun submitSearch(inputKeyword: String = searchInput) {
+        val text = inputKeyword.trim()
+        searchInput = text
+        if (text.isEmpty()) {
             searchStatus = "请输入要搜索的剧名"
             searchError = false
             searchResults = emptyList()
             searchHasMore = false
             return
         }
+        SearchHistoryStore.add(text)
+        searchHistory = SearchHistoryStore.recent()
+        suggestions = emptyList()
+        suggestSeq++
+        val keyword = text
         searchQuery = keyword
         val seq = ++searchSeq
         searching = true
@@ -449,6 +526,132 @@ class DramaActivity : ComposeActivity() {
         } else if (changed) {
             refreshListOnly()
         }
+    }
+
+    private fun enterRank() {
+        if (searchMode) searchMode = false
+        rankMode = true
+        if (rankItems.isEmpty() && !rankLoading) loadRank(reset = true)
+    }
+
+    private fun exitRank() {
+        rankMode = false
+    }
+
+    private fun rankSuccessStatus(): String {
+        val count = rankItems.size
+        if (count == 0) return "该榜单暂无短剧"
+        return if (rankHasMore) "已加载 $count 部 · 下滑加载更多" else "已加载 $count 部 · 已全部加载"
+    }
+
+    private fun cachedRank(content: String, board: String): RankCacheEntry? {
+        val now = System.currentTimeMillis()
+        val fresh = { e: RankCacheEntry -> now - e.at < 10 * 60_000L }
+        return if (board.isNotEmpty()) {
+            rankCache["$content|$board"]?.takeIf(fresh)
+        } else {
+            rankCache.values.firstOrNull { it.content == content && fresh(it) }
+        }
+    }
+
+    private fun loadRank(reset: Boolean, force: Boolean = false) {
+        if (reset && !force) {
+            val cached = cachedRank(rankContent, rankBoard)
+            if (cached != null) {
+                rankContents = cached.contents
+                rankContent = cached.content
+                rankBoard = cached.board
+                rankItems = cached.items
+                rankCursor = cached.cursor
+                rankHasMore = cached.hasMore
+                rankLoading = false
+                rankLoadingMore = false
+                rankError = false
+                rankStatus = rankSuccessStatus()
+                return
+            }
+        }
+        val seq = ++rankSeq
+        if (reset) {
+            rankLoading = true
+            rankLoadingMore = false
+            rankError = false
+            rankItems = emptyList()
+            rankCursor = ""
+            rankHasMore = false
+            rankStatus = "正在加载短剧榜单…"
+        } else {
+            rankLoadingMore = true
+            rankError = false
+        }
+        val reqContent = rankContent.ifBlank { null }
+        val reqBoard = rankBoard.ifBlank { null }
+        val reqCursor = if (reset) null else rankCursor.ifBlank { null }
+        lifecycleScope.launch {
+            try {
+                val page = withContext(Dispatchers.IO) {
+                    HongguoSource.loadRankPage(this@DramaActivity, reqContent, reqBoard, reqCursor)
+                }
+                if (seq != rankSeq) return@launch
+                if (page.contents.isNotEmpty()) rankContents = page.contents
+                if (page.content.isNotEmpty()) rankContent = page.content
+                rankBoard = page.board
+                if (reset) {
+                    rankItems = page.items
+                    rankCursor = page.cursor
+                    rankHasMore = page.hasMore
+                } else {
+                    val known = rankItems.map { it.drama.id }.toHashSet()
+                    val fresh = page.items.filter { known.add(it.drama.id) }
+                    rankItems = rankItems + fresh
+                    rankCursor = page.cursor
+                    rankHasMore = page.hasMore && fresh.isNotEmpty()
+                }
+                rankLoading = false
+                rankLoadingMore = false
+                rankError = false
+                rankStatus = rankSuccessStatus()
+                rankCache["$rankContent|$rankBoard"] = RankCacheEntry(
+                    contents = rankContents,
+                    content = rankContent,
+                    board = rankBoard,
+                    items = rankItems,
+                    cursor = rankCursor,
+                    hasMore = rankHasMore,
+                    at = System.currentTimeMillis()
+                )
+            } catch (e: CancellationException) {
+                if (seq == rankSeq) {
+                    rankLoading = false
+                    rankLoadingMore = false
+                }
+                throw e
+            } catch (e: Throwable) {
+                if (seq != rankSeq) return@launch
+                rankLoading = false
+                rankLoadingMore = false
+                rankError = true
+                rankStatus = e.message ?: "加载榜单失败，请重试"
+            }
+        }
+    }
+
+    private fun loadMoreRank() {
+        if (rankLoading || rankLoadingMore || !rankHasMore) return
+        loadRank(reset = false)
+    }
+
+    private fun selectRankContent(id: String) {
+        if (rankContent == id) return
+        rankContent = id
+        rankBoard = ""
+        loadRank(reset = true)
+    }
+
+    private fun selectRankBoard(id: String) {
+        if (rankBoard == id) return
+        rankBoard = id
+        loadRank(reset = true)
     }
 
     /** 点影片直接播放：有观看记录从上次集数续播，否则从第 1 集开始 */
@@ -566,9 +769,11 @@ class DramaActivity : ComposeActivity() {
                 DramaHeader(
                     typography = typography,
                     searchMode = searchMode,
+                    rankMode = rankMode,
                     loadedCount = dramas.size,
-                    loading = loading,
-                    onRefresh = { refreshAll() },
+                    loading = if (rankMode) rankLoading else loading,
+                    onRefresh = { if (rankMode) loadRank(reset = true, force = true) else refreshAll() },
+                    onExitRank = { exitRank() },
                     onToggleSearch = { if (searchMode) exitSearch() else enterSearch() }
                 )
                 if (searchMode) {
@@ -576,35 +781,112 @@ class DramaActivity : ComposeActivity() {
                         typography = typography,
                         input = searchInput,
                         searching = searching,
-                        onInput = { searchInput = it },
+                        onInput = { onSearchInputChanged(it) },
                         onSubmit = { submitSearch() }
                     )
-                    SearchStatusBar(
-                        typography = typography,
-                        status = searchStatus,
-                        loading = searching || searchLoadingMore || detailLoading,
-                        error = searchError
-                    )
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth()
-                    ) {
-                        DramaGridContent(
-                            items = searchResults,
-                            loading = searching,
-                            loadingMore = searchLoadingMore,
-                            error = searchError,
-                            hasMore = searchHasMore,
+                    val typing = searchInput.trim()
+                    val showDiscovery = typing.isEmpty() && searchQuery.isBlank()
+                    val showSuggestions = typing.isNotEmpty() && typing != searchQuery
+                    if (showDiscovery) {
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth()
+                        ) {
+                            SearchDiscoveryPanel(
+                                typography = typography,
+                                history = searchHistory,
+                                hot = hotKeywords,
+                                hotLoading = hotLoading,
+                                onPick = { submitSearch(it) },
+                                onClearHistory = { clearSearchHistory() }
+                            )
+                        }
+                    } else if (showSuggestions) {
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth()
+                        ) {
+                            SearchSuggestionPanel(
+                                typography = typography,
+                                keyword = typing,
+                                suggestions = suggestions,
+                                onPick = { submitSearch(it) }
+                            )
+                        }
+                    } else {
+                        SearchStatusBar(
+                            typography = typography,
                             status = searchStatus,
-                            emptyText = if (searchQuery.isBlank()) "输入剧名搜索红果短剧" else "没有找到相关短剧",
-                            historyMap = historyMap,
-                            favoriteIds = favoriteIds,
-                            onRetry = { submitSearch() },
-                            onLoadMore = { loadMoreSearch() },
-                            onItemClick = { onDramaClick(it, true) }
+                            loading = searching || searchLoadingMore || detailLoading,
+                            error = searchError
+                        )
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth()
+                        ) {
+                            DramaGridContent(
+                                items = searchResults,
+                                loading = searching,
+                                loadingMore = searchLoadingMore,
+                                error = searchError,
+                                hasMore = searchHasMore,
+                                status = searchStatus,
+                                emptyText = "没有找到相关短剧",
+                                historyMap = historyMap,
+                                favoriteIds = favoriteIds,
+                                onRetry = { submitSearch() },
+                                onLoadMore = { loadMoreSearch() },
+                                onItemClick = { onDramaClick(it, true) }
+                            )
+                        }
+                    }
+                } else if (rankMode) {
+                    val visibleContents = rankContents.filter {
+                        !it.id.contains("celebrity", ignoreCase = true) &&
+                            !it.name.contains("演员")
+                    }
+                    RankContentBar(
+                        options = visibleContents,
+                        selected = rankContent,
+                        onSelect = { selectRankContent(it) }
+                    )
+                    val boards = visibleContents.firstOrNull { it.id == rankContent }?.boards.orEmpty()
+                    if (boards.isNotEmpty()) {
+                        RankBoardBar(
+                            boards = boards,
+                            selected = rankBoard,
+                            onSelect = { selectRankBoard(it) }
                         )
                     }
+                    RankListContent(
+                        typography = typography,
+                        items = rankItems,
+                        loading = rankLoading,
+                        loadingMore = rankLoadingMore,
+                        error = rankError,
+                        hasMore = rankHasMore,
+                        status = rankStatus,
+                        historyMap = historyMap,
+                        favoriteIds = favoriteIds,
+                        onRetry = { loadRank(reset = true, force = true) },
+                        onLoadMore = { loadMoreRank() },
+                        onItemClick = { item ->
+                            onDramaClick(
+                                ApkDramaItem(
+                                    id = item.drama.id,
+                                    title = item.drama.title,
+                                    cover = item.drama.cover,
+                                    category = item.drama.category,
+                                    note = if (item.drama.episodeCount > 0) "共${item.drama.episodeCount}集" else "",
+                                    episodes = emptyList()
+                                ),
+                                false
+                            )
+                        }
+                    )
                 } else {
                     if (loading || error || detailLoading) {
                         Row(
@@ -637,7 +919,8 @@ class DramaActivity : ComposeActivity() {
                     GenreBar(
                         options = genreOptions(),
                         selected = selections["genre"].orEmpty(),
-                        onSelect = { changeGenre(it) }
+                        onSelect = { changeGenre(it) },
+                        onOpenRank = { enterRank() }
                     )
                     val themeGroup = panelRows.firstOrNull { it.key == "category_dim_theme" }
                     CategoryBar(
@@ -689,9 +972,11 @@ class DramaActivity : ComposeActivity() {
     private fun DramaHeader(
         typography: com.github.tvbox.osc.ui.theme.BlinkTypography,
         searchMode: Boolean,
+        rankMode: Boolean,
         loadedCount: Int,
         loading: Boolean,
         onRefresh: () -> Unit,
+        onExitRank: () -> Unit,
         onToggleSearch: () -> Unit
     ) {
         Row(
@@ -706,7 +991,11 @@ class DramaActivity : ComposeActivity() {
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = if (searchMode) "短剧搜索" else "已加载 $loadedCount 部短剧",
+                text = when {
+                    searchMode -> "短剧搜索"
+                    rankMode -> "短剧榜单"
+                    else -> "已加载 $loadedCount 部短剧"
+                },
                 color = Color.White,
                 fontSize = if (searchMode) 22.sp else 19.sp,
                 fontWeight = FontWeight.Bold,
@@ -721,6 +1010,14 @@ class DramaActivity : ComposeActivity() {
                     text = if (loading) "刷新中" else "刷新列表",
                     selected = false,
                     onClick = { if (!loading) onRefresh() }
+                )
+                Spacer(modifier = Modifier.width(BlinkDimens.Space8))
+            }
+            if (rankMode && !searchMode) {
+                BlinkChip(
+                    text = "返回列表",
+                    selected = false,
+                    onClick = onExitRank
                 )
                 Spacer(modifier = Modifier.width(BlinkDimens.Space8))
             }
@@ -828,11 +1125,395 @@ class DramaActivity : ComposeActivity() {
         }
     }
 
+    /** 搜索页初始状态：搜索历史 + 热门搜索 */
+    @Composable
+    private fun SearchDiscoveryPanel(
+        typography: com.github.tvbox.osc.ui.theme.BlinkTypography,
+        history: List<String>,
+        hot: List<String>,
+        hotLoading: Boolean,
+        onPick: (String) -> Unit,
+        onClearHistory: () -> Unit
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(top = BlinkDimens.Space4)
+        ) {
+            if (history.isNotEmpty()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = BlinkDimens.PageHorizontal),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "搜索历史",
+                        color = BlinkColors.TextSecondary,
+                        style = typography.sub.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold),
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text(
+                        text = "清空",
+                        color = BlinkColors.TextTertiary,
+                        style = typography.caption.copy(fontSize = 13.sp),
+                        modifier = Modifier
+                            .clickable(onClick = onClearHistory)
+                            .padding(horizontal = 6.dp, vertical = 4.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.height(BlinkDimens.Space4))
+                LazyRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentPadding = PaddingValues(horizontal = BlinkDimens.PageHorizontal),
+                    horizontalArrangement = Arrangement.spacedBy(BlinkDimens.CardGap)
+                ) {
+                    items(history, key = { "h_$it" }) { word ->
+                        BlinkChip(
+                            text = word,
+                            selected = false,
+                            onClick = { onPick(word) }
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(BlinkDimens.Space12))
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = BlinkDimens.PageHorizontal),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "热门搜索",
+                    color = BlinkColors.TextSecondary,
+                    style = typography.sub.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold),
+                    modifier = Modifier.weight(1f)
+                )
+                if (hotLoading) {
+                    CircularProgressIndicator(
+                        color = BlinkColors.Brand,
+                        strokeWidth = 2.dp,
+                        modifier = Modifier.size(14.dp)
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(BlinkDimens.Space4))
+            if (hot.isEmpty() && !hotLoading) {
+                Text(
+                    text = "暂无热门搜索词",
+                    color = BlinkColors.TextTertiary,
+                    style = typography.caption,
+                    modifier = Modifier.padding(
+                        horizontal = BlinkDimens.PageHorizontal,
+                        vertical = BlinkDimens.Space8
+                    )
+                )
+            } else {
+                LazyRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentPadding = PaddingValues(horizontal = BlinkDimens.PageHorizontal),
+                    horizontalArrangement = Arrangement.spacedBy(BlinkDimens.CardGap)
+                ) {
+                    items(hot, key = { "t_$it" }) { word ->
+                        BlinkChip(
+                            text = word,
+                            selected = false,
+                            onClick = { onPick(word) }
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    /** 输入时的搜索联想词列表 */
+    @Composable
+    private fun SearchSuggestionPanel(
+        typography: com.github.tvbox.osc.ui.theme.BlinkTypography,
+        keyword: String,
+        suggestions: List<String>,
+        onPick: (String) -> Unit
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onPick(keyword) }
+                    .padding(horizontal = BlinkDimens.PageHorizontal, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "搜索「$keyword」",
+                    color = BlinkColors.Brand,
+                    style = typography.sub.copy(fontSize = 15.sp, fontWeight = FontWeight.Medium),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            suggestions.forEach { word ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onPick(word) }
+                        .padding(horizontal = BlinkDimens.PageHorizontal, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = word,
+                        color = BlinkColors.TextPrimary,
+                        style = typography.sub.copy(fontSize = 15.sp),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
+    }
+
+    /** 榜单内容分类（全部 / 真人剧 / 漫剧 / AI剧…） */
+    @Composable
+    private fun RankContentBar(
+        options: List<HongguoSource.RankContentItem>,
+        selected: String,
+        onSelect: (String) -> Unit
+    ) {
+        if (options.isEmpty()) return
+        LazyRow(
+            modifier = Modifier.fillMaxWidth(),
+            contentPadding = PaddingValues(
+                horizontal = BlinkDimens.PageHorizontal,
+                vertical = BlinkDimens.Space4
+            ),
+            horizontalArrangement = Arrangement.spacedBy(BlinkDimens.CardGap)
+        ) {
+            items(options, key = { "c_${it.id}" }) { option ->
+                BlinkChip(
+                    text = option.name.ifBlank { "全部" },
+                    selected = selected == option.id,
+                    onClick = { onSelect(option.id) }
+                )
+            }
+        }
+    }
+
+    /** 当前内容分类下的各个榜单 */
+    @Composable
+    private fun RankBoardBar(
+        boards: List<HongguoSource.RankBoardItem>,
+        selected: String,
+        onSelect: (String) -> Unit
+    ) {
+        if (boards.isEmpty()) return
+        LazyRow(
+            modifier = Modifier.fillMaxWidth(),
+            contentPadding = PaddingValues(
+                horizontal = BlinkDimens.PageHorizontal,
+                vertical = BlinkDimens.Space2
+            ),
+            horizontalArrangement = Arrangement.spacedBy(BlinkDimens.CardGap)
+        ) {
+            items(boards, key = { "b_${it.id}" }) { board ->
+                BlinkChip(
+                    text = board.name,
+                    selected = selected == board.id,
+                    onClick = { onSelect(board.id) }
+                )
+            }
+        }
+    }
+
+    /** 短剧榜单列表：名次 + 封面 + 剧名/热度/集数，自动加载更多 */
+    @Composable
+    private fun RankListContent(
+        typography: com.github.tvbox.osc.ui.theme.BlinkTypography,
+        items: List<HongguoSource.RankDrama>,
+        loading: Boolean,
+        loadingMore: Boolean,
+        error: Boolean,
+        hasMore: Boolean,
+        status: String,
+        historyMap: Map<String, DramaHistoryStore.Entry>,
+        favoriteIds: Set<String>,
+        onRetry: () -> Unit,
+        onLoadMore: () -> Unit,
+        onItemClick: (HongguoSource.RankDrama) -> Unit
+    ) {
+        if (items.isEmpty() && loading) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    CircularProgressIndicator(color = BlinkColors.Brand, strokeWidth = 2.dp, modifier = Modifier.size(24.dp))
+                    Spacer(modifier = Modifier.height(BlinkDimens.Space8))
+                    Text(
+                        text = status.ifEmpty { "正在加载短剧榜单…" },
+                        color = BlinkColors.TextSecondary,
+                        style = typography.caption
+                    )
+                }
+            }
+            return
+        }
+        if (items.isEmpty() && error) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        text = status.ifEmpty { "加载榜单失败，请重试" },
+                        color = BlinkColors.Error,
+                        style = typography.sub
+                    )
+                    Spacer(modifier = Modifier.height(BlinkDimens.Space8))
+                    BlinkButton(text = "重试", onClick = onRetry)
+                }
+            }
+            return
+        }
+        if (items.isEmpty()) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text(
+                    text = status.ifEmpty { "该榜单暂无短剧" },
+                    color = BlinkColors.TextSecondary,
+                    style = typography.sub
+                )
+            }
+            return
+        }
+        val listState = rememberLazyListState()
+        LaunchedEffect(listState, items.size, hasMore, loading, loadingMore) {
+            snapshotFlow { listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1 }
+                .distinctUntilChanged()
+                .collect { last ->
+                    if (hasMore && !loading && !loadingMore && last >= items.size - 3) {
+                        onLoadMore()
+                    }
+                }
+        }
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(
+                start = BlinkDimens.PageHorizontal,
+                end = BlinkDimens.PageHorizontal,
+                top = BlinkDimens.Space4,
+                bottom = BlinkDimens.Space12
+            ),
+            verticalArrangement = Arrangement.spacedBy(BlinkDimens.Space8)
+        ) {
+            items(items, key = { "${it.drama.id}_${it.rank}" }) { item ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(BlinkShapes.Card)
+                        .background(BlinkColors.Card)
+                        .border(BlinkDimens.Stroke, BlinkColors.Stroke, BlinkShapes.Card)
+                        .clickable { onItemClick(item) }
+                        .padding(horizontal = 10.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = item.rank.toString(),
+                        color = when (item.rank) {
+                            1 -> Color(0xFFFFB300)
+                            2 -> Color(0xFFB0BEC5)
+                            3 -> Color(0xFFD7A86E)
+                            else -> BlinkColors.TextTertiary
+                        },
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        maxLines = 1,
+                        modifier = Modifier.width(32.dp)
+                    )
+                    PosterImage(
+                        url = item.drama.cover,
+                        label = item.drama.title,
+                        modifier = Modifier
+                            .width(58.dp)
+                            .height(78.dp),
+                        cornerRadius = 8.dp
+                    )
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = item.drama.title,
+                            color = BlinkColors.TextPrimary,
+                            style = typography.sub.copy(fontSize = 16.sp, fontWeight = FontWeight.SemiBold),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        val detail = listOfNotNull(
+                            item.score.takeIf { it.isNotBlank() },
+                            item.drama.episodeCount.takeIf { it > 0 }?.let { "共${it}集" },
+                            historyMap[item.drama.id]?.let { "看到${it.episodeLabel()}" }
+                        ).joinToString(" · ").ifEmpty { "短剧" }
+                        Text(
+                            text = detail,
+                            color = BlinkColors.TextSecondary,
+                            style = typography.caption.copy(fontSize = 13.sp),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    if (item.drama.id in favoriteIds) {
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "★",
+                            color = BlinkColors.Brand,
+                            fontSize = 16.sp
+                        )
+                    }
+                }
+            }
+            item(key = "rank_footer") {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = BlinkDimens.Space8),
+                    contentAlignment = Alignment.Center
+                ) {
+                    when {
+                        loadingMore -> Row(verticalAlignment = Alignment.CenterVertically) {
+                            CircularProgressIndicator(
+                                color = BlinkColors.Brand,
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Spacer(modifier = Modifier.width(BlinkDimens.Space8))
+                            Text(
+                                text = "加载更多…",
+                                color = BlinkColors.TextTertiary,
+                                style = typography.caption
+                            )
+                        }
+                        hasMore -> Text(
+                            text = "上滑加载更多",
+                            color = BlinkColors.TextTertiary,
+                            style = typography.caption
+                        )
+                        else -> Text(
+                            text = "已加载全部",
+                            color = BlinkColors.TextTertiary,
+                            style = typography.caption
+                        )
+                    }
+                }
+            }
+        }
+    }
+
     @Composable
     private fun GenreBar(
         options: List<HongguoSource.FilterOption>,
         selected: String,
-        onSelect: (String) -> Unit
+        onSelect: (String) -> Unit,
+        onOpenRank: () -> Unit
     ) {
         LazyRow(
             modifier = Modifier.fillMaxWidth(),
@@ -842,6 +1523,13 @@ class DramaActivity : ComposeActivity() {
             ),
             horizontalArrangement = Arrangement.spacedBy(BlinkDimens.CardGap)
         ) {
+            item {
+                BlinkChip(
+                    text = "榜单",
+                    selected = false,
+                    onClick = onOpenRank
+                )
+            }
             item {
                 BlinkChip(
                     text = "全部",

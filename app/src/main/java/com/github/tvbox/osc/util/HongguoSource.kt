@@ -60,6 +60,29 @@ object HongguoSource {
         val cursor: String
     )
 
+    /** 短剧榜单个榜单 */
+    data class RankBoardItem(val id: String, val name: String)
+
+    /** 短剧榜单内容分类（全部 / 真人剧 / 漫剧 / AI剧…）及其下的榜单 */
+    data class RankContentItem(
+        val id: String,
+        val name: String,
+        val boards: List<RankBoardItem>
+    )
+
+    /** 短剧榜单中的一行 */
+    data class RankDrama(val rank: Int, val drama: Drama, val score: String)
+
+    /** 短剧榜单的一页 */
+    data class RankPage(
+        val contents: List<RankContentItem>,
+        val content: String,
+        val board: String,
+        val items: List<RankDrama>,
+        val hasMore: Boolean,
+        val cursor: String
+    )
+
     private data class CachedPlay(val play: ResolvedPlay, val expiresAt: Long)
 
     private val playCache = LinkedHashMap<String, CachedPlay>(8, 0.75f, true)
@@ -69,6 +92,9 @@ object HongguoSource {
 
     @Volatile
     private var client: OpenhongguoClient? = null
+
+    @Volatile
+    private var hotKeywordsCache: List<String>? = null
 
     /** 同步读取已缓存的播放解析结果（不发起网络请求），命中时可直接起播 */
     fun cachedPlayOrNull(episodeId: String): ResolvedPlay? = cachedPlay(episodeId)
@@ -167,6 +193,136 @@ object HongguoSource {
             }
         } catch (e: Throwable) {
             throw IllegalStateException(e.message?.takeIf { it.isNotBlank() } ?: "搜索红果短剧失败，请稍后重试")
+        }
+    }
+
+    /** 搜索页热搜词：「猜你想搜」+ 热点话题，失败时回退搜索提示词；失败返回空列表 */
+    suspend fun hotSearchKeywords(context: Context): List<String> {
+        hotKeywordsCache?.let { return it }
+        return try {
+            withTimeout(15_000) {
+                val sdk = client(context)
+                val out = LinkedHashSet<String>()
+                try {
+                    val hot = sdk.hotSearch()
+                    hot.guesses.forEach { item ->
+                        val title = item.title.trim()
+                        if (title.isNotEmpty()) out.add(title)
+                    }
+                    hot.boards.forEach { board ->
+                        board.topics.forEach { topic ->
+                            val query = topic.query.trim().ifEmpty { topic.title.trim() }
+                            if (query.isNotEmpty()) out.add(query)
+                        }
+                    }
+                } catch (_: Throwable) {
+                }
+                if (out.isEmpty()) {
+                    try {
+                        sdk.searchCues().forEach { cue ->
+                            val word = cue.trim()
+                            if (word.isNotEmpty()) out.add(word)
+                        }
+                    } catch (_: Throwable) {
+                    }
+                }
+                val result = out.take(20)
+                if (result.isNotEmpty()) hotKeywordsCache = result
+                result
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            emptyList()
+        }
+    }
+
+    /** 搜索联想词：输入前缀时返回候选词，失败返回空列表 */
+    suspend fun suggestKeywords(context: Context, prefix: String): List<String> {
+        val keyword = prefix.trim()
+        if (keyword.isEmpty()) return emptyList()
+        return try {
+            withTimeout(10_000) {
+                client(context).suggest(keyword)
+                    .mapNotNull { suggestion ->
+                        suggestion.text.trim().ifEmpty { suggestion.keyword.trim() }
+                            .takeIf { it.isNotEmpty() }
+                    }
+                    .distinct()
+                    .take(12)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            emptyList()
+        }
+    }
+
+    /** 短剧榜单：content/board 为空表示服务端默认的「全部 · 推荐榜」 */
+    suspend fun loadRankPage(
+        context: Context,
+        content: String?,
+        board: String?,
+        cursor: String?
+    ): RankPage {
+        return withSdk(20_000, "加载短剧榜单超时，请检查网络后重试") {
+            val sdk = client(context)
+            val page = sdk.shortRank(
+                ShortRankQuery(
+                    content = content?.takeIf { it.isNotBlank() },
+                    board = board?.takeIf { it.isNotBlank() },
+                    cursor = cursor?.takeIf { it.isNotBlank() }
+                )
+            )
+            val contents = page.contents.map { c ->
+                RankContentItem(
+                    id = c.id,
+                    name = c.name,
+                    boards = c.boards.map { b -> RankBoardItem(b.id, b.name) }
+                )
+            }
+            val items = page.items.mapNotNull { item ->
+                val sid = item.seriesId.trim()
+                val title = item.title.trim()
+                if (sid.isEmpty() || title.isEmpty()) return@mapNotNull null
+                val rank = if (item.position > 0) item.position else item.rank
+                RankDrama(
+                    rank = rank,
+                    drama = Drama(
+                        id = sid,
+                        title = title,
+                        cover = item.coverUrl.trim(),
+                        episodeCount = item.episodeCount,
+                        category = ""
+                    ),
+                    score = item.score.trim()
+                )
+            }
+            RankPage(
+                contents = contents,
+                content = page.content,
+                board = page.board,
+                items = items,
+                hasMore = page.hasMore,
+                cursor = page.cursor
+            )
+        }
+    }
+
+    /** 相关推荐：与当前短剧相似的作品列表，失败返回空列表 */
+    suspend fun relatedDramas(context: Context, seriesId: String): List<Drama> {
+        if (seriesId.isBlank()) return emptyList()
+        return try {
+            withTimeout(15_000) {
+                val sdk = client(context)
+                val recommend = sdk.seriesRecommend(seriesId)
+                val items = fillMissingCovers(sdk, recommend.items)
+                mapSummaries(items).filter { it.id != seriesId }.take(24)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            emptyList()
         }
     }
 

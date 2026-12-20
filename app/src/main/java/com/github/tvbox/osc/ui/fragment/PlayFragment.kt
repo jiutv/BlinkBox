@@ -185,6 +185,9 @@ class PlayFragment : BaseLazyFragment() {
     private var mVodInfo: VodInfo? = null
     private var pendingSetData: Pair<Bundle, VodInfo?>? = null
     private var hgPlaySeq = 0
+    private var relatedVisible by mutableStateOf(false)
+    private var relatedLoading = false
+    private var relatedSheetItems by mutableStateOf<List<LibraryDramaItem>>(emptyList())
     private var hgPrefetchJob: Job? = null
     private var hongguoPlayback = false
     private var mVodPlayerCfg: JSONObject? = null
@@ -584,6 +587,7 @@ class PlayFragment : BaseLazyFragment() {
                         title = "更多",
                         actions = listOf(
                             SheetAction("下一集") { playNext(false) },
+                            SheetAction("相关推荐") { loadRelatedDramas() },
                             SheetAction(
                                 if (isRotationLocked()) {
                                     "解除旋转锁定"
@@ -640,6 +644,18 @@ class PlayFragment : BaseLazyFragment() {
                         onSelect = { item -> onLibraryItemSelected(item, kind) },
                         onDismiss = {
                             librarySheet = 0
+                            restoreImmersive()
+                        }
+                    )
+                }
+                if (relatedVisible) {
+                    DramaListSheet(
+                        title = "相关推荐",
+                        items = relatedSheetItems,
+                        emptyText = "暂无相关推荐",
+                        onSelect = { item -> onLibraryItemSelected(item, 0) },
+                        onDismiss = {
+                            relatedVisible = false
                             restoreImmersive()
                         }
                     )
@@ -710,6 +726,52 @@ class PlayFragment : BaseLazyFragment() {
             return
         }
         openDramaFromLibrary(item.seriesId, item.title, item.cover)
+    }
+
+    /** 打开「相关推荐」抽屉：按当前短剧拉取相似作品，可在播放器内直接切换 */
+    private fun loadRelatedDramas() {
+        val seriesId = currentDramaSeriesId()
+        if (seriesId.isEmpty()) {
+            setTip("普通影片暂不支持相关推荐", false, true)
+            return
+        }
+        if (relatedLoading) return
+        val appContext = context?.applicationContext ?: return
+        relatedLoading = true
+        setTip("正在加载相关推荐…", true, false)
+        lifecycleScope.launch {
+            try {
+                val list = withContext(Dispatchers.IO) {
+                    HongguoSource.relatedDramas(appContext, seriesId)
+                }
+                if (!isAdded) return@launch
+                relatedLoading = false
+                hideTip()
+                if (list.isEmpty()) {
+                    setTip("暂无相关推荐", false, true)
+                    return@launch
+                }
+                relatedSheetItems = list.map { drama ->
+                    LibraryDramaItem(
+                        seriesId = drama.id,
+                        title = drama.title,
+                        cover = drama.cover,
+                        episodeLabel = "",
+                        episodeCount = drama.episodeCount,
+                        progressPercent = -1,
+                        subtitle = if (drama.episodeCount > 0) "共${drama.episodeCount}集" else "短剧",
+                        isCurrent = drama.id == seriesId
+                    )
+                }
+                relatedVisible = true
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                if (!isAdded) return@launch
+                relatedLoading = false
+                setTip("暂无相关推荐", false, true)
+            }
+        }
     }
 
     private fun openDramaFromLibrary(seriesId: String, title: String, cover: String) {

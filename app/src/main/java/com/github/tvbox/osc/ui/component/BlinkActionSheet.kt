@@ -586,7 +586,11 @@ fun DramaListSheet(
                                     if (item.episodeCount > 0) {
                                         Spacer(modifier = Modifier.width(10.dp))
                                         Text(
-                                            text = "${item.episodeLabel.ifEmpty { "第1集" }}/共${item.episodeCount}集",
+                                            text = if (item.episodeLabel.isEmpty()) {
+                                                "共${item.episodeCount}集"
+                                            } else {
+                                                "${item.episodeLabel}/共${item.episodeCount}集"
+                                            },
                                             color = theme.accent,
                                             style = typography.caption.copy(fontSize = 12.sp),
                                             maxLines = 1
