@@ -177,6 +177,13 @@ object AppUpdate {
             var lastError = "下载失败，请稍后重试"
             for ((index, url) in ordered.withIndex()) {
                 val label = if (url == info.apkUrl) "官方线路" else "加速线路"
+                mainHandler.post {
+                    if (index > 0) onProgress(0)
+                    onStatus(
+                        if (index == 0) "正在连接最快线路…"
+                        else "当前线路较慢，切换线路（${index + 1}/${ordered.size}）…"
+                    )
+                }
                 val outcome = downloadFrom(
                     appContext, dir, fileName, url, info,
                     index < ordered.lastIndex, onProgress, onStatus, label
@@ -247,9 +254,12 @@ object AppUpdate {
         return ordered
     }
 
-    /** 读取少量首包数据测量线路响应速度，返回 (url, 耗时毫秒)，失败返回 -1 */
+    /**
+     * 读取一段数据测量线路实际吞吐速度（扣掉握手/重定向延迟），
+     * 返回 (url, 每 MB 数据传输耗时毫秒)，越小越快；失败返回 -1。
+     * 之前只测 48KB 首包耗时，容易选到“首包快但持续下载很慢”的线路。
+     */
     private fun probeUrl(url: String): Pair<String, Long> {
-        val start = SystemClock.elapsedRealtime()
         val call = probeClient.newCall(
             Request.Builder()
                 .url(url)
@@ -262,15 +272,19 @@ object AppUpdate {
                 if (!response.isSuccessful) return url to -1L
                 val body = response.body() ?: return url to -1L
                 val input = body.byteStream()
-                val buffer = ByteArray(16 * 1024)
+                val buffer = ByteArray(32 * 1024)
                 var got = 0
-                while (got < 48 * 1024) {
+                val maxBytes = 256 * 1024
+                val dataStart = SystemClock.elapsedRealtime()
+                while (got < maxBytes) {
                     val read = input.read(buffer)
                     if (read <= 0) break
                     got += read
                 }
-                if (got < 8 * 1024) return url to -1L
-                return url to (SystemClock.elapsedRealtime() - start)
+                if (got < 32 * 1024) return url to -1L
+                val dataMs = (SystemClock.elapsedRealtime() - dataStart).coerceAtLeast(16L)
+                val msPerMb = (dataMs.toDouble() * 1024.0 * 1024.0 / got).toLong().coerceAtLeast(1L)
+                return url to msPerMb
             }
         } catch (ignored: Throwable) {
             return url to -1L
@@ -316,6 +330,8 @@ object AppUpdate {
                 var lastPercent = -1
                 var lastReportAt = 0L
                 val startAt = SystemClock.elapsedRealtime()
+                var windowStartAt = startAt
+                var windowStartBytes = 0L
                 val buffer = ByteArray(64 * 1024)
                 body.byteStream().use { input ->
                     target.outputStream().use { output ->
@@ -341,6 +357,17 @@ object AppUpdate {
                                 ((written * 100L) / contentLength).toInt().coerceIn(0, 100)
                             } else {
                                 0
+                            }
+                            // 每 2 秒统计一次实时速度：首包快但持续下载很慢（如几十 KB/s）时及早换线
+                            if (now - windowStartAt >= 2000L) {
+                                val windowMs = (now - windowStartAt).coerceAtLeast(1L)
+                                val windowSpeed = (written - windowStartBytes) * 1000L / windowMs
+                                windowStartAt = now
+                                windowStartBytes = written
+                                if (abortOnSlow && elapsed >= 5000L && elapsed <= 30000L &&
+                                    percent < 30 && windowSpeed < 128L * 1024L) {
+                                    return Outcome(null, "当前线路速度过慢", false)
+                                }
                             }
                             if (percent != lastPercent || now - lastReportAt >= 500L) {
                                 lastPercent = percent
