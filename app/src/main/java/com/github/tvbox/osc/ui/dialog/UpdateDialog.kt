@@ -1,6 +1,8 @@
 package com.github.tvbox.osc.ui.dialog
 
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import android.view.View
 import android.widget.ProgressBar
 import android.widget.TextView
@@ -15,6 +17,7 @@ class UpdateDialog(context: Context, private val info: AppUpdate.Info) : BaseDia
     private lateinit var tvProgress: TextView
     private lateinit var btnUpdate: TextView
     private lateinit var btnLater: TextView
+    private lateinit var btnBrowser: TextView
     private var downloading = false
 
     init {
@@ -25,6 +28,7 @@ class UpdateDialog(context: Context, private val info: AppUpdate.Info) : BaseDia
         tvProgress = findViewById(R.id.tvProgress)
         btnUpdate = findViewById(R.id.btnUpdate)
         btnLater = findViewById(R.id.btnLater)
+        btnBrowser = findViewById(R.id.btnBrowser)
         findViewById<TextView>(R.id.tvVersion).text =
             "当前 v${AppUpdate.currentVersionName(context)}  →  最新 v${info.version}"
         findViewById<TextView>(R.id.tvNotes).text =
@@ -33,6 +37,16 @@ class UpdateDialog(context: Context, private val info: AppUpdate.Info) : BaseDia
             if (!downloading) dismiss()
         }
         btnUpdate.setOnClickListener { startDownload() }
+        btnBrowser.setOnClickListener { openBrowser() }
+    }
+
+    private fun openBrowser() {
+        try {
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(AppUpdate.browserUrl(info)))
+            context.startActivity(intent)
+        } catch (e: Throwable) {
+            Toast.makeText(context, "无法打开浏览器：${e.message ?: "未知错误"}", Toast.LENGTH_SHORT).show()
+        }
     }
 
     override fun cancel() {
@@ -46,6 +60,7 @@ class UpdateDialog(context: Context, private val info: AppUpdate.Info) : BaseDia
         btnUpdate.isEnabled = false
         btnLater.isEnabled = false
         btnLater.alpha = 0.4f
+        btnBrowser.visibility = View.GONE
         progressBar.progress = 0
         progressBar.visibility = View.VISIBLE
         tvProgress.visibility = View.VISIBLE
@@ -64,6 +79,7 @@ class UpdateDialog(context: Context, private val info: AppUpdate.Info) : BaseDia
                 btnUpdate.isEnabled = true
                 btnLater.isEnabled = true
                 btnLater.alpha = 1f
+                btnBrowser.visibility = View.VISIBLE
                 progressBar.progress = 0
                 tvProgress.text = error ?: "下载失败，请稍后重试"
                 Toast.makeText(context, error ?: "下载失败，请稍后重试", Toast.LENGTH_LONG).show()

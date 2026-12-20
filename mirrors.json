@@ -1,0 +1,12 @@
+{
+  "api": [
+    "https://gh-proxy.org/",
+    "https://gh-proxy.com/"
+  ],
+  "download": [
+    "https://ghproxy.io/",
+    "https://gh-proxy.org/",
+    "https://gh-proxy.com/",
+    "https://ghproxy.net/"
+  ]
+}

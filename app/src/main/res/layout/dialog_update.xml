@@ -84,6 +84,22 @@
             android:textSize="@dimen/ts_20" />
 
         <TextView
+            android:id="@+id/btnBrowser"
+            android:layout_width="0dp"
+            android:layout_height="@dimen/vs_50"
+            android:layout_margin="@dimen/vs_10"
+            android:layout_weight="1"
+            android:background="@drawable/button_danmu_setting"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center"
+            android:maxLines="1"
+            android:text="浏览器下载"
+            android:textColor="@color/dialog_text_primary"
+            android:textSize="@dimen/ts_20"
+            android:visibility="gone" />
+
+        <TextView
             android:id="@+id/btnUpdate"
             android:layout_width="0dp"
             android:layout_height="@dimen/vs_50"

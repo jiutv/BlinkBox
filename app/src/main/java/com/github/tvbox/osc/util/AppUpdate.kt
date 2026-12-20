@@ -40,19 +40,28 @@ object AppUpdate {
     private const val TAG = "app_update"
     private const val CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000L
     private const val HAWK_LAST_CHECK = "app_update_last_check"
+    private const val HAWK_MIRRORS_TIME = "app_update_mirrors_time"
+    private const val HAWK_API_MIRRORS = "app_update_api_mirrors"
+    private const val HAWK_DOWNLOAD_MIRRORS = "app_update_download_mirrors"
     private const val MAX_APK_BYTES = 250L * 1024 * 1024
+    private const val MIRRORS_CONFIG_URL =
+        "https://raw.githubusercontent.com/jiutv/BlinkBox/main/mirrors.json"
 
     /**
-     * GitHub 加速前缀：用法是在原始 URL 前直接拼接。
-     * 下载时会并行探测各线路速度，优先用最快的镜像，官方直连作为兜底。
+     * 内置兜底镜像（前缀拼接在原始 GitHub URL 前）。
+     * 部分代理只代理文件不代理 api.github.com，所以 API 检查与 APK 下载分开维护；
+     * 远端 mirrors.json 可随时追加新域名，不用发版即可生效。
      */
-    private val MIRROR_PREFIXES = listOf(
-        "https://ghfast.top/",
+    private val DEFAULT_API_MIRRORS = listOf(
+        "https://gh-proxy.org/",
+        "https://gh-proxy.com/"
+    )
+
+    private val DEFAULT_DOWNLOAD_MIRRORS = listOf(
+        "https://ghproxy.io/",
+        "https://gh-proxy.org/",
         "https://gh-proxy.com/",
-        "https://ghproxy.net/",
-        "https://mirror.ghproxy.com/",
-        "https://ghproxy.cc/",
-        "https://gh.llkk.cc/"
+        "https://ghproxy.net/"
     )
 
     private val probeClient: OkHttpClient by lazy {
@@ -111,10 +120,12 @@ object AppUpdate {
 
     /** 手动检查更新，回调在主线程；直连失败自动走加速镜像 */
     fun check(context: Context, onResult: (Result) -> Unit) {
+        refreshMirrorsAsync(context.applicationContext)
         requestApi(context, API_URL, 0, onResult)
     }
 
     private fun requestApi(context: Context, url: String, index: Int, onResult: (Result) -> Unit) {
+        val mirrors = apiMirrors()
         OkGo.get<String>(url)
             .tag(TAG)
             .headers("Accept", "application/vnd.github+json")
@@ -129,13 +140,101 @@ object AppUpdate {
                 }
 
                 override fun onError(response: Response<String>) {
-                    if (index < MIRROR_PREFIXES.size) {
-                        requestApi(context, MIRROR_PREFIXES[index] + API_URL, index + 1, onResult)
+                    if (index < mirrors.size) {
+                        requestApi(context, mirrors[index] + API_URL, index + 1, onResult)
                     } else {
                         onResult(Result.Failed(response.exception?.message ?: "网络错误"))
                     }
                 }
             })
+    }
+
+    /** API 镜像：远端配置优先，内置兜底 */
+    private fun apiMirrors(): List<String> {
+        val cached = parseMirrorArray(Hawk.get<String>(HAWK_API_MIRRORS, ""))
+        return mergeMirrors(cached, DEFAULT_API_MIRRORS)
+    }
+
+    /** 下载镜像：远端配置优先，内置兜底 */
+    private fun downloadMirrors(): List<String> {
+        val cached = parseMirrorArray(Hawk.get<String>(HAWK_DOWNLOAD_MIRRORS, ""))
+        return mergeMirrors(cached, DEFAULT_DOWNLOAD_MIRRORS)
+    }
+
+    private fun mergeMirrors(remote: List<String>, defaults: List<String>): List<String> {
+        val result = ArrayList<String>()
+        remote.forEach { if (!result.contains(it)) result.add(it) }
+        defaults.forEach { if (!result.contains(it)) result.add(it) }
+        return result
+    }
+
+    /** 校验镜像前缀只能是合法的 https 前缀，避免远端配置写错导致请求异常 */
+    private fun sanitizePrefix(value: String): String? {
+        val prefix = value.trim()
+        if (!prefix.startsWith("https://") || prefix.length <= 8) return null
+        return if (prefix.endsWith("/")) prefix else "$prefix/"
+    }
+
+    private fun parseMirrorArray(raw: String?): List<String> {
+        if (raw.isNullOrBlank()) return emptyList()
+        return try {
+            val array = JsonParser.parseString(raw).asJsonArray
+            val list = ArrayList<String>()
+            array.forEach { item ->
+                sanitizePrefix(item.asString)?.let { if (!list.contains(it)) list.add(it) }
+            }
+            list.take(8)
+        } catch (ignored: Throwable) {
+            emptyList()
+        }
+    }
+
+    /**
+     * 后台刷新远端 mirrors.json（24 小时一次）：
+     * 镜像站更换域名时只需更新仓库里的 mirrors.json，无需重新发版；
+     * 拉取失败继续使用内置镜像。
+     */
+    private fun refreshMirrorsAsync(appContext: Context) {
+        val now = System.currentTimeMillis()
+        if (now - Hawk.get(HAWK_MIRRORS_TIME, 0L) < CHECK_INTERVAL_MS) return
+        Hawk.put(HAWK_MIRRORS_TIME, now)
+        Thread {
+            val candidates = ArrayList<String>()
+            apiMirrors().forEach { candidates.add(it + MIRRORS_CONFIG_URL) }
+            candidates.add(MIRRORS_CONFIG_URL)
+            var stored = false
+            for (url in candidates) {
+                if (stored) break
+                try {
+                    val request = Request.Builder()
+                        .url(url)
+                        .header("User-Agent", "BlinkBox-Update")
+                        .build()
+                    probeClient.newCall(request).execute().use { response ->
+                        if (response.isSuccessful) {
+                            val body = response.body()?.string().orEmpty()
+                            val json = JsonParser.parseString(body).asJsonObject
+                            val apiNode = json.get("api")
+                            val downloadNode = json.get("download")
+                            val api = parseMirrorArray(apiNode?.toString())
+                            val download = parseMirrorArray(downloadNode?.toString())
+                            if (api.isNotEmpty()) Hawk.put(HAWK_API_MIRRORS, apiNode.toString())
+                            if (download.isNotEmpty()) {
+                                Hawk.put(HAWK_DOWNLOAD_MIRRORS, downloadNode.toString())
+                            }
+                            if (api.isNotEmpty() || download.isNotEmpty()) stored = true
+                        }
+                    }
+                } catch (ignored: Throwable) {
+                }
+            }
+        }.apply { isDaemon = true }.start()
+    }
+
+    /** 下载失败时给浏览器打开用的加速地址 */
+    fun browserUrl(info: Info): String {
+        val prefix = downloadMirrors().firstOrNull()
+        return if (prefix != null) prefix + info.apkUrl else info.apkUrl
     }
 
     /** 启动时静默检查：24 小时内只查一次，仅发现新版本才回调 */
@@ -171,7 +270,7 @@ object AppUpdate {
         }
         Thread {
             val urls = ArrayList<String>()
-            for (prefix in MIRROR_PREFIXES) urls.add(prefix + info.apkUrl)
+            for (prefix in downloadMirrors()) urls.add(prefix + info.apkUrl)
             urls.add(info.apkUrl)
             val ordered = rankUrls(urls)
             var lastError = "下载失败，请稍后重试"
