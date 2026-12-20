@@ -10,6 +10,7 @@ import dev.openhongguo.PlaybackResult
 import dev.openhongguo.SearchOptions
 import dev.openhongguo.SeriesSummary
 import dev.openhongguo.ShortFilterQuery
+import dev.openhongguo.ShortRankQuery
 import dev.openhongguo.Stream
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
