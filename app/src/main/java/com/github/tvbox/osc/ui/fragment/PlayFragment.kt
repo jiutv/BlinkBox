@@ -554,8 +554,14 @@ class PlayFragment : BaseLazyFragment() {
                     favoriteSupportedProvider = { currentDramaSeriesId().isNotEmpty() },
                     favoriteProvider = { isCurrentDramaFavorite() },
                     onToggleFavorite = { toggleCurrentDramaFavorite() },
-                    onShowDramaHistory = { librarySheet = 1 },
-                    onShowDramaCollect = { librarySheet = 2 },
+                    onShowDramaHistory = {
+                        recordCurrentDramaHistory(true)
+                        librarySheet = 1
+                    },
+                    onShowDramaCollect = {
+                        recordCurrentDramaHistory(true)
+                        librarySheet = 2
+                    },
                     onSwipeNext = { playNext(false) },
                     onSwipePrevious = { playPrevious() },
                     onBack = {
@@ -651,6 +657,9 @@ class PlayFragment : BaseLazyFragment() {
                     seriesId = entry.seriesId,
                     title = entry.title,
                     cover = entry.cover,
+                    episodeLabel = entry.episodeLabel(),
+                    episodeCount = entry.episodeCount,
+                    progressPercent = if (entry.durationMs > 0L) entry.progressPercent() else -1,
                     subtitle = "看到${entry.episodeLabel()}",
                     isCurrent = entry.seriesId == currentId
                 )
@@ -658,10 +667,20 @@ class PlayFragment : BaseLazyFragment() {
         } else {
             DramaCollectStore.all().map { entry ->
                 val history = DramaHistoryStore.entry(entry.seriesId)
+                val count = history?.episodeCount?.takeIf { it > 0 }
+                    ?: Regex("\\d+").find(entry.note)?.value?.toIntOrNull()?.takeIf { it > 0 }
+                    ?: 0
                 LibraryDramaItem(
                     seriesId = entry.seriesId,
                     title = entry.title,
                     cover = entry.cover,
+                    episodeLabel = history?.episodeLabel().orEmpty(),
+                    episodeCount = count,
+                    progressPercent = if (history != null && history.durationMs > 0L) {
+                        history.progressPercent()
+                    } else {
+                        -1
+                    },
                     subtitle = history?.let { "看到${it.episodeLabel()}" }
                         ?: entry.note.ifBlank { "已收藏" },
                     isCurrent = entry.seriesId == currentId
@@ -2372,7 +2391,7 @@ class PlayFragment : BaseLazyFragment() {
         } catch (_: Throwable) {
         }
         hongguoPlayback = true
-        recordCurrentDramaHistory()
+        recordCurrentDramaHistory(false)
         playUrl(resolved.url, headers)
         prefetchHongguoNext(episodeId, seq, appContext)
     }
@@ -2646,18 +2665,32 @@ class PlayFragment : BaseLazyFragment() {
     }
 
     /** 起播或切集时立即写入观看记录，保证播放器内「历史」抽屉实时准确 */
-    private fun recordCurrentDramaHistory() {
+    private fun recordCurrentDramaHistory(withProgress: Boolean) {
         val sid = currentDramaSeriesId()
         if (sid.isEmpty()) return
         val info = mVodInfo ?: return
-        val series = info.seriesMap?.get(info.playFlag)?.getOrNull(info.playIndex)
+        val episodes = info.seriesMap?.get(info.playFlag)
+        val series = episodes?.getOrNull(info.playIndex)
+        val position = if (withProgress) currentPlaybackPosition() else 0L
+        val duration = if (withProgress) currentPlaybackDuration() else 0L
         DramaHistoryStore.record(
             seriesId = sid,
             title = info.name.orEmpty(),
             cover = info.pic.orEmpty(),
             episodeIndex = info.playIndex,
-            episodeName = series?.name ?: info.playNote.orEmpty()
+            episodeName = series?.name ?: info.playNote.orEmpty(),
+            episodeCount = episodes?.size ?: 0,
+            positionMs = position,
+            durationMs = duration
         )
+    }
+
+    fun currentPlaybackPosition(): Long {
+        return mVideoView?.getCurrentPosition()?.coerceAtLeast(0L) ?: 0L
+    }
+
+    fun currentPlaybackDuration(): Long {
+        return mVideoView?.getDuration()?.coerceAtLeast(0L) ?: 0L
     }
 
     fun isCurrentDramaFavorite(): Boolean {

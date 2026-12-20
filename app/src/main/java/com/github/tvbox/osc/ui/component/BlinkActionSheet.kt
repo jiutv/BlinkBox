@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -78,7 +79,11 @@ data class LibraryDramaItem(
     val seriesId: String,
     val title: String,
     val cover: String,
-    val subtitle: String,
+    val episodeLabel: String = "",
+    val episodeCount: Int = 0,
+    /** 本集观看进度百分比（0~100）；-1 表示暂无播放进度 */
+    val progressPercent: Int = -1,
+    val subtitle: String = "",
     val isCurrent: Boolean = false
 )
 
@@ -486,14 +491,15 @@ fun DramaListSheet(
                     contentPadding = PaddingValues(bottom = BlinkDimens.Space8)
                 ) {
                     items(items, key = { it.seriesId }) { item ->
+                        // 横向卡片：左侧封面 + 右侧剧名、集数/进度文案、进度条与「第X集/共N集」
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .padding(horizontal = BlinkDimens.Space12, vertical = 5.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(Color(0xFF26262B))
                                 .clickable { close { onSelect(item) } }
-                                .padding(
-                                    horizontal = BlinkDimens.Space16,
-                                    vertical = BlinkDimens.Space8
-                                ),
+                                .padding(BlinkDimens.Space12),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(BlinkDimens.Space12)
                         ) {
@@ -501,9 +507,9 @@ fun DramaListSheet(
                                 url = item.cover,
                                 label = item.title,
                                 modifier = Modifier
-                                    .width(48.dp)
-                                    .height(64.dp),
-                                cornerRadius = 8.dp
+                                    .width(64.dp)
+                                    .height(84.dp),
+                                cornerRadius = 10.dp
                             )
                             Column(modifier = Modifier.weight(1f)) {
                                 Row(
@@ -514,7 +520,7 @@ fun DramaListSheet(
                                         text = item.title.ifBlank { "未命名短剧" },
                                         color = BlinkColors.TextPrimary,
                                         style = typography.sub.copy(
-                                            fontSize = 15.sp,
+                                            fontSize = 17.sp,
                                             fontWeight = FontWeight.SemiBold
                                         ),
                                         maxLines = 1,
@@ -538,19 +544,56 @@ fun DramaListSheet(
                                     }
                                 }
                                 Spacer(modifier = Modifier.height(4.dp))
+                                val detailText = when {
+                                    item.episodeLabel.isNotEmpty() && item.progressPercent >= 0 ->
+                                        "${item.episodeLabel} · 看到 ${item.progressPercent}%"
+                                    item.episodeLabel.isNotEmpty() -> item.episodeLabel
+                                    else -> item.subtitle
+                                }
                                 Text(
-                                    text = item.subtitle,
+                                    text = detailText,
                                     color = BlinkColors.TextSecondary,
-                                    style = typography.caption.copy(fontSize = 13.sp),
+                                    style = typography.caption.copy(fontSize = 14.sp),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
+                                Spacer(modifier = Modifier.height(10.dp))
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(5.dp)
+                                            .clip(BlinkShapes.Capsule)
+                                            .background(Color(0xFF3C3C42))
+                                    ) {
+                                        val fraction = if (item.progressPercent > 0) {
+                                            (item.progressPercent / 100f).coerceIn(0f, 1f)
+                                        } else {
+                                            0f
+                                        }
+                                        if (fraction > 0f) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxHeight()
+                                                    .fillMaxWidth(fraction)
+                                                    .background(theme.accent)
+                                            )
+                                        }
+                                    }
+                                    if (item.episodeCount > 0) {
+                                        Spacer(modifier = Modifier.width(10.dp))
+                                        Text(
+                                            text = "${item.episodeLabel.ifEmpty { "第1集" }}/共${item.episodeCount}集",
+                                            color = theme.accent,
+                                            style = typography.caption.copy(fontSize = 12.sp),
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
                             }
-                            Text(
-                                text = "›",
-                                color = BlinkColors.TextTertiary,
-                                fontSize = 22.sp
-                            )
                         }
                     }
                 }

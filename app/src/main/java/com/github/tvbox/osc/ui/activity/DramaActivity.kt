@@ -523,7 +523,8 @@ class DramaActivity : ComposeActivity() {
             title = drama.title,
             cover = drama.cover,
             episodeIndex = outIndex,
-            episodeName = usable[outIndex].name
+            episodeName = usable[outIndex].name,
+            episodeCount = usable.size
         )
         val bundle = Bundle()
         bundle.putString(DramaPlayActivity.EXTRA_DRAMA_ID, drama.id)

@@ -107,13 +107,17 @@ class DramaPlayActivity : BaseActivity() {
         val id = info.id.orEmpty()
         val seriesId = if (id.startsWith("hongguo_")) id.removePrefix("hongguo_") else dramaId
         if (seriesId.isEmpty()) return
-        val series = info.seriesMap?.get(info.playFlag)?.getOrNull(info.playIndex)
+        val episodes = info.seriesMap?.get(info.playFlag)
+        val series = episodes?.getOrNull(info.playIndex)
         DramaHistoryStore.record(
             seriesId = seriesId,
             title = info.name.orEmpty(),
             cover = info.pic.orEmpty(),
             episodeIndex = info.playIndex,
-            episodeName = series?.name ?: info.playNote.orEmpty()
+            episodeName = series?.name ?: info.playNote.orEmpty(),
+            episodeCount = episodes?.size ?: 0,
+            positionMs = playerFragment?.currentPlaybackPosition() ?: 0L,
+            durationMs = playerFragment?.currentPlaybackDuration() ?: 0L
         )
     }
 

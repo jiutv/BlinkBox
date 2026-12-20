@@ -19,10 +19,19 @@ object DramaHistoryStore {
         val cover: String,
         val episodeIndex: Int,
         val episodeName: String,
-        val updatedAt: Long
+        val updatedAt: Long,
+        val episodeCount: Int = 0,
+        val positionMs: Long = 0,
+        val durationMs: Long = 0
     ) {
         /** 集数展示文案，如「第3集」 */
         fun episodeLabel(): String = episodeName.ifBlank { "第${episodeIndex + 1}集" }
+
+        /** 当前集观看进度百分比（0~100） */
+        fun progressPercent(): Int {
+            if (durationMs <= 0L) return 0
+            return ((positionMs.coerceIn(0L, durationMs) * 100L) / durationMs).toInt()
+        }
     }
 
     private fun load(): MutableList<Entry> {
@@ -42,7 +51,10 @@ object DramaHistoryStore {
                         cover = obj.optString("cover"),
                         episodeIndex = obj.optInt("index", 0).coerceAtLeast(0),
                         episodeName = obj.optString("name"),
-                        updatedAt = obj.optLong("time", 0L)
+                        updatedAt = obj.optLong("time", 0L),
+                        episodeCount = obj.optInt("count", 0).coerceAtLeast(0),
+                        positionMs = obj.optLong("pos", 0L).coerceAtLeast(0L),
+                        durationMs = obj.optLong("dur", 0L).coerceAtLeast(0L)
                     )
                 )
             }
@@ -62,6 +74,9 @@ object DramaHistoryStore {
                     put("index", e.episodeIndex)
                     put("name", e.episodeName)
                     put("time", e.updatedAt)
+                    put("count", e.episodeCount)
+                    put("pos", e.positionMs)
+                    put("dur", e.durationMs)
                 })
             }
             Hawk.put(KEY, arr.toString())
@@ -76,12 +91,16 @@ object DramaHistoryStore {
         title: String,
         cover: String,
         episodeIndex: Int,
-        episodeName: String
+        episodeName: String,
+        episodeCount: Int = 0,
+        positionMs: Long = 0L,
+        durationMs: Long = 0L
     ) {
         val id = seriesId.trim()
         if (id.isEmpty()) return
         val list = load()
         val old = list.firstOrNull { it.seriesId == id }
+        val sameEpisode = old != null && old.episodeIndex == episodeIndex.coerceAtLeast(0)
         list.removeAll { it.seriesId == id }
         list.add(
             0,
@@ -91,7 +110,11 @@ object DramaHistoryStore {
                 cover = cover.trim().ifEmpty { old?.cover ?: "" },
                 episodeIndex = episodeIndex.coerceAtLeast(0),
                 episodeName = episodeName.trim().ifEmpty { old?.episodeName ?: "" },
-                updatedAt = System.currentTimeMillis()
+                updatedAt = System.currentTimeMillis(),
+                episodeCount = episodeCount.takeIf { it > 0 }
+                    ?: old?.episodeCount?.takeIf { it > 0 } ?: 0,
+                positionMs = if (durationMs <= 0L && sameEpisode) old?.positionMs ?: 0L else positionMs,
+                durationMs = if (durationMs <= 0L && sameEpisode) old?.durationMs ?: 0L else durationMs
             )
         )
         while (list.size > MAX_ENTRIES) list.removeAt(list.size - 1)
