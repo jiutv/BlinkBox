@@ -110,7 +110,7 @@ fun GestureHint(
         Text(
             text = text,
             color = BlinkColors.TextPrimary,
-            style = typography.sub,
+            style = typography.body,
             modifier = Modifier.padding(
                 horizontal = BlinkDimens.Space16,
                 vertical = BlinkDimens.Space8

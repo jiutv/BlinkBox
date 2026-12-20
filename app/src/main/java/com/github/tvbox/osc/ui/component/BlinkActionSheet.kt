@@ -206,7 +206,7 @@ fun EpisodeSheet(
                     Text(
                         text = "共 ${episodes.size} 集 · 当前第 ${safeSelected + 1} 集",
                         color = BlinkColors.TextTertiary,
-                        style = typography.caption,
+                        style = typography.caption.copy(fontSize = 13.sp),
                         maxLines = 1
                     )
                 }
@@ -245,7 +245,7 @@ fun EpisodeSheet(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(40.dp)
+                            .height(44.dp)
                             .clip(RoundedCornerShape(10.dp))
                             .background(if (isSelected) theme.accent else cellBackground)
                             .clickable {
@@ -257,7 +257,7 @@ fun EpisodeSheet(
                             text = episodes[index],
                             color = if (isSelected) BlinkColors.OnBrand else BlinkColors.TextPrimary,
                             style = typography.sub.copy(
-                                fontSize = 13.sp,
+                                fontSize = 15.sp,
                                 fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal
                             ),
                             maxLines = 1,
@@ -368,7 +368,7 @@ fun BlinkActionSheet(
                         Text(
                             text = action.label,
                             color = if (action.destructive) BlinkColors.Error else BlinkColors.TextPrimary,
-                            style = typography.sub.copy(fontWeight = FontWeight.Medium),
+                            style = typography.sub.copy(fontSize = 15.sp, fontWeight = FontWeight.Medium),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )

@@ -43,6 +43,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -110,6 +111,10 @@ fun PlayerOverlay(
     onShowDramaHistory: (() -> Unit)? = null,
     /** 短剧收藏列表入口 */
     onShowDramaCollect: (() -> Unit)? = null,
+    /** 屏幕中间区域上滑：切换下一集 */
+    onSwipeNext: (() -> Unit)? = null,
+    /** 屏幕中间区域下滑：切换上一集 */
+    onSwipePrevious: (() -> Unit)? = null,
     /** 返回按钮：为 null 时默认只收起控制条 */
     onBack: (() -> Unit)? = null,
     modifier: Modifier = Modifier
@@ -132,6 +137,8 @@ fun PlayerOverlay(
     var dragValue by remember { mutableStateOf(0f) }
     var favoriteSupported by remember { mutableStateOf(false) }
     var favorite by remember { mutableStateOf(false) }
+    val swipeNextState = rememberUpdatedState(onSwipeNext)
+    val swipePreviousState = rememberUpdatedState(onSwipePrevious)
 
     // 锁屏后锁头自动隐藏定时器（3 秒）
     LaunchedEffect(lockButtonVisible) {
@@ -315,6 +322,14 @@ fun PlayerOverlay(
                             onDragEnd = {
                                 if (orientation == 1 && duration > 0) {
                                     videoViewProvider()?.seekTo(targetPosition)
+                                } else if (orientation == 3) {
+                                    // 中间区域上下滑：上滑下一集、下滑上一集
+                                    val threshold = 72.dp.toPx()
+                                    if (accumulatedY < -threshold) {
+                                        swipeNextState.value?.invoke()
+                                    } else if (accumulatedY > threshold) {
+                                        swipePreviousState.value?.invoke()
+                                    }
                                 }
                                 hint = null
                             },
@@ -361,6 +376,16 @@ fun PlayerOverlay(
                                                 0
                                             )
                                             hint = "音量 ${(value * 100 / maxVolume)}%"
+                                        }
+                                    }
+                                    3 -> {
+                                        if (swipeNextState.value != null || swipePreviousState.value != null) {
+                                            val threshold = 72.dp.toPx()
+                                            hint = when {
+                                                accumulatedY < -threshold -> "松手切换下一集"
+                                                accumulatedY > threshold -> "松手切换上一集"
+                                                else -> "上滑下一集 / 下滑上一集"
+                                            }
                                         }
                                     }
                                 }
@@ -703,6 +728,7 @@ private fun PlayerOsd(
                     text = title,
                     color = BlinkColors.TextPrimary,
                     style = typography.sub.copy(
+                        fontSize = 18.sp,
                         fontWeight = if (isDrama) FontWeight.SemiBold else FontWeight.Normal
                     ),
                     maxLines = 1,
@@ -761,7 +787,7 @@ private fun PlayerOsd(
                 Text(
                     text = dramaName,
                     color = BlinkColors.TextPrimary,
-                    style = typography.sub.copy(fontWeight = FontWeight.SemiBold),
+                    style = typography.sub.copy(fontSize = 17.sp, fontWeight = FontWeight.SemiBold),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(horizontal = BlinkDimens.Space4)
@@ -777,19 +803,19 @@ private fun PlayerOsd(
                 // 播放/暂停（小图标）
                 Box(
                     modifier = Modifier
-                        .size(36.dp)
+                        .size(40.dp)
                         .clip(CircleShape)
                         .background(BlinkColors.Scrim.copy(alpha = 0.45f))
                         .clickable(onClick = onPlayToggle),
                     contentAlignment = Alignment.Center
                 ) {
                     if (playing) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                             repeat(2) {
                                 Box(
                                     modifier = Modifier
-                                        .width(3.dp)
-                                        .height(12.dp)
+                                        .width(4.dp)
+                                        .height(14.dp)
                                         .clip(RoundedCornerShape(1.dp))
                                         .background(BlinkColors.TextPrimary)
                                 )
@@ -800,7 +826,7 @@ private fun PlayerOsd(
                             painter = painterResource(id = R.drawable.icon_play),
                             contentDescription = "播放",
                             tint = BlinkColors.TextPrimary,
-                            modifier = Modifier.size(16.dp)
+                            modifier = Modifier.size(20.dp)
                         )
                     }
                 }
@@ -808,10 +834,10 @@ private fun PlayerOsd(
                     text = PlayProgressStore.formatTime(displayed),
                     color = BlinkColors.TextPrimary,
                     // tnum：数字等宽，时间进位时 Slider 不会被挤压抖动
-                    style = typography.caption.copy(fontFeatureSettings = "tnum"),
+                    style = typography.caption.copy(fontSize = 14.sp, fontFeatureSettings = "tnum"),
                     textAlign = TextAlign.End,
                     maxLines = 1,
-                    modifier = Modifier.widthIn(min = if (compact) 46.dp else 54.dp)
+                    modifier = Modifier.widthIn(min = if (compact) 50.dp else 58.dp)
                 )
                 Slider(
                     value = if (dragging) dragValue else progress,
@@ -827,16 +853,16 @@ private fun PlayerOsd(
                 Text(
                     text = PlayProgressStore.formatTime(duration),
                     color = BlinkColors.TextPrimary,
-                    style = typography.caption.copy(fontFeatureSettings = "tnum"),
+                    style = typography.caption.copy(fontSize = 14.sp, fontFeatureSettings = "tnum"),
                     textAlign = TextAlign.Start,
                     maxLines = 1,
-                    modifier = Modifier.widthIn(min = if (compact) 46.dp else 54.dp)
+                    modifier = Modifier.widthIn(min = if (compact) 50.dp else 58.dp)
                 )
                 // 横竖屏切换（从顶栏移到右下角）
                 if (!previewMode) {
                     Box(
                         modifier = Modifier
-                            .size(36.dp)
+                            .size(40.dp)
                             .clip(CircleShape)
                             .background(BlinkColors.Scrim.copy(alpha = 0.45f))
                             .clickable(onClick = onRotate),
@@ -846,7 +872,7 @@ private fun PlayerOsd(
                             painter = painterResource(id = R.drawable.icon_rotate),
                             contentDescription = "切换横竖屏",
                             tint = BlinkColors.TextPrimary,
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(20.dp)
                         )
                     }
                 }
@@ -856,10 +882,10 @@ private fun PlayerOsd(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(40.dp)
-                        .clip(RoundedCornerShape(12.dp))
+                        .height(48.dp)
+                        .clip(RoundedCornerShape(14.dp))
                         .background(Color(0xCC1C1C1F))
-                        .border(BlinkDimens.Stroke, BlinkColors.Stroke, RoundedCornerShape(12.dp))
+                        .border(BlinkDimens.Stroke, BlinkColors.Stroke, RoundedCornerShape(14.dp))
                         .clickable(onClick = onEpisodes)
                         .padding(horizontal = BlinkDimens.Space16),
                     verticalAlignment = Alignment.CenterVertically,
@@ -868,14 +894,14 @@ private fun PlayerOsd(
                     Text(
                         text = "选集",
                         color = BlinkColors.TextPrimary,
-                        style = typography.sub.copy(fontWeight = FontWeight.SemiBold),
+                        style = typography.sub.copy(fontSize = 17.sp, fontWeight = FontWeight.SemiBold),
                         maxLines = 1
                     )
                     if (episodeLabel.isNotBlank()) {
                         Text(
                             text = " · $episodeLabel",
                             color = BlinkColors.TextSecondary,
-                            style = typography.caption,
+                            style = typography.caption.copy(fontSize = 15.sp),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -886,7 +912,7 @@ private fun PlayerOsd(
                         contentDescription = null,
                         tint = BlinkColors.TextSecondary,
                         modifier = Modifier
-                            .size(16.dp)
+                            .size(20.dp)
                             .rotate(180f)
                     )
                 }
@@ -904,7 +930,7 @@ private fun OsdIconButton(
 ) {
     Box(
         modifier = Modifier
-            .size(34.dp)
+            .size(40.dp)
             .clip(CircleShape)
             .background(BlinkColors.Scrim.copy(alpha = 0.32f))
             .clickable(onClick = onClick),
@@ -914,7 +940,7 @@ private fun OsdIconButton(
             painter = painterResource(id = iconRes),
             contentDescription = desc,
             tint = BlinkColors.TextPrimary,
-            modifier = Modifier.size(17.dp)
+            modifier = Modifier.size(20.dp)
         )
     }
 }
@@ -931,20 +957,20 @@ private fun OsdTextButton(
     val typography = LocalBlinkTypography.current
     Box(
         modifier = Modifier
-            .height(34.dp)
+            .height(38.dp)
             .clip(CircleShape)
             .background(
                 if (highlighted) theme.accent.copy(alpha = 0.24f)
                 else BlinkColors.Scrim.copy(alpha = 0.32f)
             )
             .clickable(onClick = onClick)
-            .padding(horizontal = if (compact) BlinkDimens.Space4 else BlinkDimens.Space8),
+            .padding(horizontal = if (compact) BlinkDimens.Space8 else BlinkDimens.Space12),
         contentAlignment = Alignment.Center
     ) {
         Text(
             text = text,
             color = if (highlighted) theme.accent else BlinkColors.TextPrimary,
-            style = typography.caption,
+            style = typography.caption.copy(fontSize = 15.sp, fontWeight = FontWeight.Medium),
             maxLines = 1
         )
     }

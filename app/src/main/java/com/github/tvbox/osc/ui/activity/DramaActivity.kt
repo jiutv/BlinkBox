@@ -451,20 +451,6 @@ class DramaActivity : ComposeActivity() {
         }
     }
 
-    /** 点击「继续观看」：拉取该剧分集后直接从上次看到的集数续播 */
-    private fun resumeHistory(entry: DramaHistoryStore.Entry) {
-        if (detailLoading) return
-        val drama = ApkDramaItem(
-            id = entry.seriesId,
-            title = entry.title,
-            cover = entry.cover,
-            category = "",
-            note = "",
-            episodes = emptyList()
-        )
-        onDramaClick(drama, false, resumeIndex = entry.episodeIndex)
-    }
-
     /** 点影片直接播放：有观看记录从上次集数续播，否则从第 1 集开始 */
     private fun onDramaClick(
         drama: ApkDramaItem,
@@ -579,6 +565,9 @@ class DramaActivity : ComposeActivity() {
                 DramaHeader(
                     typography = typography,
                     searchMode = searchMode,
+                    loadedCount = dramas.size,
+                    loading = loading,
+                    onRefresh = { refreshAll() },
                     onToggleSearch = { if (searchMode) exitSearch() else enterSearch() }
                 )
                 if (searchMode) {
@@ -616,10 +605,34 @@ class DramaActivity : ComposeActivity() {
                         )
                     }
                 } else {
-                    HongguoCard(
-                        typography = typography,
-                        onRefresh = { refreshAll() }
-                    )
+                    if (loading || error || detailLoading) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(
+                                    horizontal = BlinkDimens.PageHorizontal,
+                                    vertical = BlinkDimens.Space2
+                                ),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (loading || detailLoading) {
+                                CircularProgressIndicator(
+                                    color = BlinkColors.Brand,
+                                    strokeWidth = 2.dp,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Spacer(modifier = Modifier.width(BlinkDimens.Space8))
+                            }
+                            Text(
+                                text = status.ifEmpty { "正在加载红果短剧…" },
+                                color = if (error) BlinkColors.Error else BlinkColors.TextSecondary,
+                                style = typography.caption,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
                     GenreBar(
                         options = genreOptions(),
                         selected = selections["genre"].orEmpty(),
@@ -636,13 +649,6 @@ class DramaActivity : ComposeActivity() {
                             showFilterDialog = true
                         }
                     )
-                    if (historyEntries.isNotEmpty()) {
-                        ContinueWatchingRow(
-                            typography = typography,
-                            entries = historyEntries,
-                            onClick = { resumeHistory(it) }
-                        )
-                    }
                     Box(
                         modifier = Modifier
                             .weight(1f)
@@ -678,76 +684,13 @@ class DramaActivity : ComposeActivity() {
         }
     }
 
-    /** 短剧页顶部「继续观看」：最近看过的短剧，点击直接续播上次集数 */
-    @Composable
-    private fun ContinueWatchingRow(
-        typography: com.github.tvbox.osc.ui.theme.BlinkTypography,
-        entries: List<DramaHistoryStore.Entry>,
-        onClick: (DramaHistoryStore.Entry) -> Unit
-    ) {
-        Column(modifier = Modifier.fillMaxWidth().padding(top = BlinkDimens.Space4)) {
-            Text(
-                text = "继续观看",
-                color = BlinkColors.TextSecondary,
-                style = typography.caption.copy(fontWeight = FontWeight.SemiBold),
-                modifier = Modifier.padding(horizontal = BlinkDimens.PageHorizontal)
-            )
-            Spacer(modifier = Modifier.height(BlinkDimens.Space4))
-            LazyRow(
-                modifier = Modifier.fillMaxWidth(),
-                contentPadding = PaddingValues(horizontal = BlinkDimens.PageHorizontal),
-                horizontalArrangement = Arrangement.spacedBy(BlinkDimens.CardGap)
-            ) {
-                items(count = entries.size, key = { entries[it].seriesId }) { index ->
-                    val entry = entries[index]
-                    Column(
-                        modifier = Modifier
-                            .width(96.dp)
-                            .clickable { onClick(entry) }
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .aspectRatio(3f / 4f)
-                        ) {
-                            PosterImage(
-                                url = entry.cover,
-                                label = entry.title,
-                                modifier = Modifier.fillMaxSize(),
-                                cornerRadius = 10.dp
-                            )
-                            Text(
-                                text = "看到${entry.episodeLabel()}",
-                                color = Color.White,
-                                fontSize = 9.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier
-                                    .align(Alignment.BottomStart)
-                                    .fillMaxWidth()
-                                    .background(Color(0xCC000000))
-                                    .padding(horizontal = 4.dp, vertical = 2.dp)
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = entry.title,
-                            color = BlinkColors.TextPrimary,
-                            fontSize = 12.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-            }
-            Spacer(modifier = Modifier.height(BlinkDimens.Space8))
-        }
-    }
-
     @Composable
     private fun DramaHeader(
         typography: com.github.tvbox.osc.ui.theme.BlinkTypography,
         searchMode: Boolean,
+        loadedCount: Int,
+        loading: Boolean,
+        onRefresh: () -> Unit,
         onToggleSearch: () -> Unit
     ) {
         Row(
@@ -762,19 +705,21 @@ class DramaActivity : ComposeActivity() {
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = if (searchMode) "短剧搜索" else "短剧",
+                text = if (searchMode) "短剧搜索" else "已加载 $loadedCount 部短剧",
                 color = Color.White,
-                fontSize = 22.sp,
-                fontWeight = FontWeight.Bold
+                fontSize = if (searchMode) 22.sp else 19.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(end = BlinkDimens.Space8)
             )
-            Spacer(modifier = Modifier.weight(1f))
             if (!searchMode) {
-                Text(
-                    text = "★ 红果短剧",
-                    color = Color.White.copy(alpha = 0.6f),
-                    fontSize = 12.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                BlinkChip(
+                    text = if (loading) "刷新中" else "刷新列表",
+                    selected = false,
+                    onClick = { if (!loading) onRefresh() }
                 )
                 Spacer(modifier = Modifier.width(BlinkDimens.Space8))
             }
@@ -879,78 +824,6 @@ class DramaActivity : ComposeActivity() {
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
-        }
-    }
-
-    @Composable
-    private fun HongguoCard(
-        typography: com.github.tvbox.osc.ui.theme.BlinkTypography,
-        onRefresh: () -> Unit
-    ) {
-        val shape = BlinkShapes.Card
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = BlinkDimens.PageHorizontal, vertical = BlinkDimens.Space4)
-                .clip(shape)
-                .background(BlinkColors.Card)
-                .border(BlinkDimens.Stroke, BlinkColors.Stroke, shape)
-                .padding(BlinkDimens.Space12)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "红果短剧",
-                        color = BlinkColors.TextPrimary,
-                        style = typography.sub.copy(fontWeight = FontWeight.SemiBold)
-                    )
-                    Text(
-                        text = "App 接口 · 免配置直接加载 · 支持分类筛选",
-                        color = BlinkColors.TextTertiary,
-                        style = typography.caption,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                BlinkButton(
-                    text = if (loading) "加载中…" else "刷新列表",
-                    onClick = onRefresh,
-                    enabled = !loading,
-                    contentPadding = PaddingValues(
-                        horizontal = BlinkDimens.Space12,
-                        vertical = BlinkDimens.Space8
-                    )
-                )
-            }
-            Spacer(modifier = Modifier.height(BlinkDimens.Space8))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                if (loading || loadingMore || detailLoading) {
-                    CircularProgressIndicator(
-                        color = BlinkColors.Brand,
-                        strokeWidth = 2.dp,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(modifier = Modifier.width(BlinkDimens.Space8))
-                }
-                Text(
-                    text = when {
-                        status.isNotEmpty() -> status
-                        dramas.isNotEmpty() -> "已加载 ${dramas.size} 部短剧"
-                        else -> "点「刷新列表」加载红果短剧"
-                    },
-                    color = if (error) BlinkColors.Error else BlinkColors.TextSecondary,
-                    style = typography.caption,
-                    maxLines = 3,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-            }
         }
     }
 

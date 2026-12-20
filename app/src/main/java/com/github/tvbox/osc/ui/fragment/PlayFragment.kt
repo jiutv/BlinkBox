@@ -126,6 +126,8 @@ import com.github.tvbox.osc.util.DramaCollectStore
 import com.github.tvbox.osc.util.HongguoSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayInputStream
@@ -180,6 +182,7 @@ class PlayFragment : BaseLazyFragment() {
     private var mVodInfo: VodInfo? = null
     private var pendingSetData: Pair<Bundle, VodInfo?>? = null
     private var hgPlaySeq = 0
+    private var hgPrefetchJob: Job? = null
     private var hongguoPlayback = false
     private var mVodPlayerCfg: JSONObject? = null
     private var sourceKey: String? = null
@@ -558,6 +561,8 @@ class PlayFragment : BaseLazyFragment() {
                                 .putExtra(RecordActivity.EXTRA_TAB, RecordActivity.TAB_DRAMA_COLLECT)
                         )
                     },
+                    onSwipeNext = { playNext(false) },
+                    onSwipePrevious = { playPrevious() },
                     onBack = {
                         val custom = onPlayerBack
                         if (custom != null) {
@@ -2114,6 +2119,8 @@ class PlayFragment : BaseLazyFragment() {
         exitingPreview = false
         val vs = mVodInfo!!.seriesMap!!.get(mVodInfo!!.playFlag)!!.get(mVodInfo!!.playIndex)
         val hgSeq = ++hgPlaySeq
+        hgPrefetchJob?.cancel()
+        hgPrefetchJob = null
         hongguoPlayback = false
         EventBus.getDefault().post(RefreshEvent(RefreshEvent.TYPE_REFRESH, mVodInfo))
         if (reusePlayer) {
@@ -2213,30 +2220,22 @@ class PlayFragment : BaseLazyFragment() {
 
     private fun playHongguoEpisode(episodeId: String, seq: Int) {
         val appContext = context?.applicationContext ?: return
-        setTip("正在获取红果播放地址", true, false)
         // 加密视频只有 ExoPlayer 数据源能解密，禁止自动切换播放器
         allowSwitchPlayer = false
+        // 已预取过（或刚播过）直接起播，不显示“正在获取红果播放地址”
+        val cached = HongguoSource.cachedPlayOrNull(episodeId)
+        if (cached != null) {
+            startHongguoPlay(episodeId, cached, seq, appContext)
+            return
+        }
+        setTip("正在获取红果播放地址", true, false)
         lifecycleScope.launch {
             try {
                 val resolved = withContext(Dispatchers.IO) {
                     HongguoSource.resolvePlay(appContext, episodeId)
                 }
                 if (seq != hgPlaySeq || !isAdded) return@launch
-                val headers = HashMap<String, String>()
-                headers["User-Agent"] = HongguoSource.VIDEO_UA
-                headers["Referer"] = HongguoSource.REFERER
-                if (!resolved.keyHex.isNullOrEmpty()) {
-                    CencMp4Registry.registerKey(resolved.url, resolved.keyHex)
-                    if (!resolved.backupUrl.isNullOrEmpty()) {
-                        CencMp4Registry.registerKey(resolved.backupUrl, resolved.keyHex)
-                    }
-                }
-                try {
-                    mVodPlayerCfg?.put("pl", 2)
-                } catch (_: Throwable) {
-                }
-                hongguoPlayback = true
-                playUrl(resolved.url, headers)
+                startHongguoPlay(episodeId, resolved, seq, appContext)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
@@ -2244,6 +2243,57 @@ class PlayFragment : BaseLazyFragment() {
                 setTip(e.message?.takeIf { it.isNotBlank() } ?: "获取红果播放地址失败", false, true)
             }
         }
+    }
+
+    private fun startHongguoPlay(
+        episodeId: String,
+        resolved: HongguoSource.ResolvedPlay,
+        seq: Int,
+        appContext: Context
+    ) {
+        if (seq != hgPlaySeq || !isAdded) return
+        val headers = HashMap<String, String>()
+        headers["User-Agent"] = HongguoSource.VIDEO_UA
+        headers["Referer"] = HongguoSource.REFERER
+        if (!resolved.keyHex.isNullOrEmpty()) {
+            CencMp4Registry.registerKey(resolved.url, resolved.keyHex)
+            if (!resolved.backupUrl.isNullOrEmpty()) {
+                CencMp4Registry.registerKey(resolved.backupUrl, resolved.keyHex)
+            }
+        }
+        try {
+            mVodPlayerCfg?.put("pl", 2)
+        } catch (_: Throwable) {
+        }
+        hongguoPlayback = true
+        playUrl(resolved.url, headers)
+        prefetchHongguoNext(episodeId, seq, appContext)
+    }
+
+    /** 当前集起播后后台预取下一集播放地址，切下一集时直接走缓存避免每次等待解析 */
+    private fun prefetchHongguoNext(episodeId: String, seq: Int, appContext: Context) {
+        val nextId = hongguoEpisodeIdAt(1) ?: return
+        if (nextId == episodeId || HongguoSource.cachedPlayOrNull(nextId) != null) return
+        hgPrefetchJob?.cancel()
+        hgPrefetchJob = lifecycleScope.launch {
+            // 稍等当前集缓冲稳定后再发起预取，避免抢占当前视频带宽
+            delay(1500L)
+            if (seq != hgPlaySeq || !isAdded) return@launch
+            withContext(Dispatchers.IO) {
+                HongguoSource.prefetchPlay(appContext, nextId)
+            }
+        }
+    }
+
+    private fun hongguoEpisodeIdAt(offset: Int): String? {
+        val info = mVodInfo ?: return null
+        val flag = info.playFlag ?: return null
+        val episodes = info.seriesMap?.get(flag) ?: return null
+        val index = info.playIndex + offset
+        if (index < 0 || index >= episodes.size) return null
+        val url = episodes[index].url
+        if (!url.startsWith(HongguoSource.EPISODE_PREFIX)) return null
+        return url.removePrefix(HongguoSource.EPISODE_PREFIX).takeIf { it.isNotBlank() }
     }
 
     private fun inheritProgressIfNeeded() {

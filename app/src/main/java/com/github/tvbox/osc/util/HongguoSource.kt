@@ -13,6 +13,8 @@ import dev.openhongguo.ShortFilterQuery
 import dev.openhongguo.Stream
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeout
 import java.util.Locale
 
@@ -62,8 +64,14 @@ object HongguoSource {
 
     private val playCache = LinkedHashMap<String, CachedPlay>(8, 0.75f, true)
 
+    /** 串行化播放解析：避免预取下一集与用户切集同时调用 SDK / resetDevice 产生竞争 */
+    private val resolveLock = Mutex()
+
     @Volatile
     private var client: OpenhongguoClient? = null
+
+    /** 同步读取已缓存的播放解析结果（不发起网络请求），命中时可直接起播 */
+    fun cachedPlayOrNull(episodeId: String): ResolvedPlay? = cachedPlay(episodeId)
 
     private fun cachedPlay(episodeId: String): ResolvedPlay? {
         synchronized(playCache) {
@@ -280,7 +288,31 @@ object HongguoSource {
         }
     }
 
+    /** 预取下一集播放地址：提前解析并写入缓存，切集时可直接起播不再等待网络 */
+    suspend fun prefetchPlay(context: Context, episodeId: String) {
+        if (episodeId.isBlank() || cachedPlay(episodeId) != null) return
+        try {
+            withTimeout(12_000) { resolvePlayInternal(context, episodeId, true) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            // 预取失败不影响当前播放，切集时会按正常流程重新解析
+        }
+    }
+
     private suspend fun resolvePlayInternal(
+        context: Context,
+        episodeId: String,
+        allowReset: Boolean
+    ): ResolvedPlay {
+        cachedPlay(episodeId)?.let { return it }
+        return resolveLock.withLock {
+            cachedPlay(episodeId)?.let { return@withLock it }
+            resolvePlayLocked(context, episodeId, allowReset)
+        }
+    }
+
+    private suspend fun resolvePlayLocked(
         context: Context,
         episodeId: String,
         allowReset: Boolean
@@ -312,7 +344,7 @@ object HongguoSource {
                 sdk.resetDevice()
             } catch (_: Throwable) {
             }
-            return resolvePlayInternal(context, episodeId, false)
+            return resolvePlayLocked(context, episodeId, false)
         }
         val playback = resolved.playback
         val httpStreams = playback.streams.filter { it.url.startsWith("http") }
