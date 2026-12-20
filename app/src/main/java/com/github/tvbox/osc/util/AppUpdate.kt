@@ -11,13 +11,16 @@ import androidx.core.content.FileProvider
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import com.lzy.okgo.OkGo
-import com.lzy.okgo.callback.FileCallback
 import com.lzy.okgo.callback.StringCallback
-import com.lzy.okgo.model.Progress
 import com.lzy.okgo.model.Response
 import com.orhanobut.hawk.Hawk
+import okhttp3.OkHttpClient
+import okhttp3.Request
 import java.io.File
+import java.io.IOException
 import java.security.MessageDigest
+import java.util.Locale
+import java.util.concurrent.TimeUnit
 
 /**
  * 在线更新：GitHub Release 检查 + APK 下载 + 校验 + 安装
@@ -35,6 +38,9 @@ object AppUpdate {
     private const val CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000L
     private const val HAWK_LAST_CHECK = "app_update_last_check"
     private const val MAX_APK_BYTES = 250L * 1024 * 1024
+    /** 备用线路刚开始低于该速度（约 20KB/s）就切换，避免卡在慢速线路 */
+    private const val MIN_SPEED_BYTES_PER_SEC = 20L * 1024
+    private const val SLOW_CHECK_AFTER_MS = 6_000L
 
     /**
      * GitHub 加速前缀：直连失败时按顺序重试。
