@@ -17,6 +17,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -209,7 +210,7 @@ fun PlayerOverlay(
         val insets = WindowCompat.getInsetsController(window, window.decorView)
         if (controllerVisible) {
             base?.setKeepSystemBarsVisible(true)
-            insets.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
+            insets.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_BARS_BY_TOUCH
             insets.show(WindowInsetsCompat.Type.systemBars())
         } else {
             base?.setKeepSystemBarsVisible(false)
@@ -566,6 +567,7 @@ private fun applyBrightness(activity: Activity?, value: Float) {
 }
 
 /** 播放器控制层（参考图风格）：顶部栏 + 简洁底部控制条 */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun PlayerOsd(
     title: String,

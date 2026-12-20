@@ -104,7 +104,7 @@ public abstract class BaseActivity extends AppCompatActivity implements CustomAd
             if (keep) {
                 WindowInsetsControllerCompat insets =
                         WindowCompat.getInsetsController(getWindow(), decorView);
-                insets.setSystemBarsBehavior(WindowInsetsControllerCompat.BEHAVIOR_DEFAULT);
+                insets.setSystemBarsBehavior(WindowInsetsControllerCompat.BEHAVIOR_SHOW_BARS_BY_TOUCH);
                 insets.show(WindowInsetsCompat.Type.systemBars());
             } else {
                 hideSysBar();
@@ -119,7 +119,7 @@ public abstract class BaseActivity extends AppCompatActivity implements CustomAd
             try {
                 WindowInsetsControllerCompat insets =
                         WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
-                insets.setSystemBarsBehavior(WindowInsetsControllerCompat.BEHAVIOR_DEFAULT);
+                insets.setSystemBarsBehavior(WindowInsetsControllerCompat.BEHAVIOR_SHOW_BARS_BY_TOUCH);
                 insets.show(WindowInsetsCompat.Type.systemBars());
             } catch (Throwable ignored) {
             }
