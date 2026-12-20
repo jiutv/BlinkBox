@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.annotation.TargetApi
 import android.app.Activity
 import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.net.http.SslError
@@ -64,6 +65,7 @@ import com.github.tvbox.osc.player.danmu.DanmuLoadController
 import com.github.tvbox.osc.server.ControlManager
 import com.github.tvbox.osc.ui.adapter.SelectDialogAdapter
 import com.github.tvbox.osc.ui.activity.DetailActivity
+import com.github.tvbox.osc.ui.activity.RecordActivity
 import com.github.tvbox.osc.ui.component.BlinkActionSheet
 import com.github.tvbox.osc.ui.component.EpisodeSheet
 import com.github.tvbox.osc.ui.component.PlayerOverlay
@@ -521,6 +523,13 @@ class PlayFragment : BaseLazyFragment() {
                         }
                     },
                     episodeLabelProvider = { currentEpisodeName() },
+                    dramaNameProvider = {
+                        if (currentDramaSeriesId().isNotEmpty()) {
+                            mVodInfo?.name.orEmpty()
+                        } else {
+                            ""
+                        }
+                    },
                     speedProvider = { currentSpeedLabel() },
                     onShowEpisodes = { episodesVisible = true },
                     onShowSpeed = { performControlClick(R.id.play_speed) },
@@ -537,6 +546,18 @@ class PlayFragment : BaseLazyFragment() {
                     favoriteSupportedProvider = { currentDramaSeriesId().isNotEmpty() },
                     favoriteProvider = { isCurrentDramaFavorite() },
                     onToggleFavorite = { toggleCurrentDramaFavorite() },
+                    onShowDramaHistory = {
+                        startActivity(
+                            Intent(mContext, RecordActivity::class.java)
+                                .putExtra(RecordActivity.EXTRA_TAB, RecordActivity.TAB_DRAMA_HISTORY)
+                        )
+                    },
+                    onShowDramaCollect = {
+                        startActivity(
+                            Intent(mContext, RecordActivity::class.java)
+                                .putExtra(RecordActivity.EXTRA_TAB, RecordActivity.TAB_DRAMA_COLLECT)
+                        )
+                    },
                     onBack = {
                         val custom = onPlayerBack
                         if (custom != null) {

@@ -92,6 +92,7 @@ fun PlayerOverlay(
     previewModeProvider: () -> Boolean,
     titleProvider: () -> String = { "" },
     episodeLabelProvider: () -> String = { "" },
+    dramaNameProvider: () -> String = { "" },
     speedProvider: () -> String = { "倍速" },
     onShowEpisodes: () -> Unit = {},
     onShowSpeed: () -> Unit = {},
@@ -105,6 +106,10 @@ fun PlayerOverlay(
     favoriteProvider: () -> Boolean = { false },
     /** 点击收藏/取消收藏 */
     onToggleFavorite: (() -> Unit)? = null,
+    /** 短剧历史入口 */
+    onShowDramaHistory: (() -> Unit)? = null,
+    /** 短剧收藏列表入口 */
+    onShowDramaCollect: (() -> Unit)? = null,
     /** 返回按钮：为 null 时默认只收起控制条 */
     onBack: (() -> Unit)? = null,
     modifier: Modifier = Modifier
@@ -394,6 +399,7 @@ fun PlayerOverlay(
             PlayerOsd(
                 title = titleProvider(),
                 episodeLabel = episodeLabelProvider(),
+                dramaName = dramaNameProvider(),
                 speedText = speedProvider(),
                 playing = playing,
                 position = position,
@@ -439,13 +445,16 @@ fun PlayerOverlay(
         val showLock = if (locked) lockButtonVisible else controllerVisible
         // 收藏按钮：短剧播放时显示在锁头下方（锁屏态不显示）
         val showFavorite = !locked && controllerVisible && favoriteSupported && onToggleFavorite != null
-        if (showLock || showFavorite) {
+        // 短剧「历史」「收藏」列表快捷入口：位于收藏按钮下方
+        val showDramaMenu = !locked && controllerVisible && favoriteSupported &&
+            onShowDramaHistory != null && onShowDramaCollect != null
+        if (showLock || showFavorite || showDramaMenu) {
             Column(
                 modifier = Modifier
                     .align(Alignment.CenterEnd)
                     .padding(end = BlinkDimens.Space12),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(BlinkDimens.Space12)
+                verticalArrangement = Arrangement.spacedBy(BlinkDimens.Space8)
             ) {
                 if (showLock) {
                     LockButton(
@@ -472,6 +481,18 @@ fun PlayerOverlay(
                             onToggleFavorite?.invoke()
                             favorite = favoriteProvider()
                         }
+                    )
+                }
+                if (showDramaMenu) {
+                    SideLabelButton(
+                        iconRes = R.drawable.icon_history,
+                        label = "历史",
+                        onClick = { onShowDramaHistory?.invoke() }
+                    )
+                    SideLabelButton(
+                        iconRes = R.drawable.icon_collect,
+                        label = "收藏",
+                        onClick = { onShowDramaCollect?.invoke() }
                     )
                 }
             }
@@ -506,6 +527,41 @@ private fun FavoriteButton(
             color = if (favorite) Color(0xFFFFD54F) else BlinkColors.TextPrimary,
             fontSize = 18.sp,
             modifier = Modifier.align(Alignment.Center)
+        )
+    }
+}
+
+/** 短剧右侧带文字标签的快捷按钮（历史 / 收藏列表） */
+@Composable
+private fun SideLabelButton(
+    iconRes: Int,
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier.clickable(onClick = onClick),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        GlassSurface(
+            modifier = Modifier.size(BlinkComponent.TouchTarget),
+            shape = BlinkShapes.Capsule
+        ) {
+            Icon(
+                painter = painterResource(id = iconRes),
+                contentDescription = label,
+                tint = BlinkColors.TextPrimary,
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .size(BlinkComponent.IconGlyph)
+            )
+        }
+        Text(
+            text = label,
+            color = Color.White,
+            fontSize = 10.sp,
+            maxLines = 1,
+            modifier = Modifier.padding(top = 2.dp)
         )
     }
 }
@@ -572,6 +628,7 @@ private fun applyBrightness(activity: Activity?, value: Float) {
 private fun PlayerOsd(
     title: String,
     episodeLabel: String = "",
+    dramaName: String = "",
     speedText: String,
     playing: Boolean,
     position: Long,
@@ -699,6 +756,17 @@ private fun PlayerOsd(
                 ),
             verticalArrangement = Arrangement.spacedBy(if (isDrama) BlinkDimens.Space8 else 0.dp)
         ) {
+            // 短剧剧名：显示在播放进度条上方
+            if (isDrama && dramaName.isNotBlank()) {
+                Text(
+                    text = dramaName,
+                    color = BlinkColors.TextPrimary,
+                    style = typography.sub.copy(fontWeight = FontWeight.SemiBold),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = BlinkDimens.Space4)
+                )
+            }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,

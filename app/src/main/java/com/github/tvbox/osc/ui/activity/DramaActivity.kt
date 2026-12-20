@@ -102,8 +102,6 @@ class DramaActivity : ComposeActivity() {
     private var status by mutableStateOf("")
     private var error by mutableStateOf(false)
     private var detailLoading by mutableStateOf(false)
-    private var episodeDialogDrama by mutableStateOf<ApkDramaItem?>(null)
-    private var episodeDialogResumeIndex by mutableStateOf<Int?>(null)
     private var historyEntries by mutableStateOf<List<DramaHistoryStore.Entry>>(emptyList())
     private var favoriteIds by mutableStateOf<Set<String>>(emptySet())
     private var showFilterDialog by mutableStateOf(false)
@@ -464,14 +462,14 @@ class DramaActivity : ComposeActivity() {
             note = "",
             episodes = emptyList()
         )
-        onDramaClick(drama, false, resumeIndex = entry.episodeIndex, autoPlay = true)
+        onDramaClick(drama, false, resumeIndex = entry.episodeIndex)
     }
 
+    /** 点影片直接播放：有观看记录从上次集数续播，否则从第 1 集开始 */
     private fun onDramaClick(
         drama: ApkDramaItem,
         fromSearch: Boolean,
-        resumeIndex: Int? = null,
-        autoPlay: Boolean = false
+        resumeIndex: Int? = null
     ) {
         if (detailLoading) return
         detailLoading = true
@@ -492,14 +490,9 @@ class DramaActivity : ComposeActivity() {
                 val updated = drama.copy(episodes = eps)
                 dramas = dramas.map { if (it.id == updated.id) updated else it }
                 searchResults = searchResults.map { if (it.id == updated.id) updated else it }
-                if (autoPlay) {
-                    openApkDrama(updated, resumeIndex ?: 0)
-                } else {
-                    val savedIndex = resumeIndex
-                        ?: DramaHistoryStore.entry(drama.id)?.episodeIndex
-                    episodeDialogResumeIndex = savedIndex?.takeIf { it in eps.indices }
-                    episodeDialogDrama = updated
-                }
+                val savedIndex = resumeIndex
+                    ?: DramaHistoryStore.entry(drama.id)?.episodeIndex
+                    ?: 0
                 if (fromSearch) {
                     searchError = false
                     searchStatus = searchSuccessStatus()
@@ -507,6 +500,7 @@ class DramaActivity : ComposeActivity() {
                     error = false
                     status = successStatus()
                 }
+                openApkDrama(updated, savedIndex)
             } catch (e: CancellationException) {
                 detailLoading = false
                 throw e
@@ -525,8 +519,6 @@ class DramaActivity : ComposeActivity() {
     }
 
     private fun openApkDrama(drama: ApkDramaItem, episodeIndex: Int) {
-        episodeDialogDrama = null
-        episodeDialogResumeIndex = null
         val episodes = drama.episodes
         if (episodes.isEmpty()) return
         val index = episodeIndex.coerceIn(0, episodes.size - 1)
@@ -682,21 +674,6 @@ class DramaActivity : ComposeActivity() {
                 onReset = { draftSelections = emptyMap() },
                 onConfirm = { confirmFilter() },
                 onDismiss = { showFilterDialog = false }
-            )
-        }
-        episodeDialogDrama?.let { drama ->
-            val resumeIndex = episodeDialogResumeIndex?.takeIf { it in drama.episodes.indices }
-            EpisodeDialog(
-                drama = drama,
-                resumeIndex = resumeIndex,
-                isFavorite = favoriteIds.contains(drama.id),
-                onToggleFavorite = { toggleFavorite(drama) },
-                onResume = { resumeIndex?.let { openApkDrama(drama, it) } },
-                onDismiss = {
-                    episodeDialogDrama = null
-                    episodeDialogResumeIndex = null
-                },
-                onSelect = { index -> openApkDrama(drama, index) }
             )
         }
     }
@@ -1462,128 +1439,4 @@ class DramaActivity : ComposeActivity() {
         }
     }
 
-    @Composable
-    private fun EpisodeDialog(
-        drama: ApkDramaItem,
-        resumeIndex: Int? = null,
-        isFavorite: Boolean = false,
-        onToggleFavorite: (() -> Unit)? = null,
-        onResume: (() -> Unit)? = null,
-        onDismiss: () -> Unit,
-        onSelect: (Int) -> Unit
-    ) {
-        val typography = LocalBlinkTypography.current
-        val shape = BlinkShapes.Card
-        Dialog(
-            onDismissRequest = onDismiss,
-            properties = DialogProperties(usePlatformDefaultWidth = false)
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.55f))
-                    .clickable { onDismiss() },
-                contentAlignment = Alignment.Center
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth(0.9f)
-                        .heightIn(max = 520.dp)
-                        .clip(shape)
-                        .background(BlinkColors.OverlayElevated)
-                        .border(BlinkDimens.Stroke, BlinkColors.Stroke, shape)
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null
-                        ) { }
-                        .padding(BlinkDimens.Space16)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = drama.title,
-                                color = BlinkColors.TextPrimary,
-                                style = typography.body.copy(fontWeight = FontWeight.SemiBold),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = "共 ${drama.episodes.size} 集 · 点击选集播放",
-                                color = BlinkColors.TextTertiary,
-                                style = typography.caption
-                            )
-                        }
-                        if (onToggleFavorite != null) {
-                            BlinkChip(
-                                text = if (isFavorite) "★ 已收藏" else "☆ 收藏",
-                                selected = isFavorite,
-                                onClick = onToggleFavorite
-                            )
-                            Spacer(modifier = Modifier.width(BlinkDimens.Space4))
-                        }
-                        Text(
-                            text = "✕",
-                            color = BlinkColors.TextSecondary,
-                            style = typography.sub,
-                            modifier = Modifier
-                                .clip(BlinkShapes.Capsule)
-                                .clickable { onDismiss() }
-                                .padding(horizontal = BlinkDimens.Space8, vertical = BlinkDimens.Space4)
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(BlinkDimens.Space12))
-                    if (resumeIndex != null) {
-                        val resumedName = drama.episodes.getOrNull(resumeIndex)?.name
-                            .orEmpty()
-                            .ifBlank { "第${resumeIndex + 1}集" }
-                        BlinkButton(
-                            text = "继续播放 · $resumedName",
-                            onClick = { onResume?.invoke() },
-                            modifier = Modifier.fillMaxWidth(),
-                            contentPadding = PaddingValues(vertical = BlinkDimens.Space8)
-                        )
-                        Spacer(modifier = Modifier.height(BlinkDimens.Space8))
-                    }
-                    LazyVerticalGrid(
-                        columns = GridCells.Fixed(4),
-                        modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp),
-                        horizontalArrangement = Arrangement.spacedBy(BlinkDimens.Space8),
-                        verticalArrangement = Arrangement.spacedBy(BlinkDimens.Space8)
-                    ) {
-                        itemsIndexed(drama.episodes) { index, ep ->
-                            val watched = index == resumeIndex
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(BlinkShapes.Radius8)
-                                    .background(
-                                        if (watched) BlinkColors.Brand.copy(alpha = 0.18f)
-                                        else BlinkColors.GhostFill
-                                    )
-                                    .border(
-                                        BlinkDimens.Stroke,
-                                        if (watched) BlinkColors.Brand else BlinkColors.Stroke,
-                                        BlinkShapes.Radius8
-                                    )
-                                    .clickable { onSelect(index) }
-                                    .padding(horizontal = BlinkDimens.Space8, vertical = BlinkDimens.Space12),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = ep.name.ifBlank { "第${index + 1}集" },
-                                    color = if (watched) BlinkColors.Brand else BlinkColors.TextPrimary,
-                                    style = typography.caption,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
 }

@@ -129,8 +129,10 @@ object HongguoSource {
             for ((key, value) in selections) {
                 if (value.isNotBlank()) picked[key] = listOf(value)
             }
-            val page = client(context).shortFilter(ShortFilterQuery(if (picked.isEmpty()) null else picked, cursor))
-            DramaPage(mapSummaries(page.items), page.hasMore, page.cursor)
+            val sdk = client(context)
+            val page = sdk.shortFilter(ShortFilterQuery(if (picked.isEmpty()) null else picked, cursor))
+            val items = fillMissingCovers(sdk, page.items)
+            DramaPage(mapSummaries(items), page.hasMore, page.cursor)
         }
     }
 
@@ -139,9 +141,11 @@ object HongguoSource {
         val keyword = query.trim()
         if (keyword.isEmpty()) throw IllegalStateException("请输入要搜索的剧名")
         return try {
-            withTimeout(20_000) {
-                val page = client(context).search(keyword, SearchOptions(cursor, null, null, null))
-                DramaPage(mapSummaries(page.items), page.hasMore, page.cursor)
+            withTimeout(25_000) {
+                val sdk = client(context)
+                val page = sdk.search(keyword, SearchOptions(cursor, null, null, null))
+                val items = fillMissingCovers(sdk, page.items)
+                DramaPage(mapSummaries(items), page.hasMore, page.cursor)
             }
         } catch (e: TimeoutCancellationException) {
             throw IllegalStateException("搜索红果短剧超时，请检查网络后重试")
@@ -156,6 +160,40 @@ object HongguoSource {
         } catch (e: Throwable) {
             throw IllegalStateException(e.message?.takeIf { it.isNotBlank() } ?: "搜索红果短剧失败，请稍后重试")
         }
+    }
+
+    /**
+     * 搜索接口对部分直接返回的短剧卡片没有下发封面（SDK 解析时也没带上 series_cover），
+     * 这里对缺封面且 ID 合法的条目用批量详情接口补齐封面/集数；失败则忽略，仍用文字占位图。
+     */
+    private suspend fun fillMissingCovers(
+        sdk: OpenhongguoClient,
+        items: List<SeriesSummary>
+    ): List<SeriesSummary> {
+        val missing = items.filter { it.coverUrl.isBlank() && isValidSeriesId(it.id) }
+        if (missing.isEmpty()) return items
+        val details = try {
+            sdk.getSeriesBatch(missing.map { it.id })
+        } catch (ignored: Throwable) {
+            emptyList()
+        }
+        if (details.isEmpty()) return items
+        val byId = details.associateBy { it.series.id }
+        return items.map { item ->
+            val detail = byId[item.id] ?: return@map item
+            val cover = item.coverUrl.ifBlank { detail.series.coverUrl.trim() }
+            val count = if (item.episodeCount > 0) item.episodeCount else detail.series.episodeCount
+            if (cover == item.coverUrl && count == item.episodeCount) {
+                item
+            } else {
+                item.copy(coverUrl = cover, episodeCount = count)
+            }
+        }
+    }
+
+    private fun isValidSeriesId(id: String): Boolean {
+        if (id.length < 4 || id.length > 25) return false
+        return id.all { it in '0'..'9' }
     }
 
     private fun mapSummaries(items: List<SeriesSummary>): List<Drama> {
