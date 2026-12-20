@@ -7,6 +7,7 @@ import android.media.AudioManager
 import android.provider.Settings
 import android.view.WindowManager
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -24,6 +25,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
@@ -42,6 +44,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.painter.Painter
@@ -49,6 +52,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -83,6 +87,7 @@ fun PlayerOverlay(
     controllerProvider: () -> BaseController?,
     previewModeProvider: () -> Boolean,
     titleProvider: () -> String = { "" },
+    episodeLabelProvider: () -> String = { "" },
     speedProvider: () -> String = { "倍速" },
     onShowEpisodes: () -> Unit = {},
     onShowSpeed: () -> Unit = {},
@@ -382,6 +387,7 @@ fun PlayerOverlay(
         if (controllerVisible && !locked) {
             PlayerOsd(
                 title = titleProvider(),
+                episodeLabel = episodeLabelProvider(),
                 speedText = speedProvider(),
                 playing = playing,
                 position = position,
@@ -558,6 +564,7 @@ private fun applyBrightness(activity: Activity?, value: Float) {
 @Composable
 private fun PlayerOsd(
     title: String,
+    episodeLabel: String = "",
     speedText: String,
     playing: Boolean,
     position: Long,
@@ -607,6 +614,7 @@ private fun PlayerOsd(
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .fillMaxWidth()
+                .statusBarsPadding()
                 .padding(
                     start = if (compact) BlinkDimens.Space4 else BlinkDimens.Space8,
                     end = if (compact) BlinkDimens.Space4 else BlinkDimens.Space8,
@@ -629,7 +637,9 @@ private fun PlayerOsd(
                 Text(
                     text = title,
                     color = BlinkColors.TextPrimary,
-                    style = typography.sub,
+                    style = typography.sub.copy(
+                        fontWeight = if (isDrama) FontWeight.SemiBold else FontWeight.Normal
+                    ),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier
@@ -762,21 +772,42 @@ private fun PlayerOsd(
                 }
             }
             if (isDrama) {
-                // 长条选集按钮
-                Box(
+                // 长条选集按钮：深色圆角胶囊 + 当前集数 + 展开箭头
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(36.dp)
-                        .clip(BlinkShapes.Capsule)
-                        .background(BlinkColors.Scrim.copy(alpha = 0.55f))
-                        .clickable(onClick = onEpisodes),
-                    contentAlignment = Alignment.Center
+                        .height(40.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color(0xCC1C1C1F))
+                        .border(BlinkDimens.Stroke, BlinkColors.Stroke, RoundedCornerShape(12.dp))
+                        .clickable(onClick = onEpisodes)
+                        .padding(horizontal = BlinkDimens.Space16),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
                 ) {
                     Text(
                         text = "选集",
                         color = BlinkColors.TextPrimary,
-                        style = typography.caption,
+                        style = typography.sub.copy(fontWeight = FontWeight.SemiBold),
                         maxLines = 1
+                    )
+                    if (episodeLabel.isNotBlank()) {
+                        Text(
+                            text = " · $episodeLabel",
+                            color = BlinkColors.TextSecondary,
+                            style = typography.caption,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(BlinkDimens.Space4))
+                    Icon(
+                        painter = painterResource(id = R.drawable.icon_chevron_down),
+                        contentDescription = null,
+                        tint = BlinkColors.TextSecondary,
+                        modifier = Modifier
+                            .size(16.dp)
+                            .rotate(180f)
                     )
                 }
             }

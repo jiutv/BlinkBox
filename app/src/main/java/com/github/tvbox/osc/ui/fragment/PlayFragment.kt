@@ -512,7 +512,15 @@ class PlayFragment : BaseLazyFragment() {
                     previewModeProvider = {
                         previewMode && (activity as? DetailActivity)?.isFullWindows() != true
                     },
-                    titleProvider = { currentPlayTitle() },
+                    titleProvider = {
+                        // 短剧竖屏顶栏只显示当前集名（参考红果短剧），普通影片仍显示剧名+集名
+                        if (currentDramaSeriesId().isNotEmpty()) {
+                            currentEpisodeName().ifEmpty { currentPlayTitle() }
+                        } else {
+                            currentPlayTitle()
+                        }
+                    },
+                    episodeLabelProvider = { currentEpisodeName() },
                     speedProvider = { currentSpeedLabel() },
                     onShowEpisodes = { episodesVisible = true },
                     onShowSpeed = { performControlClick(R.id.play_speed) },
@@ -564,7 +572,10 @@ class PlayFragment : BaseLazyFragment() {
                             SheetAction("投屏") { performControlClick(R.id.play_cast) },
                             SheetAction("刷新") { performControlClick(R.id.play_refresh) }
                         ),
-                        onDismiss = { moreVisible = false }
+                        onDismiss = {
+                            moreVisible = false
+                            restoreImmersive()
+                        }
                     )
                 }
                 if (episodesVisible) {
@@ -576,7 +587,6 @@ class PlayFragment : BaseLazyFragment() {
                         emptyList()
                     }
                     EpisodeSheet(
-                        title = currentPlayTitle().ifEmpty { "选集" },
                         episodes = episodes.map { it.name ?: "" },
                         selected = (info?.playIndex ?: 0).coerceIn(0, (episodes.size - 1).coerceAtLeast(0)),
                         onSelect = { index ->
@@ -587,7 +597,10 @@ class PlayFragment : BaseLazyFragment() {
                                 play(false)
                             }
                         },
-                        onDismiss = { episodesVisible = false }
+                        onDismiss = {
+                            episodesVisible = false
+                            restoreImmersive()
+                        }
                     )
                 }
             }
@@ -624,6 +637,24 @@ class PlayFragment : BaseLazyFragment() {
     }
 
     /** Compose 控制层用：当前播放标题（剧名 + 集名） */
+    /** 当前集名称，如「第1集」；短剧顶栏与选集条展示用 */
+    private fun currentEpisodeName(): String {
+        val info = mVodInfo ?: return ""
+        return try {
+            info.seriesMap?.get(info.playFlag)?.getOrNull(info.playIndex)?.name.orEmpty()
+        } catch (ignored: Throwable) {
+            ""
+        }
+    }
+
+    /** 选集/菜单弹层关闭后恢复全屏沉浸，避免系统状态栏/导航栏残留 */
+    private fun restoreImmersive() {
+        try {
+            if (isAdded) PlayerOrientation.hideSystemBars(requireActivity())
+        } catch (ignored: Throwable) {
+        }
+    }
+
     fun currentPlayTitle(): String {
         val info = mVodInfo ?: return ""
         val series = try {

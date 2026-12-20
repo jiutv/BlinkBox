@@ -45,6 +45,9 @@ class DramaPlayActivity : BaseActivity() {
 
     override fun init() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        // 系统栏兜底黑色，避免极端情况下露出主题紫色状态栏
+        window.statusBarColor = android.graphics.Color.BLACK
+        window.navigationBarColor = android.graphics.Color.BLACK
         PlayerOrientation.hideSystemBars(this)
 
         loadingBox = findViewById(R.id.drama_loading_box)
@@ -150,6 +153,11 @@ class DramaPlayActivity : BaseActivity() {
         loadingBox?.visibility = View.VISIBLE
         loadingSpinner?.visibility = View.GONE
         loadingTip?.text = "$message\n按返回键退出"
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) PlayerOrientation.hideSystemBars(this)
     }
 
     override fun onPause() {
