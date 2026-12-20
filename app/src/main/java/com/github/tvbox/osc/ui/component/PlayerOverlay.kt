@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.navigationBarsIgnoringVisibility
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Spacer
@@ -473,32 +474,49 @@ fun PlayerOverlay(
         // 短剧「历史」「收藏」列表快捷入口：位于收藏按钮下方
         val showDramaMenu = !locked && controllerVisible && favoriteSupported &&
             onShowDramaHistory != null && onShowDramaCollect != null
-        if (showLock || showFavorite || showDramaMenu) {
+        // 锁头保持原位置；收藏星标与历史/收藏两个入口整体往下挪，避开画面中的人物面部
+        val screenHeight = LocalConfiguration.current.screenHeightDp
+        val menuOffsetY = when {
+            screenHeight >= 760 -> 100.dp
+            screenHeight >= 640 -> 64.dp
+            else -> 0.dp
+        }
+        // 有下方三个按钮时锁头需上提保持原先相对位置；只有锁头时（锁屏/普通影片）仍居中
+        val lockOffsetY = if (showFavorite || showDramaMenu) (-92).dp else 0.dp
+        if (showLock) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .padding(end = BlinkDimens.Space12)
+                    .offset(y = lockOffsetY)
+            ) {
+                LockButton(
+                    locked = locked,
+                    onClick = {
+                        if (locked) {
+                            // 点击锁头 → 解锁
+                            val controller = controllerProvider() ?: return@LockButton
+                            controller.setLocked(false)
+                            locked = false
+                            lockButtonVisible = false
+                            controller.show()
+                        } else {
+                            // 未锁屏 → 锁定
+                            lockPlayback()
+                        }
+                    }
+                )
+            }
+        }
+        if (showFavorite || showDramaMenu) {
             Column(
                 modifier = Modifier
                     .align(Alignment.CenterEnd)
-                    .padding(end = BlinkDimens.Space12),
+                    .padding(end = BlinkDimens.Space12)
+                    .offset(y = menuOffsetY),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(BlinkDimens.Space8)
             ) {
-                if (showLock) {
-                    LockButton(
-                        locked = locked,
-                        onClick = {
-                            if (locked) {
-                                // 点击锁头 → 解锁
-                                val controller = controllerProvider() ?: return@LockButton
-                                controller.setLocked(false)
-                                locked = false
-                                lockButtonVisible = false
-                                controller.show()
-                            } else {
-                                // 未锁屏 → 锁定
-                                lockPlayback()
-                            }
-                        }
-                    )
-                }
                 if (showFavorite) {
                     FavoriteButton(
                         favorite = favorite,
