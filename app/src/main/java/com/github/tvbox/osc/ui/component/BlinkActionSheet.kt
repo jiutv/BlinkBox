@@ -7,8 +7,10 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,6 +18,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -25,6 +28,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -396,19 +400,22 @@ fun BlinkActionSheet(
     }
 }
 
-/** 播放器内短剧历史 / 短剧收藏抽屉：从底部上滑的分屏栏列表 */
+/** 播放器内短剧历史 / 短剧收藏抽屉：从底部上滑的分屏栏列表；传入 onDelete 后支持长按删除 */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun DramaListSheet(
     title: String,
     items: List<LibraryDramaItem>,
     emptyText: String,
     onSelect: (LibraryDramaItem) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onDelete: ((LibraryDramaItem) -> Unit)? = null
 ) {
     val theme = LocalBlinkTheme.current
     val typography = LocalBlinkTypography.current
     val sheetBackground = Color(0xFF1B1B1E)
     val maxListHeight = (LocalConfiguration.current.screenHeightDp * 0.62f).dp.coerceAtLeast(200.dp)
+    var pendingDelete by remember { mutableStateOf<LibraryDramaItem?>(null) }
     BottomDrawer(onDismiss = onDismiss) { close ->
         Column(
             modifier = Modifier
@@ -449,7 +456,11 @@ fun DramaListSheet(
                         maxLines = 1
                     )
                     Text(
-                        text = "共 ${items.size} 部",
+                        text = if (onDelete != null) {
+                            "共 ${items.size} 部 · 长按可删除记录"
+                        } else {
+                            "共 ${items.size} 部"
+                        },
                         color = BlinkColors.TextTertiary,
                         style = typography.caption.copy(fontSize = 13.sp),
                         maxLines = 1
@@ -492,14 +503,21 @@ fun DramaListSheet(
                 ) {
                     items(items, key = { it.seriesId }) { item ->
                         // 横向卡片：左侧封面 + 右侧剧名、集数/进度文案、进度条与「第X集/共N集」
+                        val cardModifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = BlinkDimens.Space12, vertical = 5.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(Color(0xFF26262B))
+                        val clickableModifier = if (onDelete != null) {
+                            cardModifier.combinedClickable(
+                                onClick = { close { onSelect(item) } },
+                                onLongClick = { pendingDelete = item }
+                            )
+                        } else {
+                            cardModifier.clickable { close { onSelect(item) } }
+                        }
                         Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = BlinkDimens.Space12, vertical = 5.dp)
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(Color(0xFF26262B))
-                                .clickable { close { onSelect(item) } }
-                                .padding(BlinkDimens.Space12),
+                            modifier = clickableModifier.padding(BlinkDimens.Space12),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(BlinkDimens.Space12)
                         ) {
@@ -599,6 +617,108 @@ fun DramaListSheet(
                                 }
                             }
                         }
+                    }
+                }
+            }
+        }
+    }
+    pendingDelete?.let { target ->
+        DramaDeleteConfirmDialog(
+            title = target.title.ifBlank { "未命名短剧" },
+            onDismiss = { pendingDelete = null },
+            onConfirm = {
+                pendingDelete = null
+                onDelete?.invoke(target)
+            }
+        )
+    }
+}
+
+/** 播放器内长按历史条目后的删除确认弹窗 */
+@Composable
+private fun DramaDeleteConfirmDialog(
+    title: String,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit
+) {
+    val typography = LocalBlinkTypography.current
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        ImmersiveDialogWindow()
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.55f))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null
+                ) { onDismiss() },
+            contentAlignment = Alignment.Center
+        ) {
+            Column(
+                modifier = Modifier
+                    .padding(horizontal = 32.dp)
+                    .widthIn(max = 420.dp)
+                    .fillMaxWidth()
+                    .clip(BlinkShapes.Dialog)
+                    .background(Color(0xFF242428))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null
+                    ) { }
+                    .padding(BlinkDimens.Space20),
+                verticalArrangement = Arrangement.spacedBy(BlinkDimens.Space12)
+            ) {
+                Text(
+                    text = "删除观看记录",
+                    color = BlinkColors.TextPrimary,
+                    style = typography.body.copy(
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                )
+                Text(
+                    text = "确定删除《$title》的观看记录吗？",
+                    color = BlinkColors.TextSecondary,
+                    style = typography.caption.copy(fontSize = 14.sp, lineHeight = 20.sp)
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(
+                        BlinkDimens.Space8,
+                        Alignment.End
+                    ),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    BlinkButton(
+                        text = "取消",
+                        onClick = onDismiss,
+                        style = BlinkButtonStyle.Ghost,
+                        contentPadding = PaddingValues(
+                            horizontal = BlinkDimens.Space16,
+                            vertical = BlinkDimens.Space8
+                        )
+                    )
+                    Box(
+                        modifier = Modifier
+                            .clip(BlinkShapes.Capsule)
+                            .background(BlinkColors.Error)
+                            .clickable(onClick = onConfirm)
+                            .defaultMinSize(minHeight = BlinkComponent.TouchTarget)
+                            .padding(
+                                horizontal = BlinkDimens.Space20,
+                                vertical = BlinkDimens.Space8
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "删除",
+                            color = Color.White,
+                            style = typography.body.copy(fontWeight = FontWeight.SemiBold),
+                            maxLines = 1
+                        )
                     }
                 }
             }

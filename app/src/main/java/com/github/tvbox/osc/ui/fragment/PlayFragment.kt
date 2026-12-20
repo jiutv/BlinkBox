@@ -185,6 +185,8 @@ class PlayFragment : BaseLazyFragment() {
     private var mVodInfo: VodInfo? = null
     private var pendingSetData: Pair<Bundle, VodInfo?>? = null
     private var hgPlaySeq = 0
+    /** 用户手动删除观看记录后，本次播放期间不再自动写回的短剧 ID */
+    private var deletedHistorySeriesId: String? = null
     private var relatedVisible by mutableStateOf(false)
     private var relatedLoading = false
     private var relatedSheetItems by mutableStateOf<List<LibraryDramaItem>>(emptyList())
@@ -636,7 +638,16 @@ class PlayFragment : BaseLazyFragment() {
                 }
                 if (librarySheet != 0) {
                     val kind = librarySheet
-                    val items = remember(kind) { buildLibraryItems(kind) }
+                    var libraryRefresh by remember(kind) { mutableStateOf(0) }
+                    val items = remember(kind, libraryRefresh) { buildLibraryItems(kind) }
+                    val deleteHandler: ((LibraryDramaItem) -> Unit)? = if (kind == 1) {
+                        { item ->
+                            deleteHistoryItem(item)
+                            libraryRefresh += 1
+                        }
+                    } else {
+                        null
+                    }
                     DramaListSheet(
                         title = if (kind == 1) "短剧历史" else "短剧收藏",
                         items = items,
@@ -645,7 +656,8 @@ class PlayFragment : BaseLazyFragment() {
                         onDismiss = {
                             librarySheet = 0
                             restoreImmersive()
-                        }
+                        },
+                        onDelete = deleteHandler
                     )
                 }
                 if (relatedVisible) {
@@ -702,6 +714,18 @@ class PlayFragment : BaseLazyFragment() {
                     isCurrent = entry.seriesId == currentId
                 )
             }
+        }
+    }
+
+    /** 长按删除历史记录；删除当前正在播放的短剧时，本次播放期间不再自动写回该记录 */
+    private fun deleteHistoryItem(item: LibraryDramaItem) {
+        DramaHistoryStore.remove(item.seriesId)
+        if (item.seriesId == currentDramaSeriesId()) {
+            deletedHistorySeriesId = item.seriesId
+        }
+        EventBus.getDefault().post(RefreshEvent(RefreshEvent.TYPE_HISTORY_REFRESH))
+        if (isAdded) {
+            Toast.makeText(mContext, "已删除观看记录", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -2452,6 +2476,12 @@ class PlayFragment : BaseLazyFragment() {
             mVodPlayerCfg?.put("pl", 2)
         } catch (_: Throwable) {
         }
+        val currentSid = currentDramaSeriesId()
+        if (deletedHistorySeriesId != null && currentSid.isNotEmpty() &&
+            currentSid != deletedHistorySeriesId
+        ) {
+            deletedHistorySeriesId = null
+        }
         hongguoPlayback = true
         recordCurrentDramaHistory(false)
         playUrl(resolved.url, headers)
@@ -2729,7 +2759,7 @@ class PlayFragment : BaseLazyFragment() {
     /** 起播或切集时立即写入观看记录，保证播放器内「历史」抽屉实时准确 */
     private fun recordCurrentDramaHistory(withProgress: Boolean) {
         val sid = currentDramaSeriesId()
-        if (sid.isEmpty()) return
+        if (sid.isEmpty() || sid == deletedHistorySeriesId) return
         val info = mVodInfo ?: return
         val episodes = info.seriesMap?.get(info.playFlag)
         val series = episodes?.getOrNull(info.playIndex)
