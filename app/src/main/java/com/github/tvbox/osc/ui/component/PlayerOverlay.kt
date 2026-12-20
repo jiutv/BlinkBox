@@ -21,13 +21,15 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.navigationBarsIgnoringVisibility
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -60,6 +62,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import com.github.tvbox.osc.base.BaseActivity
 import com.github.tvbox.osc.R
 import com.github.tvbox.osc.player.controller.BaseController
 import com.github.tvbox.osc.ui.theme.BlinkColors
@@ -173,6 +176,7 @@ fun PlayerOverlay(
         locked = controller?.isLocked == true
         onDispose {
             controller?.setOnControllerStateListener(null)
+            (activity as? BaseActivity)?.setKeepSystemBarsVisible(false)
             // 归还窗口亮度，避免退出播放后详情页停留在手势调过的亮度
             activity?.window?.let { window ->
                 val attrs = window.attributes
@@ -196,18 +200,19 @@ fun PlayerOverlay(
         }
     }
 
-    // 沉浸式：控制条隐藏时收起系统栏，唤出控制条时短暂显示
+    // 沉浸式：控制条隐藏时收起系统栏；唤出控制条时显示并保持系统导航栏，
+    // 同时让 BaseActivity 暂停 300ms 自动隐藏（否则导航栏闪一下就消失，控件会先上移再落回）。
     LaunchedEffect(controllerVisible, inPreview, locked) {
         val window = activity?.window ?: return@LaunchedEffect
         if (inPreview) return@LaunchedEffect
+        val base = activity as? BaseActivity
         val insets = WindowCompat.getInsetsController(window, window.decorView)
         if (controllerVisible) {
+            base?.setKeepSystemBarsVisible(true)
+            insets.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
             insets.show(WindowInsetsCompat.Type.systemBars())
-            delay(1800L)
-            if (controllerProvider()?.isShowing != true) {
-                insets.hide(WindowInsetsCompat.Type.systemBars())
-            }
         } else {
+            base?.setKeepSystemBarsVisible(false)
             insets.systemBarsBehavior =
                 WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             insets.hide(WindowInsetsCompat.Type.systemBars())
@@ -614,7 +619,8 @@ private fun PlayerOsd(
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .fillMaxWidth()
-                .statusBarsPadding()
+                // 始终按状态栏高度留白（不随系统栏显隐变化），避免控制层位置跳动
+                .windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility)
                 .padding(
                     start = if (compact) BlinkDimens.Space4 else BlinkDimens.Space8,
                     end = if (compact) BlinkDimens.Space4 else BlinkDimens.Space8,
@@ -678,8 +684,12 @@ private fun PlayerOsd(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                // 预览态（详情页 16:9 小窗）没有独立沉浸布局，避免被底部导航栏顶起
-                .then(if (previewMode) Modifier else Modifier.navigationBarsPadding())
+                // 预览态（详情页 16:9 小窗）没有独立沉浸布局，避免被底部导航栏顶起；
+                // 播放页始终按导航栏高度留白（不随系统栏显隐变化），避免进度条/选集条跳动
+                .then(
+                    if (previewMode) Modifier
+                    else Modifier.windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility)
+                )
                 .padding(
                     start = BlinkDimens.Space12,
                     end = BlinkDimens.Space12,

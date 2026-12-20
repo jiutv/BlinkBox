@@ -15,6 +15,9 @@ import android.view.View;
 import androidx.annotation.Nullable;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.content.PermissionChecker;
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsCompat;
+import androidx.core.view.WindowInsetsControllerCompat;
 
 import com.github.tvbox.osc.R;
 import com.github.tvbox.osc.callback.EmptyCallback;
@@ -90,7 +93,38 @@ public abstract class BaseActivity extends AppCompatActivity implements CustomAd
         }
     }
 
+    /** 为 true 时暂停自动隐藏系统栏（播放器控制层显示期间需要保持导航栏/状态栏可见） */
+    private boolean keepSystemBarsVisible = false;
+
+    public void setKeepSystemBarsVisible(boolean keep) {
+        keepSystemBarsVisible = keep;
+        try {
+            final View decorView = getWindow().getDecorView();
+            decorView.removeCallbacks(hideSysBarRunnable);
+            if (keep) {
+                WindowInsetsControllerCompat insets =
+                        WindowCompat.getInsetsController(getWindow(), decorView);
+                insets.setSystemBarsBehavior(WindowInsetsControllerCompat.BEHAVIOR_DEFAULT);
+                insets.show(WindowInsetsCompat.Type.systemBars());
+            } else {
+                hideSysBar();
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
     public void hideSysBar() {
+        if (keepSystemBarsVisible) {
+            // 控制层可见期间保持系统栏显示（回到前台/重新获焦时也重新拉起）
+            try {
+                WindowInsetsControllerCompat insets =
+                        WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
+                insets.setSystemBarsBehavior(WindowInsetsControllerCompat.BEHAVIOR_DEFAULT);
+                insets.show(WindowInsetsCompat.Type.systemBars());
+            } catch (Throwable ignored) {
+            }
+            return;
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.KITKAT) {
             int uiOptions = getWindow().getDecorView().getSystemUiVisibility();
             uiOptions |= View.SYSTEM_UI_FLAG_LAYOUT_STABLE;
@@ -109,6 +143,10 @@ public abstract class BaseActivity extends AppCompatActivity implements CustomAd
             decorView.setOnSystemUiVisibilityChangeListener(new View.OnSystemUiVisibilityChangeListener() {
                 @Override
                 public void onSystemUiVisibilityChange(int visibility) {
+                    if (keepSystemBarsVisible) {
+                        decorView.removeCallbacks(hideSysBarRunnable);
+                        return;
+                    }
                     int hiddenBars = View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_FULLSCREEN;
                     if ((visibility & hiddenBars) != hiddenBars) {
                         decorView.removeCallbacks(hideSysBarRunnable);

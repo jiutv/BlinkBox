@@ -155,11 +155,6 @@ class DramaPlayActivity : BaseActivity() {
         loadingTip?.text = "$message\n按返回键退出"
     }
 
-    override fun onWindowFocusChanged(hasFocus: Boolean) {
-        super.onWindowFocusChanged(hasFocus)
-        if (hasFocus) PlayerOrientation.hideSystemBars(this)
-    }
-
     override fun onPause() {
         // 播放中切换集数（自动下一集/选集）后，退出或切后台时同步最新进度
         if (started) {

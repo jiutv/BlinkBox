@@ -647,10 +647,14 @@ class PlayFragment : BaseLazyFragment() {
         }
     }
 
-    /** 选集/菜单弹层关闭后恢复全屏沉浸，避免系统状态栏/导航栏残留 */
+    /** 选集/菜单弹层关闭后恢复沉浸状态：控制条仍可见时保持系统栏，隐藏时再收起 */
     private fun restoreImmersive() {
         try {
-            if (isAdded) PlayerOrientation.hideSystemBars(requireActivity())
+            if (!isAdded) return
+            val activity = requireActivity()
+            val keepBars = mController?.isShowing == true
+            (activity as? com.github.tvbox.osc.base.BaseActivity)?.setKeepSystemBarsVisible(keepBars)
+            if (!keepBars) PlayerOrientation.hideSystemBars(activity)
         } catch (ignored: Throwable) {
         }
     }
