@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -23,9 +24,11 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -68,6 +71,15 @@ data class SheetAction(
     val iconRes: Int? = null,
     val destructive: Boolean = false,
     val onClick: () -> Unit
+)
+
+/** 播放器内短剧历史/收藏抽屉中的条目 */
+data class LibraryDramaItem(
+    val seriesId: String,
+    val title: String,
+    val cover: String,
+    val subtitle: String,
+    val isCurrent: Boolean = false
 )
 
 /** 让 Dialog 窗口也保持全屏沉浸，避免打开选集/菜单时顶部露出系统状态栏 */
@@ -372,6 +384,174 @@ fun BlinkActionSheet(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** 播放器内短剧历史 / 短剧收藏抽屉：从底部上滑的分屏栏列表 */
+@Composable
+fun DramaListSheet(
+    title: String,
+    items: List<LibraryDramaItem>,
+    emptyText: String,
+    onSelect: (LibraryDramaItem) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val theme = LocalBlinkTheme.current
+    val typography = LocalBlinkTypography.current
+    val sheetBackground = Color(0xFF1B1B1E)
+    val maxListHeight = (LocalConfiguration.current.screenHeightDp * 0.62f).dp.coerceAtLeast(200.dp)
+    BottomDrawer(onDismiss = onDismiss) { close ->
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
+                .background(sheetBackground)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null
+                ) { }
+                .navigationBarsPadding()
+                .padding(top = BlinkDimens.Space8, bottom = BlinkDimens.Space8)
+        ) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterHorizontally)
+                    .width(BlinkComponent.SheetHandleWidth)
+                    .height(BlinkComponent.SheetHandleHeight)
+                    .clip(BlinkShapes.Capsule)
+                    .background(Color(0x33FFFFFF))
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(
+                        start = BlinkDimens.Space16,
+                        end = BlinkDimens.Space12,
+                        top = BlinkDimens.Space12,
+                        bottom = BlinkDimens.Space8
+                    ),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = title,
+                        color = BlinkColors.TextPrimary,
+                        style = typography.headline,
+                        maxLines = 1
+                    )
+                    Text(
+                        text = "共 ${items.size} 部",
+                        color = BlinkColors.TextTertiary,
+                        style = typography.caption.copy(fontSize = 13.sp),
+                        maxLines = 1
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .size(32.dp)
+                        .clip(CircleShape)
+                        .background(Color(0x1FFFFFFF))
+                        .clickable { close(null) },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "✕",
+                        color = BlinkColors.TextSecondary,
+                        fontSize = 14.sp
+                    )
+                }
+            }
+            if (items.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(180.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = emptyText,
+                        color = BlinkColors.TextTertiary,
+                        style = typography.sub.copy(fontSize = 15.sp)
+                    )
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = maxListHeight),
+                    contentPadding = PaddingValues(bottom = BlinkDimens.Space8)
+                ) {
+                    items(items, key = { it.seriesId }) { item ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { close { onSelect(item) } }
+                                .padding(
+                                    horizontal = BlinkDimens.Space16,
+                                    vertical = BlinkDimens.Space8
+                                ),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(BlinkDimens.Space12)
+                        ) {
+                            PosterImage(
+                                url = item.cover,
+                                label = item.title,
+                                modifier = Modifier
+                                    .width(48.dp)
+                                    .height(64.dp),
+                                cornerRadius = 8.dp
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(BlinkDimens.Space8)
+                                ) {
+                                    Text(
+                                        text = item.title.ifBlank { "未命名短剧" },
+                                        color = BlinkColors.TextPrimary,
+                                        style = typography.sub.copy(
+                                            fontSize = 15.sp,
+                                            fontWeight = FontWeight.SemiBold
+                                        ),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false)
+                                    )
+                                    if (item.isCurrent) {
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(4.dp))
+                                                .background(theme.accent.copy(alpha = 0.2f))
+                                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                                        ) {
+                                            Text(
+                                                text = "当前播放",
+                                                color = theme.accent,
+                                                fontSize = 11.sp,
+                                                maxLines = 1
+                                            )
+                                        }
+                                    }
+                                }
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = item.subtitle,
+                                    color = BlinkColors.TextSecondary,
+                                    style = typography.caption.copy(fontSize = 13.sp),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Text(
+                                text = "›",
+                                color = BlinkColors.TextTertiary,
+                                fontSize = 22.sp
+                            )
+                        }
                     }
                 }
             }

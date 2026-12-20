@@ -67,7 +67,9 @@ import com.github.tvbox.osc.ui.adapter.SelectDialogAdapter
 import com.github.tvbox.osc.ui.activity.DetailActivity
 import com.github.tvbox.osc.ui.activity.RecordActivity
 import com.github.tvbox.osc.ui.component.BlinkActionSheet
+import com.github.tvbox.osc.ui.component.DramaListSheet
 import com.github.tvbox.osc.ui.component.EpisodeSheet
+import com.github.tvbox.osc.ui.component.LibraryDramaItem
 import com.github.tvbox.osc.ui.component.PlayerOverlay
 import com.github.tvbox.osc.ui.component.SheetAction
 import com.github.tvbox.osc.ui.theme.TvBoxTheme
@@ -123,6 +125,7 @@ import xyz.doikki.videoplayer.player.AbstractPlayer
 import xyz.doikki.videoplayer.player.ProgressManager
 import xyz.doikki.videoplayer.player.VideoView
 import com.github.tvbox.osc.util.DramaCollectStore
+import com.github.tvbox.osc.util.DramaHistoryStore
 import com.github.tvbox.osc.util.HongguoSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -510,6 +513,8 @@ class PlayFragment : BaseLazyFragment() {
             TvBoxTheme {
                 var moreVisible by remember { mutableStateOf(false) }
                 var episodesVisible by remember { mutableStateOf(false) }
+                // 0 无；1 短剧历史；2 短剧收藏（播放器内底部抽屉）
+                var librarySheet by remember { mutableStateOf(0) }
                 PlayerOverlay(
                     videoViewProvider = { mVideoView },
                     controllerProvider = { mController },
@@ -549,18 +554,8 @@ class PlayFragment : BaseLazyFragment() {
                     favoriteSupportedProvider = { currentDramaSeriesId().isNotEmpty() },
                     favoriteProvider = { isCurrentDramaFavorite() },
                     onToggleFavorite = { toggleCurrentDramaFavorite() },
-                    onShowDramaHistory = {
-                        startActivity(
-                            Intent(mContext, RecordActivity::class.java)
-                                .putExtra(RecordActivity.EXTRA_TAB, RecordActivity.TAB_DRAMA_HISTORY)
-                        )
-                    },
-                    onShowDramaCollect = {
-                        startActivity(
-                            Intent(mContext, RecordActivity::class.java)
-                                .putExtra(RecordActivity.EXTRA_TAB, RecordActivity.TAB_DRAMA_COLLECT)
-                        )
-                    },
+                    onShowDramaHistory = { librarySheet = 1 },
+                    onShowDramaCollect = { librarySheet = 2 },
                     onSwipeNext = { playNext(false) },
                     onSwipePrevious = { playPrevious() },
                     onBack = {
@@ -629,6 +624,117 @@ class PlayFragment : BaseLazyFragment() {
                         }
                     )
                 }
+                if (librarySheet != 0) {
+                    val kind = librarySheet
+                    val items = remember(kind) { buildLibraryItems(kind) }
+                    DramaListSheet(
+                        title = if (kind == 1) "短剧历史" else "短剧收藏",
+                        items = items,
+                        emptyText = if (kind == 1) "还没有观看记录" else "还没有收藏短剧",
+                        onSelect = { item -> onLibraryItemSelected(item, kind) },
+                        onDismiss = {
+                            librarySheet = 0
+                            restoreImmersive()
+                        }
+                    )
+                }
+            }
+        }
+    }
+
+    /** 播放器内历史/收藏抽屉数据（打开抽屉时读取一次本地存储） */
+    private fun buildLibraryItems(kind: Int): List<LibraryDramaItem> {
+        val currentId = currentDramaSeriesId()
+        return if (kind == 1) {
+            DramaHistoryStore.recent(20).map { entry ->
+                LibraryDramaItem(
+                    seriesId = entry.seriesId,
+                    title = entry.title,
+                    cover = entry.cover,
+                    subtitle = "看到${entry.episodeLabel()}",
+                    isCurrent = entry.seriesId == currentId
+                )
+            }
+        } else {
+            DramaCollectStore.all().map { entry ->
+                val history = DramaHistoryStore.entry(entry.seriesId)
+                LibraryDramaItem(
+                    seriesId = entry.seriesId,
+                    title = entry.title,
+                    cover = entry.cover,
+                    subtitle = history?.let { "看到${it.episodeLabel()}" }
+                        ?: entry.note.ifBlank { "已收藏" },
+                    isCurrent = entry.seriesId == currentId
+                )
+            }
+        }
+    }
+
+    /** 点击抽屉中的短剧：当前剧直接跳到对应集，其他剧拉取剧集后在同一播放器内切换 */
+    private fun onLibraryItemSelected(item: LibraryDramaItem, kind: Int) {
+        val currentId = currentDramaSeriesId()
+        if (item.seriesId == currentId) {
+            val info = mVodInfo ?: return
+            val episodes = info.seriesMap?.get(info.playFlag) ?: return
+            val target = if (kind == 1) {
+                DramaHistoryStore.entry(item.seriesId)?.episodeIndex ?: info.playIndex
+            } else {
+                info.playIndex
+            }
+            val safeIndex = target.coerceIn(0, (episodes.size - 1).coerceAtLeast(0))
+            if (safeIndex != info.playIndex) {
+                triedLineFlags.clear()
+                info.playIndex = safeIndex
+                reusePlayerOnSwitch = true
+                play(false)
+            }
+            return
+        }
+        openDramaFromLibrary(item.seriesId, item.title, item.cover)
+    }
+
+    private fun openDramaFromLibrary(seriesId: String, title: String, cover: String) {
+        val appContext = context?.applicationContext ?: return
+        setTip("正在获取《$title》的剧集", true, false)
+        lifecycleScope.launch {
+            try {
+                val episodes = withContext(Dispatchers.IO) {
+                    HongguoSource.listEpisodes(appContext, seriesId)
+                }
+                if (!isAdded) return@launch
+                val seriesList = ArrayList<VodInfo.VodSeries>()
+                episodes.forEachIndexed { i, ep ->
+                    val name = ep.name.ifBlank { "第${i + 1}集" }
+                    seriesList.add(VodInfo.VodSeries(name, ep.url))
+                }
+                if (seriesList.isEmpty()) {
+                    setTip("没有可播放的剧集", false, true)
+                    return@launch
+                }
+                val flag = "APK解析"
+                val info = VodInfo()
+                info.id = "hongguo_$seriesId"
+                info.name = title
+                info.pic = cover
+                info.sourceKey = "hongguo"
+                info.playFlag = flag
+                info.seriesFlags = ArrayList<VodInfo.VodSeriesFlag>().apply {
+                    add(VodInfo.VodSeriesFlag(flag).apply { selected = true })
+                }
+                info.seriesMap = LinkedHashMap<String, MutableList<VodInfo.VodSeries>>().apply {
+                    put(flag, seriesList)
+                }
+                val savedIndex = DramaHistoryStore.entry(seriesId)?.episodeIndex ?: 0
+                info.playIndex = savedIndex.coerceIn(0, seriesList.size - 1)
+                info.playNote = seriesList[info.playIndex].name ?: ""
+                App.getInstance().setVodInfo(info)
+                reusePlayerOnSwitch = true
+                applySetData(Bundle().apply { putString("sourceKey", "hongguo") }, info)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                if (!isAdded) return@launch
+                setTip(e.message?.takeIf { it.isNotBlank() } ?: "切换短剧失败，请重试", false, true)
             }
         }
     }
@@ -2266,6 +2372,7 @@ class PlayFragment : BaseLazyFragment() {
         } catch (_: Throwable) {
         }
         hongguoPlayback = true
+        recordCurrentDramaHistory()
         playUrl(resolved.url, headers)
         prefetchHongguoNext(episodeId, seq, appContext)
     }
@@ -2536,6 +2643,21 @@ class PlayFragment : BaseLazyFragment() {
     private fun currentDramaSeriesId(): String {
         val id = mVodInfo?.id.orEmpty()
         return if (id.startsWith("hongguo_")) id.removePrefix("hongguo_") else ""
+    }
+
+    /** 起播或切集时立即写入观看记录，保证播放器内「历史」抽屉实时准确 */
+    private fun recordCurrentDramaHistory() {
+        val sid = currentDramaSeriesId()
+        if (sid.isEmpty()) return
+        val info = mVodInfo ?: return
+        val series = info.seriesMap?.get(info.playFlag)?.getOrNull(info.playIndex)
+        DramaHistoryStore.record(
+            seriesId = sid,
+            title = info.name.orEmpty(),
+            cover = info.pic.orEmpty(),
+            episodeIndex = info.playIndex,
+            episodeName = series?.name ?: info.playNote.orEmpty()
+        )
     }
 
     fun isCurrentDramaFavorite(): Boolean {

@@ -103,10 +103,13 @@ class DramaPlayActivity : BaseActivity() {
     }
 
     private fun rememberEpisode(info: VodInfo) {
-        if (dramaId.isEmpty()) return
+        // 播放器内从历史/收藏切换短剧后，以当前播放的 VodInfo.id 为准记录到对应短剧
+        val id = info.id.orEmpty()
+        val seriesId = if (id.startsWith("hongguo_")) id.removePrefix("hongguo_") else dramaId
+        if (seriesId.isEmpty()) return
         val series = info.seriesMap?.get(info.playFlag)?.getOrNull(info.playIndex)
         DramaHistoryStore.record(
-            seriesId = dramaId,
+            seriesId = seriesId,
             title = info.name.orEmpty(),
             cover = info.pic.orEmpty(),
             episodeIndex = info.playIndex,
