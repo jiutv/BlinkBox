@@ -34,12 +34,17 @@ class UpdateDialog(context: Context, private val info: AppUpdate.Info) : BaseDia
         tvProgress.visibility = View.VISIBLE
         AppUpdate.download(context, info, onProgress = { percent ->
             progressBar.progress = percent
-            tvProgress.text = "$percent%"
+        }, onStatus = { status ->
+            tvProgress.text = status
         }, onDone = { file, error ->
-            dismiss()
             if (file != null) {
+                dismiss()
                 AppUpdate.install(context, file)
             } else {
+                // 失败时保留弹窗并允许重新下载，不用重新打开更新检查
+                btnUpdate.isEnabled = true
+                progressBar.progress = 0
+                tvProgress.text = error ?: "下载失败，请稍后重试"
                 Toast.makeText(context, error ?: "下载失败，请稍后重试", Toast.LENGTH_LONG).show()
             }
         })

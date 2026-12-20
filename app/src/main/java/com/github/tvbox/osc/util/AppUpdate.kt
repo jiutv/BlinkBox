@@ -7,6 +7,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import androidx.core.content.FileProvider
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
@@ -17,9 +18,10 @@ import com.orhanobut.hawk.Hawk
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
-import java.io.IOException
 import java.security.MessageDigest
 import java.util.Locale
+import java.util.concurrent.ExecutorCompletionService
+import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
 /**
@@ -38,19 +40,43 @@ object AppUpdate {
     private const val CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000L
     private const val HAWK_LAST_CHECK = "app_update_last_check"
     private const val MAX_APK_BYTES = 250L * 1024 * 1024
-    /** 备用线路刚开始低于该速度（约 20KB/s）就切换，避免卡在慢速线路 */
-    private const val MIN_SPEED_BYTES_PER_SEC = 20L * 1024
-    private const val SLOW_CHECK_AFTER_MS = 6_000L
 
     /**
-     * GitHub 加速前缀：直连失败时按顺序重试。
-     * 用法是在原始 URL 前直接拼接，例如 https://ghfast.top/https://github.com/...
+     * GitHub 加速前缀：用法是在原始 URL 前直接拼接。
+     * 下载时会并行探测各线路速度，优先用最快的镜像，官方直连作为兜底。
      */
     private val MIRROR_PREFIXES = listOf(
         "https://ghfast.top/",
         "https://gh-proxy.com/",
-        "https://ghproxy.net/"
+        "https://ghproxy.net/",
+        "https://mirror.ghproxy.com/",
+        "https://ghproxy.cc/",
+        "https://gh.llkk.cc/"
     )
+
+    private val probeClient: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(4, TimeUnit.SECONDS)
+            .readTimeout(5, TimeUnit.SECONDS)
+            .callTimeout(7, TimeUnit.SECONDS)
+            .retryOnConnectionFailure(false)
+            .followRedirects(true)
+            .followSslRedirects(true)
+            .build()
+    }
+
+    private val downloadClient: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(6, TimeUnit.SECONDS)
+            .readTimeout(10, TimeUnit.SECONDS)
+            .writeTimeout(10, TimeUnit.SECONDS)
+            .retryOnConnectionFailure(false)
+            .followRedirects(true)
+            .followSslRedirects(true)
+            .build()
+    }
+
+    private class Outcome(val file: File?, val error: String?, val fatal: Boolean)
 
     private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
 
@@ -124,74 +150,244 @@ object AppUpdate {
 
     /**
      * 下载 APK，回调在主线程。
-     * 直连失败按镜像顺序重试；下载完成后校验，失败删除文件并通过 onDone 返回原因。
+     * 并行探测镜像速度后选最快线路下载，线路卡顿/过慢会自动切换下一个；
+     * 下载完成后校验，校验/网络失败自动换线重试，致命错误（签名/版本）直接返回。
      */
     fun download(
         context: Context,
         info: Info,
         onProgress: (Int) -> Unit,
-        onDone: (File?, String?) -> Unit
+        onDone: (File?, String?) -> Unit,
+        onStatus: (String) -> Unit = {}
     ) {
         val appContext = context.applicationContext
         val dir = appContext.getExternalFilesDir("update") ?: File(appContext.filesDir, "update")
         if (!dir.exists()) dir.mkdirs()
         val fileName = "BlinkBox_${info.version}.apk"
-        val urls = ArrayList<String>()
-        urls.add(info.apkUrl)
-        for (prefix in MIRROR_PREFIXES) urls.add(prefix + info.apkUrl)
-        tryDownload(appContext, dir, fileName, urls, 0, info, onProgress, onDone)
+        mainHandler.post {
+            onProgress(0)
+            onStatus("正在探测最快下载线路…")
+        }
+        Thread {
+            val urls = ArrayList<String>()
+            for (prefix in MIRROR_PREFIXES) urls.add(prefix + info.apkUrl)
+            urls.add(info.apkUrl)
+            val ordered = rankUrls(urls)
+            var lastError = "下载失败，请稍后重试"
+            for ((index, url) in ordered.withIndex()) {
+                val label = if (url == info.apkUrl) "官方线路" else "加速线路"
+                val outcome = downloadFrom(
+                    appContext, dir, fileName, url, info,
+                    index < ordered.lastIndex, onProgress, onStatus, label
+                )
+                if (outcome.error == null && outcome.file != null) {
+                    mainHandler.post { onDone(outcome.file, null) }
+                    return@Thread
+                }
+                val err = outcome.error ?: "下载失败，请稍后重试"
+                if (outcome.fatal) {
+                    mainHandler.post { onDone(null, err) }
+                    return@Thread
+                }
+                lastError = err
+                File(dir, fileName).delete()
+            }
+            mainHandler.post { onDone(null, lastError) }
+        }.start()
     }
 
-    private fun tryDownload(
+    /** 并行探测各线路首包速度，返回按速度排好序的线路列表（失败的排在最后兜底） */
+    private fun rankUrls(urls: List<String>): List<String> {
+        if (urls.size <= 1) return urls
+        val pool = Executors.newFixedThreadPool(urls.size) { r ->
+            Thread(r).apply { isDaemon = true }
+        }
+        val completion = ExecutorCompletionService<Pair<String, Long>>(pool)
+        urls.forEach { url -> completion.submit<Pair<String, Long>> { probeUrl(url) } }
+        val ranked = ArrayList<Pair<String, Long>>()
+        var completed = 0
+        val deadline = System.currentTimeMillis() + 9000L
+        try {
+            while (completed < urls.size) {
+                val remain = deadline - System.currentTimeMillis()
+                if (remain <= 0) break
+                val future = completion.poll(remain, TimeUnit.MILLISECONDS) ?: break
+                completed++
+                try {
+                    val result = future.get()
+                    if (result.second >= 0) ranked.add(result)
+                } catch (ignored: Throwable) {
+                }
+                if (ranked.isNotEmpty()) {
+                    // 已经有一条可用线路，最多再等 1.5 秒，看有没有更快的，避免被慢线路拖住
+                    val extraEnd = System.currentTimeMillis() + 1500L
+                    while (completed < urls.size) {
+                        val remainExtra = extraEnd - System.currentTimeMillis()
+                        if (remainExtra <= 0) break
+                        val more = completion.poll(remainExtra, TimeUnit.MILLISECONDS) ?: break
+                        completed++
+                        try {
+                            val result = more.get()
+                            if (result.second >= 0) ranked.add(result)
+                        } catch (ignored: Throwable) {
+                        }
+                    }
+                    break
+                }
+            }
+        } catch (ignored: Throwable) {
+        } finally {
+            pool.shutdownNow()
+        }
+        ranked.sortBy { it.second }
+        val ordered = ArrayList<String>(urls.size)
+        ranked.forEach { ordered.add(it.first) }
+        urls.forEach { if (!ordered.contains(it)) ordered.add(it) }
+        return ordered
+    }
+
+    /** 读取少量首包数据测量线路响应速度，返回 (url, 耗时毫秒)，失败返回 -1 */
+    private fun probeUrl(url: String): Pair<String, Long> {
+        val start = SystemClock.elapsedRealtime()
+        val call = probeClient.newCall(
+            Request.Builder()
+                .url(url)
+                .header("User-Agent", "BlinkBox-Update")
+                .header("Accept", "application/octet-stream")
+                .build()
+        )
+        try {
+            call.execute().use { response ->
+                if (!response.isSuccessful) return url to -1L
+                val body = response.body ?: return url to -1L
+                val input = body.byteStream()
+                val buffer = ByteArray(16 * 1024)
+                var got = 0
+                while (got < 48 * 1024) {
+                    val read = input.read(buffer)
+                    if (read <= 0) break
+                    got += read
+                }
+                if (got < 8 * 1024) return url to -1L
+                return url to (SystemClock.elapsedRealtime() - start)
+            }
+        } catch (ignored: Throwable) {
+            return url to -1L
+        } finally {
+            try {
+                call.cancel()
+            } catch (ignored: Throwable) {
+            }
+        }
+    }
+
+    /** 从单条线路下载并校验；过慢/卡住时及时中止换线 */
+    private fun downloadFrom(
         context: Context,
         dir: File,
         fileName: String,
-        urls: List<String>,
-        index: Int,
+        url: String,
         info: Info,
+        abortOnSlow: Boolean,
         onProgress: (Int) -> Unit,
-        onDone: (File?, String?) -> Unit
-    ) {
-        if (index >= urls.size) {
-            onDone(null, "下载失败，请稍后重试")
-            return
-        }
-        File(dir, fileName).delete()
-        onProgress(0)
-        OkGo.get<File>(urls[index])
-            .tag(TAG)
-            .execute(object : FileCallback(dir.absolutePath, fileName) {
-                override fun downloadProgress(progress: Progress) {
-                    onProgress((progress.fraction * 100).toInt().coerceIn(0, 100))
+        onStatus: (String) -> Unit,
+        label: String
+    ): Outcome {
+        val target = File(dir, fileName)
+        if (target.exists()) target.delete()
+        var contentLength = 0L
+        try {
+            val request = Request.Builder()
+                .url(url)
+                .header("User-Agent", "BlinkBox-Update")
+                .header("Accept", "application/octet-stream")
+                .build()
+            downloadClient.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) {
+                    return Outcome(null, "HTTP ${response.code()}", false)
                 }
-
-                override fun onSuccess(response: Response<File>) {
-                    val file = response.body()
-                    if (file == null || !file.exists()) {
-                        onDone(null, "下载失败，请稍后重试")
-                        return
-                    }
-                    // 校验比较耗时（52MB 算 SHA-256），放后台线程
-                    Thread {
-                        val error = verify(context, file, info)
-                        mainHandler.post {
-                            if (error == null) {
-                                onDone(file, null)
+                val body = response.body ?: return Outcome(null, "响应为空", false)
+                contentLength = body.contentLength().takeIf { it > 0L } ?: info.size
+                if (contentLength > MAX_APK_BYTES) {
+                    return Outcome(null, "安装包体积异常", false)
+                }
+                var written = 0L
+                var lastPercent = -1
+                var lastReportAt = 0L
+                val startAt = SystemClock.elapsedRealtime()
+                val buffer = ByteArray(64 * 1024)
+                body.byteStream().use { input ->
+                    target.outputStream().use { output ->
+                        while (true) {
+                            val read = input.read(buffer)
+                            if (read <= 0) break
+                            output.write(buffer, 0, read)
+                            written += read
+                            if (written > MAX_APK_BYTES) {
+                                return Outcome(null, "安装包体积异常", false)
+                            }
+                            val now = SystemClock.elapsedRealtime()
+                            val elapsed = (now - startAt).coerceAtLeast(1L)
+                            // 前 6 秒收不到 300KB：说明线路基本不可用，直接换下一线路
+                            if (abortOnSlow && elapsed >= 6000L && written < 300 * 1024L) {
+                                return Outcome(null, "当前线路速度过慢", false)
+                            }
+                            // 下载中持续低于 20KB/s 也换线，避免几十 KB 卡半天
+                            if (abortOnSlow && elapsed >= 12000L && written * 1000L / elapsed < 20 * 1024L) {
+                                return Outcome(null, "当前线路速度过慢", false)
+                            }
+                            val percent = if (contentLength > 0L) {
+                                ((written * 100L) / contentLength).toInt().coerceIn(0, 100)
                             } else {
-                                file.delete()
-                                onDone(null, error)
+                                0
+                            }
+                            if (percent != lastPercent || now - lastReportAt >= 500L) {
+                                lastPercent = percent
+                                lastReportAt = now
+                                val speed = written * 1000L / elapsed
+                                val speedText = formatSpeed(speed)
+                                val text = if (percent > 0) {
+                                    "$label · $percent% · $speedText"
+                                } else {
+                                    "$label · 已接收 ${written / 1024}KB · $speedText"
+                                }
+                                mainHandler.post {
+                                    onProgress(percent)
+                                    onStatus(text)
+                                }
                             }
                         }
-                    }.start()
+                    }
                 }
+                if (contentLength > 0L && written != contentLength) {
+                    return Outcome(null, "下载不完整", false)
+                }
+            }
+        } catch (e: Throwable) {
+            return Outcome(null, e.message ?: "网络错误", false)
+        }
+        // 校验在后台线程进行（APK 约 60MB，SHA-256 需要一点时间）
+        val verifyError = verify(context, target, info)
+        if (verifyError == null) return Outcome(target, null, false)
+        return Outcome(null, verifyError, isFatalVerifyError(verifyError))
+    }
 
-                override fun onError(response: Response<File>) {
-                    super.onError(response)
-                    // 当前源失败：删掉半截文件，换下一个镜像
-                    File(dir, fileName).delete()
-                    tryDownload(context, dir, fileName, urls, index + 1, info, onProgress, onDone)
-                }
-            })
+    private fun formatSpeed(bytesPerSecond: Long): String = when {
+        bytesPerSecond >= 1024L * 1024L -> String.format(
+            Locale.US, "%.1fMB/s", bytesPerSecond / (1024.0 * 1024.0)
+        )
+        bytesPerSecond >= 1024L -> String.format(
+            Locale.US, "%.0fKB/s", bytesPerSecond / 1024.0
+        )
+        else -> "${bytesPerSecond}B/s"
+    }
+
+    /** 签名/包名/版本号错误属于致命错误，重试其他线路也没用；其余（大小/SHA/非 APK）可换线重试 */
+    private fun isFatalVerifyError(message: String): Boolean {
+        return message.contains("签名") ||
+            message.contains("标识") ||
+            message.contains("版本号") ||
+            message.contains("无法读取当前版本")
     }
 
     /** 安装包校验，返回 null 表示通过 */
