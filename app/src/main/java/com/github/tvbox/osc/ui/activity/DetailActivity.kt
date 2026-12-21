@@ -169,12 +169,19 @@ class DetailActivity : ComposeActivity() {
     private var previewOrientation = 0
     private var previewOrientationChanged = false
     private var isFirstLoad = true
+    /** 横屏全屏退出中：等窗口真正转回竖屏后再切回详情页，避免横屏下先闪一下竖屏详情 */
+    private var pendingExitFullscreen = false
 
     private val handler = Handler(Looper.getMainLooper())
 
     /** 延时把方向交还系统，仅未锁定时生效 */
     private val autoRotateRunnable = Runnable {
         if (!rotateLocked) PlayerOrientation.followSystem(this)
+    }
+
+    /** 兜底完成退出全屏，防止个别设备未回调方向变化时卡在全屏 */
+    private val finishExitFullscreenRunnable = Runnable {
+        finishExitFullPreview()
     }
 
     // ===== 播放器宿主 =====
@@ -1164,10 +1171,26 @@ class DetailActivity : ComposeActivity() {
         handler.postDelayed(autoRotateRunnable, AUTO_ROTATE_DELAY_MS)
     }
 
-    private fun exitFullPreview() {
+    private fun exitFullPreview(portraitReached: Boolean = false) {
+        if (!fullWindows || pendingExitFullscreen) return
         // 全屏可能是横屏，退出时回到竖屏详情页
         rotateLocked = false
+        handler.removeCallbacks(autoRotateRunnable)
         PlayerOrientation.exitFullscreen(this)
+        // 等窗口真正转回竖屏后再切回详情页并显示系统栏，避免横屏状态下先闪一下竖屏详情
+        if (portraitReached || !PlayerOrientation.isLandscape(resources.configuration)) {
+            finishExitFullPreview()
+            return
+        }
+        pendingExitFullscreen = true
+        handler.removeCallbacks(finishExitFullscreenRunnable)
+        handler.postDelayed(finishExitFullscreenRunnable, 800L)
+    }
+
+    private fun finishExitFullPreview() {
+        handler.removeCallbacks(finishExitFullscreenRunnable)
+        pendingExitFullscreen = false
+        if (!fullWindows) return
         val needRefreshSeries = previewOrientationChanged
         setFullPreview(false)
         previewOrientationChanged = false
@@ -1222,6 +1245,11 @@ class DetailActivity : ComposeActivity() {
             previewOrientation = newConfig.orientation
             previewOrientationChanged = true
         }
+        // 退出全屏：等窗口转到竖屏后再切换回详情页，避免中途闪烁
+        if (pendingExitFullscreen && !nowLandscape) {
+            finishExitFullPreview()
+            return
+        }
         // 部分 ROM 旋转后会重新拉出系统栏，方向变化后补一次沉浸；退出全屏时恢复显示
         if (fullWindows) refreshSystemBars()
         // 跟随物理旋转：改按视频方向判定目标朝向
@@ -1235,7 +1263,7 @@ class DetailActivity : ComposeActivity() {
                     && showPreview
                     && playerFragment?.player?.isPlaying == true
                     -> enterFullPreview()
-                !wantFullscreen && fullWindows && !portrait -> exitFullPreview()
+                !wantFullscreen && fullWindows && !portrait -> exitFullPreview(portraitReached = !nowLandscape)
             }
         }
     }
@@ -1495,6 +1523,7 @@ class DetailActivity : ComposeActivity() {
     override fun onDestroy() {
         resetDetailFallback()
         handler.removeCallbacks(autoRotateRunnable)
+        handler.removeCallbacks(finishExitFullscreenRunnable)
         super.onDestroy()
         try {
             searchExecutorService?.shutdownNow()

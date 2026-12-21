@@ -218,8 +218,9 @@ fun PlayerOverlay(
     // 同时让 BaseActivity 暂停 300ms 自动隐藏（否则导航栏闪一下就消失，控件会先上移再落回）。
     LaunchedEffect(controllerVisible, inPreview, locked) {
         val window = activity?.window ?: return@LaunchedEffect
-        if (inPreview) return@LaunchedEffect
         val base = activity as? BaseActivity
+        // 预览态或非沉浸页面不主动隐藏系统栏，避免返回详情页时系统栏闪现
+        if (inPreview || (base != null && !base.isImmersiveMode())) return@LaunchedEffect
         val insets = WindowCompat.getInsetsController(window, window.decorView)
         if (controllerVisible) {
             base?.setKeepSystemBarsVisible(true)
