@@ -5,6 +5,7 @@ import android.annotation.TargetApi
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.net.http.SslError
@@ -35,12 +36,17 @@ import android.widget.Toast
 import androidx.lifecycle.Observer
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.dp
 import androidx.recyclerview.widget.DiffUtil
 import com.github.tvbox.osc.R
 import com.github.tvbox.osc.api.ApiConfig
@@ -190,6 +196,8 @@ class PlayFragment : BaseLazyFragment() {
     private var hgPlaySeq = 0
     private var introOutroVisible by mutableStateOf(false)
     private var introOutroEnabled by mutableStateOf(true)
+    /** 横屏全屏投屏侧边抽屉显示状态，用于让播放器画面同步缩小让位 */
+    private var castDrawerVisible by mutableStateOf(false)
     /** 用户手动删除观看记录后，本次播放期间不再自动写回的短剧 ID */
     private var deletedHistorySeriesId: String? = null
     private var relatedVisible by mutableStateOf(false)
@@ -528,6 +536,19 @@ class PlayFragment : BaseLazyFragment() {
                 val config = LocalConfiguration.current
                 val useSideDrawer = config.screenWidthDp > config.screenHeightDp &&
                     (activity as? BaseActivity)?.isImmersiveMode() == true
+                // 参考直播播放器分栏逻辑：侧边抽屉打开时播放器区域同步缩到左侧
+                val sidePanelOpen = useSideDrawer &&
+                    (moreVisible || episodesVisible || introOutroVisible || castDrawerVisible)
+                val sideDrawerWidth by animateDpAsState(
+                    targetValue = if (sidePanelOpen) (config.screenWidthDp * 0.42f).dp else 0.dp,
+                    animationSpec = tween(240),
+                    label = "player-side-drawer"
+                )
+                val density = LocalDensity.current
+                SideEffect {
+                    val right = with(density) { sideDrawerWidth.roundToPx() }
+                    rootView?.setPadding(0, 0, right, 0)
+                }
                 // 0 无；1 短剧历史；2 短剧收藏（播放器内底部抽屉）
                 var librarySheet by remember { mutableStateOf(0) }
                 PlayerOverlay(
@@ -940,6 +961,12 @@ class PlayFragment : BaseLazyFragment() {
             override fun onCastFailed() {
             }
         })
+        val immersiveLandscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE &&
+            (activity as? BaseActivity)?.isImmersiveMode() == true
+        if (immersiveLandscape) {
+            castDrawerVisible = true
+        }
+        dialog.setOnDismissListener { castDrawerVisible = false }
         dialog.show()
     }
 
@@ -2113,6 +2140,8 @@ class PlayFragment : BaseLazyFragment() {
     }
 
     override fun onDestroyView() {
+        castDrawerVisible = false
+        rootView?.setPadding(0, 0, 0, 0)
         audioPlayback = false
         switchingPlayback = false
         MusicPlaybackService.stop(context, this)

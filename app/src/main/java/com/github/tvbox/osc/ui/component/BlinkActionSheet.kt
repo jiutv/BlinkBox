@@ -1,7 +1,9 @@
 package com.github.tvbox.osc.ui.component
 
 import android.graphics.Color as AndroidColor
+import android.view.Gravity
 import android.view.View
+import android.view.WindowManager
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -11,6 +13,7 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -56,6 +59,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -70,6 +74,7 @@ import com.github.tvbox.osc.ui.theme.BlinkDimens
 import com.github.tvbox.osc.ui.theme.BlinkShapes
 import com.github.tvbox.osc.ui.theme.LocalBlinkTheme
 import com.github.tvbox.osc.ui.theme.LocalBlinkTypography
+import com.github.tvbox.osc.ui.theme.ThemeBackdrop
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -166,7 +171,8 @@ private fun BottomDrawer(
 }
 
 /**
- * 右侧抽屉容器：横屏全屏时从右侧滑入，与左侧播放器分栏显示
+ * 右侧抽屉容器：横屏全屏时从右侧滑入，与左侧播放器分栏显示。
+ * 参考直播播放器分栏逻辑：抽屉宽度占 42%，视频区同步缩小让位，不遮挡、不压暗，左侧仍可操作播放器。
  */
 @Composable
 private fun SideDrawer(
@@ -175,7 +181,7 @@ private fun SideDrawer(
     content: @Composable (close: (afterClose: (() -> Unit)?) -> Unit) -> Unit
 ) {
     val configuration = LocalConfiguration.current
-    val drawerWidth = (configuration.screenWidthDp * 0.42f).coerceIn(280f, 440f).dp
+    val drawerWidth = (configuration.screenWidthDp * 0.42f).dp
     var shown by remember { mutableStateOf(false) }
     var closing by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -194,43 +200,36 @@ private fun SideDrawer(
         onDismissRequest = { close(null) },
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
-        SideDrawerWindow(immersive)
+        SideDrawerWindow(immersive = immersive, drawerWidth = drawerWidth)
         Box(modifier = Modifier.fillMaxSize()) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.18f))
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null
-                    ) { close(null) }
-            )
             AnimatedVisibility(
                 visible = shown,
                 enter = slideInHorizontally(initialOffsetX = { it }) + fadeIn(),
                 exit = slideOutHorizontally(targetOffsetX = { it }) + fadeOut(),
-                modifier = Modifier.align(Alignment.CenterEnd)
+                modifier = Modifier.fillMaxSize()
             ) {
-                Box(
-                    modifier = Modifier
-                        .width(drawerWidth)
-                        .fillMaxHeight()
-                ) {
-                    content { afterClose -> close(afterClose) }
-                }
+                content { afterClose -> close(afterClose) }
             }
         }
     }
 }
 
-/** 右侧抽屉窗口：不压暗播放器，沉浸页面保持隐藏系统栏 */
+/** 右侧抽屉窗口：仅占据右侧抽屉区域，允许左侧播放器继续接收操作；沉浸页面保持隐藏系统栏 */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
-private fun SideDrawerWindow(immersive: Boolean) {
+private fun SideDrawerWindow(immersive: Boolean, drawerWidth: androidx.compose.ui.unit.Dp) {
     val view = LocalView.current
+    val density = LocalDensity.current
     SideEffect {
         val window = (view.parent as? DialogWindowProvider)?.window ?: return@SideEffect
+        window.setLayout(
+            with(density) { drawerWidth.roundToPx() },
+            WindowManager.LayoutParams.MATCH_PARENT
+        )
+        window.setGravity(Gravity.END or Gravity.TOP)
+        window.setBackgroundDrawableResource(android.R.color.transparent)
         window.setDimAmount(0f)
+        window.addFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL)
         if (immersive) {
             @Suppress("DEPRECATION")
             window.decorView.systemUiVisibility = (
@@ -272,24 +271,31 @@ fun EpisodeSheet(
             (((safeSelected / columns) - 1).coerceAtLeast(0)) * columns
     )
     val sheetContent: @Composable (close: (afterClose: (() -> Unit)?) -> Unit) -> Unit = { close ->
-        Column(
-            modifier = Modifier
-                .then(if (sideDrawer) Modifier.fillMaxHeight() else Modifier.fillMaxWidth())
-                .clip(
-                    if (sideDrawer) {
-                        RoundedCornerShape(topStart = 24.dp, bottomStart = 24.dp)
-                    } else {
-                        RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
-                    }
-                )
-                .background(sheetBackground)
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null
-                ) { }
-                .navigationBarsPadding()
-                .padding(top = if (sideDrawer) BlinkDimens.Space16 else BlinkDimens.Space8)
+        Box(
+            modifier = if (sideDrawer) {
+                Modifier
+                    .fillMaxSize()
+                    .border(BlinkDimens.Stroke, BlinkColors.Divider)
+            } else {
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
+                    .background(sheetBackground)
+            }
         ) {
+            if (sideDrawer) {
+                ThemeBackdrop(modifier = Modifier.matchParentSize())
+            }
+            Column(
+                modifier = Modifier
+                    .then(if (sideDrawer) Modifier.fillMaxSize() else Modifier.fillMaxWidth())
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null
+                    ) { }
+                    .navigationBarsPadding()
+                    .padding(top = if (sideDrawer) BlinkDimens.Space8 else BlinkDimens.Space8)
+            ) {
             if (!sideDrawer) {
                 Box(
                     modifier = Modifier
@@ -387,6 +393,7 @@ fun EpisodeSheet(
                     }
                 }
             }
+            }
         }
     }
     if (sideDrawer) {
@@ -411,27 +418,34 @@ fun BlinkActionSheet(
     val sheetBackground = Color(0xFF1B1B1E)
     val maxListHeight = (LocalConfiguration.current.screenHeightDp * 0.55f).dp.coerceAtLeast(180.dp)
     val sheetContent: @Composable (close: (afterClose: (() -> Unit)?) -> Unit) -> Unit = { close ->
-        Column(
-            modifier = Modifier
-                .then(if (sideDrawer) Modifier.fillMaxHeight() else Modifier.fillMaxWidth())
-                .clip(
-                    if (sideDrawer) {
-                        RoundedCornerShape(topStart = 24.dp, bottomStart = 24.dp)
-                    } else {
-                        RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
-                    }
-                )
-                .background(sheetBackground)
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null
-                ) { }
-                .navigationBarsPadding()
-                .padding(
-                    top = if (sideDrawer) BlinkDimens.Space16 else BlinkDimens.Space8,
-                    bottom = if (sideDrawer) BlinkDimens.Space12 else BlinkDimens.Space8
-                )
+        Box(
+            modifier = if (sideDrawer) {
+                Modifier
+                    .fillMaxSize()
+                    .border(BlinkDimens.Stroke, BlinkColors.Divider)
+            } else {
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
+                    .background(sheetBackground)
+            }
         ) {
+            if (sideDrawer) {
+                ThemeBackdrop(modifier = Modifier.matchParentSize())
+            }
+            Column(
+                modifier = Modifier
+                    .then(if (sideDrawer) Modifier.fillMaxSize() else Modifier.fillMaxWidth())
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null
+                    ) { }
+                    .navigationBarsPadding()
+                    .padding(
+                        top = if (sideDrawer) BlinkDimens.Space8 else BlinkDimens.Space8,
+                        bottom = if (sideDrawer) BlinkDimens.Space12 else BlinkDimens.Space8
+                    )
+            ) {
             if (!sideDrawer) {
                 Box(
                     modifier = Modifier
@@ -519,6 +533,7 @@ fun BlinkActionSheet(
                         )
                     }
                 }
+            }
             }
         }
     }

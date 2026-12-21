@@ -85,18 +85,15 @@ class CastDeviceDialog(context: Context, private val video: CastVideo) : BaseDia
         val dm = context.resources.displayMetrics
         val density = dm.density
         fun dp(value: Float): Int = (value * density).toInt()
-        val drawerWidth = (dm.widthPixels * 0.40f).toInt()
-            .coerceAtLeast(dp(280f))
-            .coerceAtMost((dm.widthPixels * 0.50f).toInt())
+        val drawerWidth = (dm.widthPixels * 0.42f).toInt()
         window?.apply {
             setBackgroundDrawableResource(android.R.color.transparent)
-            setLayout(
-                WindowManager.LayoutParams.MATCH_PARENT,
-                WindowManager.LayoutParams.MATCH_PARENT
-            )
+            setGravity(Gravity.END or Gravity.TOP)
+            setLayout(drawerWidth, WindowManager.LayoutParams.MATCH_PARENT)
             setWindowAnimations(R.style.SideDrawerDialogAnim)
+            addFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL)
         }
-        setCanceledOnTouchOutside(true)
+        setCanceledOnTouchOutside(false)
 
         val wrapper = findViewById<View>(R.id.cast_dialog_wrapper)
         wrapper.layoutParams = (wrapper.layoutParams ?: ViewGroup.LayoutParams(
@@ -107,16 +104,14 @@ class CastDeviceDialog(context: Context, private val video: CastVideo) : BaseDia
             height = ViewGroup.LayoutParams.MATCH_PARENT
         }
         val scrim = findViewById<View>(R.id.cast_drawer_scrim)
-        scrim.visibility = View.VISIBLE
-        scrim.setOnClickListener { dismiss() }
+        scrim.visibility = View.GONE
 
         val root = findViewById<View>(R.id.cast_root)
         root.setBackgroundResource(R.drawable.bg_side_drawer_panel)
         root.isClickable = true
         root.layoutParams = android.widget.FrameLayout.LayoutParams(
-            drawerWidth,
             ViewGroup.LayoutParams.MATCH_PARENT,
-            Gravity.END or Gravity.TOP
+            ViewGroup.LayoutParams.MATCH_PARENT
         )
         root.setPadding(dp(18f), dp(18f), dp(18f), dp(14f))
 
