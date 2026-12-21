@@ -43,6 +43,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -676,6 +678,23 @@ class PlayFragment : BaseLazyFragment() {
                         }
                     }
                 )
+                // 横屏分栏面板打开时，点击左侧播放区域任意位置关闭侧边栏
+                if (useSideDrawer && (moreVisible || episodesVisible || introOutroVisible)) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(end = sideDrawerWidth)
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null
+                            ) {
+                                moreVisible = false
+                                episodesVisible = false
+                                introOutroVisible = false
+                                settingsInitialCategory = null
+                            }
+                    )
+                }
                 if (!useSideDrawer && moreVisible) {
                     BlinkActionSheet(
                         title = "更多",
@@ -969,7 +988,11 @@ class PlayFragment : BaseLazyFragment() {
             )
         }
 
-        val subtitleSize = SubtitleHelper.getTextSize(mActivity)
+        val subtitleSizeLabel = if (exoInternalSubtitle) {
+            "${SubtitleHelper.getExoSubtitleScale()}%"
+        } else {
+            "${SubtitleHelper.getTextSize(mActivity)}"
+        }
         categories.add(
             SettingsCategory(
                 title = "字幕",
@@ -979,11 +1002,11 @@ class PlayFragment : BaseLazyFragment() {
                         closeSubtitleFromPanel()
                         onRefresh()
                     },
-                    SettingsOption("放大字幕（当前 $subtitleSize）") {
+                    SettingsOption("放大字幕（当前 $subtitleSizeLabel）") {
                         adjustSubtitleSize(2)
                         onRefresh()
                     },
-                    SettingsOption("缩小字幕（当前 $subtitleSize）") {
+                    SettingsOption("缩小字幕（当前 $subtitleSizeLabel）") {
                         adjustSubtitleSize(-2)
                         onRefresh()
                     },
@@ -1105,8 +1128,11 @@ class PlayFragment : BaseLazyFragment() {
                         toggleRotationLock()
                         onRefresh()
                     },
-                    SettingsOption("切换横竖屏") { performControlClick(R.id.landscape_portrait) },
-                    SettingsOption("投屏") { performControlClick(R.id.play_cast) },
+                    SettingsOption("切换横竖屏") { toggleOrientationFromPanel() },
+                    SettingsOption("投屏") {
+                        onClosePanel()
+                        performControlClick(R.id.play_cast)
+                    },
                     SettingsOption("刷新") {
                         performControlClick(R.id.play_refresh)
                         onClosePanel()
@@ -1285,7 +1311,12 @@ class PlayFragment : BaseLazyFragment() {
         try {
             if (cfg.optString("ijk", "") == name) return
             cfg.put("ijk", name)
-            replayWithPanelCfg(cfg, lockPlayer = false)
+            if (cfg.optInt("pl", 2) == 1) {
+                replayWithPanelCfg(cfg, lockPlayer = false)
+            } else {
+                updatePlayerCfgFromPanel(cfg)
+                Toast.makeText(mContext, "已保存，切换到 IJK 播放器后生效", Toast.LENGTH_SHORT).show()
+            }
         } catch (th: Throwable) {
             th.printStackTrace()
         }
@@ -1338,7 +1369,7 @@ class PlayFragment : BaseLazyFragment() {
     private fun adjustSubtitleSize(delta: Int) {
         try {
             if (exoInternalSubtitle) {
-                val scale = (SubtitleHelper.getExoSubtitleScale() + delta * 2).coerceIn(50, 200)
+                val scale = (SubtitleHelper.getExoSubtitleScale() + delta * 5).coerceIn(50, 200)
                 SubtitleHelper.setExoSubtitleScale(scale)
                 applyExoSubtitleSettings()
             } else {
@@ -3562,6 +3593,24 @@ class PlayFragment : BaseLazyFragment() {
         val detail = activity as? DetailActivity
         if (detail != null) return detail.isRotateLocked()
         return rotationLockedHere
+    }
+
+    private fun toggleOrientationFromPanel() {
+        val custom = onRotateRequested
+        if (custom != null) {
+            custom()
+            return
+        }
+        val detail = activity as? DetailActivity
+        if (detail != null) {
+            if (detail.isFullWindows()) {
+                detail.toggleFullOrientation()
+            } else {
+                detail.toggleFullPreview()
+            }
+        } else {
+            performControlClick(R.id.landscape_portrait)
+        }
     }
 
     private fun toggleRotationLock() {

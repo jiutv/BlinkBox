@@ -49,6 +49,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -638,7 +639,7 @@ fun TwoPaneSettingsPanel(
     if (categories.isEmpty()) return
     val theme = LocalBlinkTheme.current
     val typography = LocalBlinkTypography.current
-    var selectedIndex by remember(categories.size, initialCategory) {
+    var selectedIndex by remember(initialCategory) {
         val index = categories.indexOfFirst { it.title == initialCategory }
         mutableStateOf(if (index >= 0) index else 0)
     }
@@ -727,67 +728,69 @@ fun TwoPaneSettingsPanel(
                         }
                     }
                 }
-                // 右侧选项
-                Column(
-                    modifier = Modifier
-                        .weight(0.58f)
-                        .fillMaxHeight()
-                        .verticalScroll(rememberScrollState())
-                        .padding(start = 4.dp, end = 12.dp, top = 4.dp, bottom = 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    val options = categories[safeIndex].options
-                    if (options.isEmpty()) {
-                        Text(
-                            text = "暂无选项",
-                            color = BlinkColors.TextTertiary,
-                            style = typography.sub.copy(fontSize = 14.sp),
-                            modifier = Modifier.padding(top = 12.dp)
-                        )
-                    } else {
-                        options.forEach { option ->
-                            val selected = option.selected
-                            val shape = RoundedCornerShape(14.dp)
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(shape)
-                                    .background(
-                                        if (selected) theme.accent.copy(alpha = 0.10f)
-                                        else Color(0x14FFFFFF)
-                                    )
-                                    .border(
-                                        1.dp,
-                                        if (selected) theme.accent else Color(0x1FFFFFFF),
-                                        shape
-                                    )
-                                    .clickable { option.onClick() }
-                                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = option.title,
-                                    color = when {
-                                        option.destructive -> BlinkColors.Error
-                                        selected -> theme.accent
-                                        else -> BlinkColors.TextPrimary
-                                    },
-                                    style = typography.sub.copy(
-                                        fontSize = 15.sp,
-                                        fontWeight = FontWeight.Medium
-                                    ),
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                if (selected) {
-                                    Spacer(modifier = Modifier.width(6.dp))
+                // 右侧选项（按分类重置滚动位置）
+                key(safeIndex) {
+                    Column(
+                        modifier = Modifier
+                            .weight(0.58f)
+                            .fillMaxHeight()
+                            .verticalScroll(rememberScrollState())
+                            .padding(start = 4.dp, end = 12.dp, top = 4.dp, bottom = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        val options = categories[safeIndex].options
+                        if (options.isEmpty()) {
+                            Text(
+                                text = "暂无选项",
+                                color = BlinkColors.TextTertiary,
+                                style = typography.sub.copy(fontSize = 14.sp),
+                                modifier = Modifier.padding(top = 12.dp)
+                            )
+                        } else {
+                            options.forEach { option ->
+                                val selected = option.selected
+                                val shape = RoundedCornerShape(14.dp)
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(shape)
+                                        .background(
+                                            if (selected) theme.accent.copy(alpha = 0.10f)
+                                            else Color(0x14FFFFFF)
+                                        )
+                                        .border(
+                                            1.dp,
+                                            if (selected) theme.accent else Color(0x1FFFFFFF),
+                                            shape
+                                        )
+                                        .clickable { option.onClick() }
+                                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
                                     Text(
-                                        text = "已选",
-                                        color = theme.accent,
-                                        fontSize = 13.sp,
-                                        maxLines = 1
+                                        text = option.title,
+                                        color = when {
+                                            option.destructive -> BlinkColors.Error
+                                            selected -> theme.accent
+                                            else -> BlinkColors.TextPrimary
+                                        },
+                                        style = typography.sub.copy(
+                                            fontSize = 15.sp,
+                                            fontWeight = FontWeight.Medium
+                                        ),
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
                                     )
+                                    if (selected) {
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(
+                                            text = "已选",
+                                            color = theme.accent,
+                                            fontSize = 13.sp,
+                                            maxLines = 1
+                                        )
+                                    }
                                 }
                             }
                         }
