@@ -64,7 +64,7 @@ class CastDeviceDialog(context: Context, private val video: CastVideo) : BaseDia
      * 这里按当前屏幕高度压缩边距、列表高度和按钮尺寸，保证弹窗完整显示。
      */
     private fun applyCompactLayoutIfNeeded() {
-        val dm = resources.displayMetrics
+        val dm = context.resources.displayMetrics
         val density = dm.density
         val heightDp = dm.heightPixels / density
         if (heightDp >= 380f) return
