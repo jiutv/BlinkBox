@@ -1,11 +1,14 @@
 package com.github.tvbox.osc.ui.activity
 
+import android.app.Activity
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ActivityInfo
+import android.content.res.Configuration
 import android.graphics.Bitmap
+import android.graphics.Rect
 import android.net.Uri
 import android.os.BatteryManager
 import android.os.Build
@@ -82,6 +85,7 @@ import com.github.tvbox.osc.bean.LivePlayerManager
 import com.github.tvbox.osc.bean.LiveSettingGroup
 import com.github.tvbox.osc.bean.LiveSettingItem
 import com.github.tvbox.osc.event.RefreshEvent
+import com.github.tvbox.osc.player.PipController
 import com.github.tvbox.osc.player.PlayerOrientation
 import com.github.tvbox.osc.player.controller.LiveController
 import com.github.tvbox.osc.ui.component.BlinkButton
@@ -162,7 +166,7 @@ import javax.xml.parsers.DocumentBuilderFactory
  * 播放内核仍使用 [VideoView]（View 体系，通过 AndroidView 承载），
  * 其余界面（信息条、频道面板、节目单面板、设置面板、时移控制条、换台快照等）全部为 Compose。
  */
-class LivePlayActivity : ComposeActivity() {
+class LivePlayActivity : ComposeActivity(), PipController.PipHost {
 
     companion object {
         private const val PANEL_NONE = 0
@@ -287,6 +291,10 @@ class LivePlayActivity : ComposeActivity() {
 
     private var showTimeshiftBar by mutableStateOf(false)
     private var playing by mutableStateOf(false)
+    /** 画中画模式：隐藏全部控制层，只显示视频画面 */
+    private var pipMode by mutableStateOf(false)
+    /** 离开应用后延迟确认是否进入画中画，未进入再暂停 */
+    private var pipPausePending: Runnable? = null
     private var timeshiftDuration by mutableStateOf(0)
     private var timeshiftPosition by mutableStateOf(0)
     private var timeshiftSliderValue by mutableStateOf(0f)
@@ -353,6 +361,8 @@ class LivePlayActivity : ComposeActivity() {
             EventBus.getDefault().register(this)
         }
         super.init()
+        PipController.register(this)
+        refreshPipParams()
         handler.post { startLiveInit(0) }
     }
 
@@ -370,19 +380,39 @@ class LivePlayActivity : ComposeActivity() {
     override fun onResume() {
         super.onResume()
         exitingLivePlay = false
+        pipPausePending?.let { handler.removeCallbacks(it) }
+        pipPausePending = null
+        PipController.register(this)
         if (webLiveActive) webController?.resume() else mVideoView?.resume()
         registerBatteryReceiver()
-        showPlayerControls()
+        if (!pipMode) showPlayerControls()
+        refreshPipParams()
     }
 
     override fun onPause() {
         super.onPause()
-        if (webLiveActive) webController?.pause()
-        else if (!exitingLivePlay) mVideoView?.pause()
         try {
             unregisterReceiver(batteryReceiver)
         } catch (ignored: Throwable) {
         }
+        if (webLiveActive) {
+            if (!PipController.isInPip(this)) webController?.pause()
+            return
+        }
+        if (exitingLivePlay || PipController.isInPip(this)) return
+        // 预期会进入画中画时，延迟确认是否已进入，未进入再暂停
+        if (isPipPlaybackActive() && PipController.isEnterExpected(this)) {
+            val pending = Runnable {
+                pipPausePending = null
+                if (isFinishing || isDestroyed || PipController.isInPip(this)) return@Runnable
+                mVideoView?.pause()
+            }
+            pipPausePending?.let { handler.removeCallbacks(it) }
+            pipPausePending = pending
+            handler.postDelayed(pending, 800L)
+            return
+        }
+        mVideoView?.pause()
     }
 
     private val batteryReceiver = object : BroadcastReceiver() {
@@ -409,6 +439,9 @@ class LivePlayActivity : ComposeActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        PipController.unregister(this)
+        pipPausePending?.let { handler.removeCallbacks(it) }
+        pipPausePending = null
         if (EventBus.getDefault().isRegistered(this)) {
             EventBus.getDefault().unregister(this)
         }
@@ -431,6 +464,111 @@ class LivePlayActivity : ComposeActivity() {
         handler.removeCallbacks(mTimeshiftTickRun)
         handler.removeCallbacks(mHideControlsRun)
         mLongPressRunnable?.let { mmHandler.removeCallbacks(it) }
+    }
+
+    // ================= 画中画 =================
+
+    override val pipActivity: Activity
+        get() = this
+
+    private fun refreshPipParams() {
+        PipController.updateParams(this)
+    }
+
+    private fun isPipPlaybackActive(): Boolean {
+        if (webLiveActive) return false
+        val vv = mVideoView ?: return false
+        if (vv.isPlaying) return true
+        val state = vv.currentPlayState
+        return state == VideoView.STATE_PREPARED ||
+            state == VideoView.STATE_BUFFERED ||
+            state == VideoView.STATE_BUFFERING
+    }
+
+    override fun isPipPlaying(): Boolean = isPipPlaybackActive()
+
+    override fun togglePipPlayPause() {
+        val vv = mVideoView ?: return
+        if (vv.isPlaying) {
+            vv.pause()
+        } else {
+            vv.start()
+        }
+        playing = mVideoView?.isPlaying == true
+        refreshPipParams()
+    }
+
+    override fun closeFromPip() {
+        exitingLivePlay = true
+        finish()
+    }
+
+    override fun pipAspectRatio(): Float {
+        val size = mVideoView?.videoSize
+        if (size != null && size.size >= 2 && size[0] > 0 && size[1] > 0) {
+            return size[0].toFloat() / size[1].toFloat()
+        }
+        return 16f / 9f
+    }
+
+    override fun pipSourceRectHint(): Rect? {
+        val vv = mVideoView ?: return null
+        val rect = Rect()
+        return if (vv.getGlobalVisibleRect(rect) && !rect.isEmpty) rect else null
+    }
+
+    override fun onPipModeChanged(isInPip: Boolean) {
+        pipMode = isInPip
+        if (isInPip) {
+            fullscreenSettingsOpen = false
+            fullscreenChannelsOpen = false
+            showTimeshiftBar = false
+            epgBarVisible = false
+            controlsVisible = false
+            handler.removeCallbacks(mHideControlsRun)
+            handler.removeCallbacks(mHideTimeshiftRun)
+            handler.removeCallbacks(mHideEpgBarRun)
+        } else {
+            refreshPipParams()
+            showPlayerControls()
+        }
+    }
+
+    private fun enterPipMode() {
+        if (PipController.isInPip(this)) return
+        if (webLiveActive) {
+            Toast.makeText(this, "网页直播暂不支持画中画", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (!PipController.isSupported(this)) {
+            Toast.makeText(this, "当前设备不支持画中画", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (mVideoView?.currentPlayState == VideoView.STATE_IDLE) {
+            Toast.makeText(this, "当前没有可播放的频道", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (!PipController.enter(this)) {
+            Toast.makeText(this, "无法进入画中画", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            !PipController.isInPip(this) &&
+            canAutoEnterPip()
+        ) {
+            PipController.enter(this)
+        }
+    }
+
+    override fun onPictureInPictureModeChanged(
+        isInPictureInPictureMode: Boolean,
+        newConfig: Configuration
+    ) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        onPipModeChanged(isInPictureInPictureMode)
     }
 
     override fun onBackPressed() {
@@ -1409,6 +1547,7 @@ class LivePlayActivity : ComposeActivity() {
 
         // 先标记为网页直播，避免 VideoView 暂停时的状态回调干扰控制条
         webLiveActive = true
+        refreshPipParams()
         hideSwitchChannelSnapshot()
         handler.removeCallbacks(mConnectTimeoutChangeSourceRun)
         loadingLive = false
@@ -1432,6 +1571,7 @@ class LivePlayActivity : ComposeActivity() {
         if (!webLiveActive) return
         webLiveActive = false
         webController?.pause()
+        refreshPipParams()
     }
 
     /** 彻底销毁网页直播（刷新源、清空列表、页面销毁时调用） */
@@ -2458,6 +2598,7 @@ class LivePlayActivity : ComposeActivity() {
         resolutionInfoPending = false
         resolutionText = "$width x $height"
         handler.removeCallbacks(mHideResolutionInfoRun)
+        refreshPipParams()
     }
 
     private fun retryOrHideResolutionInfo() {
@@ -2615,6 +2756,7 @@ class LivePlayActivity : ComposeActivity() {
         }
         refreshSystemBars()
         showPlayerControls()
+        refreshPipParams()
     }
 
     private fun seekTimeshiftTo(positionMs: Int) {
@@ -2691,6 +2833,7 @@ class LivePlayActivity : ComposeActivity() {
                     else -> LOG.i("echo-Unexpected live_play state: $playState")
                 }
                 playing = mVideoView?.isPlaying == true
+                refreshPipParams()
                 if (playing) {
                     showPlayerControls()
                 } else {
@@ -3138,13 +3281,13 @@ class LivePlayActivity : ComposeActivity() {
         val screenWidth = LocalConfiguration.current.screenWidthDp.dp
         // 横屏全屏设置抽屉：从右侧滑出，视频区同步缩到左侧（分屏效果）
         val drawerWidth by animateDpAsState(
-            targetValue = if (liveFullscreen && fullscreenSettingsOpen) screenWidth * 0.42f else 0.dp,
+            targetValue = if (!pipMode && liveFullscreen && fullscreenSettingsOpen) screenWidth * 0.42f else 0.dp,
             animationSpec = tween(240),
             label = "live-settings-drawer"
         )
         // 横屏全屏频道列表抽屉：从左侧滑出，视频区同步缩到右侧（分屏效果）
         val channelDrawerWidth by animateDpAsState(
-            targetValue = if (liveFullscreen && fullscreenChannelsOpen) screenWidth * 0.42f else 0.dp,
+            targetValue = if (!pipMode && liveFullscreen && fullscreenChannelsOpen) screenWidth * 0.42f else 0.dp,
             animationSpec = tween(240),
             label = "live-channels-drawer"
         )
@@ -3155,11 +3298,14 @@ class LivePlayActivity : ComposeActivity() {
             Column(modifier = Modifier.fillMaxSize()) {
                 // 播放器区（黑底）：竖屏 16:9，全屏时铺满；控制按钮悬浮在画面上
                 Box(
-                    modifier = if (liveFullscreen) {
+                    modifier = if (pipMode || liveFullscreen) {
                         Modifier
                             .fillMaxSize()
                             .background(Color.Black)
-                            .padding(start = channelDrawerWidth, end = drawerWidth)
+                            .padding(
+                                start = if (pipMode) 0.dp else channelDrawerWidth,
+                                end = if (pipMode) 0.dp else drawerWidth
+                            )
                     } else {
                         Modifier
                             .fillMaxWidth()
@@ -3168,6 +3314,8 @@ class LivePlayActivity : ComposeActivity() {
                     }
                 ) {
                     VideoStage(modifier = Modifier.fillMaxSize())
+                    // 画中画模式仅保留视频画面，隐藏全部控制与覆盖层
+                    if (!pipMode) {
                     if (webLiveActive) {
                         val controller = webController
                         if (controller != null) {
@@ -3219,8 +3367,9 @@ class LivePlayActivity : ComposeActivity() {
                             )
                         }
                     }
+                    }
                 }
-                if (!liveFullscreen) {
+                if (!liveFullscreen && !pipMode) {
                     // 频道信息卡：节目 + 线路切换 + 设置入口
                     ChannelInfoCard()
                     // 频道 / 节目单 / 设置 切换
@@ -3240,7 +3389,7 @@ class LivePlayActivity : ComposeActivity() {
                 }
             }
             // 横屏频道列表抽屉（左侧分屏）
-            if (liveFullscreen && channelDrawerWidth > 0.dp) {
+            if (!pipMode && liveFullscreen && channelDrawerWidth > 0.dp) {
                 Box(
                     modifier = Modifier
                         .align(Alignment.CenterStart)
@@ -3290,7 +3439,7 @@ class LivePlayActivity : ComposeActivity() {
                 }
             }
             // 横屏设置抽屉（右侧分屏）
-            if (liveFullscreen && drawerWidth > 0.dp) {
+            if (!pipMode && liveFullscreen && drawerWidth > 0.dp) {
                 Box(
                     modifier = Modifier
                         .align(Alignment.CenterEnd)
@@ -3530,6 +3679,14 @@ class LivePlayActivity : ComposeActivity() {
                 )
                 Spacer(modifier = Modifier.width(BlinkDimens.Space8))
             }
+            if (!webLiveActive && PipController.isSupported(this@LivePlayActivity)) {
+                PlayerIconButton(
+                    content = {
+                        PipIcon(modifier = Modifier.size(16.dp))
+                    }
+                ) { enterPipMode() }
+                Spacer(modifier = Modifier.width(BlinkDimens.Space8))
+            }
             PlayerIconButton(
                 content = {
                     FullscreenIcon(
@@ -3538,6 +3695,34 @@ class LivePlayActivity : ComposeActivity() {
                     )
                 }
             ) { toggleLiveFullscreen() }
+        }
+    }
+
+    /** 画中画图标：大窗内右下角小窗 */
+    @Composable
+    private fun PipIcon(modifier: Modifier = Modifier) {
+        val color = BlinkColors.TextPrimary
+        Canvas(modifier = modifier) {
+            val s = size.minDimension
+            val stroke = s * 0.10f
+            val inset = s * 0.12f
+            drawRoundRect(
+                color = color,
+                topLeft = Offset(inset, inset),
+                size = Size(s - inset * 2, s - inset * 2),
+                cornerRadius = CornerRadius(s * 0.14f),
+                style = Stroke(width = stroke)
+            )
+            val innerW = (s - inset * 2) * 0.44f
+            val innerH = innerW * 0.62f
+            val innerLeft = s - inset - stroke * 1.4f - innerW
+            val innerTop = s - inset - stroke * 1.4f - innerH
+            drawRoundRect(
+                color = color,
+                topLeft = Offset(innerLeft, innerTop),
+                size = Size(innerW, innerH),
+                cornerRadius = CornerRadius(s * 0.05f)
+            )
         }
     }
 

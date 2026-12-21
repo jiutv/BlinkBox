@@ -8,6 +8,7 @@ import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.graphics.Rect
 import android.net.http.SslError
 import android.os.Build
 import android.os.Bundle
@@ -79,6 +80,7 @@ import com.github.tvbox.osc.player.ExoPlayer
 import com.github.tvbox.osc.player.IjkMediaPlayer
 import com.github.tvbox.osc.player.MusicPlaybackService
 import com.github.tvbox.osc.player.MyVideoView
+import com.github.tvbox.osc.player.PipController
 import com.github.tvbox.osc.player.PlayerOrientation
 import com.github.tvbox.osc.player.TrackInfo
 import com.github.tvbox.osc.player.TrackInfoBean
@@ -221,6 +223,10 @@ class PlayFragment : BaseLazyFragment() {
     private var castDrawerVisible by mutableStateOf(false)
     /** 屏显开关：显示时间、网速与分辨率 */
     private var screenDisplayOn by mutableStateOf(false)
+    /** 是否处于画中画模式：隐藏播放器覆盖层，只保留视频画面 */
+    private var pipMode by mutableStateOf(false)
+    /** 离开应用后延迟确认是否进入画中画，未进入再暂停播放 */
+    private var pipPausePending: Runnable? = null
     /** 用户手动删除观看记录后，本次播放期间不再自动写回的短剧 ID */
     private var deletedHistorySeriesId: String? = null
     private var relatedVisible by mutableStateOf(false)
@@ -365,6 +371,7 @@ class PlayFragment : BaseLazyFragment() {
         playerStage = findViewById(R.id.player_stage)
         mVideoView?.setVideoSizeListener { width, height ->
             onVideoSizeChanged?.invoke(width, height)
+            onPipStateChanged?.invoke()
         }
         mPlayLoadTip = findViewById<TextView>(R.id.play_load_tip)
         mPlayLoading = findViewById<ProgressBar>(R.id.play_loading)
@@ -419,6 +426,7 @@ class PlayFragment : BaseLazyFragment() {
                 }
                 if (!switchingPlayback) updateMusicSession()
                 startDanmuIfReady()
+                onPipStateChanged?.invoke()
             }
         })
         mController!!.setListener(object : VodController.VodControlListener {
@@ -555,6 +563,8 @@ class PlayFragment : BaseLazyFragment() {
         })
         mVideoView!!.setVideoController(mController)
         findViewById<ComposeView>(R.id.player_overlay)?.setContent {
+            // 画中画模式下只显示视频画面，移除全部 Compose 控件与手势层
+            if (!pipMode) {
             TvBoxTheme {
                 var moreVisible by remember { mutableStateOf(false) }
                 var episodesVisible by remember { mutableStateOf(false) }
@@ -850,6 +860,7 @@ class PlayFragment : BaseLazyFragment() {
                 }
                 }
             }
+            }
         }
     }
 
@@ -1111,35 +1122,44 @@ class PlayFragment : BaseLazyFragment() {
             )
         )
 
-        categories.add(
-            SettingsCategory(
-                title = "偏好设置",
-                options = listOf(
-                    SettingsOption("上一集") { playPrevious() },
-                    SettingsOption("下一集") { playNext(false) },
-                    SettingsOption("重试") { performControlClick(R.id.play_retry) },
-                    SettingsOption("相关推荐") {
-                        onClosePanel()
-                        loadRelatedDramas()
-                    },
-                    SettingsOption(
-                        if (isRotationLocked()) "解除旋转锁定" else "锁定旋转"
-                    ) {
-                        toggleRotationLock()
-                        onRefresh()
-                    },
-                    SettingsOption("切换横竖屏") { toggleOrientationFromPanel() },
-                    SettingsOption("投屏") {
-                        onClosePanel()
-                        performControlClick(R.id.play_cast)
-                    },
-                    SettingsOption("刷新") {
-                        performControlClick(R.id.play_refresh)
-                        onClosePanel()
-                    }
-                )
-            )
+        val prefOptions = ArrayList<SettingsOption>()
+        prefOptions.add(SettingsOption("上一集") { playPrevious() })
+        prefOptions.add(SettingsOption("下一集") { playNext(false) })
+        prefOptions.add(SettingsOption("重试") { performControlClick(R.id.play_retry) })
+        prefOptions.add(
+            SettingsOption("相关推荐") {
+                onClosePanel()
+                loadRelatedDramas()
+            }
         )
+        prefOptions.add(
+            SettingsOption(if (isRotationLocked()) "解除旋转锁定" else "锁定旋转") {
+                toggleRotationLock()
+                onRefresh()
+            }
+        )
+        prefOptions.add(SettingsOption("切换横竖屏") { toggleOrientationFromPanel() })
+        if (onEnterPip != null && PipController.isSupported(mActivity)) {
+            prefOptions.add(
+                SettingsOption("画中画（小窗播放）") {
+                    onClosePanel()
+                    onEnterPip?.invoke()
+                }
+            )
+        }
+        prefOptions.add(
+            SettingsOption("投屏") {
+                onClosePanel()
+                performControlClick(R.id.play_cast)
+            }
+        )
+        prefOptions.add(
+            SettingsOption("刷新") {
+                performControlClick(R.id.play_refresh)
+                onClosePanel()
+            }
+        )
+        categories.add(SettingsCategory("偏好设置", prefOptions))
         return categories
     }
 
@@ -1419,24 +1439,31 @@ class PlayFragment : BaseLazyFragment() {
     }
 
     /** 播放器「更多」菜单项 */
-    private fun buildMoreActions(): List<SheetAction> = listOf(
-        SheetAction("下一集") { playNext(false) },
-        SheetAction("相关推荐") { loadRelatedDramas() },
-        SheetAction(
-            if (isRotationLocked()) {
-                "解除旋转锁定"
-            } else {
-                "锁定旋转"
-            }
-        ) { toggleRotationLock() },
-        SheetAction("播放器") { performControlClick(R.id.play_player) },
-        SheetAction("画面比例") { performControlClick(R.id.play_scale) },
-        SheetAction("字幕") { performControlClick(R.id.zimu_select) },
-        SheetAction("弹幕设置") { performControlClick(R.id.danmu_setting) },
-        SheetAction("硬解码") { performControlClick(R.id.play_ijk) },
-        SheetAction("投屏") { performControlClick(R.id.play_cast) },
-        SheetAction("刷新") { performControlClick(R.id.play_refresh) }
-    )
+    private fun buildMoreActions(): List<SheetAction> {
+        val actions = ArrayList<SheetAction>()
+        actions.add(SheetAction("下一集") { playNext(false) })
+        actions.add(SheetAction("相关推荐") { loadRelatedDramas() })
+        actions.add(
+            SheetAction(
+                if (isRotationLocked()) {
+                    "解除旋转锁定"
+                } else {
+                    "锁定旋转"
+                }
+            ) { toggleRotationLock() }
+        )
+        actions.add(SheetAction("播放器") { performControlClick(R.id.play_player) })
+        actions.add(SheetAction("画面比例") { performControlClick(R.id.play_scale) })
+        actions.add(SheetAction("字幕") { performControlClick(R.id.zimu_select) })
+        actions.add(SheetAction("弹幕设置") { performControlClick(R.id.danmu_setting) })
+        actions.add(SheetAction("硬解码") { performControlClick(R.id.play_ijk) })
+        if (onEnterPip != null && PipController.isSupported(mActivity)) {
+            actions.add(SheetAction("画中画") { onEnterPip?.invoke() })
+        }
+        actions.add(SheetAction("投屏") { performControlClick(R.id.play_cast) })
+        actions.add(SheetAction("刷新") { performControlClick(R.id.play_refresh) })
+        return actions
+    }
 
     /** 播放器「片头片尾」菜单项 */
     private fun buildIntroOutroActions(): List<SheetAction> {
@@ -2814,14 +2841,31 @@ class PlayFragment : BaseLazyFragment() {
 
     override fun onPause() {
         super.onPause()
-        if (mVideoView != null && !exitingPreview && !hasAudioOnlyPlayback()) {
-            mVideoView!!.pause()
+        val vv = mVideoView
+        if (vv == null || exitingPreview || hasAudioOnlyPlayback() || pipMode) return
+        val act = activity
+        if (PipController.isInPip(act)) return
+        // 预期会进入画中画时，延迟确认是否已进入，未进入再暂停
+        if (act != null && isPipPlaybackActive() && PipController.isEnterExpected(act)) {
+            val pending = Runnable {
+                pipPausePending = null
+                if (!isAdded || pipMode) return@Runnable
+                if (PipController.isInPip(activity)) return@Runnable
+                mVideoView?.pause()
+            }
+            pipPausePending?.let { mHandler.removeCallbacks(it) }
+            pipPausePending = pending
+            mHandler.postDelayed(pending, 800L)
+            return
         }
+        vv.pause()
     }
 
     override fun onResume() {
         super.onResume()
         exitingPreview = false
+        pipPausePending?.let { mHandler.removeCallbacks(it) }
+        pipPausePending = null
         val enabled = Hawk.get(HawkConfig.INTRO_OUTRO_SKIP, true)
         introOutroEnabled = enabled
         mController?.setIntroOutroEnabled(enabled)
@@ -2845,6 +2889,9 @@ class PlayFragment : BaseLazyFragment() {
 
     override fun onDestroyView() {
         castDrawerVisible = false
+        pipPausePending?.let { if (::mHandler.isInitialized) mHandler.removeCallbacks(it) }
+        pipPausePending = null
+        pipMode = false
         playerStage?.setPadding(0, 0, 0, 0)
         playerStage = null
         audioPlayback = false
@@ -4040,6 +4087,60 @@ class PlayFragment : BaseLazyFragment() {
 
     /** 控制层「剧单」入口；为 null 时不显示 */
     var onDramaList: (() -> Unit)? = null
+
+    /** 进入画中画入口；由宿主 Activity 设置，为 null 时不显示画中画选项 */
+    var onEnterPip: (() -> Unit)? = null
+
+    /** 播放状态或视频尺寸变化：通知宿主刷新画中画参数 */
+    var onPipStateChanged: (() -> Unit)? = null
+
+    /** 画中画模式切换：隐藏/恢复 Compose 控件层 */
+    fun setPipMode(inPip: Boolean) {
+        if (pipMode == inPip) return
+        pipMode = inPip
+        if (inPip) {
+            playerStage?.setPadding(0, 0, 0, 0)
+            mController?.hide()
+            hideTip()
+        }
+    }
+
+    /** 当前是否处于可继续播放的状态（播放/缓冲/已就绪） */
+    fun isPipPlaybackActive(): Boolean {
+        val vv = mVideoView ?: return false
+        if (vv.isPlaying) return true
+        val state = vv.currentPlayState
+        return state == VideoView.STATE_PREPARED ||
+            state == VideoView.STATE_BUFFERED ||
+            state == VideoView.STATE_BUFFERING
+    }
+
+    /** 画中画操作按钮：播放/暂停切换 */
+    fun togglePipPlayback() {
+        val vv = mVideoView ?: return
+        if (vv.isPlaying) {
+            vv.pause()
+        } else {
+            vv.start()
+        }
+        onPipStateChanged?.invoke()
+    }
+
+    /** 视频宽高比（宽/高），未知时按 16:9 */
+    fun pipAspectRatio(): Float {
+        val size = mVideoView?.videoSize
+        if (size != null && size.size >= 2 && size[0] > 0 && size[1] > 0) {
+            return size[0].toFloat() / size[1].toFloat()
+        }
+        return 16f / 9f
+    }
+
+    /** 视频画面在屏幕上的位置，用于画中画进出过渡动画 */
+    fun pipSourceRectHint(): Rect? {
+        val vv = mVideoView ?: return null
+        val rect = Rect()
+        return if (vv.getGlobalVisibleRect(rect) && !rect.isEmpty) rect else null
+    }
 
     /** 当前视频是否竖屏；尺寸未知时按横屏处理 */
     fun isPortraitVideo(): Boolean {

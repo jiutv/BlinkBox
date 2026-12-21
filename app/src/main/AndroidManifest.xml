@@ -39,11 +39,15 @@
         <activity
             android:name=".ui.activity.LivePlayActivity"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|uiMode"
-            android:screenOrientation="portrait" />
+            android:screenOrientation="portrait"
+            android:supportsPictureInPicture="true"
+            android:resizeableActivity="true" />
         <activity
             android:name=".ui.activity.DetailActivity"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|uiMode"
-            android:screenOrientation="portrait" />
+            android:screenOrientation="portrait"
+            android:supportsPictureInPicture="true"
+            android:resizeableActivity="true" />
         <activity
             android:name=".ui.activity.PushActivity"
             android:screenOrientation="portrait" />
@@ -72,7 +76,9 @@
         <activity
             android:name=".ui.activity.DramaPlayActivity"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|uiMode"
-            android:screenOrientation="portrait" />
+            android:screenOrientation="portrait"
+            android:supportsPictureInPicture="true"
+            android:resizeableActivity="true" />
         <activity
             android:name=".ui.activity.RecordActivity"
             android:screenOrientation="portrait" />
@@ -101,6 +107,10 @@
         <service
             android:name=".player.MusicPlaybackService"
             android:foregroundServiceType="mediaPlayback"
+            android:exported="false" />
+
+        <receiver
+            android:name=".player.PipActionReceiver"
             android:exported="false" />
 
         <receiver

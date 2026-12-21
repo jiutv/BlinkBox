@@ -1,6 +1,10 @@
 package com.github.tvbox.osc.ui.activity
 
+import android.app.Activity
 import android.content.Intent
+import android.content.res.Configuration
+import android.graphics.Rect
+import android.os.Build
 import android.os.Bundle
 import android.view.KeyEvent
 import android.view.View
@@ -11,6 +15,7 @@ import com.github.tvbox.osc.R
 import com.github.tvbox.osc.base.App
 import com.github.tvbox.osc.base.BaseActivity
 import com.github.tvbox.osc.bean.VodInfo
+import com.github.tvbox.osc.player.PipController
 import com.github.tvbox.osc.player.PlayerOrientation
 import com.github.tvbox.osc.ui.fragment.PlayFragment
 import com.github.tvbox.osc.util.ApkDramaEpisode
@@ -22,7 +27,7 @@ import com.google.gson.reflect.TypeToken
  * 红果短剧播放页：只负责承载播放器，剧集列表由短剧页传入。
  * 播放中会自动记住当前短剧与集数；控制层「剧单」回到之前的短剧列表，不再叠加新页面。
  */
-class DramaPlayActivity : BaseActivity() {
+class DramaPlayActivity : BaseActivity(), PipController.PipHost {
 
     companion object {
         const val EXTRA_APK_TITLE = "apkTitle"
@@ -61,6 +66,8 @@ class DramaPlayActivity : BaseActivity() {
         dramaId = intent?.getStringExtra(EXTRA_DRAMA_ID).orEmpty()
         fromList = intent?.getBooleanExtra(EXTRA_FROM_LIST, false) == true
         startApkDrama(intent?.getStringExtra(EXTRA_APK_EPISODES).orEmpty())
+        PipController.register(this)
+        refreshPipParams()
     }
 
     private fun startApkDrama(episodesJson: String) {
@@ -132,9 +139,16 @@ class DramaPlayActivity : BaseActivity() {
         playerFragment = fragment
         fragment.onVideoSizeChanged = { width, height ->
             if (width > 0 && height > 0) {
-                runOnUiThread { PlayerOrientation.enterFullscreen(this, height > width) }
+                runOnUiThread {
+                    if (!PipController.isInPip(this)) {
+                        PlayerOrientation.enterFullscreen(this, height > width)
+                    }
+                    refreshPipParams()
+                }
             }
         }
+        fragment.onEnterPip = { enterPipMode() }
+        fragment.onPipStateChanged = { runOnUiThread { refreshPipParams() } }
         // 控制层返回：回到短剧列表（或退出播放）
         fragment.onPlayerBack = { finish() }
         fragment.onRotateRequested = { PlayerOrientation.rotate(this) }
@@ -172,6 +186,81 @@ class DramaPlayActivity : BaseActivity() {
             App.getInstance().getVodInfo()?.let { rememberEpisode(it) }
         }
         super.onPause()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        PipController.register(this)
+        refreshPipParams()
+    }
+
+    override fun onDestroy() {
+        PipController.unregister(this)
+        super.onDestroy()
+    }
+
+    // ================= 画中画 =================
+
+    override val pipActivity: Activity
+        get() = this
+
+    private fun refreshPipParams() {
+        PipController.updateParams(this)
+    }
+
+    override fun isPipPlaying(): Boolean =
+        playerFragment?.isPipPlaybackActive() == true
+
+    override fun togglePipPlayPause() {
+        playerFragment?.togglePipPlayback()
+        refreshPipParams()
+    }
+
+    override fun closeFromPip() {
+        finish()
+    }
+
+    override fun pipAspectRatio(): Float =
+        playerFragment?.pipAspectRatio() ?: (16f / 9f)
+
+    override fun pipSourceRectHint(): Rect? = playerFragment?.pipSourceRectHint()
+
+    override fun onPipModeChanged(isInPip: Boolean) {
+        playerFragment?.setPipMode(isInPip)
+        if (isInPip) {
+            loadingBox?.visibility = View.GONE
+        } else {
+            refreshPipParams()
+        }
+    }
+
+    private fun enterPipMode() {
+        if (PipController.isInPip(this)) return
+        if (!PipController.isSupported(this)) {
+            android.widget.Toast.makeText(this, "当前设备不支持画中画", android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (!PipController.enter(this)) {
+            android.widget.Toast.makeText(this, "无法进入画中画", android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            !PipController.isInPip(this) &&
+            canAutoEnterPip()
+        ) {
+            PipController.enter(this)
+        }
+    }
+
+    override fun onPictureInPictureModeChanged(
+        isInPictureInPictureMode: Boolean,
+        newConfig: Configuration
+    ) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        onPipModeChanged(isInPictureInPictureMode)
     }
 
     override fun onBackPressed() {

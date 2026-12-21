@@ -1,11 +1,14 @@
 package com.github.tvbox.osc.ui.activity
 
 import android.annotation.SuppressLint
+import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.DialogInterface
 import android.content.res.Configuration
+import android.graphics.Rect
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -85,6 +88,7 @@ import com.github.tvbox.osc.bean.SourceBean
 import com.github.tvbox.osc.bean.VodInfo
 import com.github.tvbox.osc.cache.RoomDataManger
 import com.github.tvbox.osc.event.RefreshEvent
+import com.github.tvbox.osc.player.PipController
 import com.github.tvbox.osc.player.PlayerOrientation
 import com.github.tvbox.osc.ui.dialog.QuickSearchDialog
 import com.github.tvbox.osc.ui.fragment.PlayFragment
@@ -111,7 +115,7 @@ import java.util.regex.Pattern
  * 详情页（Compose）：影片信息 + 线路/剧集选择 + 预览播放。
  * 播放内核沿用 [PlayFragment]（View 体系），其余界面均为 Compose。
  */
-class DetailActivity : ComposeActivity() {
+class DetailActivity : ComposeActivity(), PipController.PipHost {
 
     companion object {
         private const val STATE_FULL_WINDOWS = "detail_full_windows"
@@ -130,6 +134,8 @@ class DetailActivity : ComposeActivity() {
     private var loading by mutableStateOf(true)
     private var empty by mutableStateOf(false)
     private var fullWindows by mutableStateOf(false)
+    /** 画中画模式：只渲染播放器画面 */
+    private var pipMode by mutableStateOf(false)
     /** 旋转锁定：锁定后手机怎么转都保持当前朝向 */
     private var rotateLocked by mutableStateOf(false)
     private var version by mutableStateOf(0)
@@ -237,6 +243,8 @@ class DetailActivity : ComposeActivity() {
         super.init()
         observeViewModel()
         initData()
+        PipController.register(this)
+        refreshPipParams()
     }
 
     // ================= 数据 =================
@@ -1085,14 +1093,17 @@ class DetailActivity : ComposeActivity() {
                     if (portrait != videoPortrait) {
                         videoPortrait = portrait
                         // 已全屏但方向与视频不符（例如尺寸回来晚于手动进全屏）时补一次
-                        if (fullWindows && !rotateLocked) {
+                        if (fullWindows && !rotateLocked && !PipController.isInPip(this)) {
                             PlayerOrientation.enterFullscreen(this, portrait)
                             scheduleFollowSystem()
                         }
                     }
+                    refreshPipParams()
                 }
             }
         }
+        fragment.onEnterPip = { enterPipMode() }
+        fragment.onPipStateChanged = { runOnUiThread { refreshPipParams() } }
         supportFragmentManager.beginTransaction()
             .add(playerContainerId, fragment)
             .commitNowAllowingStateLoss()
@@ -1235,11 +1246,13 @@ class DetailActivity : ComposeActivity() {
             if (!showPreview) playerFragment?.pauseForHidden()
         }
         toggleSubtitleTextSize()
+        refreshPipParams()
         version++
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        if (PipController.isInPip(this)) return
         val nowLandscape = PlayerOrientation.isLandscape(newConfig)
         if (fullWindows && newConfig.orientation != previewOrientation) {
             previewOrientation = newConfig.orientation
@@ -1276,8 +1289,10 @@ class DetailActivity : ComposeActivity() {
 
     override fun onResume() {
         super.onResume()
+        PipController.register(this)
+        refreshPipParams()
         // 详情页也允许「横过来自动进全屏」
-        if (!fullWindows) scheduleFollowSystem()
+        if (!fullWindows && !PipController.isInPip(this)) scheduleFollowSystem()
     }
 
     private fun toggleSubtitleTextSize() {
@@ -1524,6 +1539,7 @@ class DetailActivity : ComposeActivity() {
         resetDetailFallback()
         handler.removeCallbacks(autoRotateRunnable)
         handler.removeCallbacks(finishExitFullscreenRunnable)
+        PipController.unregister(this)
         super.onDestroy()
         try {
             searchExecutorService?.shutdownNow()
@@ -1540,6 +1556,75 @@ class DetailActivity : ComposeActivity() {
     private fun toast(msg: String) {
         if (msg.isEmpty()) return
         Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+    }
+
+    // ================= 画中画 =================
+
+    override val pipActivity: Activity
+        get() = this
+
+    private fun refreshPipParams() {
+        PipController.updateParams(this)
+    }
+
+    override fun isPipPlaying(): Boolean =
+        playerFragment?.isPipPlaybackActive() == true
+
+    override fun canAutoEnterPip(): Boolean =
+        (fullWindows || showPreview) && isPipPlaying()
+
+    override fun togglePipPlayPause() {
+        playerFragment?.togglePipPlayback()
+        refreshPipParams()
+    }
+
+    override fun closeFromPip() {
+        finish()
+    }
+
+    override fun pipAspectRatio(): Float =
+        playerFragment?.pipAspectRatio() ?: (16f / 9f)
+
+    override fun pipSourceRectHint(): Rect? = playerFragment?.pipSourceRectHint()
+
+    override fun onPipModeChanged(isInPip: Boolean) {
+        pipMode = isInPip
+        playerFragment?.setPipMode(isInPip)
+        if (isInPip) {
+            handler.removeCallbacks(autoRotateRunnable)
+        } else {
+            refreshPipParams()
+            if (fullWindows) refreshSystemBars()
+        }
+    }
+
+    fun enterPipMode() {
+        if (PipController.isInPip(this)) return
+        if (!PipController.isSupported(this)) {
+            toast("当前设备不支持画中画")
+            return
+        }
+        if (!PipController.enter(this)) {
+            toast("无法进入画中画")
+        }
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            !PipController.isInPip(this) &&
+            canAutoEnterPip()
+        ) {
+            PipController.enter(this)
+        }
+    }
+
+    override fun onPictureInPictureModeChanged(
+        isInPictureInPictureMode: Boolean,
+        newConfig: Configuration
+    ) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        onPipModeChanged(isInPictureInPictureMode)
     }
 
     // ================= UI =================
@@ -1562,8 +1647,10 @@ class DetailActivity : ComposeActivity() {
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(backdropColor)
+                .background(if (pipMode) Color.Black else backdropColor)
         ) {
+            // 画中画模式隐藏详情页全部内容，只保留视频画面
+            if (!pipMode) {
             // 封面完整显示在预览画面下方：整张海报不裁切，留白用海报主色填充
             if (thumbPic.isNotEmpty()) {
                 PosterImage(
@@ -1772,13 +1859,15 @@ class DetailActivity : ComposeActivity() {
             if (loading) {
                 DetailSkeleton()
             }
+            }
 
-            // 预览/全屏播放器
-            if (showPreview || fullWindows) {
+            // 预览/全屏播放器（画中画时铺满整个窗口）
+            if (pipMode || showPreview || fullWindows) {
+                val pipOrFull = pipMode || fullWindows
                 // 还没挂播放器时，用封面占位而不是纯黑
-                val coverPlaceholder = !fullWindows && playerFragment == null && thumbPic.isNotEmpty()
+                val coverPlaceholder = !pipOrFull && playerFragment == null && thumbPic.isNotEmpty()
                 Box(
-                    modifier = (if (fullWindows) {
+                    modifier = (if (pipOrFull) {
                         Modifier.fillMaxSize()
                     } else {
                         // 竖屏视频（短剧）按 9:16 显示，避免塞进 16:9 后左右大片黑边
@@ -1807,7 +1896,7 @@ class DetailActivity : ComposeActivity() {
                         },
                         modifier = Modifier.fillMaxSize()
                     )
-                    if (!fullWindows && playerFragment == null) {
+                    if (!pipOrFull && playerFragment == null) {
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
@@ -1824,9 +1913,11 @@ class DetailActivity : ComposeActivity() {
                 }
             }
 
-            when {
-                loading -> LoadingView()
-                empty -> EmptyView(onBack = { finish() })
+            if (!pipMode) {
+                when {
+                    loading -> LoadingView()
+                    empty -> EmptyView(onBack = { finish() })
+                }
             }
         }
     }
