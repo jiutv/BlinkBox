@@ -226,7 +226,7 @@ class DramaPlayActivity : BaseActivity(), PipController.PipHost {
     override fun pipSourceRectHint(): Rect? = playerFragment?.pipSourceRectHint()
 
     override fun onPipModeChanged(isInPip: Boolean) {
-        playerFragment?.setPipMode(isInPip)
+        playerFragment?.updatePipMode(isInPip)
         if (isInPip) {
             loadingBox?.visibility = View.GONE
         } else {

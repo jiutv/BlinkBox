@@ -1589,7 +1589,7 @@ class DetailActivity : ComposeActivity(), PipController.PipHost {
 
     override fun onPipModeChanged(isInPip: Boolean) {
         pipMode = isInPip
-        playerFragment?.setPipMode(isInPip)
+        playerFragment?.updatePipMode(isInPip)
         if (isInPip) {
             handler.removeCallbacks(autoRotateRunnable)
         } else {

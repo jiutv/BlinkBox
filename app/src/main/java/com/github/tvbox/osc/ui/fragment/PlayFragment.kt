@@ -4095,7 +4095,7 @@ class PlayFragment : BaseLazyFragment() {
     var onPipStateChanged: (() -> Unit)? = null
 
     /** 画中画模式切换：隐藏/恢复 Compose 控件层 */
-    fun setPipMode(inPip: Boolean) {
+    fun updatePipMode(inPip: Boolean) {
         if (pipMode == inPip) return
         pipMode = inPip
         if (inPip) {
