@@ -338,8 +338,8 @@ class LivePlayActivity : ComposeActivity() {
 
     // ================= 生命周期 =================
 
-    /** 直播播放页保持沉浸全屏 */
-    override fun isImmersiveMode(): Boolean = true
+    /** 竖屏直播页显示上下系统栏，进入横屏全屏播放后沉浸隐藏 */
+    override fun isImmersiveMode(): Boolean = liveFullscreen
 
     override fun init() {
         context = this
@@ -2608,12 +2608,12 @@ class LivePlayActivity : ComposeActivity() {
         liveFullscreen = !liveFullscreen
         if (liveFullscreen) {
             PlayerOrientation.enterFullscreen(this, false)
-            PlayerOrientation.hideSystemBars(this)
         } else {
             fullscreenSettingsOpen = false
             fullscreenChannelsOpen = false
             requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         }
+        refreshSystemBars()
         showPlayerControls()
     }
 
