@@ -4,9 +4,11 @@ import android.content.Context
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.util.TypedValue
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.Toast
@@ -53,7 +55,77 @@ class CastDeviceDialog(context: Context, private val video: CastVideo) : BaseDia
         title.text = "投屏到设备"
         btnRefresh.setOnClickListener { refreshDevices() }
         btnCancel.setOnClickListener { dismiss() }
+        applyCompactLayoutIfNeeded()
         searchDevices()
+    }
+
+    /**
+     * 横屏全屏（或矮屏）可用高度较小，原布局按宽度缩放后会超出屏幕导致底部按钮被裁剪；
+     * 这里按当前屏幕高度压缩边距、列表高度和按钮尺寸，保证弹窗完整显示。
+     */
+    private fun applyCompactLayoutIfNeeded() {
+        val dm = resources.displayMetrics
+        val density = dm.density
+        val heightDp = dm.heightPixels / density
+        if (heightDp >= 380f) return
+        fun dp(value: Float): Int = (value * density).toInt()
+
+        val root = findViewById<View>(R.id.cast_root)
+        root.layoutParams = (root.layoutParams ?: ViewGroup.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        )).apply {
+            width = (dm.widthPixels * 0.72f).toInt()
+            height = ViewGroup.LayoutParams.WRAP_CONTENT
+        }
+        root.setPadding(dp(18f), dp(10f), dp(18f), dp(10f))
+
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
+
+        val tip = findViewById<TextView>(R.id.tvCastTip)
+        tip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+        tip.setLineSpacing(dp(2f).toFloat(), 1f)
+        (tip.layoutParams as? ViewGroup.MarginLayoutParams)?.let {
+            it.topMargin = dp(4f)
+            tip.layoutParams = it
+        }
+
+        val listBox = findViewById<View>(R.id.cast_list_container)
+        (listBox.layoutParams as? ViewGroup.MarginLayoutParams)?.let {
+            it.height = dp((heightDp * 0.34f).coerceIn(64f, 120f))
+            it.topMargin = dp(6f)
+            listBox.layoutParams = it
+        }
+        val scanning = findViewById<TextView>(R.id.tvScanning)
+        scanning.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+        (scanning.layoutParams as? ViewGroup.MarginLayoutParams)?.let {
+            it.topMargin = dp(28f)
+            scanning.layoutParams = it
+        }
+        val empty = findViewById<TextView>(R.id.tvEmpty)
+        empty.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+        val progress = findViewById<View>(R.id.progressBar)
+        progress.layoutParams = (progress.layoutParams ?: ViewGroup.LayoutParams(
+            dp(32f), dp(32f)
+        )).apply {
+            width = dp(32f)
+            height = dp(32f)
+        }
+
+        val buttons = findViewById<View>(R.id.cast_buttons)
+        (buttons.layoutParams as? ViewGroup.MarginLayoutParams)?.let {
+            it.topMargin = dp(6f)
+            buttons.layoutParams = it
+        }
+        for (id in intArrayOf(R.id.btnRefresh, R.id.btnCancel)) {
+            val button = findViewById<TextView>(id)
+            button.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            val lp = button.layoutParams as? LinearLayout.LayoutParams ?: continue
+            lp.height = dp(34f)
+            lp.leftMargin = dp(5f)
+            lp.rightMargin = dp(5f)
+            button.layoutParams = lp
+        }
     }
 
     override fun dismiss() {

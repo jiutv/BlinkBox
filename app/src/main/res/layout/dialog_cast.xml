@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/cast_root"
     android:layout_width="@dimen/vs_520"
     android:layout_height="wrap_content"
     android:background="@drawable/shape_danmu_setting_bg"
@@ -36,6 +37,7 @@
         android:textSize="@dimen/ts_18" />
 
     <FrameLayout
+        android:id="@+id/cast_list_container"
         android:layout_width="match_parent"
         android:layout_height="@dimen/vs_200"
         android:layout_marginTop="@dimen/vs_20">
@@ -79,6 +81,7 @@
     </FrameLayout>
 
     <LinearLayout
+        android:id="@+id/cast_buttons"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="@dimen/vs_20"
