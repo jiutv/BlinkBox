@@ -88,6 +88,7 @@ import com.github.tvbox.osc.util.ImgUtil
 import com.github.tvbox.osc.util.LOG
 import com.github.tvbox.osc.util.MD5
 import com.github.tvbox.osc.util.PlayerHelper
+import com.github.tvbox.osc.util.PlayProgressStore
 import com.github.tvbox.osc.util.SubtitleHelper
 import com.github.tvbox.osc.util.VideoParseRuler
 import com.github.tvbox.osc.util.XWalkUtils
@@ -185,6 +186,8 @@ class PlayFragment : BaseLazyFragment() {
     private var mVodInfo: VodInfo? = null
     private var pendingSetData: Pair<Bundle, VodInfo?>? = null
     private var hgPlaySeq = 0
+    private var introOutroVisible by mutableStateOf(false)
+    private var introOutroEnabled by mutableStateOf(true)
     /** 用户手动删除观看记录后，本次播放期间不再自动写回的短剧 ID */
     private var deletedHistorySeriesId: String? = null
     private var relatedVisible by mutableStateOf(false)
@@ -284,7 +287,9 @@ class PlayFragment : BaseLazyFragment() {
     fun getSavedProgress(url: String): Long {
         var st = 0
         try {
-            st = mVodPlayerCfg!!.getInt("st")
+            if (Hawk.get(HawkConfig.INTRO_OUTRO_SKIP, true)) {
+                st = mVodPlayerCfg!!.getInt("st")
+            }
         } catch (e: JSONException) {
             e.printStackTrace()
         }
@@ -544,6 +549,11 @@ class PlayFragment : BaseLazyFragment() {
                     },
                     speedProvider = { currentSpeedLabel() },
                     onShowEpisodes = { episodesVisible = true },
+                    onShowIntroOutro = if (introOutroEnabled) {
+                        { introOutroVisible = true }
+                    } else {
+                        null
+                    },
                     onShowSpeed = { performControlClick(R.id.play_speed) },
                     onRotateToggle = {
                         val custom = onRotateRequested
@@ -614,6 +624,55 @@ class PlayFragment : BaseLazyFragment() {
                         ),
                         onDismiss = {
                             moreVisible = false
+                            restoreImmersive()
+                        },
+                        immersive = true
+                    )
+                }
+                if (introOutroVisible) {
+                    val cfg = mVodPlayerCfg
+                    val st = cfg?.optInt("st", 0) ?: 0
+                    val et = cfg?.optInt("et", 0) ?: 0
+                    val pos = (mVideoView?.getCurrentPosition() ?: 0L).coerceAtLeast(0L)
+                    val dur = (mVideoView?.getDuration() ?: 0L).coerceAtLeast(0L)
+                    val remaining = if (dur > 0L) (dur - pos).coerceAtLeast(0L) else 0L
+                    val actions = ArrayList<SheetAction>()
+                    actions.add(
+                        SheetAction("设为片头 · 当前 ${PlayProgressStore.formatTime(pos)}") {
+                            setIntroAtCurrentPosition()
+                        }
+                    )
+                    if (st > 0) {
+                        actions.add(
+                            SheetAction("清除片头（${PlayProgressStore.formatTime(st * 1000L)}）") {
+                                clearIntroOutro(st = true, et = false)
+                            }
+                        )
+                    }
+                    actions.add(
+                        SheetAction("设为片尾 · 剩余 ${PlayProgressStore.formatTime(remaining)}") {
+                            setOutroAtCurrentPosition()
+                        }
+                    )
+                    if (et > 0) {
+                        actions.add(
+                            SheetAction("清除片尾（跳过最后 ${PlayProgressStore.formatTime(et * 1000L)}）") {
+                                clearIntroOutro(st = false, et = true)
+                            }
+                        )
+                    }
+                    if (st > 0 || et > 0) {
+                        actions.add(
+                            SheetAction("重置片头片尾", destructive = true) {
+                                clearIntroOutro(st = true, et = true)
+                            }
+                        )
+                    }
+                    BlinkActionSheet(
+                        title = "片头片尾",
+                        actions = actions,
+                        onDismiss = {
+                            introOutroVisible = false
                             restoreImmersive()
                         },
                         immersive = true
@@ -1820,6 +1879,80 @@ class PlayFragment : BaseLazyFragment() {
         } catch (th: Throwable) {
         }
         mController?.setPlayerConfig(mVodPlayerCfg)
+        val enabled = Hawk.get(HawkConfig.INTRO_OUTRO_SKIP, true)
+        introOutroEnabled = enabled
+        mController?.setIntroOutroEnabled(enabled)
+    }
+
+    /** 与原生控制条一致的片头片尾逻辑：前半段可设片头，后半段可设片尾，配置随影片保存 */
+    private fun setIntroAtCurrentPosition() {
+        val cfg = mVodPlayerCfg ?: return
+        val pos = mVideoView?.getCurrentPosition()?.coerceAtLeast(0L) ?: 0L
+        val dur = mVideoView?.getDuration()?.coerceAtLeast(0L) ?: 0L
+        if (dur <= 0L) {
+            Toast.makeText(mContext, "当前视频时长未知，暂时无法设置片头", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (pos > dur / 2) {
+            Toast.makeText(mContext, "请在视频前半段设置片头", Toast.LENGTH_SHORT).show()
+            return
+        }
+        try {
+            cfg.put("st", (pos / 1000L).toInt().coerceAtLeast(0))
+            applyIntroOutroConfig()
+            Toast.makeText(mContext, "片头已设置为 ${PlayProgressStore.formatTime(pos)}", Toast.LENGTH_SHORT).show()
+        } catch (th: Throwable) {
+            th.printStackTrace()
+        }
+    }
+
+    private fun setOutroAtCurrentPosition() {
+        val cfg = mVodPlayerCfg ?: return
+        val pos = mVideoView?.getCurrentPosition()?.coerceAtLeast(0L) ?: 0L
+        val dur = mVideoView?.getDuration()?.coerceAtLeast(0L) ?: 0L
+        if (dur <= 0L) {
+            Toast.makeText(mContext, "当前视频时长未知，暂时无法设置片尾", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (pos < dur / 2) {
+            Toast.makeText(mContext, "请在视频后半段设置片尾", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val remainSec = ((dur - pos) / 1000L).toInt()
+        if (remainSec <= 0) {
+            Toast.makeText(mContext, "已接近片尾，无法设置片尾", Toast.LENGTH_SHORT).show()
+            return
+        }
+        try {
+            cfg.put("et", remainSec)
+            applyIntroOutroConfig()
+            Toast.makeText(
+                mContext,
+                "片尾已设置：结束前 ${PlayProgressStore.formatTime(remainSec * 1000L)} 跳过",
+                Toast.LENGTH_SHORT
+            ).show()
+        } catch (th: Throwable) {
+            th.printStackTrace()
+        }
+    }
+
+    private fun clearIntroOutro(st: Boolean, et: Boolean) {
+        val cfg = mVodPlayerCfg ?: return
+        try {
+            if (st) cfg.put("st", 0)
+            if (et) cfg.put("et", 0)
+            applyIntroOutroConfig()
+        } catch (th: Throwable) {
+            th.printStackTrace()
+        }
+    }
+
+    private fun applyIntroOutroConfig() {
+        val cfg = mVodPlayerCfg ?: return
+        mVodInfo?.playerCfg = cfg.toString()
+        mController?.setPlayerConfig(cfg)
+        mController?.resetSkipEnd()
+        EventBus.getDefault().post(RefreshEvent(RefreshEvent.TYPE_REFRESH, cfg))
     }
 
     fun onBackPressed(): Boolean {
@@ -1945,6 +2078,9 @@ class PlayFragment : BaseLazyFragment() {
     override fun onResume() {
         super.onResume()
         exitingPreview = false
+        val enabled = Hawk.get(HawkConfig.INTRO_OUTRO_SKIP, true)
+        introOutroEnabled = enabled
+        mController?.setIntroOutroEnabled(enabled)
         if (mVideoView != null) {
             mVideoView!!.resume()
         }

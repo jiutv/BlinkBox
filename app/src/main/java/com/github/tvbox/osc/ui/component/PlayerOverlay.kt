@@ -95,6 +95,8 @@ fun PlayerOverlay(
     dramaNameProvider: () -> String = { "" },
     speedProvider: () -> String = { "倍速" },
     onShowEpisodes: () -> Unit = {},
+    /** 片头片尾入口：为 null 时不显示 */
+    onShowIntroOutro: (() -> Unit)? = null,
     onShowSpeed: () -> Unit = {},
     onRotateToggle: () -> Unit = {},
     onShowMore: () -> Unit = {},
@@ -458,6 +460,7 @@ fun PlayerOverlay(
                 },
                 onSpeed = onShowSpeed,
                 onEpisodes = onShowEpisodes,
+                onIntroOutro = onShowIntroOutro,
                 onRotate = onRotateToggle,
                 onMore = onShowMore,
                 onDramaList = onShowDramaList,
@@ -683,6 +686,7 @@ private fun PlayerOsd(
     onDragFinished: () -> Unit,
     onSpeed: () -> Unit,
     onEpisodes: () -> Unit,
+    onIntroOutro: (() -> Unit)? = null,
     onRotate: () -> Unit,
     onMore: () -> Unit,
     onDramaList: (() -> Unit)? = null,
@@ -847,7 +851,7 @@ private fun PlayerOsd(
                     style = typography.caption.copy(fontSize = 14.sp, fontFeatureSettings = "tnum"),
                     textAlign = TextAlign.End,
                     maxLines = 1,
-                    modifier = Modifier.widthIn(min = if (compact) 50.dp else 58.dp)
+                    modifier = Modifier.widthIn(min = if (compact) 44.dp else 58.dp)
                 )
                 Slider(
                     value = if (dragging) dragValue else progress,
@@ -866,8 +870,13 @@ private fun PlayerOsd(
                     style = typography.caption.copy(fontSize = 14.sp, fontFeatureSettings = "tnum"),
                     textAlign = TextAlign.Start,
                     maxLines = 1,
-                    modifier = Modifier.widthIn(min = if (compact) 50.dp else 58.dp)
+                    modifier = Modifier.widthIn(min = if (compact) 44.dp else 58.dp)
                 )
+                // 片头片尾入口：位于选集按钮左侧
+                val introOutroAction = onIntroOutro
+                if (introOutroAction != null) {
+                    OsdTextButton(text = "片头尾", compact = compact, onClick = introOutroAction)
+                }
                 // 选集入口：位于右下角旋转按钮左侧
                 OsdTextButton(text = "选集", compact = compact, onClick = onEpisodes)
                 // 全屏 / 横竖屏切换；详情页预览态点击进入全屏播放
@@ -934,13 +943,16 @@ private fun OsdTextButton(
                 else BlinkColors.Scrim.copy(alpha = 0.32f)
             )
             .clickable(onClick = onClick)
-            .padding(horizontal = if (compact) BlinkDimens.Space8 else BlinkDimens.Space12),
+            .padding(horizontal = if (compact) 6.dp else BlinkDimens.Space12),
         contentAlignment = Alignment.Center
     ) {
         Text(
             text = text,
             color = if (highlighted) theme.accent else BlinkColors.TextPrimary,
-            style = typography.caption.copy(fontSize = 15.sp, fontWeight = FontWeight.Medium),
+            style = typography.caption.copy(
+                fontSize = if (compact) 13.sp else 15.sp,
+                fontWeight = FontWeight.Medium
+            ),
             maxLines = 1
         )
     }

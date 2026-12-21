@@ -132,6 +132,7 @@ class SettingActivity : ComposeActivity() {
     private var danmuApiText by mutableStateOf("")
     private var renderType by mutableStateOf(0)
     private var autoSwitchLine by mutableStateOf(true)
+    private var introOutroSkip by mutableStateOf(true)
     private var dnsIndex by mutableStateOf(0)
     private var parseWebView by mutableStateOf(true)
     private var historyMerge by mutableStateOf(false)
@@ -182,6 +183,7 @@ class SettingActivity : ComposeActivity() {
         refreshDanmuApiText()
         renderType = Hawk.get(HawkConfig.PLAY_RENDER, 0)
         autoSwitchLine = Hawk.get(HawkConfig.AUTO_SWITCH_LINE, true)
+        introOutroSkip = Hawk.get(HawkConfig.INTRO_OUTRO_SKIP, true)
         dnsIndex = Hawk.get(HawkConfig.DOH_URL, 0)
         parseWebView = Hawk.get(HawkConfig.PARSE_WEBVIEW, true)
         historyMerge = Hawk.get(HawkConfig.HISTORY_MERGE, false)
@@ -342,6 +344,13 @@ class SettingActivity : ComposeActivity() {
                                     iconRes = R.drawable.icon_transfer,
                                     checked = autoSwitchLine,
                                     onCheckedChange = { toggleAutoSwitchLine() }
+                                )
+                                SettingsRow(
+                                    title = "片头片尾",
+                                    value = if (introOutroSkip) "已开启" else "已关闭",
+                                    iconRes = R.drawable.icon_rotate,
+                                    checked = introOutroSkip,
+                                    onCheckedChange = { toggleIntroOutroSkip() }
                                 )
                                 SettingsRow(
                                     title = "去广告",
@@ -1002,6 +1011,11 @@ class SettingActivity : ComposeActivity() {
     private fun toggleAutoSwitchLine() {
         autoSwitchLine = !Hawk.get(HawkConfig.AUTO_SWITCH_LINE, true)
         Hawk.put(HawkConfig.AUTO_SWITCH_LINE, autoSwitchLine)
+    }
+
+    private fun toggleIntroOutroSkip() {
+        introOutroSkip = !Hawk.get(HawkConfig.INTRO_OUTRO_SKIP, true)
+        Hawk.put(HawkConfig.INTRO_OUTRO_SKIP, introOutroSkip)
     }
 
     private fun toggleParseWebView() {

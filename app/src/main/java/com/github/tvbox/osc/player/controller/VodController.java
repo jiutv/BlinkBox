@@ -1354,6 +1354,16 @@ public class VodController extends BaseController {
     private VodControlListener listener;
 
     private boolean skipEnd = true;
+    private boolean introOutroEnabled = true;
+
+    /** 设置里「片头片尾」开关：关闭后不再自动跳过片头/片尾 */
+    public void setIntroOutroEnabled(boolean enabled) {
+        this.introOutroEnabled = enabled;
+    }
+
+    public void resetSkipEnd() {
+        this.skipEnd = true;
+    }
 
     private void keepSeekBarActive() {
         if (myHandle != null && myRunnable != null) {
@@ -1443,7 +1453,7 @@ public class VodController extends BaseController {
             return;
         }
         super.setProgress(duration, position);
-        if (skipEnd && position != 0 && duration != 0) {
+        if (skipEnd && introOutroEnabled && position != 0 && duration != 0) {
             int et = 0;
             try {
                 et = mPlayerConfig.getInt("et");
