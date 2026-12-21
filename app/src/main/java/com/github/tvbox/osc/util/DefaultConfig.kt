@@ -189,8 +189,9 @@ object DefaultConfig {
     @JvmStatic
     fun noAd(flag: String?): Boolean {
         if (flag == null || flag.isEmpty()) return false
+        val lower = flag.lowercase()
         for (keyword in NO_AD_KEYWORDS) {
-            if (flag == keyword || flag.contains(keyword)) {
+            if (lower == keyword || lower.startsWith("$keyword-") || lower.startsWith("${keyword}_")) {
                 return true
             }
         }

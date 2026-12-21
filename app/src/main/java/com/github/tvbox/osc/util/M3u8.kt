@@ -338,23 +338,44 @@ object M3u8 {
         val groups = buildDiscontinuityGroups(m3u8Content.split("\n"))
         if (groups.size < 2) return m3u8Content
 
-        val masterFrameRate = findDominantFrameRate(groups)
-        if (masterFrameRate == 0) return m3u8Content
-
-        var removableSegments = 0
+        val scan = scanFrameRates(groups)
+        val masterFrameRate = findDominantFrameRate(scan)
+        val main = findMainGroup(groups)
         val removeGroups = BooleanArray(groups.size)
-        for (i in groups.indices) {
-            val group = groups[i]
-            if (i == groups.size - 1 || group.segmentCount == 0 || group.segmentCount > MAX_FRAME_RATE_AD_BLOCK_SIZE) continue
+        var removableSegments = 0
+        val segmentLimit = getAdSegmentLimit(m3u8Content)
 
-            val stats = getFrameRateStats(group, masterFrameRate)
-            if (stats.mismatched > 0 && stats.mismatched >= stats.matched) {
+        if (masterFrameRate != 0) {
+            for (i in groups.indices) {
+                val group = groups[i]
+                if (i == groups.size - 1 || group.segmentCount == 0 || group.segmentCount > MAX_FRAME_RATE_AD_BLOCK_SIZE) continue
+
+                val stats = getFrameRateStats(group, masterFrameRate)
+                if (stats.mismatched > 0 && stats.mismatched >= stats.matched) {
+                    removeGroups[i] = true
+                    removableSegments += group.segmentCount
+                }
+            }
+        } else {
+            // 主片为非常规帧率（如 299/12 ≈ 24.9fps）时，不能把广告的 30fps 当主帧率；
+            // 对齐到 30/25/24 的短断点分组按拼接广告处理
+            if (scan.other <= 0 || scan.total < 8 || main == null || main.segmentCount < 3) return m3u8Content
+            for (i in groups.indices) {
+                val group = groups[i]
+                if (group === main || group.segmentCount == 0 || group.segmentCount > MAX_FRAME_RATE_AD_BLOCK_SIZE * 2) continue
+                if (group.totalDuration <= 0 || group.totalDuration > 90.0) continue
+                if (main.totalDuration <= 0 || main.totalDuration < group.totalDuration * 4) continue
+                val aligned = getFrameRateStats(group, -1).mismatched
+                val total = getExtInfLineCount(group)
+                if (total < 2 || aligned * 2 < total) continue
                 removeGroups[i] = true
                 removableSegments += group.segmentCount
             }
+            if (removableSegments > 0 && scan.total > 0 && removableSegments > scan.total * 0.3) {
+                return m3u8Content
+            }
         }
 
-        val segmentLimit = getAdSegmentLimit(m3u8Content)
         if (removableSegments == 0 || removableSegments > segmentLimit) return m3u8Content
 
         val sb = StringBuilder()
@@ -375,24 +396,46 @@ object M3u8 {
         return normalizeMediaPlaylist(sb.toString())
     }
 
-    private fun findDominantFrameRate(groups: List<Group>): Int {
+    private class FrameRateScan {
         var count30 = 0
         var count25 = 0
         var count24 = 0
+        var other = 0
+        var total = 0
+    }
+
+    private fun scanFrameRates(groups: List<Group>): FrameRateScan {
+        val scan = FrameRateScan()
         for (group in groups) {
             for (raw in group.lines) {
                 if (getExtInfValueStart(raw) < 0) continue
-                val frameRate = getExclusiveFrameRate(parseExtInfDuration(raw))
-                if (frameRate == 30) count30 += 1
-                else if (frameRate == 25) count25 += 1
-                else if (frameRate == 24) count24 += 1
+                scan.total += 1
+                when (getExclusiveFrameRate(parseExtInfDuration(raw))) {
+                    30 -> scan.count30 += 1
+                    25 -> scan.count25 += 1
+                    24 -> scan.count24 += 1
+                    else -> scan.other += 1
+                }
             }
         }
+        return scan
+    }
 
-        val max = Math.max(count30, Math.max(count25, count24))
+    private fun getExtInfLineCount(group: Group): Int {
+        var count = 0
+        for (raw in group.lines) {
+            if (getExtInfValueStart(raw) >= 0) count += 1
+        }
+        return count
+    }
+
+    private fun findDominantFrameRate(scan: FrameRateScan): Int {
+        val max = Math.max(scan.count30, Math.max(scan.count25, scan.count24))
         if (max < 2) return 0
-        if ((if (count30 == max) 1 else 0) + (if (count25 == max) 1 else 0) + (if (count24 == max) 1 else 0) != 1) return 0
-        return if (count30 == max) 30 else (if (count25 == max) 25 else 24)
+        // 多数切片不是 30/25/24 标准帧率（主片为 299/12 等非常规帧率）时，不把广告帧率当主帧率
+        if (scan.other > max) return 0
+        if ((if (scan.count30 == max) 1 else 0) + (if (scan.count25 == max) 1 else 0) + (if (scan.count24 == max) 1 else 0) != 1) return 0
+        return if (scan.count30 == max) 30 else (if (scan.count25 == max) 25 else 24)
     }
 
     private fun getFrameRateStats(group: Group, masterFrameRate: Int): FrameRateStats {
