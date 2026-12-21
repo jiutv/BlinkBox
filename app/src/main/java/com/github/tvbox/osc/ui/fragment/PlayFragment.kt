@@ -93,7 +93,10 @@ import com.github.tvbox.osc.ui.component.EpisodeSheet
 import com.github.tvbox.osc.ui.component.EpisodeSidePanel
 import com.github.tvbox.osc.ui.component.LibraryDramaItem
 import com.github.tvbox.osc.ui.component.PlayerOverlay
+import com.github.tvbox.osc.ui.component.SettingsCategory
+import com.github.tvbox.osc.ui.component.SettingsOption
 import com.github.tvbox.osc.ui.component.SheetAction
+import com.github.tvbox.osc.ui.component.TwoPaneSettingsPanel
 import com.github.tvbox.osc.ui.theme.TvBoxTheme
 import com.github.tvbox.osc.ui.dialog.CastDeviceDialog
 import com.github.tvbox.osc.ui.dialog.DanmuSettingDialog
@@ -103,6 +106,7 @@ import com.github.tvbox.osc.ui.dialog.SearchSubtitleDialog
 import com.github.tvbox.osc.ui.dialog.SelectDialog
 import com.github.tvbox.osc.ui.dialog.SubtitleDialog
 import com.github.tvbox.osc.util.AdBlocker
+import com.github.tvbox.osc.util.DanmuHelper
 import com.github.tvbox.osc.util.DefaultConfig
 import com.github.tvbox.osc.util.FileUtils
 import com.github.tvbox.osc.util.HawkConfig
@@ -549,6 +553,7 @@ class PlayFragment : BaseLazyFragment() {
             TvBoxTheme {
                 var moreVisible by remember { mutableStateOf(false) }
                 var episodesVisible by remember { mutableStateOf(false) }
+                var settingsVersion by remember { mutableStateOf(0) }
                 val config = LocalConfiguration.current
                 val useSideDrawer = config.screenWidthDp > config.screenHeightDp &&
                     (activity as? BaseActivity)?.isImmersiveMode() == true
@@ -751,9 +756,16 @@ class PlayFragment : BaseLazyFragment() {
                         exit = slideOutHorizontally(targetOffsetX = { it }) + fadeOut(),
                         modifier = sideModifier
                     ) {
-                        ActionSidePanel(
-                            title = "更多",
-                            actions = buildMoreActions(),
+                        val version = settingsVersion
+                        val categories = remember(version) {
+                            buildVodSettingsCategories(
+                                onRefresh = { settingsVersion += 1 },
+                                onClosePanel = { moreVisible = false }
+                            )
+                        }
+                        TwoPaneSettingsPanel(
+                            title = "设置",
+                            categories = categories,
                             onClose = { moreVisible = false }
                         )
                     }
@@ -800,6 +812,324 @@ class PlayFragment : BaseLazyFragment() {
                 }
                 }
             }
+        }
+    }
+
+    /** 横屏分栏设置面板数据：左侧分类 + 右侧选项（参考直播设置面板） */
+    private fun buildVodSettingsCategories(
+        onRefresh: () -> Unit,
+        onClosePanel: () -> Unit
+    ): List<SettingsCategory> {
+        val cfg = mVodPlayerCfg ?: JSONObject()
+        val categories = ArrayList<SettingsCategory>()
+
+        val lineFlags = getLineFlagsInDisplayOrder()
+        if (lineFlags.isNotEmpty()) {
+            categories.add(
+                SettingsCategory(
+                    title = "线路选择",
+                    options = lineFlags.map { flag ->
+                        SettingsOption(
+                            title = flag,
+                            selected = flag == mVodInfo?.playFlag
+                        ) {
+                            switchLineFromPanel(flag)
+                            onRefresh()
+                        }
+                    }
+                )
+            )
+        }
+
+        val currentScale = cfg.optInt("sc", 0)
+        categories.add(
+            SettingsCategory(
+                title = "画面比例",
+                options = (0..5).map { scale ->
+                    SettingsOption(
+                        title = PlayerHelper.getScaleName(scale),
+                        selected = scale == currentScale
+                    ) {
+                        setScaleFromPanel(scale)
+                        onRefresh()
+                    }
+                }
+            )
+        )
+
+        val codecs = ApiConfig.get().ijkCodes
+        if (!codecs.isNullOrEmpty()) {
+            val currentIjk = cfg.optString("ijk", "")
+            categories.add(
+                SettingsCategory(
+                    title = "播放解码",
+                    options = codecs.map { code ->
+                        val name = code.name ?: ""
+                        SettingsOption(
+                            title = name,
+                            selected = name == currentIjk
+                        ) {
+                            selectIjkCodec(cfg, name)
+                            onRefresh()
+                        }
+                    }
+                )
+            )
+        }
+
+        val players = PlayerHelper.getExistPlayerTypes()
+        if (!players.isNullOrEmpty()) {
+            val currentPlayer = cfg.optInt("pl", 2)
+            categories.add(
+                SettingsCategory(
+                    title = "播放器",
+                    options = players.map { type ->
+                        SettingsOption(
+                            title = PlayerHelper.getPlayerName(type),
+                            selected = type == currentPlayer
+                        ) {
+                            selectPlayerType(cfg, type)
+                            onRefresh()
+                        }
+                    }
+                )
+            )
+        }
+
+        val subtitleSize = SubtitleHelper.getTextSize(mActivity)
+        categories.add(
+            SettingsCategory(
+                title = "字幕",
+                options = listOf(
+                    SettingsOption("选择 / 搜索字幕…") { selectMySubtitle() },
+                    SettingsOption("关闭字幕", destructive = true) {
+                        closeSubtitleFromPanel()
+                        onRefresh()
+                    },
+                    SettingsOption("放大字幕（当前 $subtitleSize）") {
+                        adjustSubtitleSize(2)
+                        onRefresh()
+                    },
+                    SettingsOption("缩小字幕（当前 $subtitleSize）") {
+                        adjustSubtitleSize(-2)
+                        onRefresh()
+                    },
+                    SettingsOption("白色字幕") { setSubtitleViewTextStyle(0) },
+                    SettingsOption("粉色字幕") { setSubtitleViewTextStyle(1) }
+                )
+            )
+        )
+
+        val danmuOpen = DanmuHelper.isOpen()
+        val danmuOptions = ArrayList<SettingsOption>()
+        danmuOptions.add(
+            SettingsOption("开启弹幕", selected = danmuOpen) {
+                setDanmuOpenFromPanel(true)
+                onRefresh()
+            }
+        )
+        danmuOptions.add(
+            SettingsOption("关闭弹幕", selected = !danmuOpen) {
+                setDanmuOpenFromPanel(false)
+                onRefresh()
+            }
+        )
+        val currentSpeed = DanmuHelper.getSpeed()
+        for ((speed, label) in listOf(2.4f to "超慢", 1.8f to "慢", 1.5f to "适中", 1.0f to "快")) {
+            danmuOptions.add(
+                SettingsOption(
+                    "弹幕速度：$label",
+                    selected = Math.abs(currentSpeed - speed) < 0.01f
+                ) {
+                    setDanmuSpeedFromPanel(speed)
+                    onRefresh()
+                }
+            )
+        }
+        danmuOptions.add(SettingsOption("搜索弹幕…") { openSearchDanmuDialogFromPanel() })
+        categories.add(SettingsCategory("弹幕设置", danmuOptions))
+
+        categories.add(
+            SettingsCategory(
+                title = "偏好设置",
+                options = listOf(
+                    SettingsOption("下一集") { playNext(false) },
+                    SettingsOption("相关推荐") {
+                        onClosePanel()
+                        loadRelatedDramas()
+                    },
+                    SettingsOption(
+                        if (isRotationLocked()) "解除旋转锁定" else "锁定旋转"
+                    ) {
+                        toggleRotationLock()
+                        onRefresh()
+                    },
+                    SettingsOption("投屏") { performControlClick(R.id.play_cast) },
+                    SettingsOption("刷新") {
+                        performControlClick(R.id.play_refresh)
+                        onClosePanel()
+                    }
+                )
+            )
+        )
+        return categories
+    }
+
+    private fun updatePlayerCfgFromPanel(cfg: JSONObject) {
+        try {
+            mVodInfo?.playerCfg = cfg.toString()
+            mController?.setPlayerConfig(cfg)
+            EventBus.getDefault().post(RefreshEvent(RefreshEvent.TYPE_REFRESH, cfg))
+        } catch (th: Throwable) {
+            th.printStackTrace()
+        }
+    }
+
+    private fun setScaleFromPanel(value: Int) {
+        val cfg = mVodPlayerCfg ?: return
+        try {
+            cfg.put("sc", value)
+            updatePlayerCfgFromPanel(cfg)
+            mVideoView?.setScreenScaleType(value)
+        } catch (th: Throwable) {
+            th.printStackTrace()
+        }
+    }
+
+    private fun replayWithPanelCfg(cfg: JSONObject, lockPlayer: Boolean = false) {
+        try {
+            updatePlayerCfgFromPanel(cfg)
+            autoRetryCount = 0
+            hasAutoSwitchedPlayer = false
+            triedLineFlags.clear()
+            if (lockPlayer) allowSwitchPlayer = false
+            reloadDanmuForPlayback()
+            if (webPlayUrl != null && webPlayUrl!!.isNotEmpty()) {
+                stopParse()
+                initParseLoadFound()
+                mVideoView?.release()
+                goPlayUrl(webPlayUrl!!, webHeaderMap)
+            } else {
+                play(false)
+            }
+        } catch (th: Throwable) {
+            th.printStackTrace()
+        }
+    }
+
+    private fun selectPlayerType(cfg: JSONObject, type: Int) {
+        try {
+            if (cfg.optInt("pl", -1) == type) return
+            cfg.put("pl", type)
+            replayWithPanelCfg(cfg, lockPlayer = true)
+        } catch (th: Throwable) {
+            th.printStackTrace()
+        }
+    }
+
+    private fun selectIjkCodec(cfg: JSONObject, name: String) {
+        try {
+            if (cfg.optString("ijk", "") == name) return
+            cfg.put("ijk", name)
+            replayWithPanelCfg(cfg, lockPlayer = false)
+        } catch (th: Throwable) {
+            th.printStackTrace()
+        }
+    }
+
+    private fun switchLineFromPanel(flag: String) {
+        val info = mVodInfo ?: return
+        if (flag == info.playFlag) return
+        val targetList = info.seriesMap?.get(flag) ?: return
+        if (targetList.isEmpty()) return
+        val currentIndex = Math.max(info.playIndex, 0)
+        val currentSeries = getCurrentSeries(info.playFlag, currentIndex)
+        val nextIndex = findSameEpisodeIndex(currentSeries, targetList, currentIndex)
+        val preProgressKey = progressKey
+        val savedProgress = if (TextUtils.isEmpty(preProgressKey)) {
+            0L
+        } else {
+            getSavedProgress(preProgressKey!!)
+        }
+        val preProgress = Math.max(savedProgress, mVideoView?.getCurrentPosition() ?: 0L)
+        info.playFlag = flag
+        info.playIndex = nextIndex
+        autoRetryCount = 0
+        allowSwitchPlayer = true
+        hasAutoSwitchedPlayer = false
+        inheritProgressKey = preProgressKey
+        inheritProgress = preProgress
+        reusePlayerOnSwitch = true
+        triedLineFlags.clear()
+        play(false)
+    }
+
+    private fun closeSubtitleFromPanel() {
+        val controller = mController ?: return
+        try {
+            controller.mSubtitleView.visibility = View.GONE
+            controller.mSubtitleView.destroy()
+            controller.mSubtitleView.clearSubtitleCache()
+            controller.mLyricView.visibility = View.GONE
+            controller.mLyricView.destroy()
+            controller.mLyricView.clearSubtitleCache()
+            controller.mExoSubtitleView?.visibility = View.GONE
+            exoInternalSubtitle = false
+            Toast.makeText(mContext, "字幕已关闭", Toast.LENGTH_SHORT).show()
+        } catch (th: Throwable) {
+            th.printStackTrace()
+        }
+    }
+
+    private fun adjustSubtitleSize(delta: Int) {
+        try {
+            if (exoInternalSubtitle) {
+                val scale = (SubtitleHelper.getExoSubtitleScale() + delta * 2).coerceIn(50, 200)
+                SubtitleHelper.setExoSubtitleScale(scale)
+                applyExoSubtitleSettings()
+            } else {
+                val size = (SubtitleHelper.getTextSize(mActivity) + delta).coerceIn(12, 60)
+                SubtitleHelper.setTextSize(size)
+                mController?.mSubtitleView?.setTextSize(size.toFloat())
+            }
+        } catch (th: Throwable) {
+            th.printStackTrace()
+        }
+    }
+
+    private fun setDanmuOpenFromPanel(open: Boolean) {
+        try {
+            DanmuHelper.setOpen(open)
+            EventBus.getDefault().post(RefreshEvent(RefreshEvent.TYPE_SET_DANMU_SETTINGS, true))
+        } catch (th: Throwable) {
+            th.printStackTrace()
+        }
+    }
+
+    private fun setDanmuSpeedFromPanel(speed: Float) {
+        try {
+            DanmuHelper.setSpeed(speed)
+            EventBus.getDefault().post(RefreshEvent(RefreshEvent.TYPE_SET_DANMU_SETTINGS, false))
+        } catch (th: Throwable) {
+            th.printStackTrace()
+        }
+    }
+
+    private fun openSearchDanmuDialogFromPanel() {
+        try {
+            val searchDanmuDialog = SearchDanmuDialog(requireContext())
+            searchDanmuDialog.setDanmuLoader(object : SearchDanmuDialog.DanmuLoader {
+                override fun loadDanmu(danmu: String) {
+                    if (!isAdded) return
+                    checkDanmu(danmu)
+                }
+            })
+            val series = mVodInfo?.let { getCurrentSeries(it.playFlag, it.playIndex) }
+            searchDanmuDialog.setEpisode(if (series == null) "" else series.name)
+            searchDanmuDialog.setSearchWord(if (mVodInfo == null) "" else mVodInfo!!.name)
+            searchDanmuDialog.show()
+        } catch (th: Throwable) {
+            th.printStackTrace()
         }
     }
 
