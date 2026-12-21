@@ -10,6 +10,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Process
 import android.util.TypedValue
+import android.view.View
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -38,6 +39,20 @@ class CrashActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // 崩溃页也显示上下系统栏，并与页面深色背景保持一致
+        try {
+            window.statusBarColor = COLOR_BG
+            window.navigationBarColor = COLOR_BG
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                var ui = window.decorView.systemUiVisibility
+                ui = ui and View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR.inv()
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    ui = ui and View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR.inv()
+                }
+                window.decorView.systemUiVisibility = ui
+            }
+        } catch (_: Throwable) {
+        }
         report = intent?.getStringExtra(EXTRA_REPORT)
             ?.takeIf { it.isNotBlank() }
             ?: CrashHandler.latestReport(this)

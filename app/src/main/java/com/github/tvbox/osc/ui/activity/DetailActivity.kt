@@ -31,7 +31,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -1155,6 +1154,9 @@ class DetailActivity : ComposeActivity() {
     /** 播放器控制层用：是否处于全屏 */
     fun isFullWindows(): Boolean = fullWindows
 
+    /** 详情浏览态显示上下系统栏，进入全屏播放后沉浸隐藏 */
+    override fun isImmersiveMode(): Boolean = fullWindows
+
     /** 延时把方向交还系统（2 秒），避免刚设置的方向被立即抖回 */
     private fun scheduleFollowSystem() {
         handler.removeCallbacks(autoRotateRunnable)
@@ -1193,6 +1195,7 @@ class DetailActivity : ComposeActivity() {
             previewOrientationChanged = false
         }
         fullWindows = full
+        refreshSystemBars()
         playerFragment?.let {
             it.setAutoSwitchLineEnabled(!full)
             it.setPreviewMode(!full)
@@ -1219,8 +1222,8 @@ class DetailActivity : ComposeActivity() {
             previewOrientation = newConfig.orientation
             previewOrientationChanged = true
         }
-        // 部分 ROM 旋转后会重新拉出系统栏，方向变化后补一次沉浸
-        if (fullWindows) PlayerOrientation.hideSystemBars(this)
+        // 部分 ROM 旋转后会重新拉出系统栏，方向变化后补一次沉浸；退出全屏时恢复显示
+        if (fullWindows) refreshSystemBars()
         // 跟随物理旋转：改按视频方向判定目标朝向
         // 竖屏视频（短剧）：竖着进全屏，横放不自动退出（手动旋转是合理操作）
         // 横屏视频：横过来进全屏，转回竖屏自动退出
@@ -1240,7 +1243,7 @@ class DetailActivity : ComposeActivity() {
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         // 切回前台/旋转后系统栏可能回弹，全屏时补一次
-        if (hasFocus && fullWindows) PlayerOrientation.hideSystemBars(this)
+        if (hasFocus && fullWindows) refreshSystemBars()
     }
 
     override fun onResume() {
@@ -1726,7 +1729,6 @@ class DetailActivity : ComposeActivity() {
                 color = BlinkColors.TextPrimary,
                 fontSize = 26.sp,
                 modifier = Modifier
-                    .statusBarsPadding()
                     .padding(
                         start = BlinkDimens.PageHorizontal,
                         top = BlinkDimens.Space8

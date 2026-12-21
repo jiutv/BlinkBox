@@ -608,7 +608,8 @@ class PlayFragment : BaseLazyFragment() {
                         onDismiss = {
                             moreVisible = false
                             restoreImmersive()
-                        }
+                        },
+                        immersive = true
                     )
                 }
                 if (episodesVisible) {
@@ -884,14 +885,18 @@ class PlayFragment : BaseLazyFragment() {
         }
     }
 
-    /** 选集/菜单弹层关闭后恢复沉浸状态：控制条仍可见时保持系统栏，隐藏时再收起 */
+    /** 选集/菜单弹层关闭后恢复沉浸状态：控制条仍可见时保持系统栏，隐藏时按页面模式恢复 */
     private fun restoreImmersive() {
         try {
             if (!isAdded) return
             val activity = requireActivity()
             val keepBars = mController?.isShowing == true
-            (activity as? com.github.tvbox.osc.base.BaseActivity)?.setKeepSystemBarsVisible(keepBars)
-            if (!keepBars) PlayerOrientation.hideSystemBars(activity)
+            val base = activity as? com.github.tvbox.osc.base.BaseActivity
+            if (base != null) {
+                base.setKeepSystemBarsVisible(keepBars)
+            } else if (!keepBars) {
+                PlayerOrientation.hideSystemBars(activity)
+            }
         } catch (ignored: Throwable) {
         }
     }

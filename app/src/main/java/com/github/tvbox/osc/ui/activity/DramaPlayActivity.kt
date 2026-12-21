@@ -43,6 +43,9 @@ class DramaPlayActivity : BaseActivity() {
 
     override fun getLayoutResID(): Int = R.layout.activity_drama_play
 
+    /** 短剧播放页保持沉浸全屏，仅控制层出现时临时显示系统栏 */
+    override fun isImmersiveMode(): Boolean = true
+
     override fun init() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         // 系统栏兜底黑色，避免极端情况下露出主题紫色状态栏

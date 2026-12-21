@@ -9,8 +9,11 @@ import android.graphics.drawable.BitmapDrawable;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Looper;
+import android.graphics.Color;
 import android.util.DisplayMetrics;
 import android.view.View;
+import android.view.Window;
+import android.view.WindowManager;
 
 import androidx.annotation.Nullable;
 import androidx.appcompat.app.AppCompatActivity;
@@ -74,6 +77,7 @@ public abstract class BaseActivity extends AppCompatActivity implements CustomAd
             th.printStackTrace();
         }
         super.onCreate(savedInstanceState);
+        applySystemBarMode();
         setContentView(getLayoutResID());
         mContext = this;
         initSystemUiListener();
@@ -96,16 +100,77 @@ public abstract class BaseActivity extends AppCompatActivity implements CustomAd
     /** 为 true 时暂停自动隐藏系统栏（播放器控制层显示期间需要保持导航栏/状态栏可见） */
     private boolean keepSystemBarsVisible = false;
 
+    /**
+     * 当前页面是否沉浸全屏（隐藏状态栏与导航栏）。
+     * 默认 false：普通浏览/管理页显示上下系统栏，内容自动避开系统栏；
+     * 播放页（短剧播放、直播播放、详情全屏播放）覆写为 true。
+     */
+    public boolean isImmersiveMode() {
+        return false;
+    }
+
+    /** 页面系统栏模式发生变化（如详情页进出全屏）后重新应用 */
+    public void refreshSystemBars() {
+        keepSystemBarsVisible = false;
+        applySystemBarMode();
+    }
+
+    private void applySystemBarMode() {
+        if (isImmersiveMode()) {
+            hideSysBar();
+        } else {
+            showSysBarForPage();
+        }
+    }
+
+    /** 普通页面显示系统栏：清除沉浸标记，让内容回到状态栏与导航栏之间 */
+    private void showSysBarForPage() {
+        try {
+            final Window window = getWindow();
+            final View decorView = window.getDecorView();
+            window.clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
+            int uiOptions = decorView.getSystemUiVisibility();
+            uiOptions &= ~(View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                    | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                    | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                    | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                    | View.SYSTEM_UI_FLAG_FULLSCREEN
+                    | View.SYSTEM_UI_FLAG_IMMERSIVE
+                    | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+            decorView.setSystemUiVisibility(uiOptions);
+            WindowInsetsControllerCompat insets =
+                    WindowCompat.getInsetsController(window, decorView);
+            insets.setSystemBarsBehavior(WindowInsetsControllerCompat.BEHAVIOR_SHOW_BARS_BY_TOUCH);
+            insets.setAppearanceLightStatusBars(false);
+            insets.setAppearanceLightNavigationBars(false);
+            window.setStatusBarColor(Color.parseColor("#0A0C10"));
+            window.setNavigationBarColor(Color.parseColor("#0A0C10"));
+            insets.show(WindowInsetsCompat.Type.systemBars());
+            decorView.requestApplyInsets();
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /** 播放器控制层可见时显示系统栏（保持沉浸布局，由播放器自行处理边距） */
+    private void showSysBarForController() {
+        try {
+            WindowInsetsControllerCompat insets =
+                    WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
+            insets.setSystemBarsBehavior(WindowInsetsControllerCompat.BEHAVIOR_SHOW_BARS_BY_TOUCH);
+            insets.setAppearanceLightStatusBars(false);
+            insets.setAppearanceLightNavigationBars(false);
+            insets.show(WindowInsetsCompat.Type.systemBars());
+        } catch (Throwable ignored) {
+        }
+    }
+
     public void setKeepSystemBarsVisible(boolean keep) {
         keepSystemBarsVisible = keep;
         try {
             final View decorView = getWindow().getDecorView();
             decorView.removeCallbacks(hideSysBarRunnable);
             if (keep) {
-                WindowInsetsControllerCompat insets =
-                        WindowCompat.getInsetsController(getWindow(), decorView);
-                insets.setSystemBarsBehavior(WindowInsetsControllerCompat.BEHAVIOR_SHOW_BARS_BY_TOUCH);
-                insets.show(WindowInsetsCompat.Type.systemBars());
+                showSysBarForController();
             } else {
                 hideSysBar();
             }
@@ -114,15 +179,13 @@ public abstract class BaseActivity extends AppCompatActivity implements CustomAd
     }
 
     public void hideSysBar() {
+        if (!isImmersiveMode()) {
+            showSysBarForPage();
+            return;
+        }
         if (keepSystemBarsVisible) {
             // 控制层可见期间保持系统栏显示（回到前台/重新获焦时也重新拉起）
-            try {
-                WindowInsetsControllerCompat insets =
-                        WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
-                insets.setSystemBarsBehavior(WindowInsetsControllerCompat.BEHAVIOR_SHOW_BARS_BY_TOUCH);
-                insets.show(WindowInsetsCompat.Type.systemBars());
-            } catch (Throwable ignored) {
-            }
+            showSysBarForController();
             return;
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.KITKAT) {
@@ -143,7 +206,7 @@ public abstract class BaseActivity extends AppCompatActivity implements CustomAd
             decorView.setOnSystemUiVisibilityChangeListener(new View.OnSystemUiVisibilityChangeListener() {
                 @Override
                 public void onSystemUiVisibilityChange(int visibility) {
-                    if (keepSystemBarsVisible) {
+                    if (keepSystemBarsVisible || !isImmersiveMode()) {
                         decorView.removeCallbacks(hideSysBarRunnable);
                         return;
                     }

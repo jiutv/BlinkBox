@@ -119,6 +119,7 @@ private fun ImmersiveDialogWindow() {
 @Composable
 private fun BottomDrawer(
     onDismiss: () -> Unit,
+    immersive: Boolean = true,
     content: @Composable (close: (afterClose: (() -> Unit)?) -> Unit) -> Unit
 ) {
     var shown by remember { mutableStateOf(false) }
@@ -139,7 +140,7 @@ private fun BottomDrawer(
         onDismissRequest = { close(null) },
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
-        ImmersiveDialogWindow()
+        if (immersive) ImmersiveDialogWindow()
         Box(modifier = Modifier.fillMaxSize()) {
             Box(
                 modifier = Modifier
@@ -296,14 +297,15 @@ fun EpisodeSheet(
 fun BlinkActionSheet(
     title: String?,
     actions: List<SheetAction>,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    immersive: Boolean = false
 ) {
     if (actions.isEmpty()) return
     val theme = LocalBlinkTheme.current
     val typography = LocalBlinkTypography.current
     val sheetBackground = Color(0xFF1B1B1E)
     val maxListHeight = (LocalConfiguration.current.screenHeightDp * 0.55f).dp.coerceAtLeast(180.dp)
-    BottomDrawer(onDismiss = onDismiss) { close ->
+    BottomDrawer(onDismiss = onDismiss, immersive = immersive) { close ->
         Column(
             modifier = Modifier
                 .fillMaxWidth()

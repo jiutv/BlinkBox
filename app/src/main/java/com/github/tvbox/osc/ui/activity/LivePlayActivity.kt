@@ -338,6 +338,9 @@ class LivePlayActivity : ComposeActivity() {
 
     // ================= 生命周期 =================
 
+    /** 直播播放页保持沉浸全屏 */
+    override fun isImmersiveMode(): Boolean = true
+
     override fun init() {
         context = this
         epgStringAddress = getConfiguredEpgAddress()

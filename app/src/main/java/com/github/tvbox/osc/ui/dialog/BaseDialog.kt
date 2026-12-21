@@ -3,11 +3,13 @@ package com.github.tvbox.osc.ui.dialog
 import android.app.Activity
 import android.app.Dialog
 import android.content.Context
+import android.content.ContextWrapper
 import android.os.Build
 import android.os.Bundle
 import android.view.View
 import android.view.WindowManager
 import com.github.tvbox.osc.R
+import com.github.tvbox.osc.base.BaseActivity
 import xyz.doikki.videoplayer.util.CutoutUtil
 
 open class BaseDialog : Dialog {
@@ -30,8 +32,20 @@ open class BaseDialog : Dialog {
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
         )
         super.show()
-        hideSysBar()
+        if (isHostImmersive()) {
+            hideSysBar()
+        }
         window?.clearFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
+    }
+
+    /** 仅播放器沉浸页面内的弹窗隐藏系统栏；普通页面弹窗保持系统栏可见 */
+    private fun isHostImmersive(): Boolean {
+        var ctx: Context? = context
+        while (ctx is ContextWrapper) {
+            if (ctx is BaseActivity) return ctx.isImmersiveMode()
+            ctx = ctx.baseContext
+        }
+        return false
     }
 
     private fun isContextInvalid(): Boolean {
