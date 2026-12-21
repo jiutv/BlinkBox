@@ -45,6 +45,8 @@ class DramaPlayActivity : BaseActivity(), PipController.PipHost {
     private var loadingBox: View? = null
     private var loadingSpinner: View? = null
     private var loadingTip: TextView? = null
+    /** 本次 onResume 后是否进入过画中画，用于识别画中画窗口被系统关闭 */
+    private var pipActiveSinceResume = false
 
     override fun getLayoutResID(): Int = R.layout.activity_drama_play
 
@@ -190,8 +192,18 @@ class DramaPlayActivity : BaseActivity(), PipController.PipHost {
 
     override fun onResume() {
         super.onResume()
+        pipActiveSinceResume = false
+        if (!PipController.isInPip(this)) playerFragment?.updatePipMode(false)
         PipController.register(this)
         refreshPipParams()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (isChangingConfigurations || !pipActiveSinceResume) return
+        if (!isFinishing && !isDestroyed && PipController.isInPip(this)) return
+        pipActiveSinceResume = false
+        playerFragment?.pausePlaybackForPipClosed()
     }
 
     override fun onDestroy() {
@@ -217,6 +229,8 @@ class DramaPlayActivity : BaseActivity(), PipController.PipHost {
     }
 
     override fun closeFromPip() {
+        pipActiveSinceResume = false
+        playerFragment?.pausePlaybackForPipClosed()
         finish()
     }
 
@@ -226,6 +240,7 @@ class DramaPlayActivity : BaseActivity(), PipController.PipHost {
     override fun pipSourceRectHint(): Rect? = playerFragment?.pipSourceRectHint()
 
     override fun onPipModeChanged(isInPip: Boolean) {
+        if (isInPip) pipActiveSinceResume = true
         playerFragment?.updatePipMode(isInPip)
         if (isInPip) {
             loadingBox?.visibility = View.GONE

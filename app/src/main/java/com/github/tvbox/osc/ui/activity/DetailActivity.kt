@@ -136,6 +136,8 @@ class DetailActivity : ComposeActivity(), PipController.PipHost {
     private var fullWindows by mutableStateOf(false)
     /** 画中画模式：只渲染播放器画面 */
     private var pipMode by mutableStateOf(false)
+    /** 本次 onResume 后是否进入过画中画，用于识别画中画窗口被系统关闭 */
+    private var pipActiveSinceResume = false
     /** 旋转锁定：锁定后手机怎么转都保持当前朝向 */
     private var rotateLocked by mutableStateOf(false)
     private var version by mutableStateOf(0)
@@ -1289,6 +1291,8 @@ class DetailActivity : ComposeActivity(), PipController.PipHost {
 
     override fun onResume() {
         super.onResume()
+        pipActiveSinceResume = false
+        if (!PipController.isInPip(this)) onPipModeChanged(false)
         PipController.register(this)
         refreshPipParams()
         // 详情页也允许「横过来自动进全屏」
@@ -1579,7 +1583,18 @@ class DetailActivity : ComposeActivity(), PipController.PipHost {
     }
 
     override fun closeFromPip() {
+        pipActiveSinceResume = false
+        playerFragment?.pausePlaybackForPipClosed()
         finish()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (isChangingConfigurations || !pipActiveSinceResume) return
+        // 仍在画中画且不是结束页面：保持播放；否则视为小窗被系统关闭（X / 滑掉），立即停声
+        if (!isFinishing && !isDestroyed && PipController.isInPip(this)) return
+        pipActiveSinceResume = false
+        playerFragment?.pausePlaybackForPipClosed()
     }
 
     override fun pipAspectRatio(): Float =
@@ -1589,6 +1604,7 @@ class DetailActivity : ComposeActivity(), PipController.PipHost {
 
     override fun onPipModeChanged(isInPip: Boolean) {
         pipMode = isInPip
+        if (isInPip) pipActiveSinceResume = true
         playerFragment?.updatePipMode(isInPip)
         if (isInPip) {
             handler.removeCallbacks(autoRotateRunnable)

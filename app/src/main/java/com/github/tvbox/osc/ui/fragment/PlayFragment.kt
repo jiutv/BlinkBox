@@ -4118,6 +4118,19 @@ class PlayFragment : BaseLazyFragment() {
             state == VideoView.STATE_BUFFERING
     }
 
+    /** 画中画被关闭（系统 X/滑动或操作按钮）：立刻停掉声音 */
+    fun pausePlaybackForPipClosed() {
+        pipPausePending?.let { if (::mHandler.isInitialized) mHandler.removeCallbacks(it) }
+        pipPausePending = null
+        val vv = mVideoView ?: return
+        try {
+            vv.pause()
+        } catch (ignored: Throwable) {
+        }
+        MusicPlaybackService.stop(context, this)
+        onPipStateChanged?.invoke()
+    }
+
     /** 画中画操作按钮：播放/暂停切换 */
     fun togglePipPlayback() {
         val vv = mVideoView ?: return

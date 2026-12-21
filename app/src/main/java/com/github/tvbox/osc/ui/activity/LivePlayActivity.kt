@@ -309,6 +309,8 @@ class LivePlayActivity : ComposeActivity(), PipController.PipHost {
     private var resolutionInfoRetryCount = 0
     private var resolutionInfoPending = false
     private var exitingLivePlay = false
+    /** 本次 onResume 后是否进入过画中画，用于识别画中画窗口被系统关闭 */
+    private var pipActiveSinceResume = false
 
     private val liveChannelGroupList = ArrayList<LiveChannelGroup>()
     private var liveSettingGroupList: List<LiveSettingGroup> = emptyList()
@@ -380,8 +382,10 @@ class LivePlayActivity : ComposeActivity(), PipController.PipHost {
     override fun onResume() {
         super.onResume()
         exitingLivePlay = false
+        pipActiveSinceResume = false
         pipPausePending?.let { handler.removeCallbacks(it) }
         pipPausePending = null
+        if (pipMode && !PipController.isInPip(this)) onPipModeChanged(false)
         PipController.register(this)
         if (webLiveActive) webController?.resume() else mVideoView?.resume()
         registerBatteryReceiver()
@@ -500,7 +504,20 @@ class LivePlayActivity : ComposeActivity(), PipController.PipHost {
 
     override fun closeFromPip() {
         exitingLivePlay = true
+        pipActiveSinceResume = false
+        if (webLiveActive) webController?.pause() else mVideoView?.pause()
         finish()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (isChangingConfigurations || !pipActiveSinceResume) return
+        if (!isFinishing && !isDestroyed && PipController.isInPip(this)) return
+        pipActiveSinceResume = false
+        exitingLivePlay = true
+        pipPausePending?.let { handler.removeCallbacks(it) }
+        pipPausePending = null
+        if (webLiveActive) webController?.pause() else mVideoView?.pause()
     }
 
     override fun pipAspectRatio(): Float {
@@ -519,6 +536,7 @@ class LivePlayActivity : ComposeActivity(), PipController.PipHost {
 
     override fun onPipModeChanged(isInPip: Boolean) {
         pipMode = isInPip
+        if (isInPip) pipActiveSinceResume = true
         if (isInPip) {
             fullscreenSettingsOpen = false
             fullscreenChannelsOpen = false
