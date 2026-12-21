@@ -112,6 +112,7 @@ class CastDeviceDialog(context: Context, private val video: CastVideo) : BaseDia
 
         val root = findViewById<View>(R.id.cast_root)
         root.setBackgroundResource(R.drawable.bg_side_drawer_panel)
+        root.isClickable = true
         root.layoutParams = android.widget.FrameLayout.LayoutParams(
             drawerWidth,
             ViewGroup.LayoutParams.MATCH_PARENT,
