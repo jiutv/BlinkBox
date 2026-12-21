@@ -49,7 +49,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.painter.Painter
@@ -93,7 +92,6 @@ fun PlayerOverlay(
     controllerProvider: () -> BaseController?,
     previewModeProvider: () -> Boolean,
     titleProvider: () -> String = { "" },
-    episodeLabelProvider: () -> String = { "" },
     dramaNameProvider: () -> String = { "" },
     speedProvider: () -> String = { "倍速" },
     onShowEpisodes: () -> Unit = {},
@@ -425,7 +423,6 @@ fun PlayerOverlay(
         if (controllerVisible && !locked) {
             PlayerOsd(
                 title = titleProvider(),
-                episodeLabel = episodeLabelProvider(),
                 dramaName = dramaNameProvider(),
                 speedText = speedProvider(),
                 playing = playing,
@@ -671,7 +668,6 @@ private fun applyBrightness(activity: Activity?, value: Float) {
 @Composable
 private fun PlayerOsd(
     title: String,
-    episodeLabel: String = "",
     dramaName: String = "",
     speedText: String,
     playing: Boolean,
@@ -717,7 +713,7 @@ private fun PlayerOsd(
                 onClick = onDismiss
             )
     ) {
-        // 顶部栏：← 返回 + 标题 + 选集 / 倍速 / 旋转 / 更多
+        // 顶部栏：← 返回 + 标题 + 剧单 / 倍速 / 更多
         Row(
             modifier = Modifier
                 .align(Alignment.TopCenter)
@@ -764,10 +760,6 @@ private fun PlayerOsd(
             if (dramaListAction != null) {
                 OsdTextButton(text = "剧单", compact = compact, onClick = dramaListAction)
             }
-            // 选集入口：短剧模式下移到播放进度下方长条按钮
-            if (!isDrama) {
-                OsdTextButton(text = "选集", compact = compact, onClick = onEpisodes)
-            }
             // 倍速入口：非 1x 时直接显示 "1.5x" 并高亮
             OsdTextButton(
                 text = speedText.ifEmpty { "倍速" },
@@ -782,8 +774,7 @@ private fun PlayerOsd(
             )
         }
 
-        // 底部控制区：短剧模式在进度条下方额外放一条居中的长条「选集」按钮，
-        // 播放/进度/旋转行整体上提；旋转按钮位置与样式保持不变。
+        // 底部控制区：播放/暂停 + 时间 + 进度条 + 选集 + 旋转按钮
         Column(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
@@ -877,7 +868,9 @@ private fun PlayerOsd(
                     maxLines = 1,
                     modifier = Modifier.widthIn(min = if (compact) 50.dp else 58.dp)
                 )
-                // 全屏 / 横竖屏切换（从顶栏移到右下角）；详情页预览态点击进入全屏播放
+                // 选集入口：位于右下角旋转按钮左侧
+                OsdTextButton(text = "选集", compact = compact, onClick = onEpisodes)
+                // 全屏 / 横竖屏切换；详情页预览态点击进入全屏播放
                 Box(
                     modifier = Modifier
                         .size(40.dp)
@@ -891,46 +884,6 @@ private fun PlayerOsd(
                         contentDescription = if (previewMode) "全屏播放" else "切换横竖屏",
                         tint = BlinkColors.TextPrimary,
                         modifier = Modifier.size(20.dp)
-                    )
-                }
-            }
-            if (isDrama) {
-                // 长条选集按钮：深色圆角胶囊 + 当前集数 + 展开箭头
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(Color(0xCC1C1C1F))
-                        .border(BlinkDimens.Stroke, BlinkColors.Stroke, RoundedCornerShape(14.dp))
-                        .clickable(onClick = onEpisodes)
-                        .padding(horizontal = BlinkDimens.Space16),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center
-                ) {
-                    Text(
-                        text = "选集",
-                        color = BlinkColors.TextPrimary,
-                        style = typography.sub.copy(fontSize = 17.sp, fontWeight = FontWeight.SemiBold),
-                        maxLines = 1
-                    )
-                    if (episodeLabel.isNotBlank()) {
-                        Text(
-                            text = " · $episodeLabel",
-                            color = BlinkColors.TextSecondary,
-                            style = typography.caption.copy(fontSize = 15.sp),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(BlinkDimens.Space4))
-                    Icon(
-                        painter = painterResource(id = R.drawable.icon_chevron_down),
-                        contentDescription = null,
-                        tint = BlinkColors.TextSecondary,
-                        modifier = Modifier
-                            .size(20.dp)
-                            .rotate(180f)
                     )
                 }
             }

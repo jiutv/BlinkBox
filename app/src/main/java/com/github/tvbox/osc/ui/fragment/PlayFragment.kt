@@ -535,7 +535,6 @@ class PlayFragment : BaseLazyFragment() {
                             currentPlayTitle()
                         }
                     },
-                    episodeLabelProvider = { currentEpisodeName() },
                     dramaNameProvider = {
                         if (currentDramaSeriesId().isNotEmpty()) {
                             mVodInfo?.name.orEmpty()
