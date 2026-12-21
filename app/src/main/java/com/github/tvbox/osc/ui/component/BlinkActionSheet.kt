@@ -632,12 +632,16 @@ data class SettingsCategory(
 fun TwoPaneSettingsPanel(
     title: String,
     categories: List<SettingsCategory>,
-    onClose: () -> Unit
+    onClose: () -> Unit,
+    initialCategory: String? = null
 ) {
     if (categories.isEmpty()) return
     val theme = LocalBlinkTheme.current
     val typography = LocalBlinkTypography.current
-    var selectedIndex by remember(categories.size) { mutableStateOf(0) }
+    var selectedIndex by remember(categories.size, initialCategory) {
+        val index = categories.indexOfFirst { it.title == initialCategory }
+        mutableStateOf(if (index >= 0) index else 0)
+    }
     val safeIndex = selectedIndex.coerceIn(0, categories.size - 1)
     Box(
         modifier = Modifier

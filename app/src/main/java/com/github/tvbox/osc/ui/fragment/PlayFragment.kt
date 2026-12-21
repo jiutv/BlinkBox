@@ -554,6 +554,7 @@ class PlayFragment : BaseLazyFragment() {
                 var moreVisible by remember { mutableStateOf(false) }
                 var episodesVisible by remember { mutableStateOf(false) }
                 var settingsVersion by remember { mutableStateOf(0) }
+                var settingsInitialCategory by remember { mutableStateOf<String?>(null) }
                 val config = LocalConfiguration.current
                 val useSideDrawer = config.screenWidthDp > config.screenHeightDp &&
                     (activity as? BaseActivity)?.isImmersiveMode() == true
@@ -603,7 +604,14 @@ class PlayFragment : BaseLazyFragment() {
                     } else {
                         null
                     },
-                    onShowSpeed = { performControlClick(R.id.play_speed) },
+                    onShowSpeed = {
+                        if (useSideDrawer) {
+                            settingsInitialCategory = "倍速"
+                            moreVisible = true
+                        } else {
+                            performControlClick(R.id.play_speed)
+                        }
+                    },
                     onRotateToggle = {
                         val custom = onRotateRequested
                         if (custom != null) {
@@ -620,7 +628,10 @@ class PlayFragment : BaseLazyFragment() {
                             }
                         }
                     },
-                    onShowMore = { moreVisible = true },
+                    onShowMore = {
+                        settingsInitialCategory = null
+                        moreVisible = true
+                    },
                     onShowDramaList = onDramaList,
                     favoriteSupportedProvider = { currentDramaSeriesId().isNotEmpty() },
                     favoriteProvider = { isCurrentDramaFavorite() },
@@ -766,7 +777,11 @@ class PlayFragment : BaseLazyFragment() {
                         TwoPaneSettingsPanel(
                             title = "设置",
                             categories = categories,
-                            onClose = { moreVisible = false }
+                            initialCategory = settingsInitialCategory,
+                            onClose = {
+                                moreVisible = false
+                                settingsInitialCategory = null
+                            }
                         )
                     }
                     AnimatedVisibility(
@@ -828,9 +843,9 @@ class PlayFragment : BaseLazyFragment() {
             categories.add(
                 SettingsCategory(
                     title = "线路选择",
-                    options = lineFlags.map { flag ->
+                    options = lineFlags.mapIndexed { index, flag ->
                         SettingsOption(
-                            title = flag,
+                            title = "线路${index + 1} · $flag",
                             selected = flag == mVodInfo?.playFlag
                         ) {
                             switchLineFromPanel(flag)
@@ -840,6 +855,22 @@ class PlayFragment : BaseLazyFragment() {
                 )
             )
         }
+
+        val currentSpeed = cfg.optDouble("sp", 1.0)
+        categories.add(
+            SettingsCategory(
+                title = "倍速",
+                options = listOf(0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f, 2.25f, 2.5f, 3.0f).map { speed ->
+                    SettingsOption(
+                        title = "${speed}x",
+                        selected = Math.abs(currentSpeed - speed) < 0.01
+                    ) {
+                        setSpeedFromPanel(speed)
+                        onRefresh()
+                    }
+                }
+            )
+        )
 
         val currentScale = cfg.optInt("sc", 0)
         categories.add(
@@ -896,6 +927,44 @@ class PlayFragment : BaseLazyFragment() {
             )
         }
 
+        val trackInfo = getCurrentTrackInfo()
+        val audioTracks = trackInfo?.audio
+        if (!audioTracks.isNullOrEmpty()) {
+            val selectedAudio = trackInfo.getAudioSelected(false)
+            categories.add(
+                SettingsCategory(
+                    title = "音轨",
+                    options = audioTracks.mapIndexed { index, bean ->
+                        SettingsOption(
+                            title = bean.name ?: "音轨 ${index + 1}",
+                            selected = index == selectedAudio
+                        ) {
+                            switchAudioTrackFromPanel(bean, audioTracks)
+                            onRefresh()
+                        }
+                    }
+                )
+            )
+        }
+        val videoTracks = trackInfo?.video
+        if (!videoTracks.isNullOrEmpty()) {
+            val selectedVideo = trackInfo.getVideoSelected(false)
+            categories.add(
+                SettingsCategory(
+                    title = "视轨",
+                    options = videoTracks.mapIndexed { index, bean ->
+                        SettingsOption(
+                            title = bean.name ?: "视轨 ${index + 1}",
+                            selected = index == selectedVideo
+                        ) {
+                            switchVideoTrackFromPanel(bean, videoTracks)
+                            onRefresh()
+                        }
+                    }
+                )
+            )
+        }
+
         val subtitleSize = SubtitleHelper.getTextSize(mActivity)
         categories.add(
             SettingsCategory(
@@ -934,18 +1003,68 @@ class PlayFragment : BaseLazyFragment() {
                 onRefresh()
             }
         )
-        val currentSpeed = DanmuHelper.getSpeed()
+        val currentDanmuSpeed = DanmuHelper.getSpeed()
         for ((speed, label) in listOf(2.4f to "超慢", 1.8f to "慢", 1.5f to "适中", 1.0f to "快")) {
             danmuOptions.add(
                 SettingsOption(
                     "弹幕速度：$label",
-                    selected = Math.abs(currentSpeed - speed) < 0.01f
+                    selected = Math.abs(currentDanmuSpeed - speed) < 0.01f
                 ) {
                     setDanmuSpeedFromPanel(speed)
                     onRefresh()
                 }
             )
         }
+        val danmuSize = DanmuHelper.getSizeScale()
+        for ((scale, label) in listOf(0.6f to "小", 0.8f to "中", 1.1f to "大")) {
+            val selected = when (label) {
+                "小" -> danmuSize < 0.7f
+                "大" -> danmuSize >= 0.95f
+                else -> danmuSize >= 0.7f && danmuSize < 0.95f
+            }
+            danmuOptions.add(
+                SettingsOption("弹幕字号：$label", selected = selected) {
+                    setDanmuSizeScaleFromPanel(scale)
+                    onRefresh()
+                }
+            )
+        }
+        val danmuAlpha = DanmuHelper.getAlpha()
+        for ((alpha, label) in listOf(0.5f to "低", 0.8f to "中", 1.0f to "高")) {
+            val selected = when (label) {
+                "低" -> danmuAlpha <= 0.6f
+                "高" -> danmuAlpha >= 0.95f
+                else -> danmuAlpha > 0.6f && danmuAlpha < 0.95f
+            }
+            danmuOptions.add(
+                SettingsOption("弹幕不透明度：$label", selected = selected) {
+                    setDanmuAlphaFromPanel(alpha)
+                    onRefresh()
+                }
+            )
+        }
+        val danmuLine = DanmuHelper.getMaxLine()
+        for (line in listOf(2, 3, 5)) {
+            danmuOptions.add(
+                SettingsOption("弹幕行数：${line}行", selected = danmuLine == line) {
+                    setDanmuMaxLineFromPanel(line)
+                    onRefresh()
+                }
+            )
+        }
+        val randomColor = DanmuHelper.useRandomColor()
+        danmuOptions.add(
+            SettingsOption("弹幕颜色：默认", selected = !randomColor) {
+                setDanmuRandomColorFromPanel(false)
+                onRefresh()
+            }
+        )
+        danmuOptions.add(
+            SettingsOption("弹幕颜色：随机", selected = randomColor) {
+                setDanmuRandomColorFromPanel(true)
+                onRefresh()
+            }
+        )
         danmuOptions.add(SettingsOption("搜索弹幕…") { openSearchDanmuDialogFromPanel() })
         categories.add(SettingsCategory("弹幕设置", danmuOptions))
 
@@ -953,7 +1072,9 @@ class PlayFragment : BaseLazyFragment() {
             SettingsCategory(
                 title = "偏好设置",
                 options = listOf(
+                    SettingsOption("上一集") { playPrevious() },
                     SettingsOption("下一集") { playNext(false) },
+                    SettingsOption("重试") { performControlClick(R.id.play_retry) },
                     SettingsOption("相关推荐") {
                         onClosePanel()
                         loadRelatedDramas()
@@ -964,6 +1085,7 @@ class PlayFragment : BaseLazyFragment() {
                         toggleRotationLock()
                         onRefresh()
                     },
+                    SettingsOption("切换横竖屏") { performControlClick(R.id.landscape_portrait) },
                     SettingsOption("投屏") { performControlClick(R.id.play_cast) },
                     SettingsOption("刷新") {
                         performControlClick(R.id.play_refresh)
@@ -991,6 +1113,113 @@ class PlayFragment : BaseLazyFragment() {
             cfg.put("sc", value)
             updatePlayerCfgFromPanel(cfg)
             mVideoView?.setScreenScaleType(value)
+        } catch (th: Throwable) {
+            th.printStackTrace()
+        }
+    }
+
+    private fun setSpeedFromPanel(value: Float) {
+        val cfg = mVodPlayerCfg ?: return
+        try {
+            cfg.put("sp", value.toDouble())
+            updatePlayerCfgFromPanel(cfg)
+            mVideoView?.setSpeed(value)
+        } catch (th: Throwable) {
+            th.printStackTrace()
+        }
+    }
+
+    private fun getCurrentTrackInfo(): TrackInfo? {
+        val mediaPlayer = mVideoView?.getMediaPlayer() ?: return null
+        return when (mediaPlayer) {
+            is IjkMediaPlayer -> (mediaPlayer as IjkMediaPlayer).getTrackInfo()
+            is ExoPlayer -> (mediaPlayer as ExoPlayer).getTrackInfo()
+            else -> null
+        }
+    }
+
+    private fun switchAudioTrackFromPanel(value: TrackInfoBean, tracks: List<TrackInfoBean>) {
+        val mediaPlayer = mVideoView?.getMediaPlayer() ?: return
+        try {
+            for (audio in tracks) {
+                audio.selected = isSameTrack(audio, value)
+            }
+            mediaPlayer.pause()
+            val progress = mediaPlayer.getCurrentPosition()
+            if (mediaPlayer is IjkMediaPlayer) {
+                (mediaPlayer as IjkMediaPlayer).setTrack(value.trackId, progressKey)
+            }
+            if (mediaPlayer is ExoPlayer) {
+                (mediaPlayer as ExoPlayer).setTrack(value, progressKey)
+            }
+            Handler(Looper.getMainLooper()).postDelayed(object : Runnable {
+                override fun run() {
+                    if (mediaPlayer is IjkMediaPlayer) {
+                        (mediaPlayer as IjkMediaPlayer).seekTo(progress)
+                    }
+                    mediaPlayer.start()
+                }
+            }, 200L)
+        } catch (e: Exception) {
+            LOG.e("切换音轨出错")
+        }
+    }
+
+    private fun switchVideoTrackFromPanel(value: TrackInfoBean, tracks: List<TrackInfoBean>) {
+        val mediaPlayer = mVideoView?.getMediaPlayer() ?: return
+        try {
+            for (track in tracks) {
+                track.selected = isSameTrack(track, value)
+            }
+            mediaPlayer.pause()
+            val progress = mediaPlayer.getCurrentPosition()
+            if (mediaPlayer is IjkMediaPlayer) {
+                (mediaPlayer as IjkMediaPlayer).setTrack(value.trackId)
+            } else if (mediaPlayer is ExoPlayer) {
+                (mediaPlayer as ExoPlayer).setTrack(value, "")
+            }
+            Handler(Looper.getMainLooper()).postDelayed(object : Runnable {
+                override fun run() {
+                    mediaPlayer.seekTo(progress)
+                    mediaPlayer.start()
+                }
+            }, 200L)
+        } catch (e: Exception) {
+            LOG.e("echo-switch-video-track-error:" + e.message)
+        }
+    }
+
+    private fun setDanmuSizeScaleFromPanel(scale: Float) {
+        try {
+            DanmuHelper.setSizeScale(scale)
+            EventBus.getDefault().post(RefreshEvent(RefreshEvent.TYPE_SET_DANMU_SETTINGS, false))
+        } catch (th: Throwable) {
+            th.printStackTrace()
+        }
+    }
+
+    private fun setDanmuAlphaFromPanel(alpha: Float) {
+        try {
+            DanmuHelper.setAlpha(alpha)
+            EventBus.getDefault().post(RefreshEvent(RefreshEvent.TYPE_SET_DANMU_SETTINGS, false))
+        } catch (th: Throwable) {
+            th.printStackTrace()
+        }
+    }
+
+    private fun setDanmuMaxLineFromPanel(line: Int) {
+        try {
+            DanmuHelper.setMaxLine(line)
+            EventBus.getDefault().post(RefreshEvent(RefreshEvent.TYPE_SET_DANMU_SETTINGS, false))
+        } catch (th: Throwable) {
+            th.printStackTrace()
+        }
+    }
+
+    private fun setDanmuRandomColorFromPanel(random: Boolean) {
+        try {
+            DanmuHelper.setRandomColor(random)
+            EventBus.getDefault().post(RefreshEvent(RefreshEvent.TYPE_SET_DANMU_SETTINGS, false))
         } catch (th: Throwable) {
             th.printStackTrace()
         }
