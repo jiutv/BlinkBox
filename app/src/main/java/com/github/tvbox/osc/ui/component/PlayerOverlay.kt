@@ -73,9 +73,13 @@ import com.github.tvbox.osc.ui.theme.BlinkShapes
 import com.github.tvbox.osc.ui.theme.LocalBlinkTheme
 import com.github.tvbox.osc.ui.theme.LocalBlinkTypography
 import com.github.tvbox.osc.util.PlayProgressStore
+import com.github.tvbox.osc.util.PlayerHelper
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import xyz.doikki.videoplayer.player.VideoView
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import kotlin.math.abs
 
 /**
@@ -108,6 +112,8 @@ fun PlayerOverlay(
     favoriteProvider: () -> Boolean = { false },
     /** 点击收藏/取消收藏 */
     onToggleFavorite: (() -> Unit)? = null,
+    /** 屏显开关（显示时间、网速、分辨率） */
+    screenDisplayEnabled: Boolean = false,
     /** 短剧历史入口 */
     onShowDramaHistory: (() -> Unit)? = null,
     /** 短剧收藏列表入口 */
@@ -138,6 +144,9 @@ fun PlayerOverlay(
     var dragValue by remember { mutableStateOf(0f) }
     var favoriteSupported by remember { mutableStateOf(false) }
     var favorite by remember { mutableStateOf(false) }
+    var displayClock by remember { mutableStateOf("") }
+    var displayNetSpeed by remember { mutableStateOf("") }
+    var displayResolution by remember { mutableStateOf("") }
     val swipeNextState = rememberUpdatedState(onSwipeNext)
     val swipePreviousState = rememberUpdatedState(onSwipePrevious)
 
@@ -153,6 +162,34 @@ fun PlayerOverlay(
         if (hint == null) return@LaunchedEffect
         delay(900L)
         hint = null
+    }
+
+    // 屏显：每秒刷新时间、网速与分辨率
+    LaunchedEffect(screenDisplayEnabled, inPreview) {
+        if (!screenDisplayEnabled || inPreview) {
+            displayClock = ""
+            displayNetSpeed = ""
+            displayResolution = ""
+            return@LaunchedEffect
+        }
+        val timeFormat = SimpleDateFormat("HH:mm", Locale.getDefault())
+        while (isActive) {
+            displayClock = timeFormat.format(Date())
+            val videoView = videoViewProvider()
+            if (videoView != null) {
+                displayNetSpeed = PlayerHelper.getDisplaySpeedBps(videoView.tcpSpeed, true)
+                val size = videoView.videoSize
+                displayResolution = if (size != null && size.size >= 2 && size[0] > 0 && size[1] > 0) {
+                    "${size[0]}X${size[1]}"
+                } else {
+                    ""
+                }
+            } else {
+                displayNetSpeed = ""
+                displayResolution = ""
+            }
+            delay(1000L)
+        }
     }
 
     // 控制条可见时轮询播放进度，供 Compose 控制层显示
@@ -420,6 +457,30 @@ fun PlayerOverlay(
                         }
                     }
             )
+        }
+
+        val screenDisplayText = listOf(displayClock, displayNetSpeed, displayResolution)
+            .filter { it.isNotBlank() }
+            .joinToString("  ")
+        if (screenDisplayEnabled && !inPreview && screenDisplayText.isNotEmpty()) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(
+                        end = if (controllerVisible) BlinkDimens.Space16 else BlinkDimens.Space12,
+                        top = if (controllerVisible) 76.dp else BlinkDimens.Space12
+                    )
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(Color.Black.copy(alpha = 0.45f))
+                    .padding(horizontal = 10.dp, vertical = 4.dp)
+            ) {
+                Text(
+                    text = screenDisplayText,
+                    color = Color.White.copy(alpha = 0.9f),
+                    fontSize = 12.sp,
+                    maxLines = 1
+                )
+            }
         }
 
         if (controllerVisible && !locked) {

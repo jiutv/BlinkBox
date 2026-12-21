@@ -217,6 +217,8 @@ class PlayFragment : BaseLazyFragment() {
     private var introOutroEnabled by mutableStateOf(true)
     /** 横屏全屏投屏侧边抽屉显示状态，用于让播放器画面同步缩小让位 */
     private var castDrawerVisible by mutableStateOf(false)
+    /** 屏显开关：显示时间、网速与分辨率 */
+    private var screenDisplayOn by mutableStateOf(false)
     /** 用户手动删除观看记录后，本次播放期间不再自动写回的短剧 ID */
     private var deletedHistorySeriesId: String? = null
     private var relatedVisible by mutableStateOf(false)
@@ -344,6 +346,7 @@ class PlayFragment : BaseLazyFragment() {
 
     private fun initView() {
         EventBus.getDefault().register(this)
+        screenDisplayOn = Hawk.get(HawkConfig.SCREEN_DISPLAY, View.GONE) == View.VISIBLE
         mHandler = Handler(Looper.getMainLooper(), Handler.Callback { msg ->
             when (msg.what) {
                 MSG_PARSE_TIMEOUT -> {
@@ -633,6 +636,7 @@ class PlayFragment : BaseLazyFragment() {
                         moreVisible = true
                     },
                     onShowDramaList = onDramaList,
+                    screenDisplayEnabled = screenDisplayOn,
                     favoriteSupportedProvider = { currentDramaSeriesId().isNotEmpty() },
                     favoriteProvider = { isCurrentDramaFavorite() },
                     onToggleFavorite = { toggleCurrentDramaFavorite() },
@@ -1070,6 +1074,22 @@ class PlayFragment : BaseLazyFragment() {
 
         categories.add(
             SettingsCategory(
+                title = "屏幕显示",
+                options = listOf(
+                    SettingsOption("开启屏显（时间 / 网速 / 分辨率）", selected = screenDisplayOn) {
+                        setScreenDisplayFromPanel(true)
+                        onRefresh()
+                    },
+                    SettingsOption("关闭屏显", selected = !screenDisplayOn) {
+                        setScreenDisplayFromPanel(false)
+                        onRefresh()
+                    }
+                )
+            )
+        )
+
+        categories.add(
+            SettingsCategory(
                 title = "偏好设置",
                 options = listOf(
                     SettingsOption("上一集") { playPrevious() },
@@ -1095,6 +1115,11 @@ class PlayFragment : BaseLazyFragment() {
             )
         )
         return categories
+    }
+
+    private fun setScreenDisplayFromPanel(enabled: Boolean) {
+        screenDisplayOn = enabled
+        Hawk.put(HawkConfig.SCREEN_DISPLAY, if (enabled) View.VISIBLE else View.GONE)
     }
 
     private fun updatePlayerCfgFromPanel(cfg: JSONObject) {
