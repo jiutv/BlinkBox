@@ -592,9 +592,14 @@ class PlayFragment : BaseLazyFragment() {
                             custom()
                         } else {
                             val detail = activity as? DetailActivity
-                            if (detail != null && detail.isFullWindows()) {
-                                // 全屏返回：回到详情页
-                                detail.toggleFullPreview()
+                            if (detail != null) {
+                                if (detail.isFullWindows()) {
+                                    // 全屏返回：回到详情页
+                                    detail.toggleFullPreview()
+                                } else {
+                                    // 详情页预览态：返回退出详情页
+                                    detail.finish()
+                                }
                             } else {
                                 mController?.hide()
                             }

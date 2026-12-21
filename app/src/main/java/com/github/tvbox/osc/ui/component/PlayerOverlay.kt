@@ -734,14 +734,12 @@ private fun PlayerOsd(
                 if (compact) BlinkDimens.Space2 else BlinkDimens.Space4
             )
         ) {
-            // 小窗预览不显示返回：设备返回键直接退出详情页
-            if (!previewMode) {
-                OsdIconButton(
-                    iconRes = R.drawable.icon_back,
-                    desc = "返回",
-                    onClick = { onBack?.invoke() ?: onDismiss() }
-                )
-            }
+            // 返回按钮：小窗预览态返回详情页，全屏返回上一层
+            OsdIconButton(
+                iconRes = R.drawable.icon_back,
+                desc = "返回",
+                onClick = { onBack?.invoke() ?: onDismiss() }
+            )
             if (title.isNotEmpty()) {
                 Text(
                     text = title,
