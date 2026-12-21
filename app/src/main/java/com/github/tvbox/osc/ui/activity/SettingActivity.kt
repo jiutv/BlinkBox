@@ -8,6 +8,7 @@ import android.os.SystemClock
 import android.view.KeyEvent
 import android.widget.Toast
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,6 +21,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -40,6 +42,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -60,6 +64,7 @@ import com.github.tvbox.osc.ui.theme.BlinkAccents
 import com.github.tvbox.osc.ui.theme.BlinkColors
 import com.github.tvbox.osc.ui.theme.BlinkDimens
 import com.github.tvbox.osc.ui.theme.BlinkShapes
+import com.github.tvbox.osc.ui.theme.BlinkThemePack
 import com.github.tvbox.osc.ui.theme.BlinkThemePacks
 import com.github.tvbox.osc.ui.theme.LocalBlinkTheme
 import com.github.tvbox.osc.ui.theme.LocalBlinkTypography
@@ -97,7 +102,7 @@ import tv.danmaku.ijk.media.player.IjkMediaPlayer
 import java.io.File
 
 /**
- * 设置页（Compose）：所有配置项与原有行为一致，弹窗沿用既有实现
+ * 我的（设置）页（Compose）：所有配置项与原有行为一致，弹窗沿用既有实现
  */
 class SettingActivity : ComposeActivity() {
 
@@ -607,11 +612,16 @@ class SettingActivity : ComposeActivity() {
         }
     }
 
-    /** 设置首页：卡片式分类入口 */
+    /** 我的：个人卡片 + 外观主推 + 配置管理 + 功能网格 */
     @Composable
     private fun SettingsHome(ui: UiPrefs) {
         val typography = LocalBlinkTypography.current
         val theme = LocalBlinkTheme.current
+        val pack = BlinkThemePacks.of(ui.themePack)
+        val gradient = theme.accentGradient
+        val accentMain = gradient.getOrElse(0) { theme.accent }
+        val accentMid = gradient.getOrElse(1) { theme.accent }
+        val accentEnd = gradient.getOrElse(2) { BlinkColors.BrandSecondary }
         LazyVerticalGrid(
             columns = GridCells.Fixed(2),
             modifier = Modifier
@@ -625,131 +635,423 @@ class SettingActivity : ComposeActivity() {
             verticalArrangement = Arrangement.spacedBy(BlinkDimens.Space12)
         ) {
             item(span = { GridItemSpan(maxLineSpan) }) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(bottom = BlinkDimens.Space4)
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "设置",
-                            color = BlinkColors.TextPrimary,
-                            style = typography.title
-                        )
-                        Text(
-                            text = "按分类管理所有配置",
-                            color = BlinkColors.TextTertiary,
-                            style = typography.caption
-                        )
-                    }
-                    Box(
-                        modifier = Modifier
-                            .clip(BlinkShapes.Capsule)
-                            .background(theme.accent.copy(alpha = BlinkDimens.TagAlpha))
-                            .padding(horizontal = BlinkDimens.Space12, vertical = BlinkDimens.Space4)
-                    ) {
-                        Text(
-                            text = "v${getVersionName()}",
-                            color = theme.accent,
-                            style = typography.caption.copy(fontWeight = FontWeight.Medium)
-                        )
-                    }
-                }
+                ProfileHeroCard(
+                    version = getVersionName(),
+                    siteName = homeSiteName.ifEmpty { "未配置站点" },
+                    playerName = PlayerHelper.getPlayerName(playerType),
+                    themeName = pack.name
+                )
             }
             item(span = { GridItemSpan(maxLineSpan) }) {
-                HeroEntry(
-                    iconRes = R.drawable.icon_setting,
-                    title = "配置管理",
-                    subtitle = api.ifEmpty { "接口、订阅与线路" },
+                AppearanceFeatureCard(
+                    pack = pack,
+                    accentName = getAccentName(ui.themeAccent),
+                    fontScaleName = FONT_SCALE_NAMES.getOrElse(ui.fontScaleIndex) { "" },
+                    onClick = { subPage = PAGE_APPEARANCE }
+                )
+            }
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                ConfigEntryCard(
+                    api = api.ifEmpty { "接口、订阅与线路" },
                     onClick = { guard { jumpActivity(ConfigManagerActivity::class.java) } }
                 )
+            }
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(
+                        start = BlinkDimens.Space4,
+                        top = BlinkDimens.Space8,
+                        bottom = BlinkDimens.Space2
+                    )
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(width = 3.dp, height = 12.dp)
+                            .clip(BlinkShapes.Capsule)
+                            .background(theme.accent)
+                    )
+                    Spacer(modifier = Modifier.width(BlinkDimens.Space8))
+                    Text(
+                        text = "功能设置",
+                        color = BlinkColors.TextPrimary,
+                        style = typography.body.copy(fontWeight = FontWeight.SemiBold)
+                    )
+                    Spacer(modifier = Modifier.weight(1f))
+                    Text(
+                        text = "${if (debugVisible) 6 else 5} 个分类",
+                        color = BlinkColors.TextTertiary,
+                        style = typography.caption
+                    )
+                }
             }
             item {
                 GridEntry(
                     iconRes = R.drawable.icon_home,
                     title = "内容设置",
                     subtitle = "$homeSiteName · ${getHomeRecName(homeRec)}",
-                    onClick = { subPage = PAGE_CONTENT }
-                )
+                    badge = "01",
+                    tone = accentMain
+                ) { subPage = PAGE_CONTENT }
             }
             item {
                 GridEntry(
                     iconRes = R.drawable.icon_video,
                     title = "播放设置",
                     subtitle = "${PlayerHelper.getPlayerName(playerType)} · $ijkCodec",
-                    onClick = { subPage = PAGE_PLAYER }
-                )
-            }
-            item {
-                GridEntry(
-                    iconRes = R.drawable.icon_filter_color,
-                    title = "外观设置",
-                    subtitle = "${BlinkThemePacks.of(ui.themePack).name} · ${getAccentName(ui.themeAccent)}",
-                    onClick = { subPage = PAGE_APPEARANCE }
-                )
+                    badge = "02",
+                    tone = accentMid
+                ) { subPage = PAGE_PLAYER }
             }
             item {
                 GridEntry(
                     iconRes = R.drawable.icon_push,
                     title = "网络与解析",
                     subtitle = "DNS · 嗅探 ${if (parseWebView) "系统" else "XWalk"}",
-                    onClick = { subPage = PAGE_NETWORK }
-                )
+                    badge = "03",
+                    tone = accentEnd
+                ) { subPage = PAGE_NETWORK }
             }
             item {
                 GridEntry(
                     iconRes = R.drawable.icon_history,
                     title = "数据",
                     subtitle = "历史记录 · 缓存 · 备份",
-                    onClick = { subPage = PAGE_DATA }
-                )
-            }
-            item {
-                GridEntry(
-                    iconRes = R.drawable.icon_collect,
-                    title = "关于",
-                    subtitle = "版本 v${getVersionName()} · 检查更新",
-                    onClick = { subPage = PAGE_ABOUT }
-                )
+                    badge = "04",
+                    tone = accentMid
+                ) { subPage = PAGE_DATA }
             }
             if (debugVisible) {
+                item {
+                    GridEntry(
+                        iconRes = R.drawable.icon_collect,
+                        title = "关于",
+                        subtitle = "版本 v${getVersionName()} · 检查更新",
+                        badge = "05",
+                        tone = accentMain
+                    ) { subPage = PAGE_ABOUT }
+                }
                 item {
                     GridEntry(
                         iconRes = R.drawable.icon_rotate,
                         title = "调试",
                         subtitle = "调试模式 · 短剧接口自检",
-                        onClick = { subPage = PAGE_DEBUG }
-                    )
+                        badge = "06",
+                        tone = accentEnd
+                    ) { subPage = PAGE_DEBUG }
+                }
+            } else {
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    GridEntry(
+                        iconRes = R.drawable.icon_collect,
+                        title = "关于 BlinkBox",
+                        subtitle = "版本 v${getVersionName()} · 检查更新 · 开源说明",
+                        badge = "05",
+                        tone = accentMain,
+                        wide = true
+                    ) { subPage = PAGE_ABOUT }
                 }
             }
         }
     }
 
-    /** 首页顶部主入口卡片 */
+    /** 我的顶部个人卡片：头像 + 版本 + 当前配置概览 */
     @Composable
-    private fun HeroEntry(iconRes: Int, title: String, subtitle: String, onClick: () -> Unit) {
+    private fun ProfileHeroCard(version: String, siteName: String, playerName: String, themeName: String) {
         val theme = LocalBlinkTheme.current
         val typography = LocalBlinkTypography.current
+        val shape = RoundedCornerShape(26.dp)
+        val gradient = theme.accentGradient
+        val accent = gradient.getOrElse(0) { theme.accent }
+        val accent2 = gradient.getOrElse(1) { theme.accent }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(shape)
+                .background(
+                    Brush.linearGradient(
+                        colors = listOf(
+                            accent.copy(alpha = 0.34f),
+                            accent2.copy(alpha = 0.16f),
+                            BlinkColors.Card.copy(alpha = 0.94f)
+                        )
+                    )
+                )
+                .border(
+                    width = 1.dp,
+                    brush = Brush.linearGradient(
+                        listOf(Color.White.copy(alpha = 0.24f), Color.White.copy(alpha = 0.04f))
+                    ),
+                    shape = shape
+                )
+                .padding(BlinkDimens.Space20)
+        ) {
+            // 装饰光斑与圆环
+            Box(
+                modifier = Modifier
+                    .size(132.dp)
+                    .align(Alignment.TopEnd)
+                    .offset(x = 42.dp, y = (-46).dp)
+                    .clip(BlinkShapes.Capsule)
+                    .background(accent.copy(alpha = 0.14f))
+            )
+            Box(
+                modifier = Modifier
+                    .size(74.dp)
+                    .align(Alignment.BottomEnd)
+                    .offset(x = 18.dp, y = 22.dp)
+                    .clip(BlinkShapes.Capsule)
+                    .border(1.dp, Color.White.copy(alpha = 0.10f), BlinkShapes.Capsule)
+            )
+            Column {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        modifier = Modifier
+                            .size(58.dp)
+                            .clip(RoundedCornerShape(19.dp))
+                            .background(Color.White.copy(alpha = 0.16f))
+                            .border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(19.dp)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            painter = painterResource(id = R.drawable.ic_person),
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(28.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(BlinkDimens.Space12))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = "我的",
+                                color = BlinkColors.TextPrimary,
+                                style = typography.title
+                            )
+                            Spacer(modifier = Modifier.width(BlinkDimens.Space8))
+                            Box(
+                                modifier = Modifier
+                                    .clip(BlinkShapes.Capsule)
+                                    .background(Color.White.copy(alpha = 0.14f))
+                                    .padding(horizontal = BlinkDimens.Space8, vertical = BlinkDimens.Space2)
+                            ) {
+                                Text(
+                                    text = "v$version",
+                                    color = Color.White.copy(alpha = 0.9f),
+                                    style = typography.caption.copy(fontWeight = FontWeight.Medium)
+                                )
+                            }
+                        }
+                        Text(
+                            text = "BlinkBox · 管理你的观影世界",
+                            color = BlinkColors.TextPrimary.copy(alpha = 0.72f),
+                            style = typography.caption,
+                            modifier = Modifier.padding(top = BlinkDimens.Space2)
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(BlinkDimens.Space16))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(Color.Black.copy(alpha = 0.20f))
+                        .padding(vertical = BlinkDimens.Space12),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    HeroMetric(label = "当前站源", value = siteName, modifier = Modifier.weight(1f))
+                    Box(Modifier.width(1.dp).height(24.dp).background(Color.White.copy(alpha = 0.10f)))
+                    HeroMetric(label = "播放器", value = playerName, modifier = Modifier.weight(1f))
+                    Box(Modifier.width(1.dp).height(24.dp).background(Color.White.copy(alpha = 0.10f)))
+                    HeroMetric(label = "主题", value = themeName, modifier = Modifier.weight(1f))
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun HeroMetric(label: String, value: String, modifier: Modifier = Modifier) {
+        val typography = LocalBlinkTypography.current
+        Column(
+            modifier = modifier.padding(horizontal = BlinkDimens.Space12),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(
+                text = label,
+                color = BlinkColors.TextSecondary,
+                style = typography.caption
+            )
+            Text(
+                text = value,
+                color = BlinkColors.TextPrimary,
+                style = typography.sub.copy(fontWeight = FontWeight.SemiBold),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = BlinkDimens.Space2)
+            )
+        }
+    }
+
+    /** 外观设置主推卡片：渐变底 + 迷你主题预览 */
+    @Composable
+    private fun AppearanceFeatureCard(
+        pack: BlinkThemePack,
+        accentName: String,
+        fontScaleName: String,
+        onClick: () -> Unit
+    ) {
+        val theme = LocalBlinkTheme.current
+        val typography = LocalBlinkTypography.current
+        val shape = RoundedCornerShape(24.dp)
+        val gradient = theme.accentGradient
+        val accent = gradient.getOrElse(0) { theme.accent }
+        val accent2 = gradient.getOrElse(2) { BlinkColors.BrandSecondary }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(shape)
+                .background(
+                    Brush.linearGradient(
+                        listOf(
+                            accent2.copy(alpha = 0.34f),
+                            accent.copy(alpha = 0.20f),
+                            BlinkColors.Card.copy(alpha = 0.94f)
+                        )
+                    )
+                )
+                .border(1.dp, accent.copy(alpha = 0.34f), shape)
+                .clickable(onClick = onClick)
+                .padding(BlinkDimens.Space16)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .size(46.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(accent)
+                        .border(1.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(16.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        painter = painterResource(id = R.drawable.icon_filter_color),
+                        contentDescription = null,
+                        tint = BlinkColors.OnBrand,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.width(BlinkDimens.Space12))
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = "外观设置",
+                            color = BlinkColors.TextPrimary,
+                            style = typography.body.copy(fontWeight = FontWeight.SemiBold)
+                        )
+                        Spacer(modifier = Modifier.width(BlinkDimens.Space8))
+                        Box(
+                            modifier = Modifier
+                                .clip(BlinkShapes.Capsule)
+                                .background(Color.White.copy(alpha = 0.14f))
+                                .padding(horizontal = 7.dp, vertical = 2.dp)
+                        ) {
+                            Text(
+                                text = "美化中心",
+                                color = Color.White,
+                                style = typography.caption.copy(fontWeight = FontWeight.Medium)
+                            )
+                        }
+                    }
+                    Text(
+                        text = "${pack.name} · $accentName · 字号 $fontScaleName",
+                        color = BlinkColors.TextSecondary,
+                        style = typography.caption,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(top = 3.dp)
+                    )
+                    Text(
+                        text = "主题 / 品牌色 / 壁纸 / 模糊与动效",
+                        color = BlinkColors.TextTertiary,
+                        style = typography.caption,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(top = 2.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.width(BlinkDimens.Space8))
+                // 迷你主题预览
+                Box(
+                    modifier = Modifier
+                        .size(width = 46.dp, height = 60.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Brush.verticalGradient(pack.colors))
+                        .border(1.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(12.dp))
+                        .padding(6.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.fillMaxSize(),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(width = 20.dp, height = 3.dp)
+                                .clip(BlinkShapes.Capsule)
+                                .background(accent)
+                        )
+                        Spacer(modifier = Modifier.weight(1f))
+                        Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Box(
+                                Modifier
+                                    .size(10.dp)
+                                    .clip(BlinkShapes.Capsule)
+                                    .background(accent)
+                            )
+                            Box(
+                                Modifier
+                                    .size(10.dp)
+                                    .clip(BlinkShapes.Capsule)
+                                    .background(accent2.copy(alpha = 0.9f))
+                            )
+                            Box(
+                                Modifier
+                                    .size(10.dp)
+                                    .clip(BlinkShapes.Capsule)
+                                    .background(Color.White.copy(alpha = 0.22f))
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /** 配置管理入口卡片 */
+    @Composable
+    private fun ConfigEntryCard(api: String, onClick: () -> Unit) {
+        val theme = LocalBlinkTheme.current
+        val typography = LocalBlinkTypography.current
+        val shape = RoundedCornerShape(20.dp)
         GlassSurface(
             modifier = Modifier.fillMaxWidth(),
-            shape = BlinkShapes.Dialog
+            shape = shape
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(theme.accent.copy(alpha = 0.10f))
                     .clickable(onClick = onClick)
-                    .padding(horizontal = BlinkDimens.Space16, vertical = BlinkDimens.Space16)
+                    .padding(horizontal = BlinkDimens.Space16, vertical = 14.dp)
             ) {
                 Box(
                     modifier = Modifier
                         .size(BlinkComponent.TouchTarget)
-                        .clip(RoundedCornerShape(BlinkComponent.IconTileRadius))
-                        .background(theme.accent.copy(alpha = BlinkDimens.TagAlpha)),
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(theme.accent.copy(alpha = BlinkDimens.TagAlpha))
+                        .border(1.dp, theme.accent.copy(alpha = 0.22f), RoundedCornerShape(14.dp)),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        painter = painterResource(id = iconRes),
+                        painter = painterResource(id = R.drawable.icon_setting),
                         contentDescription = null,
                         tint = theme.accent,
                         modifier = Modifier.size(BlinkComponent.IconGlyph)
@@ -757,6 +1059,133 @@ class SettingActivity : ComposeActivity() {
                 }
                 Spacer(modifier = Modifier.width(BlinkDimens.Space12))
                 Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "配置管理",
+                        color = BlinkColors.TextPrimary,
+                        style = typography.body.copy(fontWeight = FontWeight.SemiBold),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = api,
+                        color = BlinkColors.TextSecondary,
+                        style = typography.caption,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(top = BlinkDimens.Space2)
+                    )
+                }
+                Spacer(modifier = Modifier.width(BlinkDimens.Space8))
+                Box(
+                    modifier = Modifier
+                        .clip(BlinkShapes.Capsule)
+                        .background(theme.accent.copy(alpha = BlinkDimens.TagAlpha))
+                        .padding(horizontal = BlinkDimens.Space12, vertical = BlinkDimens.Space4)
+                ) {
+                    Text(
+                        text = "管理",
+                        color = theme.accent,
+                        style = typography.caption.copy(fontWeight = FontWeight.Medium)
+                    )
+                }
+                Spacer(modifier = Modifier.width(BlinkDimens.Space8))
+                EntryArrow(theme.accent)
+            }
+        }
+    }
+
+    /** 功能网格卡片：彩色渐变描边 + 图标块 + 角标序号 */
+    @Composable
+    private fun GridEntry(
+        iconRes: Int,
+        title: String,
+        subtitle: String,
+        badge: String = "",
+        tone: Color = LocalBlinkTheme.current.accent,
+        wide: Boolean = false,
+        onClick: () -> Unit
+    ) {
+        val typography = LocalBlinkTypography.current
+        val shape = RoundedCornerShape(22.dp)
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = if (wide) 104.dp else 132.dp)
+                .clip(shape)
+                .background(BlinkColors.Glass)
+                .background(
+                    Brush.linearGradient(
+                        colors = listOf(tone.copy(alpha = 0.22f), tone.copy(alpha = 0.03f), Color.Transparent)
+                    )
+                )
+                .border(
+                    width = 1.dp,
+                    brush = Brush.linearGradient(
+                        listOf(tone.copy(alpha = 0.38f), Color.White.copy(alpha = 0.05f))
+                    ),
+                    shape = shape
+                )
+                .clickable(onClick = onClick)
+                .padding(14.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(78.dp)
+                    .align(Alignment.TopEnd)
+                    .offset(x = 26.dp, y = (-30).dp)
+                    .clip(BlinkShapes.Capsule)
+                    .background(tone.copy(alpha = 0.10f))
+            )
+            if (wide) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    EntryIconTile(iconRes, tone)
+                    Spacer(modifier = Modifier.width(BlinkDimens.Space12))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = title,
+                            color = BlinkColors.TextPrimary,
+                            style = typography.body.copy(fontWeight = FontWeight.SemiBold),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = subtitle,
+                            color = BlinkColors.TextSecondary,
+                            style = typography.caption,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(top = BlinkDimens.Space2)
+                        )
+                    }
+                    if (badge.isNotEmpty()) {
+                        Text(
+                            text = badge,
+                            color = tone.copy(alpha = 0.55f),
+                            style = typography.caption.copy(fontWeight = FontWeight.Bold)
+                        )
+                        Spacer(modifier = Modifier.width(BlinkDimens.Space8))
+                    }
+                    EntryArrow(tone)
+                }
+            } else {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        EntryIconTile(iconRes, tone)
+                        Spacer(modifier = Modifier.weight(1f))
+                        if (badge.isNotEmpty()) {
+                            Text(
+                                text = badge,
+                                color = tone.copy(alpha = 0.55f),
+                                style = typography.caption.copy(fontWeight = FontWeight.Bold)
+                            )
+                            Spacer(modifier = Modifier.width(BlinkDimens.Space4))
+                        }
+                        EntryArrow(tone)
+                    }
+                    Spacer(modifier = Modifier.height(BlinkDimens.Space12))
                     Text(
                         text = title,
                         color = BlinkColors.TextPrimary,
@@ -768,71 +1197,51 @@ class SettingActivity : ComposeActivity() {
                         text = subtitle,
                         color = BlinkColors.TextSecondary,
                         style = typography.caption,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(top = BlinkDimens.Space2)
                     )
                 }
-                Icon(
-                    painter = painterResource(id = R.drawable.icon_chevron_down),
-                    contentDescription = null,
-                    tint = theme.accent,
-                    modifier = Modifier
-                        .size(BlinkComponent.IconGlyph)
-                        .rotate(-90f)
-                )
             }
         }
     }
 
-    /** 网格分类卡片 */
     @Composable
-    private fun GridEntry(iconRes: Int, title: String, subtitle: String, onClick: () -> Unit) {
-        val theme = LocalBlinkTheme.current
-        val typography = LocalBlinkTypography.current
-        GlassSurface(
+    private fun EntryIconTile(iconRes: Int, tone: Color) {
+        Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 116.dp),
-            shape = BlinkShapes.Dialog
+                .size(38.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(tone.copy(alpha = 0.20f))
+                .border(1.dp, tone.copy(alpha = 0.26f), RoundedCornerShape(12.dp)),
+            contentAlignment = Alignment.Center
         ) {
-            Column(
+            Icon(
+                painter = painterResource(id = iconRes),
+                contentDescription = null,
+                tint = tone,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+    }
+
+    @Composable
+    private fun EntryArrow(tone: Color) {
+        Box(
+            modifier = Modifier
+                .size(24.dp)
+                .clip(BlinkShapes.Capsule)
+                .background(Color.White.copy(alpha = 0.07f)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                painter = painterResource(id = R.drawable.icon_chevron_down),
+                contentDescription = null,
+                tint = tone,
                 modifier = Modifier
-                    .fillMaxSize()
-                    .clickable(onClick = onClick)
-                    .padding(BlinkDimens.Space12)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(BlinkComponent.IconTile)
-                        .clip(RoundedCornerShape(BlinkComponent.IconTileRadius))
-                        .background(theme.accent.copy(alpha = BlinkDimens.IconTileAlpha)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        painter = painterResource(id = iconRes),
-                        contentDescription = null,
-                        tint = theme.accent,
-                        modifier = Modifier.size(BlinkComponent.IconGlyph)
-                    )
-                }
-                Spacer(modifier = Modifier.height(BlinkDimens.Space8))
-                Text(
-                    text = title,
-                    color = BlinkColors.TextPrimary,
-                    style = typography.sub.copy(fontWeight = FontWeight.SemiBold),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = subtitle,
-                    color = BlinkColors.TextSecondary,
-                    style = typography.caption,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(top = BlinkDimens.Space2)
-                )
-            }
+                    .size(12.dp)
+                    .rotate(-90f)
+            )
         }
     }
 

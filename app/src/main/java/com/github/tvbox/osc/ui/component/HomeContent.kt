@@ -111,7 +111,7 @@ fun HomeTopBar(
     }
 }
 
-/** 主页面底部导航栏：首页 / 直播 / 记录 / 设置（TV 端还有传输） */
+/** 主页面底部导航栏：首页 / 短剧 / 直播 / 记录 / 我的（TV 端还有传输） */
 @Composable
 fun HomeBottomNav(
     actions: List<HomeAction>,

@@ -12,7 +12,7 @@ import com.github.tvbox.osc.ui.activity.SettingActivity
 import com.github.tvbox.osc.ui.activity.TransferActivity
 import com.github.tvbox.osc.util.ScreenUtils
 
-/** 主页面底部导航：首页 / 直播 / 记录 / 设置 /（TV 传输） */
+/** 主页面底部导航：首页 / 短剧 / 直播 / 记录 / 我的 /（TV 传输） */
 object MainNav {
     const val KEY_HOME = "home"
     const val KEY_DRAMA = "drama"
@@ -27,7 +27,7 @@ object MainNav {
         actions.add(HomeAction(KEY_DRAMA, "短剧", R.drawable.icon_drama))
         actions.add(HomeAction(KEY_LIVE, "直播", R.drawable.icon_live))
         actions.add(HomeAction(KEY_RECORD, "记录", R.drawable.icon_collect))
-        actions.add(HomeAction(KEY_SETTING, "设置", R.drawable.icon_setting))
+        actions.add(HomeAction(KEY_SETTING, "我的", R.drawable.ic_person))
         if (ScreenUtils.isTv(context)) {
             actions.add(HomeAction(KEY_TRANSFER, "传输", R.drawable.icon_transfer))
         }
