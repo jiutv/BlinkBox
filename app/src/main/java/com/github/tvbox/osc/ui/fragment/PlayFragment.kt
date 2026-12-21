@@ -551,7 +551,15 @@ class PlayFragment : BaseLazyFragment() {
                         if (custom != null) {
                             custom()
                         } else {
-                            (activity as? DetailActivity)?.toggleFullOrientation()
+                            val detail = activity as? DetailActivity
+                            if (detail != null) {
+                                // 详情页预览态：进入全屏播放；全屏态：切换横竖屏
+                                if (detail.isFullWindows()) {
+                                    detail.toggleFullOrientation()
+                                } else {
+                                    detail.toggleFullPreview()
+                                }
+                            }
                         }
                     },
                     onShowMore = { moreVisible = true },

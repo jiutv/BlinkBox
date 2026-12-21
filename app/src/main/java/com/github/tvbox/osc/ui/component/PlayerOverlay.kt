@@ -876,23 +876,21 @@ private fun PlayerOsd(
                     maxLines = 1,
                     modifier = Modifier.widthIn(min = if (compact) 50.dp else 58.dp)
                 )
-                // 横竖屏切换（从顶栏移到右下角）
-                if (!previewMode) {
-                    Box(
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(CircleShape)
-                            .background(BlinkColors.Scrim.copy(alpha = 0.45f))
-                            .clickable(onClick = onRotate),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            painter = painterResource(id = R.drawable.icon_rotate),
-                            contentDescription = "切换横竖屏",
-                            tint = BlinkColors.TextPrimary,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
+                // 全屏 / 横竖屏切换（从顶栏移到右下角）；详情页预览态点击进入全屏播放
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(BlinkColors.Scrim.copy(alpha = 0.45f))
+                        .clickable(onClick = onRotate),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        painter = painterResource(id = R.drawable.icon_rotate),
+                        contentDescription = if (previewMode) "全屏播放" else "切换横竖屏",
+                        tint = BlinkColors.TextPrimary,
+                        modifier = Modifier.size(20.dp)
+                    )
                 }
             }
             if (isDrama) {
