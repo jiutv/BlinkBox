@@ -443,7 +443,7 @@ fun EpisodeSidePanel(
                         start = BlinkDimens.Space16,
                         end = BlinkDimens.Space8,
                         top = BlinkDimens.Space8,
-                        bottom = BlinkDimens.Space6
+                        bottom = 6.dp
                     ),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -546,7 +546,7 @@ fun ActionSidePanel(
                         start = BlinkDimens.Space16,
                         end = BlinkDimens.Space8,
                         top = BlinkDimens.Space8,
-                        bottom = BlinkDimens.Space6
+                        bottom = 6.dp
                     ),
                 verticalAlignment = Alignment.CenterVertically
             ) {
