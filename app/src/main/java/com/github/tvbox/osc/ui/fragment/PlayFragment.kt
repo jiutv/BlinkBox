@@ -2201,11 +2201,14 @@ class PlayFragment : BaseLazyFragment() {
         startSwitchLinePlayTimeout()
         val targetUrl = attachProxySiteKey(url)
         if (!targetUrl.startsWith("data:application")) EventBus.getDefault().post(RefreshEvent(RefreshEvent.TYPE_REFRESH, targetUrl))//更新播放地址
-        if (!Hawk.get(HawkConfig.M3U8_PURIFY, false)) {
+        if (!Hawk.get(HawkConfig.M3U8_PURIFY, true)) {
             goPlayUrl(targetUrl, headers)
             return
         }
-        if (targetUrl.startsWith("http://127.0.0.1") || !targetUrl.contains(".m3u8")) {
+        val lowerUrl = targetUrl.lowercase()
+        if (targetUrl.startsWith("http://127.0.0.1") ||
+            !(lowerUrl.contains(".m3u") || lowerUrl.contains("type=m3u8") || lowerUrl.contains("format=m3u8"))
+        ) {
             goPlayUrl(targetUrl, headers)
             return
         }

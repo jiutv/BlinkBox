@@ -1967,7 +1967,14 @@ public class VodController extends BaseController {
                     @Override
                     public void onSuccess(Response<String> response) {
                         String content = response.body();
-                        if (!content.startsWith("#EXTM3U")) {
+                        if (content == null) {
+                            listener.startPlayUrl(url, headers);
+                            return;
+                        }
+                        if (content.startsWith("\ufeff")) {
+                            content = content.substring(1);
+                        }
+                        if (!content.trim().startsWith("#EXTM3U")) {
                             listener.startPlayUrl(url, headers);
                             return;
                         }
@@ -1995,25 +2002,42 @@ public class VodController extends BaseController {
     }
 
     private String extractForwardUrl(String baseUrl, String content) {
-        String[] lines = content.split("\\r?\\n",50);
+        String[] lines = content.split("\\r?\\n", 200);
+        String bestUrl = "";
+        long bestBandwidth = -1;
         for (int i = 0; i < lines.length; i++) {
             String line = lines[i].trim();
-            if (line.startsWith("#EXT-X-STREAM-INF")) {
-                // 只需要找接下来的几行
-                for (int j = i + 1; j < lines.length; j++) {
-                    String targetLine = lines[j].trim();
-                    if (targetLine.isEmpty()) continue;
-                    if (isValidM3u8Line(targetLine)) {
-                        return resolveForwardUrl(baseUrl, targetLine);
-                    }
+            if (!line.startsWith("#EXT-X-STREAM-INF")) continue;
+            long bandwidth = parseBandwidth(line);
+            // 子播放列表不一定是 .m3u8 结尾（常见如 /hls/xxx/），取下一行非标签内容
+            for (int j = i + 1; j < lines.length; j++) {
+                String targetLine = lines[j].trim();
+                if (targetLine.isEmpty()) continue;
+                if (targetLine.startsWith("#")) break;
+                String resolved = resolveForwardUrl(baseUrl, targetLine);
+                if (bestUrl.isEmpty() || bandwidth > bestBandwidth) {
+                    bestUrl = resolved;
+                    bestBandwidth = bandwidth;
                 }
+                break;
             }
         }
-        return "";
+        return bestUrl;
     }
 
-    private boolean isValidM3u8Line(String line) {
-        return !line.startsWith("#") && (line.endsWith(".m3u8") || line.contains(".m3u8?"));
+    private long parseBandwidth(String line) {
+        String key = "BANDWIDTH=";
+        int idx = line.indexOf(key);
+        if (idx < 0) return -1;
+        int start = idx + key.length();
+        int end = start;
+        while (end < line.length() && Character.isDigit(line.charAt(end))) end++;
+        if (end == start) return -1;
+        try {
+            return Long.parseLong(line.substring(start, end));
+        } catch (Exception e) {
+            return -1;
+        }
     }
 
     private void processM3u8Content(String url, String content, HashMap<String, String> headers) {

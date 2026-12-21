@@ -27,7 +27,14 @@ object M3u8 {
     private val REGEX_URI = Pattern.compile("URI=\"(.+?)\"")
 
     // 增强：广告片段 URL 特征识别（去广告接口常用规则）
-    private val REGEX_AD_SEGMENT_URI = Pattern.compile("(?i)(^|[/?&=_.-])(ads?|adv|advert(ise(ment)?)?|commercial|preroll|pre-roll|midroll|mid-roll|postroll|post-roll|sponsor|scte|vast|vmap|interstitial|bumper)([/?&=_.-]|$)")
+    private val REGEX_AD_SEGMENT_URI = Pattern.compile("(?i)(^|[/?&=_.-])(ads?|adv|adx|advert(ise(ment)?)?|commercial|guanggao|preroll|pre-roll|midroll|mid-roll|postroll|post-roll|sponsor|scte|vast|vmap|interstitial|bumper)([/?&=_.-]|$)")
+
+    // 删除首个分组（片头广告）时需要保留的播放列表头标记
+    private val HEADER_TAG_PREFIXES = arrayOf(
+        "#EXTM3U", "#EXT-X-VERSION", "#EXT-X-TARGETDURATION",
+        "#EXT-X-MEDIA-SEQUENCE", "#EXT-X-PLAYLIST-TYPE",
+        "#EXT-X-INDEPENDENT-SEGMENTS", "#EXT-X-START", "#EXT-X-ALLOW-CACHE"
+    )
 
     // 增强：广告域名特征（常见广告CDN）
     private val AD_DOMAIN_KEYWORDS = arrayOf(
@@ -287,6 +294,10 @@ object M3u8 {
         ) return m3u8Content
 
         val sb = StringBuilder()
+        if (removeGroups[0]) {
+            val header = extractPlaylistHeader(m3u8Content)
+            if (header.isNotEmpty()) sb.append(header)
+        }
         var removedBlocks = 0
         for (i in groups.indices) {
             if (removeGroups[i]) {
@@ -347,6 +358,10 @@ object M3u8 {
         if (removableSegments == 0 || removableSegments > segmentLimit) return m3u8Content
 
         val sb = StringBuilder()
+        if (removeGroups[0]) {
+            val header = extractPlaylistHeader(m3u8Content)
+            if (header.isNotEmpty()) sb.append(header)
+        }
         var removedBlocks = 0
         for (i in groups.indices) {
             if (removeGroups[i]) {
@@ -656,21 +671,37 @@ object M3u8 {
     private fun cleanDiscontinuityGroups(m3u8Content: String): String {
         val lines = m3u8Content.split("\n")
         val groups = buildDiscontinuityGroups(lines)
-        if (groups.size < 3) return m3u8Content
+        // 至少 2 组：片头/片尾单个广告块 + 正片主分组
+        if (groups.size < 2) return m3u8Content
         val main = findMainGroup(groups)
         if (main == null || main.segmentCount < 3) return m3u8Content
 
-        val sb = StringBuilder()
+        var totalDuration = 0.0
+        for (group in groups) totalDuration += group.totalDuration
+        val removeGroups = BooleanArray(groups.size)
         var changed = false
-        for (group in groups) {
-            if (shouldDropGroup(group, main)) {
-                currentAdCount += group.segmentCount
+        for (i in groups.indices) {
+            if (shouldDropGroup(groups[i], main, i, groups.size, totalDuration)) {
+                removeGroups[i] = true
                 changed = true
-                continue
             }
-            group.appendTo(sb)
         }
-        return if (changed) sb.toString() else m3u8Content
+        if (!changed) return m3u8Content
+
+        val sb = StringBuilder()
+        // 删除第 0 组（片头广告）时，保留 #EXTM3U 等播放列表头
+        if (removeGroups[0]) {
+            val header = extractPlaylistHeader(m3u8Content)
+            if (header.isNotEmpty()) sb.append(header)
+        }
+        for (i in groups.indices) {
+            if (removeGroups[i]) {
+                currentAdCount += groups[i].segmentCount
+            } else {
+                groups[i].appendTo(sb)
+            }
+        }
+        return normalizeMediaPlaylist(sb.toString())
     }
 
     private fun buildDiscontinuityGroups(lines: List<String>): List<Group> {
@@ -697,13 +728,22 @@ object M3u8 {
         return main
     }
 
-    private fun shouldDropGroup(group: Group, main: Group): Boolean {
+    private fun shouldDropGroup(
+        group: Group,
+        main: Group,
+        index: Int,
+        groupCount: Int,
+        totalDuration: Double
+    ): Boolean {
         if (group === main || group.segmentCount == 0) return false
 
-        // 增强：更严格的广告识别条件
+        val durationRatio = if (main.totalDuration > 0 && group.totalDuration > 0) {
+            group.totalDuration / main.totalDuration
+        } else {
+            1.0
+        }
         val shortGroup = group.segmentCount <= 2 ||
-                (main.totalDuration > 0 && group.totalDuration > 0 &&
-                        group.totalDuration < main.totalDuration * 0.18)
+            (durationRatio <= 0.18 && group.totalDuration > 0 && group.totalDuration <= 180.0)
 
         val differentHost = main.host.isNotEmpty() && group.host.isNotEmpty() &&
                 main.host != group.host
@@ -711,13 +751,50 @@ object M3u8 {
         val differentPath = main.pathPrefix.isNotEmpty() && group.pathPrefix.isNotEmpty() &&
                 main.pathPrefix != group.pathPrefix
 
-        // 增强：检查广告域名和URL特征
+        // 检查广告域名和URL特征
         val hasAdFeature = group.adLikeCount > 0 || hasAdDomain(group.host) ||
                 isAdSegmentUri(group.pathPrefix)
 
         val adLike = hasAdFeature || differentHost || (group.segmentCount <= 2 && differentPath)
+        if (shortGroup && adLike) return true
 
-        return shortGroup && adLike
+        if (group.segmentCount > 12) return false
+        val isEdge = index == 0 || index == groupCount - 1
+        if (isEdge) {
+            // 片头/片尾单个广告块：同域同路径、无广告标记时按时长兜底
+            return group.totalDuration > 0 && group.totalDuration <= 90.0 &&
+                durationRatio <= 0.15 &&
+                main.totalDuration >= group.totalDuration * 4 &&
+                (totalDuration <= 0.0 || main.totalDuration / totalDuration >= 0.6)
+        }
+        // 中段极短断点块：远短于主内容
+        return group.totalDuration > 0 && group.totalDuration <= 60.0 &&
+            group.segmentCount <= 8 &&
+            durationRatio <= 0.05 &&
+            main.totalDuration >= group.totalDuration * 20
+    }
+
+    /** 提取播放列表开头的全局标签（不含 KEY / MAP / 切片），删除首个分组时用于恢复 */
+    private fun extractPlaylistHeader(content: String): String {
+        val sb = StringBuilder()
+        for (raw in content.replace("\r\n", "\n").split("\n")) {
+            val item = raw.trim()
+            if (item.isEmpty()) {
+                if (sb.isEmpty()) continue
+                break
+            }
+            if (!item.startsWith("#")) break
+            var isHeader = false
+            for (prefix in HEADER_TAG_PREFIXES) {
+                if (item.startsWith(prefix)) {
+                    isHeader = true
+                    break
+                }
+            }
+            if (!isHeader) break
+            sb.append(raw).append("\n")
+        }
+        return sb.toString()
     }
 
     private fun hostOf(url: String): String {

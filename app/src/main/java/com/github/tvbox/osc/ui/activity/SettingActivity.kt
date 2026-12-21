@@ -182,7 +182,7 @@ class SettingActivity : ComposeActivity() {
         fastSearch = Hawk.get(HawkConfig.FAST_SEARCH_MODE, true)
         playerType = Hawk.get(HawkConfig.PLAY_TYPE, 2)
         ijkCodec = Hawk.get(HawkConfig.IJK_CODEC, "硬解码")
-        m3u8Purify = Hawk.get(HawkConfig.M3U8_PURIFY, false)
+        m3u8Purify = Hawk.get(HawkConfig.M3U8_PURIFY, true)
         danmuOpen = DanmuHelper.isOpen()
         refreshApiLine()
         refreshDanmuApiText()
@@ -1406,7 +1406,7 @@ class SettingActivity : ComposeActivity() {
     }
 
     private fun toggleM3u8Purify() {
-        m3u8Purify = !Hawk.get(HawkConfig.M3U8_PURIFY, false)
+        m3u8Purify = !Hawk.get(HawkConfig.M3U8_PURIFY, true)
         Hawk.put(HawkConfig.M3U8_PURIFY, m3u8Purify)
     }
 
