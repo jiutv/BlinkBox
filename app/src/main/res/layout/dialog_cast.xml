@@ -1,6 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/cast_dialog_wrapper"
+    android:layout_width="wrap_content"
+    android:layout_height="wrap_content">
+
+    <View
+        android:id="@+id/cast_drawer_scrim"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="#1A000000"
+        android:visibility="gone" />
+
+<LinearLayout
     android:id="@+id/cast_root"
     android:layout_width="@dimen/vs_520"
     android:layout_height="wrap_content"
@@ -118,3 +130,4 @@
     </LinearLayout>
 
 </LinearLayout>
+</FrameLayout>

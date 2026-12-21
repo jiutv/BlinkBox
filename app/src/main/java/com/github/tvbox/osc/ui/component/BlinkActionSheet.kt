@@ -5,7 +5,9 @@ import android.view.View
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -164,7 +166,89 @@ private fun BottomDrawer(
 }
 
 /**
- * 选集抽屉：从底部上滑的贴底分屏栏
+ * 右侧抽屉容器：横屏全屏时从右侧滑入，与左侧播放器分栏显示
+ */
+@Composable
+private fun SideDrawer(
+    onDismiss: () -> Unit,
+    immersive: Boolean = true,
+    content: @Composable (close: (afterClose: (() -> Unit)?) -> Unit) -> Unit
+) {
+    val configuration = LocalConfiguration.current
+    val drawerWidth = (configuration.screenWidthDp * 0.42f).coerceIn(280f, 440f).dp
+    var shown by remember { mutableStateOf(false) }
+    var closing by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(Unit) { shown = true }
+    fun close(afterClose: (() -> Unit)? = null) {
+        if (closing) return
+        closing = true
+        shown = false
+        scope.launch {
+            delay(220L)
+            onDismiss()
+            afterClose?.invoke()
+        }
+    }
+    Dialog(
+        onDismissRequest = { close(null) },
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        SideDrawerWindow(immersive)
+        Box(modifier = Modifier.fillMaxSize()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.18f))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null
+                    ) { close(null) }
+            )
+            AnimatedVisibility(
+                visible = shown,
+                enter = slideInHorizontally(initialOffsetX = { it }) + fadeIn(),
+                exit = slideOutHorizontally(targetOffsetX = { it }) + fadeOut(),
+                modifier = Modifier.align(Alignment.CenterEnd)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .width(drawerWidth)
+                        .fillMaxHeight()
+                ) {
+                    content { afterClose -> close(afterClose) }
+                }
+            }
+        }
+    }
+}
+
+/** 右侧抽屉窗口：不压暗播放器，沉浸页面保持隐藏系统栏 */
+@OptIn(ExperimentalComposeUiApi::class)
+@Composable
+private fun SideDrawerWindow(immersive: Boolean) {
+    val view = LocalView.current
+    SideEffect {
+        val window = (view.parent as? DialogWindowProvider)?.window ?: return@SideEffect
+        window.setDimAmount(0f)
+        if (immersive) {
+            @Suppress("DEPRECATION")
+            window.decorView.systemUiVisibility = (
+                View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                    or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                    or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                    or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                    or View.SYSTEM_UI_FLAG_FULLSCREEN
+                    or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                )
+            window.statusBarColor = AndroidColor.TRANSPARENT
+            window.navigationBarColor = AndroidColor.TRANSPARENT
+        }
+    }
+}
+
+/**
+ * 选集抽屉：横屏全屏时从右侧滑入与播放器分栏，其余场景从底部上滑
  * 顶部把手 + 标题/集数信息 + 关闭按钮 + 5 列圆角剧集网格（自动定位到当前集）
  */
 @Composable
@@ -172,7 +256,8 @@ fun EpisodeSheet(
     episodes: List<String>,
     selected: Int,
     onSelect: (Int) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    sideDrawer: Boolean = false
 ) {
     if (episodes.isEmpty()) return
     val theme = LocalBlinkTheme.current
@@ -180,40 +265,48 @@ fun EpisodeSheet(
     val sheetBackground = Color(0xFF1B1B1E)
     val cellBackground = Color(0x14FFFFFF)
     val safeSelected = selected.coerceIn(0, episodes.size - 1)
-    val columns = 5
+    val columns = if (sideDrawer) 4 else 5
     val maxGridHeight = (LocalConfiguration.current.screenHeightDp * 0.52f).dp.coerceAtLeast(180.dp)
     val gridState = rememberLazyGridState(
         initialFirstVisibleItemIndex =
             (((safeSelected / columns) - 1).coerceAtLeast(0)) * columns
     )
-    BottomDrawer(onDismiss = onDismiss) { close ->
+    val sheetContent: @Composable (close: (afterClose: (() -> Unit)?) -> Unit) -> Unit = { close ->
         Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
+                .then(if (sideDrawer) Modifier.fillMaxHeight() else Modifier.fillMaxWidth())
+                .clip(
+                    if (sideDrawer) {
+                        RoundedCornerShape(topStart = 24.dp, bottomStart = 24.dp)
+                    } else {
+                        RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+                    }
+                )
                 .background(sheetBackground)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null
                 ) { }
                 .navigationBarsPadding()
-                .padding(top = BlinkDimens.Space8)
+                .padding(top = if (sideDrawer) BlinkDimens.Space16 else BlinkDimens.Space8)
         ) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.CenterHorizontally)
-                    .width(BlinkComponent.SheetHandleWidth)
-                    .height(BlinkComponent.SheetHandleHeight)
-                    .clip(BlinkShapes.Capsule)
-                    .background(Color(0x33FFFFFF))
-            )
+            if (!sideDrawer) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.CenterHorizontally)
+                        .width(BlinkComponent.SheetHandleWidth)
+                        .height(BlinkComponent.SheetHandleHeight)
+                        .clip(BlinkShapes.Capsule)
+                        .background(Color(0x33FFFFFF))
+                )
+            }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(
                         start = BlinkDimens.Space16,
                         end = BlinkDimens.Space12,
-                        top = BlinkDimens.Space12,
+                        top = if (sideDrawer) BlinkDimens.Space4 else BlinkDimens.Space12,
                         bottom = BlinkDimens.Space12
                     ),
                 verticalAlignment = Alignment.CenterVertically
@@ -252,7 +345,13 @@ fun EpisodeSheet(
                 state = gridState,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = maxGridHeight),
+                    .then(
+                        if (sideDrawer) {
+                            Modifier.weight(1f)
+                        } else {
+                            Modifier.heightIn(max = maxGridHeight)
+                        }
+                    ),
                 horizontalArrangement = Arrangement.spacedBy(BlinkDimens.Space8),
                 verticalArrangement = Arrangement.spacedBy(BlinkDimens.Space8),
                 contentPadding = PaddingValues(
@@ -290,49 +389,66 @@ fun EpisodeSheet(
             }
         }
     }
+    if (sideDrawer) {
+        SideDrawer(onDismiss = onDismiss, content = sheetContent)
+    } else {
+        BottomDrawer(onDismiss = onDismiss, content = sheetContent)
+    }
 }
 
-/** 更多/设置抽屉：从底部上滑的贴底分屏栏 */
+/** 更多/设置抽屉：横屏全屏时从右侧滑入分栏显示，其余场景从底部上滑 */
 @Composable
 fun BlinkActionSheet(
     title: String?,
     actions: List<SheetAction>,
     onDismiss: () -> Unit,
-    immersive: Boolean = false
+    immersive: Boolean = false,
+    sideDrawer: Boolean = false
 ) {
     if (actions.isEmpty()) return
     val theme = LocalBlinkTheme.current
     val typography = LocalBlinkTypography.current
     val sheetBackground = Color(0xFF1B1B1E)
     val maxListHeight = (LocalConfiguration.current.screenHeightDp * 0.55f).dp.coerceAtLeast(180.dp)
-    BottomDrawer(onDismiss = onDismiss, immersive = immersive) { close ->
+    val sheetContent: @Composable (close: (afterClose: (() -> Unit)?) -> Unit) -> Unit = { close ->
         Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
+                .then(if (sideDrawer) Modifier.fillMaxHeight() else Modifier.fillMaxWidth())
+                .clip(
+                    if (sideDrawer) {
+                        RoundedCornerShape(topStart = 24.dp, bottomStart = 24.dp)
+                    } else {
+                        RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+                    }
+                )
                 .background(sheetBackground)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null
                 ) { }
                 .navigationBarsPadding()
-                .padding(top = BlinkDimens.Space8, bottom = BlinkDimens.Space8)
+                .padding(
+                    top = if (sideDrawer) BlinkDimens.Space16 else BlinkDimens.Space8,
+                    bottom = if (sideDrawer) BlinkDimens.Space12 else BlinkDimens.Space8
+                )
         ) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.CenterHorizontally)
-                    .width(BlinkComponent.SheetHandleWidth)
-                    .height(BlinkComponent.SheetHandleHeight)
-                    .clip(BlinkShapes.Capsule)
-                    .background(Color(0x33FFFFFF))
-            )
+            if (!sideDrawer) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.CenterHorizontally)
+                        .width(BlinkComponent.SheetHandleWidth)
+                        .height(BlinkComponent.SheetHandleHeight)
+                        .clip(BlinkShapes.Capsule)
+                        .background(Color(0x33FFFFFF))
+                )
+            }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(
                         start = BlinkDimens.Space16,
                         end = BlinkDimens.Space12,
-                        top = BlinkDimens.Space12,
+                        top = if (sideDrawer) BlinkDimens.Space4 else BlinkDimens.Space12,
                         bottom = BlinkDimens.Space8
                     ),
                 verticalAlignment = Alignment.CenterVertically
@@ -360,11 +476,17 @@ fun BlinkActionSheet(
                     )
                 }
             }
-            // 选项较多时（横屏可用高度小）可滚动，避免溢出屏幕
+            // 选项较多时可滚动；横屏右侧抽屉中铺满剩余高度
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = maxListHeight)
+                    .then(
+                        if (sideDrawer) {
+                            Modifier.weight(1f)
+                        } else {
+                            Modifier.heightIn(max = maxListHeight)
+                        }
+                    )
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(BlinkDimens.Space2)
             ) {
@@ -399,6 +521,11 @@ fun BlinkActionSheet(
                 }
             }
         }
+    }
+    if (sideDrawer) {
+        SideDrawer(onDismiss = onDismiss, immersive = immersive, content = sheetContent)
+    } else {
+        BottomDrawer(onDismiss = onDismiss, immersive = immersive, content = sheetContent)
     }
 }
 

@@ -40,11 +40,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.recyclerview.widget.DiffUtil
 import com.github.tvbox.osc.R
 import com.github.tvbox.osc.api.ApiConfig
 import com.github.tvbox.osc.api.DanmakuApi
 import com.github.tvbox.osc.base.App
+import com.github.tvbox.osc.base.BaseActivity
 import com.github.tvbox.osc.base.BaseLazyFragment
 import com.github.tvbox.osc.bean.ParseBean
 import com.github.tvbox.osc.bean.SourceBean
@@ -523,6 +525,9 @@ class PlayFragment : BaseLazyFragment() {
             TvBoxTheme {
                 var moreVisible by remember { mutableStateOf(false) }
                 var episodesVisible by remember { mutableStateOf(false) }
+                val config = LocalConfiguration.current
+                val useSideDrawer = config.screenWidthDp > config.screenHeightDp &&
+                    (activity as? BaseActivity)?.isImmersiveMode() == true
                 // 0 无；1 短剧历史；2 短剧收藏（播放器内底部抽屉）
                 var librarySheet by remember { mutableStateOf(0) }
                 PlayerOverlay(
@@ -631,7 +636,8 @@ class PlayFragment : BaseLazyFragment() {
                             moreVisible = false
                             restoreImmersive()
                         },
-                        immersive = true
+                        immersive = true,
+                        sideDrawer = useSideDrawer
                     )
                 }
                 if (introOutroVisible) {
@@ -680,7 +686,8 @@ class PlayFragment : BaseLazyFragment() {
                             introOutroVisible = false
                             restoreImmersive()
                         },
-                        immersive = true
+                        immersive = true,
+                        sideDrawer = useSideDrawer
                     )
                 }
                 if (episodesVisible) {
@@ -705,7 +712,8 @@ class PlayFragment : BaseLazyFragment() {
                         onDismiss = {
                             episodesVisible = false
                             restoreImmersive()
-                        }
+                        },
+                        sideDrawer = useSideDrawer
                     )
                 }
                 if (librarySheet != 0) {

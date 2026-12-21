@@ -1,19 +1,24 @@
 package com.github.tvbox.osc.ui.dialog
 
 import android.content.Context
+import android.content.ContextWrapper
+import android.content.res.Configuration
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.util.TypedValue
+import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowManager
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.recyclerview.widget.RecyclerView
 import com.github.tvbox.osc.R
+import com.github.tvbox.osc.base.BaseActivity
 import com.github.tvbox.osc.dlna.CastDevice
 import com.github.tvbox.osc.dlna.CastVideo
 import com.github.tvbox.osc.dlna.DLNACastManager
@@ -55,8 +60,116 @@ class CastDeviceDialog(context: Context, private val video: CastVideo) : BaseDia
         title.text = "投屏到设备"
         btnRefresh.setOnClickListener { refreshDevices() }
         btnCancel.setOnClickListener { dismiss() }
-        applyCompactLayoutIfNeeded()
+        if (isImmersiveLandscape()) {
+            applySideDrawerLayout()
+        } else {
+            applyCompactLayoutIfNeeded()
+        }
         searchDevices()
+    }
+
+    /** 横屏全屏播放时，投屏改为从右侧滑入的侧边抽屉，与播放器分栏显示 */
+    private fun isImmersiveLandscape(): Boolean {
+        if (context.resources.configuration.orientation != Configuration.ORIENTATION_LANDSCAPE) {
+            return false
+        }
+        var ctx: Context? = context
+        while (ctx is ContextWrapper) {
+            if (ctx is BaseActivity) return ctx.isImmersiveMode()
+            ctx = ctx.baseContext
+        }
+        return false
+    }
+
+    private fun applySideDrawerLayout() {
+        val dm = context.resources.displayMetrics
+        val density = dm.density
+        fun dp(value: Float): Int = (value * density).toInt()
+        val drawerWidth = (dm.widthPixels * 0.40f).toInt()
+            .coerceAtLeast(dp(280f))
+            .coerceAtMost((dm.widthPixels * 0.50f).toInt())
+        window?.apply {
+            setBackgroundDrawableResource(android.R.color.transparent)
+            setLayout(
+                WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.MATCH_PARENT
+            )
+            setWindowAnimations(R.style.SideDrawerDialogAnim)
+        }
+        setCanceledOnTouchOutside(true)
+
+        val wrapper = findViewById<View>(R.id.cast_dialog_wrapper)
+        wrapper.layoutParams = (wrapper.layoutParams ?: ViewGroup.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT
+        )).apply {
+            width = ViewGroup.LayoutParams.MATCH_PARENT
+            height = ViewGroup.LayoutParams.MATCH_PARENT
+        }
+        val scrim = findViewById<View>(R.id.cast_drawer_scrim)
+        scrim.visibility = View.VISIBLE
+        scrim.setOnClickListener { dismiss() }
+
+        val root = findViewById<View>(R.id.cast_root)
+        root.setBackgroundResource(R.drawable.bg_side_drawer_panel)
+        root.layoutParams = android.widget.FrameLayout.LayoutParams(
+            drawerWidth,
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            Gravity.END or Gravity.TOP
+        )
+        root.setPadding(dp(18f), dp(18f), dp(18f), dp(14f))
+
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+
+        val tip = findViewById<TextView>(R.id.tvCastTip)
+        tip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+        tip.setLineSpacing(dp(2f).toFloat(), 1f)
+        (tip.layoutParams as? ViewGroup.MarginLayoutParams)?.let {
+            it.topMargin = dp(6f)
+            tip.layoutParams = it
+        }
+
+        val listBox = findViewById<View>(R.id.cast_list_container)
+        listBox.layoutParams = (listBox.layoutParams as? LinearLayout.LayoutParams
+            ?: LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                0
+            )).apply {
+            width = ViewGroup.LayoutParams.MATCH_PARENT
+            height = 0
+            weight = 1f
+            topMargin = dp(10f)
+        }
+        val scanning = findViewById<TextView>(R.id.tvScanning)
+        scanning.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+        (scanning.layoutParams as? ViewGroup.MarginLayoutParams)?.let {
+            it.topMargin = dp(30f)
+            scanning.layoutParams = it
+        }
+        val empty = findViewById<TextView>(R.id.tvEmpty)
+        empty.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+        val progress = findViewById<View>(R.id.progressBar)
+        progress.layoutParams = (progress.layoutParams ?: ViewGroup.LayoutParams(
+            dp(34f), dp(34f)
+        )).apply {
+            width = dp(34f)
+            height = dp(34f)
+        }
+
+        val buttons = findViewById<View>(R.id.cast_buttons)
+        (buttons.layoutParams as? ViewGroup.MarginLayoutParams)?.let {
+            it.topMargin = dp(12f)
+            buttons.layoutParams = it
+        }
+        for (id in intArrayOf(R.id.btnRefresh, R.id.btnCancel)) {
+            val button = findViewById<TextView>(id)
+            button.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            val lp = button.layoutParams as? LinearLayout.LayoutParams ?: continue
+            lp.height = dp(38f)
+            lp.leftMargin = dp(5f)
+            lp.rightMargin = dp(5f)
+            button.layoutParams = lp
+        }
     }
 
     /**
