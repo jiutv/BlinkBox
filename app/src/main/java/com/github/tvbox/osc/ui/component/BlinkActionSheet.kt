@@ -403,6 +403,213 @@ fun EpisodeSheet(
     }
 }
 
+/** 横屏全屏右侧分栏选集面板：直接嵌在播放器 Compose 层内，与直播分屏一致 */
+@Composable
+fun EpisodeSidePanel(
+    episodes: List<String>,
+    selected: Int,
+    onSelect: (Int) -> Unit,
+    onClose: () -> Unit
+) {
+    if (episodes.isEmpty()) return
+    val theme = LocalBlinkTheme.current
+    val typography = LocalBlinkTypography.current
+    val cellBackground = Color(0x14FFFFFF)
+    val safeSelected = selected.coerceIn(0, episodes.size - 1)
+    val columns = 4
+    val gridState = rememberLazyGridState(
+        initialFirstVisibleItemIndex =
+            (((safeSelected / columns) - 1).coerceAtLeast(0)) * columns
+    )
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .border(BlinkDimens.Stroke, BlinkColors.Divider)
+    ) {
+        ThemeBackdrop(modifier = Modifier.matchParentSize())
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null
+                ) { }
+                .padding(top = BlinkDimens.Space8)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(
+                        start = BlinkDimens.Space16,
+                        end = BlinkDimens.Space8,
+                        top = BlinkDimens.Space8,
+                        bottom = BlinkDimens.Space6
+                    ),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "选集",
+                        color = BlinkColors.TextPrimary,
+                        style = typography.body.copy(fontWeight = FontWeight.SemiBold),
+                        maxLines = 1
+                    )
+                    Text(
+                        text = "共 ${episodes.size} 集 · 当前第 ${safeSelected + 1} 集",
+                        color = BlinkColors.TextTertiary,
+                        style = typography.caption.copy(fontSize = 12.sp),
+                        maxLines = 1
+                    )
+                }
+                Text(
+                    text = "✕",
+                    color = BlinkColors.TextSecondary,
+                    style = typography.sub,
+                    modifier = Modifier
+                        .clip(BlinkShapes.Capsule)
+                        .clickable { onClose() }
+                        .padding(horizontal = BlinkDimens.Space8, vertical = BlinkDimens.Space4)
+                )
+            }
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(columns),
+                state = gridState,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                horizontalArrangement = Arrangement.spacedBy(BlinkDimens.Space8),
+                verticalArrangement = Arrangement.spacedBy(BlinkDimens.Space8),
+                contentPadding = PaddingValues(
+                    start = BlinkDimens.Space16,
+                    end = BlinkDimens.Space16,
+                    top = BlinkDimens.Space4,
+                    bottom = BlinkDimens.Space16
+                )
+            ) {
+                items(count = episodes.size, key = { it }) { index ->
+                    val isSelected = index == safeSelected
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(44.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (isSelected) theme.accent else cellBackground)
+                            .clickable { onSelect(index) },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = episodes[index],
+                            color = if (isSelected) BlinkColors.OnBrand else BlinkColors.TextPrimary,
+                            style = typography.sub.copy(
+                                fontSize = 15.sp,
+                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal
+                            ),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** 横屏全屏右侧分栏设置/操作面板：直接嵌在播放器 Compose 层内，与直播分屏一致 */
+@Composable
+fun ActionSidePanel(
+    title: String,
+    actions: List<SheetAction>,
+    onClose: () -> Unit
+) {
+    if (actions.isEmpty()) return
+    val theme = LocalBlinkTheme.current
+    val typography = LocalBlinkTypography.current
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .border(BlinkDimens.Stroke, BlinkColors.Divider)
+    ) {
+        ThemeBackdrop(modifier = Modifier.matchParentSize())
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null
+                ) { }
+                .padding(top = BlinkDimens.Space8)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(
+                        start = BlinkDimens.Space16,
+                        end = BlinkDimens.Space8,
+                        top = BlinkDimens.Space8,
+                        bottom = BlinkDimens.Space6
+                    ),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = title.ifBlank { "设置" },
+                    color = BlinkColors.TextPrimary,
+                    style = typography.body.copy(fontWeight = FontWeight.SemiBold),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Text(
+                    text = "✕",
+                    color = BlinkColors.TextSecondary,
+                    style = typography.sub,
+                    modifier = Modifier
+                        .clip(BlinkShapes.Capsule)
+                        .clickable { onClose() }
+                        .padding(horizontal = BlinkDimens.Space8, vertical = BlinkDimens.Space4)
+                )
+            }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(BlinkDimens.Space2)
+            ) {
+                actions.forEach { action ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(BlinkComponent.SheetItemHeight)
+                            .clickable {
+                                onClose()
+                                action.onClick()
+                            }
+                            .padding(horizontal = BlinkDimens.Space20),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(BlinkDimens.Space12)
+                    ) {
+                        if (action.iconRes != null) {
+                            Icon(
+                                painter = painterResource(id = action.iconRes),
+                                contentDescription = null,
+                                tint = if (action.destructive) BlinkColors.Error else theme.accent,
+                                modifier = Modifier.size(BlinkComponent.IconRow)
+                            )
+                        }
+                        Text(
+                            text = action.label,
+                            color = if (action.destructive) BlinkColors.Error else BlinkColors.TextPrimary,
+                            style = typography.sub.copy(fontSize = 15.sp, fontWeight = FontWeight.Medium),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
 /** 更多/设置抽屉：横屏全屏时从右侧滑入分栏显示，其余场景从底部上滑 */
 @Composable
 fun BlinkActionSheet(

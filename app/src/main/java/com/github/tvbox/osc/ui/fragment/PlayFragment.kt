@@ -36,13 +36,25 @@ import android.widget.Toast
 import androidx.lifecycle.Observer
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
@@ -74,9 +86,11 @@ import com.github.tvbox.osc.server.ControlManager
 import com.github.tvbox.osc.ui.adapter.SelectDialogAdapter
 import com.github.tvbox.osc.ui.activity.DetailActivity
 import com.github.tvbox.osc.ui.activity.RecordActivity
+import com.github.tvbox.osc.ui.component.ActionSidePanel
 import com.github.tvbox.osc.ui.component.BlinkActionSheet
 import com.github.tvbox.osc.ui.component.DramaListSheet
 import com.github.tvbox.osc.ui.component.EpisodeSheet
+import com.github.tvbox.osc.ui.component.EpisodeSidePanel
 import com.github.tvbox.osc.ui.component.LibraryDramaItem
 import com.github.tvbox.osc.ui.component.PlayerOverlay
 import com.github.tvbox.osc.ui.component.SheetAction
@@ -168,6 +182,7 @@ class PlayFragment : BaseLazyFragment() {
     private lateinit var mPlayLoading: ProgressBar
     private lateinit var mHandler: Handler
     private var mVideoView: MyVideoView? = null
+    private var playerStage: View? = null
     private var mController: VodController? = null
     private var sourceViewModel: SourceViewModel? = null
     private var playResultObserver: Observer<JSONObject>? = null
@@ -338,6 +353,7 @@ class PlayFragment : BaseLazyFragment() {
             false
         })
         mVideoView = findViewById<MyVideoView>(R.id.mVideoView)
+        playerStage = findViewById(R.id.player_stage)
         mVideoView?.setVideoSizeListener { width, height ->
             onVideoSizeChanged?.invoke(width, height)
         }
@@ -547,11 +563,13 @@ class PlayFragment : BaseLazyFragment() {
                 val density = LocalDensity.current
                 SideEffect {
                     val right = with(density) { sideDrawerWidth.roundToPx() }
-                    rootView?.setPadding(0, 0, right, 0)
+                    playerStage?.setPadding(0, 0, right, 0)
                 }
                 // 0 无；1 短剧历史；2 短剧收藏（播放器内底部抽屉）
                 var librarySheet by remember { mutableStateOf(0) }
+                Box(modifier = Modifier.fillMaxSize()) {
                 PlayerOverlay(
+                    modifier = Modifier.padding(end = sideDrawerWidth),
                     videoViewProvider = { mVideoView },
                     controllerProvider = { mController },
                     // 全屏（含竖屏全屏）按常规播放处理：显示返回按钮，返回回到详情页
@@ -613,105 +631,54 @@ class PlayFragment : BaseLazyFragment() {
                     onSwipeNext = { playNext(false) },
                     onSwipePrevious = { playPrevious() },
                     onBack = {
-                        val custom = onPlayerBack
-                        if (custom != null) {
-                            custom()
+                        if (moreVisible || introOutroVisible || episodesVisible) {
+                            moreVisible = false
+                            introOutroVisible = false
+                            episodesVisible = false
                         } else {
-                            val detail = activity as? DetailActivity
-                            if (detail != null) {
-                                if (detail.isFullWindows()) {
-                                    // 全屏返回：回到详情页
-                                    detail.toggleFullPreview()
-                                } else {
-                                    // 详情页预览态：返回退出详情页
-                                    detail.finish()
-                                }
+                            val custom = onPlayerBack
+                            if (custom != null) {
+                                custom()
                             } else {
-                                mController?.hide()
+                                val detail = activity as? DetailActivity
+                                if (detail != null) {
+                                    if (detail.isFullWindows()) {
+                                        // 全屏返回：回到详情页
+                                        detail.toggleFullPreview()
+                                    } else {
+                                        // 详情页预览态：返回退出详情页
+                                        detail.finish()
+                                    }
+                                } else {
+                                    mController?.hide()
+                                }
                             }
                         }
                     }
                 )
-                if (moreVisible) {
+                if (!useSideDrawer && moreVisible) {
                     BlinkActionSheet(
                         title = "更多",
-                        actions = listOf(
-                            SheetAction("下一集") { playNext(false) },
-                            SheetAction("相关推荐") { loadRelatedDramas() },
-                            SheetAction(
-                                if (isRotationLocked()) {
-                                    "解除旋转锁定"
-                                } else {
-                                    "锁定旋转"
-                                }
-                            ) { toggleRotationLock() },
-                            SheetAction("播放器") { performControlClick(R.id.play_player) },
-                            SheetAction("画面比例") { performControlClick(R.id.play_scale) },
-                            SheetAction("字幕") { performControlClick(R.id.zimu_select) },
-                            SheetAction("弹幕设置") { performControlClick(R.id.danmu_setting) },
-                            SheetAction("硬解码") { performControlClick(R.id.play_ijk) },
-                            SheetAction("投屏") { performControlClick(R.id.play_cast) },
-                            SheetAction("刷新") { performControlClick(R.id.play_refresh) }
-                        ),
+                        actions = buildMoreActions(),
                         onDismiss = {
                             moreVisible = false
                             restoreImmersive()
                         },
-                        immersive = true,
-                        sideDrawer = useSideDrawer
+                        immersive = true
                     )
                 }
-                if (introOutroVisible) {
-                    val cfg = mVodPlayerCfg
-                    val st = cfg?.optInt("st", 0) ?: 0
-                    val et = cfg?.optInt("et", 0) ?: 0
-                    val pos = (mVideoView?.getCurrentPosition() ?: 0L).coerceAtLeast(0L)
-                    val dur = (mVideoView?.getDuration() ?: 0L).coerceAtLeast(0L)
-                    val remaining = if (dur > 0L) (dur - pos).coerceAtLeast(0L) else 0L
-                    val actions = ArrayList<SheetAction>()
-                    actions.add(
-                        SheetAction("设为片头 · 当前 ${PlayProgressStore.formatTime(pos)}") {
-                            setIntroAtCurrentPosition()
-                        }
-                    )
-                    if (st > 0) {
-                        actions.add(
-                            SheetAction("清除片头（${PlayProgressStore.formatTime(st * 1000L)}）") {
-                                clearIntroOutro(st = true, et = false)
-                            }
-                        )
-                    }
-                    actions.add(
-                        SheetAction("设为片尾 · 剩余 ${PlayProgressStore.formatTime(remaining)}") {
-                            setOutroAtCurrentPosition()
-                        }
-                    )
-                    if (et > 0) {
-                        actions.add(
-                            SheetAction("清除片尾（跳过最后 ${PlayProgressStore.formatTime(et * 1000L)}）") {
-                                clearIntroOutro(st = false, et = true)
-                            }
-                        )
-                    }
-                    if (st > 0 || et > 0) {
-                        actions.add(
-                            SheetAction("重置片头片尾", destructive = true) {
-                                clearIntroOutro(st = true, et = true)
-                            }
-                        )
-                    }
+                if (!useSideDrawer && introOutroVisible) {
                     BlinkActionSheet(
                         title = "片头片尾",
-                        actions = actions,
+                        actions = buildIntroOutroActions(),
                         onDismiss = {
                             introOutroVisible = false
                             restoreImmersive()
                         },
-                        immersive = true,
-                        sideDrawer = useSideDrawer
+                        immersive = true
                     )
                 }
-                if (episodesVisible) {
+                if (!useSideDrawer && episodesVisible) {
                     val info = mVodInfo
                     val flag = info?.playFlag
                     val episodes = if (info != null && flag != null) {
@@ -733,8 +700,7 @@ class PlayFragment : BaseLazyFragment() {
                         onDismiss = {
                             episodesVisible = false
                             restoreImmersive()
-                        },
-                        sideDrawer = useSideDrawer
+                        }
                     )
                 }
                 if (librarySheet != 0) {
@@ -773,8 +739,131 @@ class PlayFragment : BaseLazyFragment() {
                         }
                     )
                 }
+                if (useSideDrawer) {
+                    // 横屏全屏分栏面板：直接嵌在播放器上层，和直播分屏一致
+                    val sideModifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .width(sideDrawerWidth)
+                        .fillMaxHeight()
+                    AnimatedVisibility(
+                        visible = moreVisible,
+                        enter = slideInHorizontally(initialOffsetX = { it }) + fadeIn(),
+                        exit = slideOutHorizontally(targetOffsetX = { it }) + fadeOut(),
+                        modifier = sideModifier
+                    ) {
+                        ActionSidePanel(
+                            title = "更多",
+                            actions = buildMoreActions(),
+                            onClose = { moreVisible = false }
+                        )
+                    }
+                    AnimatedVisibility(
+                        visible = introOutroVisible,
+                        enter = slideInHorizontally(initialOffsetX = { it }) + fadeIn(),
+                        exit = slideOutHorizontally(targetOffsetX = { it }) + fadeOut(),
+                        modifier = sideModifier
+                    ) {
+                        ActionSidePanel(
+                            title = "片头片尾",
+                            actions = buildIntroOutroActions(),
+                            onClose = { introOutroVisible = false }
+                        )
+                    }
+                    val info = mVodInfo
+                    val flag = info?.playFlag
+                    val episodes = if (info != null && flag != null) {
+                        info.seriesMap?.get(flag) ?: emptyList()
+                    } else {
+                        emptyList()
+                    }
+                    AnimatedVisibility(
+                        visible = episodesVisible && episodes.isNotEmpty(),
+                        enter = slideInHorizontally(initialOffsetX = { it }) + fadeIn(),
+                        exit = slideOutHorizontally(targetOffsetX = { it }) + fadeOut(),
+                        modifier = sideModifier
+                    ) {
+                        EpisodeSidePanel(
+                            episodes = episodes.map { it.name ?: "" },
+                            selected = (info?.playIndex ?: 0).coerceIn(0, (episodes.size - 1).coerceAtLeast(0)),
+                            onSelect = { index ->
+                                episodesVisible = false
+                                if (info != null && index != info.playIndex) {
+                                    triedLineFlags.clear()
+                                    info.playIndex = index
+                                    reusePlayerOnSwitch = true
+                                    play(false)
+                                }
+                            },
+                            onClose = { episodesVisible = false }
+                        )
+                    }
+                }
+                }
             }
         }
+    }
+
+    /** 播放器「更多」菜单项 */
+    private fun buildMoreActions(): List<SheetAction> = listOf(
+        SheetAction("下一集") { playNext(false) },
+        SheetAction("相关推荐") { loadRelatedDramas() },
+        SheetAction(
+            if (isRotationLocked()) {
+                "解除旋转锁定"
+            } else {
+                "锁定旋转"
+            }
+        ) { toggleRotationLock() },
+        SheetAction("播放器") { performControlClick(R.id.play_player) },
+        SheetAction("画面比例") { performControlClick(R.id.play_scale) },
+        SheetAction("字幕") { performControlClick(R.id.zimu_select) },
+        SheetAction("弹幕设置") { performControlClick(R.id.danmu_setting) },
+        SheetAction("硬解码") { performControlClick(R.id.play_ijk) },
+        SheetAction("投屏") { performControlClick(R.id.play_cast) },
+        SheetAction("刷新") { performControlClick(R.id.play_refresh) }
+    )
+
+    /** 播放器「片头片尾」菜单项 */
+    private fun buildIntroOutroActions(): List<SheetAction> {
+        val cfg = mVodPlayerCfg
+        val st = cfg?.optInt("st", 0) ?: 0
+        val et = cfg?.optInt("et", 0) ?: 0
+        val pos = (mVideoView?.getCurrentPosition() ?: 0L).coerceAtLeast(0L)
+        val dur = (mVideoView?.getDuration() ?: 0L).coerceAtLeast(0L)
+        val remaining = if (dur > 0L) (dur - pos).coerceAtLeast(0L) else 0L
+        val actions = ArrayList<SheetAction>()
+        actions.add(
+            SheetAction("设为片头 · 当前 ${PlayProgressStore.formatTime(pos)}") {
+                setIntroAtCurrentPosition()
+            }
+        )
+        if (st > 0) {
+            actions.add(
+                SheetAction("清除片头（${PlayProgressStore.formatTime(st * 1000L)}）") {
+                    clearIntroOutro(st = true, et = false)
+                }
+            )
+        }
+        actions.add(
+            SheetAction("设为片尾 · 剩余 ${PlayProgressStore.formatTime(remaining)}") {
+                setOutroAtCurrentPosition()
+            }
+        )
+        if (et > 0) {
+            actions.add(
+                SheetAction("清除片尾（跳过最后 ${PlayProgressStore.formatTime(et * 1000L)}）") {
+                    clearIntroOutro(st = false, et = true)
+                }
+            )
+        }
+        if (st > 0 || et > 0) {
+            actions.add(
+                SheetAction("重置片头片尾", destructive = true) {
+                    clearIntroOutro(st = true, et = true)
+                }
+            )
+        }
+        return actions
     }
 
     /** 播放器内历史/收藏抽屉数据（打开抽屉时读取一次本地存储） */
@@ -2141,7 +2230,8 @@ class PlayFragment : BaseLazyFragment() {
 
     override fun onDestroyView() {
         castDrawerVisible = false
-        rootView?.setPadding(0, 0, 0, 0)
+        playerStage?.setPadding(0, 0, 0, 0)
+        playerStage = null
         audioPlayback = false
         switchingPlayback = false
         MusicPlaybackService.stop(context, this)
