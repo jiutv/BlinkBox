@@ -9,7 +9,9 @@ import android.content.Intent
 import android.graphics.drawable.Icon
 import android.os.Build
 import android.os.Looper
+import android.util.Rational
 import com.github.tvbox.osc.R
+import kotlin.math.roundToInt
 
 /** Android 8.0+ 画中画实现，单独隔离避免旧系统加载 API 26 类型 */
 internal object PipApi26 {
@@ -57,9 +59,10 @@ internal object PipApi26 {
         return builder.build()
     }
 
-    private fun normalizeAspectRatio(ratio: Float): Float {
-        if (!ratio.isFinite() || ratio <= 0f) return 16f / 9f
-        return ratio.coerceIn(0.41841004f, 2.39f)
+    private fun normalizeAspectRatio(ratio: Float): Rational {
+        if (!ratio.isFinite() || ratio <= 0f) return Rational(16, 9)
+        val clamped = ratio.coerceIn(0.41841004f, 2.39f)
+        return Rational((clamped * 1000f).roundToInt(), 1000)
     }
 
     private fun buildActions(context: Context, playing: Boolean): List<RemoteAction> {
