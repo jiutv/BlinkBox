@@ -10,6 +10,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -32,6 +33,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.github.tvbox.osc.base.ComposeActivity
+import com.github.tvbox.osc.ui.component.BlinkBackButton
 import java.io.File
 import java.text.DecimalFormat
 
@@ -122,13 +124,21 @@ class LocalFileActivity : ComposeActivity() {
                 .fillMaxSize()
                 .padding(horizontal = 14.dp, vertical = 12.dp)
         ) {
-            Text(
-                text = pageTitle,
-                color = Color.White,
-                fontSize = 18.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                BlinkBackButton(onClick = { onBackPressed() })
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = pageTitle,
+                    color = Color.White,
+                    fontSize = 18.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+            }
             Text(
                 text = currentPath,
                 color = Color(0xCCFFFFFF),

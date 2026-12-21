@@ -10,6 +10,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Process
 import android.util.TypedValue
+import android.view.Gravity
 import android.view.View
 import android.widget.Button
 import android.widget.LinearLayout
@@ -68,7 +69,21 @@ class CrashActivity : AppCompatActivity() {
             setPadding(dp(16), dp(20), dp(16), dp(16))
         }
 
-        root.addView(textView("应用崩溃了", 22f, 0xFFFF5A6E.toInt(), true))
+        val titleRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val backButton = textView("‹", 26f, Color.WHITE, false).apply {
+            gravity = Gravity.CENTER
+            minWidth = dp(40)
+            minHeight = dp(40)
+            setOnClickListener { finish() }
+        }
+        titleRow.addView(backButton, LinearLayout.LayoutParams(dp(40), dp(40)))
+        titleRow.addView(textView("应用崩溃了", 22f, 0xFFFF5A6E.toInt(), true).apply {
+            setPadding(dp(6), 0, 0, 0)
+        })
+        root.addView(titleRow)
         root.addView(textView("下面是导致崩溃的具体原因与代码位置", 12f, 0x99FFFFFF.toInt(), false).apply {
             setPadding(0, dp(4), 0, dp(12))
         })

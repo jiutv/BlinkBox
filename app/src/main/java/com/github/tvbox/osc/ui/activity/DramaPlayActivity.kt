@@ -56,6 +56,7 @@ class DramaPlayActivity : BaseActivity() {
         loadingBox = findViewById(R.id.drama_loading_box)
         loadingSpinner = findViewById(R.id.drama_loading)
         loadingTip = findViewById(R.id.drama_loading_tip)
+        findViewById<View>(R.id.drama_loading_back)?.setOnClickListener { finish() }
 
         dramaId = intent?.getStringExtra(EXTRA_DRAMA_ID).orEmpty()
         fromList = intent?.getBooleanExtra(EXTRA_FROM_LIST, false) == true

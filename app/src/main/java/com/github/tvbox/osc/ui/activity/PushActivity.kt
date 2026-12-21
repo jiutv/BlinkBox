@@ -7,6 +7,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -29,6 +30,7 @@ import androidx.compose.ui.unit.sp
 import com.github.tvbox.osc.base.ComposeActivity
 import com.github.tvbox.osc.receiver.PushReceiver
 import com.github.tvbox.osc.server.ControlManager
+import com.github.tvbox.osc.ui.component.BlinkBackButton
 import com.github.tvbox.osc.ui.tv.QRCodeGen
 import me.jessyan.autosize.utils.AutoSizeUtils
 
@@ -69,36 +71,44 @@ class PushActivity : ComposeActivity() {
 
     @Composable
     override fun Content() {
-        Column(
-            modifier = Modifier.fillMaxSize(),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
-        ) {
-            qrCode?.let { bitmap ->
-                Image(
-                    bitmap = bitmap.asImageBitmap(),
-                    contentDescription = "推送二维码",
-                    modifier = Modifier.size(200.dp)
+        Box(modifier = Modifier.fillMaxSize()) {
+            Column(
+                modifier = Modifier.fillMaxSize(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
+            ) {
+                qrCode?.let { bitmap ->
+                    Image(
+                        bitmap = bitmap.asImageBitmap(),
+                        contentDescription = "推送二维码",
+                        modifier = Modifier.size(200.dp)
+                    )
+                }
+                Text(
+                    text = addressTip,
+                    color = Color.White,
+                    fontSize = 13.sp,
+                    textAlign = TextAlign.Center,
+                    lineHeight = 20.sp,
+                    modifier = Modifier.padding(top = 12.dp)
+                )
+                Text(
+                    text = "推送剪贴板内容",
+                    color = Color.White,
+                    fontSize = 13.sp,
+                    modifier = Modifier
+                        .padding(top = 12.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(MaterialTheme.colorScheme.surface)
+                        .clickable { pushClipboard() }
+                        .padding(10.dp)
                 )
             }
-            Text(
-                text = addressTip,
-                color = Color.White,
-                fontSize = 13.sp,
-                textAlign = TextAlign.Center,
-                lineHeight = 20.sp,
-                modifier = Modifier.padding(top = 12.dp)
-            )
-            Text(
-                text = "推送剪贴板内容",
-                color = Color.White,
-                fontSize = 13.sp,
+            BlinkBackButton(
+                onClick = { finish() },
                 modifier = Modifier
-                    .padding(top = 12.dp)
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(MaterialTheme.colorScheme.surface)
-                    .clickable { pushClipboard() }
-                    .padding(10.dp)
+                    .align(Alignment.TopStart)
+                    .padding(8.dp)
             )
         }
     }

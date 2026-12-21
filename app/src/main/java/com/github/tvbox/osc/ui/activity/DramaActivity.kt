@@ -62,6 +62,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.lifecycleScope
 import android.widget.Toast
 import com.github.tvbox.osc.base.ComposeActivity
+import com.github.tvbox.osc.ui.component.BlinkBackButton
 import com.github.tvbox.osc.ui.component.BlinkButton
 import com.github.tvbox.osc.ui.component.BlinkButtonStyle
 import com.github.tvbox.osc.ui.component.BlinkChip
@@ -772,6 +773,13 @@ class DramaActivity : ComposeActivity() {
                     rankMode = rankMode,
                     loadedCount = dramas.size,
                     loading = if (rankMode) rankLoading else loading,
+                    onBack = {
+                        when {
+                            searchMode -> exitSearch()
+                            rankMode -> exitRank()
+                            else -> finish()
+                        }
+                    },
                     onRefresh = { if (rankMode) loadRank(reset = true, force = true) else refreshAll() },
                     onExitRank = { exitRank() },
                     onToggleSearch = { if (searchMode) exitSearch() else enterSearch() }
@@ -975,6 +983,7 @@ class DramaActivity : ComposeActivity() {
         rankMode: Boolean,
         loadedCount: Int,
         loading: Boolean,
+        onBack: () -> Unit,
         onRefresh: () -> Unit,
         onExitRank: () -> Unit,
         onToggleSearch: () -> Unit
@@ -990,6 +999,8 @@ class DramaActivity : ComposeActivity() {
                 ),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            BlinkBackButton(onClick = onBack)
+            Spacer(modifier = Modifier.width(BlinkDimens.Space8))
             Text(
                 text = when {
                     searchMode -> "短剧搜索"

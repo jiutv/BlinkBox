@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -44,6 +45,8 @@ import androidx.lifecycle.lifecycleScope
 import com.github.tvbox.osc.base.ComposeActivity
 import com.github.tvbox.osc.server.ControlManager
 import com.github.tvbox.osc.server.RemoteServer
+import com.github.tvbox.osc.ui.component.BlinkBackButton
+import com.github.tvbox.osc.ui.theme.BlinkColors
 import com.github.tvbox.osc.ui.tv.QRCodeGen
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -191,11 +194,26 @@ class TransferActivity : ComposeActivity() {
 
     @Composable
     override fun Content() {
-        Row(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 14.dp, vertical = 12.dp)
-        ) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 6.dp, end = 14.dp, top = 8.dp, bottom = 2.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                BlinkBackButton(onClick = { finish() })
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "文件传输",
+                    color = BlinkColors.TextPrimary,
+                    fontSize = 18.sp
+                )
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 14.dp, vertical = 12.dp)
+            ) {
             Column(
                 modifier = Modifier
                     .weight(2f)
@@ -279,6 +297,7 @@ class TransferActivity : ComposeActivity() {
                         }
                     }
                 }
+            }
             }
         }
     }
