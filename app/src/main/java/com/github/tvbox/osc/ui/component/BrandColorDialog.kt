@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -27,6 +28,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import com.github.tvbox.osc.ui.theme.BlinkAccent
 import com.github.tvbox.osc.ui.theme.BlinkAccents
@@ -93,10 +95,23 @@ fun BrandColorDialog(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = BlinkDimens.Space4),
+                    .padding(top = BlinkDimens.Space8)
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(BlinkColors.Glass)
+                    .border(1.dp, BlinkColors.Stroke, RoundedCornerShape(18.dp))
+                    .padding(horizontal = 12.dp, vertical = 9.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 val valid = BlinkAccents.parseHex(hexInput) != null
+                val preview = BlinkAccents.parseHex(hexInput)
+                Box(
+                    modifier = Modifier
+                        .size(26.dp)
+                        .clip(CircleShape)
+                        .background(preview ?: BlinkColors.GhostFill)
+                        .border(1.dp, BlinkColors.Stroke, CircleShape)
+                )
+                Spacer(modifier = Modifier.width(10.dp))
                 BasicTextField(
                     value = hexInput,
                     onValueChange = { hexInput = it.take(7) },
@@ -117,14 +132,21 @@ fun BrandColorDialog(
                     },
                     modifier = Modifier.weight(1f)
                 )
-                Text(
-                    text = "应用",
-                    color = if (valid) theme.accent else BlinkColors.TextTertiary,
-                    style = typography.sub.copy(fontWeight = FontWeight.Medium),
+                Spacer(modifier = Modifier.width(10.dp))
+                Box(
                     modifier = Modifier
-                        .padding(start = BlinkDimens.Space12)
+                        .clip(BlinkShapes.Capsule)
+                        .background(if (valid) theme.accent else BlinkColors.GhostFill)
                         .clickable(enabled = valid) { onPickCustom(hexInput) }
-                )
+                        .padding(horizontal = 14.dp, vertical = 6.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "应用",
+                        color = if (valid) BlinkColors.OnBrand else BlinkColors.TextTertiary,
+                        style = typography.caption.copy(fontWeight = FontWeight.SemiBold)
+                    )
+                }
             }
         }
     }
