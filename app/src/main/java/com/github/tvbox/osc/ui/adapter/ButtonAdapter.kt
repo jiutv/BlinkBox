@@ -49,10 +49,10 @@ class ButtonAdapter<T>(
         val item = holder.itemView.findViewById<TextView>(R.id.tvName)
         item.text = dialogInterface.getDisplay(value)
         if (position == select) {
-            item.setTextColor(0xff02f8e1.toInt())
+            item.setTextColor(0xff8B5CF6.toInt())
             item.typeface = Typeface.defaultFromStyle(Typeface.BOLD)
         } else {
-            item.setTextColor(Color.WHITE)
+            item.setTextColor(0xFF2A1E26.toInt())
             item.typeface = Typeface.defaultFromStyle(Typeface.NORMAL)
         }
         holder.itemView.setOnClickListener {

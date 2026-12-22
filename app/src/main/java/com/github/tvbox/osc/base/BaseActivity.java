@@ -141,10 +141,10 @@ public abstract class BaseActivity extends AppCompatActivity implements CustomAd
             WindowInsetsControllerCompat insets =
                     WindowCompat.getInsetsController(window, decorView);
             insets.setSystemBarsBehavior(WindowInsetsControllerCompat.BEHAVIOR_SHOW_BARS_BY_TOUCH);
-            insets.setAppearanceLightStatusBars(false);
-            insets.setAppearanceLightNavigationBars(false);
-            window.setStatusBarColor(Color.parseColor("#0A0C10"));
-            window.setNavigationBarColor(Color.parseColor("#0A0C10"));
+            insets.setAppearanceLightStatusBars(true);
+            insets.setAppearanceLightNavigationBars(true);
+            window.setStatusBarColor(Color.parseColor("#F8E4D6"));
+            window.setNavigationBarColor(Color.parseColor("#F8ECE4"));
             insets.show(WindowInsetsCompat.Type.systemBars());
             decorView.requestApplyInsets();
         } catch (Throwable ignored) {

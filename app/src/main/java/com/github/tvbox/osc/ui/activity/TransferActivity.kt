@@ -234,7 +234,7 @@ class TransferActivity : ComposeActivity() {
                 }
                 Text(
                     text = addressTip,
-                    color = Color.White,
+                    color = BlinkColors.TextPrimary,
                     fontSize = 13.sp,
                     textAlign = TextAlign.Center,
                     lineHeight = 26.sp,
@@ -249,7 +249,7 @@ class TransferActivity : ComposeActivity() {
                 )
                 Text(
                     text = statusText,
-                    color = Color(0xCCFFFFFF),
+                    color = BlinkColors.TextSecondary,
                     fontSize = 12.sp,
                     textAlign = TextAlign.Center,
                     modifier = Modifier.padding(top = 8.dp)
@@ -259,7 +259,7 @@ class TransferActivity : ComposeActivity() {
                 modifier = Modifier
                     .width(1.dp)
                     .fillMaxHeight()
-                    .background(Color(0x33FFFFFF))
+                    .background(BlinkColors.Divider)
             )
             Column(
                 modifier = Modifier
@@ -269,7 +269,7 @@ class TransferActivity : ComposeActivity() {
             ) {
                 Text(
                     text = "已上传文件",
-                    color = Color.White,
+                    color = BlinkColors.TextPrimary,
                     fontSize = 14.sp,
                     modifier = Modifier.padding(bottom = 12.dp)
                 )
@@ -278,7 +278,7 @@ class TransferActivity : ComposeActivity() {
                         modifier = Modifier.fillMaxSize(),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text(text = "暂无文件", color = Color(0xFFB0BEC5), fontSize = 20.sp)
+                        Text(text = "暂无文件", color = BlinkColors.TextTertiary, fontSize = 20.sp)
                     }
                 } else {
                     LazyColumn(
@@ -327,7 +327,7 @@ class TransferActivity : ComposeActivity() {
             ) {
                 Text(
                     text = "${file.name}  $sizeLabel",
-                    color = Color.White,
+                    color = BlinkColors.TextPrimary,
                     fontSize = 13.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -339,11 +339,11 @@ class TransferActivity : ComposeActivity() {
                     .width(70.dp)
                     .height(44.dp)
                     .clip(RoundedCornerShape(4.dp))
-                    .background(Color(0xFF3D3D3D))
+                    .background(BlinkColors.Error.copy(alpha = 0.14f))
                     .clickable(onClick = onDelete),
                 contentAlignment = Alignment.Center
             ) {
-                Text(text = "删除", color = Color.White, fontSize = 18.sp)
+                Text(text = "删除", color = BlinkColors.Error, fontSize = 18.sp)
             }
         }
     }

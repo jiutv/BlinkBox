@@ -1047,7 +1047,7 @@ class HomeActivity : ComposeActivity() {
                 CircularProgressIndicator(modifier = Modifier.size(22.dp))
                 Text(
                     text = text,
-                    color = Color(0xBBFFFFFF),
+                    color = BlinkColors.TextSecondary,
                     fontSize = 13.sp,
                     modifier = Modifier.padding(top = 10.dp)
                 )

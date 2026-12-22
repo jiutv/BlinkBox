@@ -97,7 +97,7 @@ fun VodGridCard(
                 ) {
                     Text(
                         text = overlayCaption,
-                        color = BlinkColors.TextPrimary,
+                        color = Color.White,
                         style = typography.caption,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -114,7 +114,7 @@ fun VodGridCard(
                     Icon(
                         painter = painterResource(id = R.drawable.icon_delete),
                         contentDescription = null,
-                        tint = BlinkColors.TextPrimary,
+                        tint = Color.White,
                         modifier = Modifier.size(BlinkComponent.IconRow)
                     )
                 }

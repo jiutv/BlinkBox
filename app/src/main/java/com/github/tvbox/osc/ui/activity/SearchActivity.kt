@@ -820,7 +820,7 @@ class SearchActivity : ComposeActivity() {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color(0xE6080910))
+                .background(Color.Transparent)
         ) {
             SearchTopBar(
                 keyword = keyword,
@@ -998,14 +998,14 @@ private fun SearchTopBar(
             Surface(
                 onClick = onBack,
                 shape = CircleShape,
-                color = Color(0x14FFFFFF),
+                color = Color(0x142A1E26),
                 modifier = Modifier.size(32.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         painter = painterResource(id = R.drawable.icon_back),
                         contentDescription = "返回",
-                        tint = Color(0xCCFFFFFF),
+                        tint = BlinkColors.TextPrimary,
                         modifier = Modifier.size(16.dp)
                     )
                 }
@@ -1387,6 +1387,6 @@ private fun CenterLoading() {
 @Composable
 private fun CenterText(text: String) {
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Text(text = text, color = Color(0x99FFFFFF), fontSize = 13.sp)
+        Text(text = text, color = BlinkColors.TextTertiary, fontSize = 13.sp)
     }
 }

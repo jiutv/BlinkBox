@@ -13,6 +13,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -37,14 +38,14 @@ fun Tag(
             .background(if (highlighted) theme.accent.copy(alpha = BlinkDimens.TagAlpha) else BlinkColors.Scrim)
             .border(
                 BlinkComponent.BorderWidth,
-                if (highlighted) theme.accent else BlinkColors.Stroke,
+                if (highlighted) theme.accent else Color.White.copy(alpha = 0.24f),
                 BlinkShapes.Capsule
             )
             .padding(horizontal = BlinkDimens.Space8, vertical = BlinkDimens.Space2),
     ) {
         Text(
             text = text,
-            color = if (highlighted) theme.accent else BlinkColors.TextPrimary,
+            color = if (highlighted) theme.accent else Color.White,
             style = typography.caption.copy(fontWeight = FontWeight.SemiBold),
             maxLines = 1
         )

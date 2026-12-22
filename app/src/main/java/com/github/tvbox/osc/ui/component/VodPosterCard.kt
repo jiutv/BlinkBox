@@ -95,7 +95,7 @@ fun VodPosterCard(
                     Icon(
                         painter = painterResource(id = R.drawable.icon_delete),
                         contentDescription = null,
-                        tint = BlinkColors.TextPrimary,
+                        tint = Color.White,
                         modifier = Modifier.size(BlinkComponent.IconRow)
                     )
                 }

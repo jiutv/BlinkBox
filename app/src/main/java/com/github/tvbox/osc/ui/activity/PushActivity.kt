@@ -28,6 +28,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.github.tvbox.osc.base.ComposeActivity
+import com.github.tvbox.osc.ui.theme.BlinkColors
 import com.github.tvbox.osc.receiver.PushReceiver
 import com.github.tvbox.osc.server.ControlManager
 import com.github.tvbox.osc.ui.component.BlinkBackButton
@@ -86,7 +87,7 @@ class PushActivity : ComposeActivity() {
                 }
                 Text(
                     text = addressTip,
-                    color = Color.White,
+                    color = BlinkColors.TextPrimary,
                     fontSize = 13.sp,
                     textAlign = TextAlign.Center,
                     lineHeight = 20.sp,
@@ -94,7 +95,7 @@ class PushActivity : ComposeActivity() {
                 )
                 Text(
                     text = "推送剪贴板内容",
-                    color = Color.White,
+                    color = BlinkColors.TextPrimary,
                     fontSize = 13.sp,
                     modifier = Modifier
                         .padding(top = 12.dp)

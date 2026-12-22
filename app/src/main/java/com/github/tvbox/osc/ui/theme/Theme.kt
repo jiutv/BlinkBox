@@ -2,7 +2,7 @@ package com.github.tvbox.osc.ui.theme
 
 import android.os.Build
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -71,7 +71,7 @@ fun TvBoxTheme(
         prefs = prefs
     )
     val colorScheme = remember(accent) {
-        darkColorScheme(
+        lightColorScheme(
             primary = accent,
             onPrimary = BlinkColors.OnBrand,
             secondary = BlinkColors.BrandSecondary,
@@ -82,9 +82,9 @@ fun TvBoxTheme(
             onSurface = BlinkColors.TextPrimary,
             surfaceVariant = BlinkColors.Overlay,
             onSurfaceVariant = BlinkColors.TextSecondary,
-            outline = BlinkColors.Stroke,
+            outline = BlinkColors.Divider,
             error = BlinkColors.Error,
-            onError = BlinkColors.TextPrimary
+            onError = Color.White
         )
     }
     CompositionLocalProvider(

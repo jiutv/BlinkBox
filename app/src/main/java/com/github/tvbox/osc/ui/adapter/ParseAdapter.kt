@@ -14,7 +14,7 @@ class ParseAdapter : BaseQuickAdapter<ParseBean, BaseViewHolder>(R.layout.item_p
         val tvParse = helper.getView<TextView>(R.id.tvParse)
         tvParse.visibility = View.VISIBLE
         tvParse.setTextColor(
-            if (item.isDefault) mContext.resources.getColor(R.color.color_02F8E1) else Color.WHITE
+            if (item.isDefault) 0xff8B5CF6.toInt() else 0xFF2A1E26.toInt()
         )
         tvParse.text = item.name
         if (helper.layoutPosition == 0) {

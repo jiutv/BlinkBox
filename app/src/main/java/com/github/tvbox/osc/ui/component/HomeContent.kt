@@ -326,11 +326,11 @@ fun HomeUserContent(
                     .padding(horizontal = 14.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(text = label, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                Text(text = label, color = BlinkColors.TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold)
                 if (deleteMode) {
                     Text(
                         text = "长按可退出删除模式",
-                        color = Color(0xBBFFFFFF),
+                        color = BlinkColors.TextSecondary,
                         fontSize = 11.sp,
                         modifier = Modifier.padding(start = 8.dp)
                     )
@@ -436,7 +436,7 @@ private fun HomeFilterDialog(
     Dialog(onDismissRequest = onDismiss) {
         Surface(
             shape = RoundedCornerShape(12.dp),
-            color = Color(0xF232364E)
+            color = Color(0xF2FFF9F5)
         ) {
             Column(
                 modifier = Modifier
@@ -445,7 +445,7 @@ private fun HomeFilterDialog(
             ) {
                 Text(
                     text = "筛选",
-                    color = Color.White,
+                    color = BlinkColors.TextPrimary,
                     fontSize = 16.sp,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.padding(bottom = 4.dp)
@@ -453,7 +453,7 @@ private fun HomeFilterDialog(
                 state.sortData.filters.forEach { filter ->
                     Text(
                         text = filter.name.orEmpty(),
-                        color = Color(0xBBFFFFFF),
+                        color = BlinkColors.TextSecondary,
                         fontSize = 12.sp,
                         modifier = Modifier.padding(top = 8.dp, bottom = 4.dp)
                     )
@@ -463,11 +463,11 @@ private fun HomeFilterDialog(
                             Surface(
                                 onClick = { onToggle(filter.key, entry.value) },
                                 shape = RoundedCornerShape(12.dp),
-                                color = if (active) MaterialTheme.colorScheme.primary else Color(0x6632364E)
+                                color = if (active) MaterialTheme.colorScheme.primary else Color(0x142A1E26)
                             ) {
                                 Text(
                                     text = entry.key,
-                                    color = if (active) Color.Black else Color.White,
+                                    color = if (active) BlinkColors.OnBrand else BlinkColors.TextPrimary,
                                     fontSize = 12.sp,
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                                 )
@@ -498,8 +498,8 @@ private fun LoadMoreFooter(loading: Boolean, noMore: Boolean) {
     ) {
         when {
             loading -> CircularProgressIndicator(modifier = Modifier.size(18.dp))
-            noMore -> Text(text = "没有更多了", color = Color(0x88FFFFFF), fontSize = 12.sp)
-            else -> Text(text = "继续上滑自动加载", color = Color(0x66FFFFFF), fontSize = 12.sp)
+            noMore -> Text(text = "没有更多了", color = BlinkColors.TextTertiary, fontSize = 12.sp)
+            else -> Text(text = "继续上滑自动加载", color = BlinkColors.TextTertiary, fontSize = 12.sp)
         }
     }
 }
@@ -509,11 +509,11 @@ private fun TextButtonChip(text: String, onClick: () -> Unit) {
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(12.dp),
-        color = Color(0x6632364E)
+        color = Color(0x142A1E26)
     ) {
         Text(
             text = text,
-            color = Color.White,
+            color = BlinkColors.TextPrimary,
             fontSize = 12.sp,
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
         )
@@ -529,7 +529,7 @@ private fun CenterTip(text: String, showProgress: Boolean) {
             }
             Text(
                 text = text,
-                color = Color(0xBBFFFFFF),
+                color = BlinkColors.TextSecondary,
                 fontSize = 13.sp,
                 modifier = Modifier.padding(top = 8.dp)
             )

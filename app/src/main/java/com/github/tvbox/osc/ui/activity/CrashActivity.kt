@@ -31,9 +31,9 @@ class CrashActivity : AppCompatActivity() {
 
     companion object {
         const val EXTRA_REPORT = "crash_report"
-        private val COLOR_BG = 0xFF0E0F14.toInt()
-        private val COLOR_CARD = 0xFF1B1D26.toInt()
-        private val COLOR_LOG_BG = 0xFF15161C.toInt()
+        private val COLOR_BG = 0xFFF8EDE6.toInt()
+        private val COLOR_CARD = 0xFFFFF9F5.toInt()
+        private val COLOR_LOG_BG = 0xFFFFF3EA.toInt()
     }
 
     private var report: String = ""
@@ -46,9 +46,9 @@ class CrashActivity : AppCompatActivity() {
             window.navigationBarColor = COLOR_BG
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                 var ui = window.decorView.systemUiVisibility
-                ui = ui and View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR.inv()
+                ui = ui or View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    ui = ui and View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR.inv()
+                    ui = ui or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
                 }
                 window.decorView.systemUiVisibility = ui
             }
@@ -73,18 +73,18 @@ class CrashActivity : AppCompatActivity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        val backButton = textView("‹", 26f, Color.WHITE, false).apply {
+        val backButton = textView("‹", 26f, 0xFF2A1E26.toInt(), false).apply {
             gravity = Gravity.CENTER
             minWidth = dp(40)
             minHeight = dp(40)
             setOnClickListener { finish() }
         }
         titleRow.addView(backButton, LinearLayout.LayoutParams(dp(40), dp(40)))
-        titleRow.addView(textView("应用崩溃了", 22f, 0xFFFF5A6E.toInt(), true).apply {
+        titleRow.addView(textView("应用崩溃了", 22f, 0xFFE5484D.toInt(), true).apply {
             setPadding(dp(6), 0, 0, 0)
         })
         root.addView(titleRow)
-        root.addView(textView("下面是导致崩溃的具体原因与代码位置", 12f, 0x99FFFFFF.toInt(), false).apply {
+        root.addView(textView("下面是导致崩溃的具体原因与代码位置", 12f, 0xFF6C5862.toInt(), false).apply {
             setPadding(0, dp(4), 0, dp(12))
         })
 
@@ -93,19 +93,19 @@ class CrashActivity : AppCompatActivity() {
             setBackgroundColor(COLOR_CARD)
             setPadding(dp(14), dp(12), dp(14), dp(6))
         }
-        card.addView(labelLine("崩溃位置", field("崩溃位置"), 0xFF0CADE2.toInt()))
-        card.addView(labelLine("异常类型", field("异常类型"), 0xFFFFB4AB.toInt()))
-        card.addView(labelLine("异常消息", field("异常消息"), Color.WHITE))
+        card.addView(labelLine("崩溃位置", field("崩溃位置"), 0xFF8B5CF6.toInt()))
+        card.addView(labelLine("异常类型", field("异常类型"), 0xFFE5484D.toInt()))
+        card.addView(labelLine("异常消息", field("异常消息"), 0xFF2A1E26.toInt()))
         root.addView(card)
 
-        root.addView(textView("完整日志", 14f, Color.WHITE, true).apply {
+        root.addView(textView("完整日志", 14f, 0xFF2A1E26.toInt(), true).apply {
             setPadding(0, dp(16), 0, dp(8))
         })
 
         val logView = TextView(this).apply {
             text = report
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-            setTextColor(0xCCFFFFFF.toInt())
+            setTextColor(0xFF4A3A44.toInt())
             typeface = Typeface.MONOSPACE
             setTextIsSelectable(true)
             setBackgroundColor(COLOR_LOG_BG)
@@ -144,7 +144,7 @@ class CrashActivity : AppCompatActivity() {
     private fun labelLine(label: String, value: String, valueColor: Int): LinearLayout {
         return LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            addView(textView(label, 11f, 0x88FFFFFF.toInt(), false))
+            addView(textView(label, 11f, 0xFF9B8790.toInt(), false))
             addView(textView(value.ifEmpty { "-" }, 13f, valueColor, true).apply {
                 setPadding(0, dp(2), 0, dp(8))
                 setTextIsSelectable(true)

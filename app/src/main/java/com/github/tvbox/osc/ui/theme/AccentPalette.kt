@@ -20,16 +20,16 @@ object BlinkAccents {
     const val ID_FOLLOW_POSTER = 2
     const val ID_CUSTOM = 9
 
-    val Cyan = BlinkAccent(0, "青", Color(0xFF22D3EE), Color(0xFF4CC9F0), Color(0xFFA78BFA))
-    val Purple = BlinkAccent(1, "紫", Color(0xFFA78BFA), Color(0xFFC4B5FD), Color(0xFF22D3EE))
+    val Cyan = BlinkAccent(0, "青", Color(0xFF0E9FB5), Color(0xFF38BDF8), Color(0xFFA78BFA))
+    val Purple = BlinkAccent(1, "紫", Color(0xFF8B5CF6), Color(0xFFA78BFA), Color(0xFFFF86B8))
     val FollowPoster =
-        BlinkAccent(ID_FOLLOW_POSTER, "跟随海报", Color(0xFF22D3EE), Color(0xFF4CC9F0), Color(0xFFA78BFA))
-    val Blue = BlinkAccent(3, "蓝", Color(0xFF4C9AFF), Color(0xFF7CC0FF), Color(0xFF22D3EE))
-    val Green = BlinkAccent(4, "绿", Color(0xFF34D399), Color(0xFF6EE7B7), Color(0xFF22D3EE))
-    val Amber = BlinkAccent(5, "琥珀", Color(0xFFF5A524), Color(0xFFFBCB6B), Color(0xFFFB7185))
-    val Rose = BlinkAccent(6, "玫瑰", Color(0xFFFB7185), Color(0xFFFDA4AF), Color(0xFFA78BFA))
-    val Magenta = BlinkAccent(7, "品红", Color(0xFFE879F9), Color(0xFFF0ABFC), Color(0xFFA78BFA))
-    val Silver = BlinkAccent(8, "银白", Color(0xFFE5E7EB), Color(0xFFF5F7FA), Color(0xFF9BA3AF))
+        BlinkAccent(ID_FOLLOW_POSTER, "跟随海报", Color(0xFF8B5CF6), Color(0xFFA78BFA), Color(0xFFFF86B8))
+    val Blue = BlinkAccent(3, "蓝", Color(0xFF3B82F6), Color(0xFF60A5FA), Color(0xFF38BDF8))
+    val Green = BlinkAccent(4, "绿", Color(0xFF10B981), Color(0xFF34D399), Color(0xFF38BDF8))
+    val Amber = BlinkAccent(5, "琥珀", Color(0xFFE08A00), Color(0xFFF5A524), Color(0xFFFB7185))
+    val Rose = BlinkAccent(6, "玫瑰", Color(0xFFF43F5E), Color(0xFFFB7185), Color(0xFFA78BFA))
+    val Magenta = BlinkAccent(7, "品红", Color(0xFFD946EF), Color(0xFFE879F9), Color(0xFFA78BFA))
+    val Silver = BlinkAccent(8, "银白", Color(0xFF64748B), Color(0xFF94A3B8), Color(0xFFCBD5E1))
 
     /** 展示顺序：青、紫、蓝、绿、琥珀、玫瑰、品红、银白、跟随海报 */
     val all = listOf(Cyan, Purple, Blue, Green, Amber, Rose, Magenta, Silver, FollowPoster)

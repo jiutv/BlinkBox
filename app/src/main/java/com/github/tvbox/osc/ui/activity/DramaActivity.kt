@@ -1007,7 +1007,7 @@ class DramaActivity : ComposeActivity() {
                     rankMode -> "短剧榜单"
                     else -> "已加载 $loadedCount 部短剧"
                 },
-                color = Color.White,
+                color = BlinkColors.TextPrimary,
                 fontSize = if (searchMode) 22.sp else 19.sp,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
@@ -2004,7 +2004,7 @@ class DramaActivity : ComposeActivity() {
             Spacer(modifier = Modifier.height(BlinkDimens.Space4))
             Text(
                 text = item.title,
-                color = Color.White,
+                color = BlinkColors.TextPrimary,
                 fontSize = 13.sp,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis

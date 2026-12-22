@@ -70,7 +70,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import com.github.tvbox.osc.base.BaseActivity
 import com.github.tvbox.osc.R
 import com.github.tvbox.osc.player.controller.BaseController
-import com.github.tvbox.osc.ui.theme.BlinkColors
+import com.github.tvbox.osc.ui.theme.MediaColors as BlinkColors
 import com.github.tvbox.osc.ui.theme.BlinkDimens
 import com.github.tvbox.osc.ui.theme.BlinkShapes
 import com.github.tvbox.osc.ui.theme.LocalBlinkTheme

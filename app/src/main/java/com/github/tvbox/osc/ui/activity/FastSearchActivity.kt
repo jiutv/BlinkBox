@@ -766,7 +766,7 @@ class FastSearchActivity : ComposeActivity() {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color(0xE6080910))
+                .background(Color.Transparent)
         ) {
             Row(
                 modifier = Modifier
@@ -777,14 +777,14 @@ class FastSearchActivity : ComposeActivity() {
                 Surface(
                     onClick = { finish() },
                     shape = CircleShape,
-                    color = Color(0x14FFFFFF),
+                    color = Color(0x142A1E26),
                     modifier = Modifier.size(32.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             painter = painterResource(id = R.drawable.icon_back),
                             contentDescription = "返回",
-                            tint = Color(0xCCFFFFFF),
+                            tint = BlinkColors.TextPrimary,
                             modifier = Modifier.size(16.dp)
                         )
                     }
@@ -793,7 +793,7 @@ class FastSearchActivity : ComposeActivity() {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = searchTitle,
-                        color = Color(0xFF22D3EE),
+                        color = BlinkColors.Brand,
                         fontSize = 15.sp,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
@@ -801,7 +801,7 @@ class FastSearchActivity : ComposeActivity() {
                     )
                     Text(
                         text = "$statusFirst · $statusSecond",
-                        color = Color(0xFF9BA3AF),
+                        color = BlinkColors.TextSecondary,
                         fontSize = 11.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -907,8 +907,8 @@ private fun SiteRail(
                 onClick = { onSelect(name) },
                 modifier = Modifier.fillMaxWidth(),
                 shape = BlinkShapes.Capsule,
-                color = if (active) Color(0x2E22D3EE) else BlinkColors.GhostFill,
-                border = BorderStroke(1.dp, if (active) Color(0x5922D3EE) else BlinkColors.Stroke)
+                color = if (active) BlinkColors.Brand.copy(alpha = 0.18f) else BlinkColors.GhostFill,
+                border = BorderStroke(1.dp, if (active) BlinkColors.Brand.copy(alpha = 0.38f) else BlinkColors.Stroke)
             ) {
                 Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
                     Text(
@@ -964,6 +964,6 @@ private fun ChipsRow(
 @Composable
 private fun CenterTip(text: String) {
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Text(text = text, color = Color(0x99FFFFFF), fontSize = 13.sp)
+        Text(text = text, color = BlinkColors.TextTertiary, fontSize = 13.sp)
     }
 }

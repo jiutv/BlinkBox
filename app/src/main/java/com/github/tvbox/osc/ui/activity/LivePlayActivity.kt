@@ -103,7 +103,7 @@ import com.github.tvbox.osc.ui.component.WebLiveStage
 import com.github.tvbox.osc.ui.component.WebViewLiveController
 import com.github.tvbox.osc.ui.component.isWebLiveUrl
 import com.github.tvbox.osc.ui.dialog.LivePasswordDialog
-import com.github.tvbox.osc.ui.theme.BlinkColors
+import com.github.tvbox.osc.ui.theme.MediaColors as BlinkColors
 import com.github.tvbox.osc.ui.theme.BlinkDimens
 import com.github.tvbox.osc.ui.theme.BlinkShapes
 import com.github.tvbox.osc.ui.theme.LocalBlinkTheme

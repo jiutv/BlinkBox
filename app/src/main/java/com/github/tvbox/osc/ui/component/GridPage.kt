@@ -20,6 +20,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.github.tvbox.osc.R
+import com.github.tvbox.osc.ui.theme.BlinkColors
 
 /**
  * 网格页通用头：标题 + 删除提示 + 删除/清空按钮。
@@ -40,7 +41,7 @@ fun GridPageHeader(
     ) {
         Text(
             text = title,
-            color = Color.White,
+            color = BlinkColors.TextPrimary,
             fontSize = 18.sp,
             fontWeight = FontWeight.Bold
         )
@@ -48,7 +49,7 @@ fun GridPageHeader(
         if (deleteMode) {
             Text(
                 text = deleteTip,
-                color = Color(0xBBFFFFFF),
+                color = BlinkColors.TextSecondary,
                 fontSize = 11.sp,
                 modifier = Modifier.padding(end = 6.dp)
             )
@@ -57,7 +58,7 @@ fun GridPageHeader(
             Icon(
                 painter = painterResource(id = R.drawable.icon_delete),
                 contentDescription = "删除模式",
-                tint = if (deleteMode) MaterialTheme.colorScheme.primary else Color.White,
+                tint = if (deleteMode) MaterialTheme.colorScheme.primary else BlinkColors.TextPrimary,
                 modifier = Modifier.size(22.dp)
             )
         }
@@ -65,7 +66,7 @@ fun GridPageHeader(
             Icon(
                 painter = painterResource(id = R.drawable.icon_clear),
                 contentDescription = "清空",
-                tint = Color.White,
+                tint = BlinkColors.TextPrimary,
                 modifier = Modifier.size(22.dp)
             )
         }
@@ -75,6 +76,6 @@ fun GridPageHeader(
 @Composable
 fun EmptyTip(text: String) {
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Text(text = text, color = Color(0xBBFFFFFF), fontSize = 14.sp)
+        Text(text = text, color = BlinkColors.TextSecondary, fontSize = 14.sp)
     }
 }

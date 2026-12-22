@@ -58,10 +58,10 @@ class SelectDialogAdapter<T>(
         val name = dialogInterface.getDisplay(value)
         val view = holder.itemView.findViewById<TextView>(R.id.tvName)
         if (position == select) {
-            view.setTextColor(0xff02f8e1.toInt())
+            view.setTextColor(0xff8B5CF6.toInt())
             view.typeface = Typeface.defaultFromStyle(Typeface.BOLD)
         } else {
-            view.setTextColor(Color.WHITE)
+            view.setTextColor(0xFF2A1E26.toInt())
             view.typeface = Typeface.defaultFromStyle(Typeface.NORMAL)
         }
         view.text = name

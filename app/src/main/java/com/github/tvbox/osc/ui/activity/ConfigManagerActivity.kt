@@ -53,6 +53,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.github.tvbox.osc.R
 import com.github.tvbox.osc.base.ComposeActivity
+import com.github.tvbox.osc.ui.theme.BlinkColors
 import com.github.tvbox.osc.event.RefreshEvent
 import com.github.tvbox.osc.util.AppManager
 import com.github.tvbox.osc.util.FileUtils
@@ -380,7 +381,7 @@ class ConfigManagerActivity : ComposeActivity() {
                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Text(
                             text = "当前 URL 已清空",
-                            color = Color(0xBBFFFFFF),
+                            color = BlinkColors.TextSecondary,
                             fontSize = 13.sp
                         )
                     }
@@ -461,19 +462,19 @@ class ConfigManagerActivity : ComposeActivity() {
                 Icon(
                     painter = painterResource(id = R.drawable.icon_back),
                     contentDescription = "返回",
-                    tint = Color.White,
+                    tint = BlinkColors.TextPrimary,
                     modifier = Modifier.size(22.dp)
                 )
             }
             Text(
                 text = "配置管理",
-                color = Color.White,
+                color = BlinkColors.TextPrimary,
                 fontSize = 16.sp,
                 fontWeight = FontWeight.Bold
             )
             Spacer(modifier = Modifier.weight(1f))
             IconButton(onClick = onAdd) {
-                Text(text = "+", color = Color.White, fontSize = 24.sp)
+                Text(text = "+", color = BlinkColors.TextPrimary, fontSize = 24.sp)
             }
         }
     }
@@ -500,7 +501,7 @@ class ConfigManagerActivity : ComposeActivity() {
         ) {
             Text(
                 text = label,
-                color = if (selected) Color.White else Color(0x99FFFFFF),
+                color = if (selected) BlinkColors.TextPrimary else BlinkColors.TextTertiary,
                 fontSize = 14.sp,
                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
             )
@@ -509,7 +510,7 @@ class ConfigManagerActivity : ComposeActivity() {
                 modifier = Modifier
                     .width(28.dp)
                     .height(2.dp)
-                    .background(if (selected) Color(0xFF0CADE2) else Color.Transparent)
+                    .background(if (selected) BlinkColors.Brand else Color.Transparent)
             )
         }
     }
@@ -535,7 +536,7 @@ class ConfigManagerActivity : ComposeActivity() {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(Color(0xCC353744), RoundedCornerShape(8.dp))
+                .background(BlinkColors.Card, RoundedCornerShape(8.dp))
                 .combinedClickable(onClick = onClick, onLongClick = onLongClick)
                 .padding(horizontal = 10.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -543,21 +544,21 @@ class ConfigManagerActivity : ComposeActivity() {
             Icon(
                 painter = painterResource(id = if (isVod) R.drawable.icon_video else R.drawable.icon_live),
                 contentDescription = null,
-                tint = Color.White,
+                tint = BlinkColors.TextPrimary,
                 modifier = Modifier.size(20.dp)
             )
             Spacer(modifier = Modifier.width(10.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = titleOverride ?: if (HistoryHelper.isApiLineSource(item)) "[仓] $item" else item,
-                    color = Color.White,
+                    color = BlinkColors.TextPrimary,
                     fontSize = 13.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     text = subtitleOverride ?: if (isCurrent) "当前使用" else if (isVod) "点播源" else "直播源",
-                    color = if (isCurrent) Color(0xFF0CADE2) else Color(0x99FFFFFF),
+                    color = if (isCurrent) BlinkColors.Brand else BlinkColors.TextSecondary,
                     fontSize = 10.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -568,7 +569,7 @@ class ConfigManagerActivity : ComposeActivity() {
                 Box {
                     Text(
                         text = "⋯",
-                        color = Color(0xCCFFFFFF),
+                        color = BlinkColors.TextSecondary,
                         fontSize = 16.sp,
                         modifier = Modifier
                             .clickable { onMenuClick() }
@@ -593,7 +594,7 @@ class ConfigManagerActivity : ComposeActivity() {
                 Text(
                     text = if (isVod) "添加点播源" else "添加直播源",
                     fontSize = 15.sp,
-                    color = Color.White
+                    color = BlinkColors.TextPrimary
                 )
             },
             text = {
@@ -608,7 +609,7 @@ class ConfigManagerActivity : ComposeActivity() {
                     if (isVod) {
                         Text(
                             text = "从本地文件选择",
-                            color = Color(0xFF0CADE2),
+                            color = BlinkColors.Brand,
                             fontSize = 12.sp,
                             modifier = Modifier
                                 .padding(top = 8.dp)
@@ -624,7 +625,7 @@ class ConfigManagerActivity : ComposeActivity() {
             dismissButton = {
                 TextButton(onClick = { addVisible = false }) { Text("取消", fontSize = 13.sp) }
             },
-            containerColor = Color(0xFF23242C)
+            containerColor = Color(0xFFFFF9F5)
         )
     }
 }

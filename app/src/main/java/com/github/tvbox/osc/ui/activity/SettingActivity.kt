@@ -637,17 +637,10 @@ class SettingActivity : ComposeActivity() {
         try {
             val window = window
             val controller = WindowCompat.getInsetsController(window, window.decorView)
-            if (light) {
-                window.statusBarColor = android.graphics.Color.parseColor("#F8E4D6")
-                window.navigationBarColor = android.graphics.Color.parseColor("#F8ECE4")
-                controller.isAppearanceLightStatusBars = true
-                controller.isAppearanceLightNavigationBars = true
-            } else {
-                window.statusBarColor = android.graphics.Color.parseColor("#0A0C10")
-                window.navigationBarColor = android.graphics.Color.parseColor("#0A0C10")
-                controller.isAppearanceLightStatusBars = false
-                controller.isAppearanceLightNavigationBars = false
-            }
+            window.statusBarColor = android.graphics.Color.parseColor("#F8E4D6")
+            window.navigationBarColor = android.graphics.Color.parseColor("#F8ECE4")
+            controller.isAppearanceLightStatusBars = true
+            controller.isAppearanceLightNavigationBars = true
         } catch (_: Throwable) {
         }
     }
@@ -1019,28 +1012,8 @@ class SettingActivity : ComposeActivity() {
         onAbout: () -> Unit,
         onDebug: () -> Unit
     ) {
-        val panelShape = RoundedCornerShape(30.dp)
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .shadow(18.dp, panelShape)
-                .clip(panelShape)
-                .background(
-                    Brush.linearGradient(
-                        listOf(
-                            Color.White.copy(alpha = 0.58f),
-                            Color(0xFFFFFAF6).copy(alpha = 0.46f),
-                            Color.White.copy(alpha = 0.52f)
-                        )
-                    )
-                )
-                .border(
-                    width = 1.2.dp,
-                    brush = Brush.linearGradient(
-                        listOf(Color.White.copy(alpha = 0.92f), Color.White.copy(alpha = 0.55f))
-                    ),
-                    shape = panelShape
-                )
+            modifier = Modifier.fillMaxWidth()
         ) {
             // 当前配置
             Column(modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp)) {

@@ -33,6 +33,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.github.tvbox.osc.base.ComposeActivity
+import com.github.tvbox.osc.ui.theme.BlinkColors
 import com.github.tvbox.osc.ui.component.BlinkBackButton
 import java.io.File
 import java.text.DecimalFormat
@@ -132,7 +133,7 @@ class LocalFileActivity : ComposeActivity() {
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
                     text = pageTitle,
-                    color = Color.White,
+                    color = BlinkColors.TextPrimary,
                     fontSize = 18.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -141,7 +142,7 @@ class LocalFileActivity : ComposeActivity() {
             }
             Text(
                 text = currentPath,
-                color = Color(0xCCFFFFFF),
+                color = BlinkColors.TextSecondary,
                 fontSize = 12.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -165,7 +166,7 @@ class LocalFileActivity : ComposeActivity() {
             if (files.isEmpty()) {
                 Text(
                     text = "当前目录为空",
-                    color = Color(0xCCFFFFFF),
+                    color = BlinkColors.TextSecondary,
                     fontSize = 13.sp,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -189,14 +190,14 @@ class LocalFileActivity : ComposeActivity() {
         ) {
             Text(
                 text = if (item.isDirectory) "目录" else "文件",
-                color = Color.White,
+                color = BlinkColors.TextPrimary,
                 fontSize = 13.sp,
                 maxLines = 1,
                 modifier = Modifier.width(40.dp)
             )
             Text(
                 text = if (isParent) ".." else item.name,
-                color = Color.White,
+                color = BlinkColors.TextPrimary,
                 fontSize = 13.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -206,7 +207,7 @@ class LocalFileActivity : ComposeActivity() {
             )
             Text(
                 text = if (item.isDirectory) "进入" else formatSize(item.length()),
-                color = Color(0xCCFFFFFF),
+                color = BlinkColors.TextSecondary,
                 fontSize = 12.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,

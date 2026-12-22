@@ -1671,7 +1671,7 @@ class DetailActivity : ComposeActivity(), PipController.PipHost {
         LaunchedEffect(thumbPic) {
             backdropTint = PosterPalette.accent(thumbPic)
         }
-        val backdropColor = backdropTint?.let { lerp(it, Color.Black, 0.62f) } ?: BlinkColors.Background
+        val backdropColor = backdropTint?.let { lerp(it, Color(0xFFFFF6EC), 0.74f) } ?: BlinkColors.Background
         // 顶部留白与 16:9 预览播放器高度完全一致，避免播放器与详情之间露出海报主色条
         val configuration = LocalConfiguration.current
         val previewHeightDp = configuration.screenWidthDp * 9f / 16f
@@ -1706,12 +1706,12 @@ class DetailActivity : ComposeActivity(), PipController.PipHost {
                     .background(
                         Brush.verticalGradient(
                             colorStops = arrayOf(
-                                0f to Color(0x800E0F12),
-                                0.24f to Color(0x4D0E0F12),
-                                0.36f to Color(0xA60E0F12),
-                                0.56f to Color(0xBF0E0F12),
-                                0.78f to Color(0xD90E0F12),
-                                1f to Color(0xF20E0F12)
+                                0f to Color(0x40FFF4EA),
+                                0.24f to Color(0x66FFF4EA),
+                                0.36f to Color(0xB8FFF6EC),
+                                0.56f to Color(0xE6FFF6EC),
+                                0.78f to Color(0xF7FFF6EC),
+                                1f to Color(0xFFFFF6EC)
                             )
                         )
                     )
@@ -1925,7 +1925,7 @@ class DetailActivity : ComposeActivity(), PipController.PipHost {
                         ) {
                             Text(
                                 text = "点击播放",
-                                color = Color(0xCCFFFFFF),
+                                color = BlinkColors.TextPrimary,
                                 fontSize = 13.sp
                             )
                         }
@@ -2025,7 +2025,7 @@ class DetailActivity : ComposeActivity(), PipController.PipHost {
 
 /** 叠在封面上的文字阴影，避免亮色海报上发虚 */
 private val OnImageShadow = Shadow(
-    color = Color(0xB3000000),
+    color = Color(0x99FFF6EC),
     offset = Offset(0f, 1.5f),
     blurRadius = 6f
 )
@@ -2044,7 +2044,7 @@ private fun DetailHeader(
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
-                color = Color.White,
+                color = BlinkColors.TextPrimary,
                 style = typography.headline.copy(shadow = OnImageShadow),
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
@@ -2052,7 +2052,7 @@ private fun DetailHeader(
             if (meta.isNotEmpty()) {
                 Text(
                     text = meta,
-                    color = BlinkColors.TextPrimary.copy(alpha = 0.88f),
+                    color = BlinkColors.TextSecondary,
                     style = typography.caption.copy(shadow = OnImageShadow),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -2064,10 +2064,10 @@ private fun DetailHeader(
             modifier = Modifier
                 .height(BlinkComponent.TouchTarget)
                 .clip(BlinkShapes.Capsule)
-                .background(if (collected) theme.accent.copy(alpha = BlinkDimens.TagAlpha) else Color(0x66000000))
+                .background(if (collected) theme.accent.copy(alpha = BlinkDimens.TagAlpha) else Color(0x99FFFBF8))
                 .border(
                     BlinkComponent.BorderWidth,
-                    if (collected) theme.accent else Color(0x40FFFFFF),
+                    if (collected) theme.accent else Color(0x80FFFFFF),
                     BlinkShapes.Capsule
                 )
                 .clickable(onClick = onCollect)
@@ -2076,7 +2076,7 @@ private fun DetailHeader(
         ) {
             Text(
                 text = collectText,
-                color = if (collected) theme.accent else Color.White,
+                color = if (collected) theme.accent else BlinkColors.TextPrimary,
                 style = typography.caption.copy(fontWeight = FontWeight.SemiBold),
                 maxLines = 1
             )
@@ -2142,8 +2142,8 @@ private fun ActionTile(text: String, onClick: () -> Unit, modifier: Modifier = M
         modifier = modifier
             .height(40.dp)
             .clip(BlinkShapes.Radius12)
-            .background(Color(0x66000000))
-            .border(BlinkComponent.BorderWidth, Color(0x40FFFFFF), BlinkShapes.Radius12)
+            .background(BlinkColors.Glass)
+            .border(BlinkComponent.BorderWidth, BlinkColors.Stroke, BlinkShapes.Radius12)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
@@ -2225,14 +2225,14 @@ private fun LoadingView() {
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xF0080910)),
+            .background(Color(0xF2FFF6EC)),
         contentAlignment = Alignment.Center
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             CircularProgressIndicator(modifier = Modifier.size(22.dp))
             Text(
                 text = "正在加载详情...",
-                color = Color(0xBBFFFFFF),
+                color = BlinkColors.TextSecondary,
                 fontSize = 12.sp,
                 modifier = Modifier.padding(top = 8.dp)
             )
@@ -2245,11 +2245,11 @@ private fun EmptyView(onBack: () -> Unit) {
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xF0080910)),
+            .background(Color(0xF2FFF6EC)),
         contentAlignment = Alignment.Center
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(text = "暂无内容", color = Color(0xBBFFFFFF), fontSize = 13.sp)
+            Text(text = "暂无内容", color = BlinkColors.TextSecondary, fontSize = 13.sp)
             Spacer(modifier = Modifier.height(10.dp))
             Surface(
                 onClick = onBack,
@@ -2258,7 +2258,7 @@ private fun EmptyView(onBack: () -> Unit) {
             ) {
                 Text(
                     text = "返回",
-                    color = Color.White,
+                    color = BlinkColors.TextPrimary,
                     fontSize = 12.sp,
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 5.dp)
                 )
