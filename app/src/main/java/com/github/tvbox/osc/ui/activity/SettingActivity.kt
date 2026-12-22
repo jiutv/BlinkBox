@@ -596,7 +596,7 @@ class SettingActivity : ComposeActivity() {
                 ThemePickerDialog(
                     current = ui.themePack,
                     onPick = {
-                        ui.setThemePack(it)
+                        ui.applyThemePack(it)
                         showThemePicker = false
                     },
                     onDismiss = { showThemePicker = false }

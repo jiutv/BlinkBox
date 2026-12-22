@@ -64,7 +64,7 @@ class UiPrefs private constructor() {
     fun setDynamicColor(value: Boolean) = update(HawkConfig.THEME_DYNAMIC_COLOR, value) { dynamicColor = it }
     fun setBlur(value: Boolean) = update(HawkConfig.THEME_BLUR, value) { blur = it }
     fun setBgMode(value: Int) = update(HawkConfig.BG_MODE, value.coerceIn(0, 1)) { bgMode = it }
-    fun setThemePack(value: Int) {
+    fun applyThemePack(value: Int) {
         val id = BlinkThemePacks.of(value).id
         update(HawkConfig.THEME_PACK, id) { themePack = it }
     }
