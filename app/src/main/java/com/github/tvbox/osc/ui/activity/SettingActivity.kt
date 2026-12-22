@@ -585,21 +585,12 @@ class SettingActivity : ComposeActivity() {
                 }
                 else -> SettingsHome(ui)
             }
-            if (subPage == PAGE_HOME) {
-                MilkDock(
-                    actions = navActions,
-                    onAction = { MainNav.navigate(this@SettingActivity, it, MainNav.KEY_SETTING) },
-                    selectedKey = MainNav.KEY_SETTING,
-                    modifier = Modifier.align(Alignment.BottomCenter)
-                )
-            } else {
-                HomeBottomNav(
-                    actions = navActions,
-                    onAction = { MainNav.navigate(this@SettingActivity, it, MainNav.KEY_SETTING) },
-                    selectedKey = MainNav.KEY_SETTING,
-                    modifier = Modifier.align(Alignment.BottomCenter)
-                )
-            }
+            HomeBottomNav(
+                actions = navActions,
+                onAction = { MainNav.navigate(this@SettingActivity, it, MainNav.KEY_SETTING) },
+                selectedKey = MainNav.KEY_SETTING,
+                modifier = Modifier.align(Alignment.BottomCenter)
+            )
             if (showThemePicker) {
                 ThemePickerDialog(
                     current = ui.themePack,
@@ -1377,90 +1368,6 @@ class SettingActivity : ComposeActivity() {
                         .height(1.dp)
                         .background(Color(0xFF7A5A68).copy(alpha = 0.14f))
                 )
-            }
-        }
-    }
-
-    /** 乳白色悬浮玻璃 Dock（仅我的首页使用） */
-    @Composable
-    private fun MilkDock(
-        actions: List<HomeAction>,
-        onAction: (String) -> Unit,
-        selectedKey: String = "",
-        modifier: Modifier = Modifier
-    ) {
-        val typography = LocalBlinkTypography.current
-        val shape = RoundedCornerShape(30.dp)
-        Box(
-            modifier = modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 8.dp)
-                .height(BlinkComponent.DockHeight)
-                .shadow(16.dp, shape)
-                .clip(shape)
-                .background(
-                    Brush.linearGradient(
-                        listOf(
-                            Color.White.copy(alpha = 0.84f),
-                            Color(0xFFFFF7F1).copy(alpha = 0.74f),
-                            Color.White.copy(alpha = 0.84f)
-                        )
-                    )
-                )
-                .border(
-                    width = 1.dp,
-                    brush = Brush.linearGradient(
-                        listOf(Color.White, Color.White.copy(alpha = 0.62f))
-                    ),
-                    shape = shape
-                )
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 6.dp, vertical = 5.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                actions.forEach { item ->
-                    val selected = item.key == selectedKey
-                    val itemShape = RoundedCornerShape(24.dp)
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                            .clip(itemShape)
-                            .then(
-                                if (selected) {
-                                    Modifier
-                                        .background(Color.White.copy(alpha = 0.78f))
-                                        .border(1.dp, Color.White, itemShape)
-                                } else {
-                                    Modifier
-                                }
-                            )
-                            .clickable { onAction(item.key) }
-                            .padding(vertical = 4.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center
-                    ) {
-                        Icon(
-                            painter = painterResource(id = item.icon),
-                            contentDescription = item.label,
-                            tint = if (selected) Color(0xFF2A1E26) else Color(0xFF6C5862),
-                            modifier = Modifier.size(19.dp)
-                        )
-                        Text(
-                            text = item.label,
-                            color = if (selected) Color(0xFF2A1E26) else Color(0xFF6C5862),
-                            style = typography.caption.copy(
-                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
-                            ),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(top = 2.dp)
-                        )
-                    }
-                }
             }
         }
     }
