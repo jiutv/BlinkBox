@@ -23,12 +23,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.navigationBarsIgnoringVisibility
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
+import androidx.compose.foundation.layout.systemBarsIgnoringVisibility
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -55,6 +57,7 @@ import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -251,24 +254,19 @@ fun PlayerOverlay(
         }
     }
 
-    // 沉浸式：控制条隐藏时收起系统栏；唤出控制条时显示并保持系统导航栏，
-    // 同时让 BaseActivity 暂停 300ms 自动隐藏（否则导航栏闪一下就消失，控件会先上移再落回）。
+    // 沉浸式：全屏播放期间始终隐藏系统栏（控制层显示时也不拉起），
+    // 避免横屏时状态栏/导航栏盖住右侧倍速、设置、锁屏等按钮；
+    // 控件通过 systemBarsIgnoringVisibility 留出安全边距，系统栏被边缘滑出时也不会遮挡。
     LaunchedEffect(controllerVisible, inPreview, locked) {
         val window = activity?.window ?: return@LaunchedEffect
         val base = activity as? BaseActivity
         // 预览态或非沉浸页面不主动隐藏系统栏，避免返回详情页时系统栏闪现
         if (inPreview || (base != null && !base.isImmersiveMode())) return@LaunchedEffect
         val insets = WindowCompat.getInsetsController(window, window.decorView)
-        if (controllerVisible) {
-            base?.setKeepSystemBarsVisible(true)
-            insets.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_BARS_BY_TOUCH
-            insets.show(WindowInsetsCompat.Type.systemBars())
-        } else {
-            base?.setKeepSystemBarsVisible(false)
-            insets.systemBarsBehavior =
-                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-            insets.hide(WindowInsetsCompat.Type.systemBars())
-        }
+        base?.setKeepSystemBarsVisible(false)
+        insets.systemBarsBehavior =
+            WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        insets.hide(WindowInsetsCompat.Type.systemBars())
     }
 
     fun lockPlayback() {
@@ -463,11 +461,14 @@ fun PlayerOverlay(
             .filter { it.isNotBlank() }
             .joinToString("  ")
         if (screenDisplayEnabled && !inPreview && screenDisplayText.isNotEmpty()) {
+            val screenNavRight = WindowInsets.navigationBarsIgnoringVisibility
+                .asPaddingValues()
+                .calculateRightPadding(LocalLayoutDirection.current)
             Box(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .padding(
-                        end = if (controllerVisible) BlinkDimens.Space16 else BlinkDimens.Space12,
+                        end = (if (controllerVisible) BlinkDimens.Space16 else BlinkDimens.Space12) + screenNavRight,
                         top = if (controllerVisible) 76.dp else BlinkDimens.Space12
                     )
                     .clip(RoundedCornerShape(8.dp))
@@ -545,11 +546,15 @@ fun PlayerOverlay(
         }
         // 有下方三个按钮时锁头需上提保持原先相对位置；只有锁头时（锁屏/普通影片）仍居中
         val lockOffsetY = if (showFavorite || showDramaMenu) (-92).dp else 0.dp
+        // 横屏三键导航时右侧导航栏宽度也从右边距里预留，避免系统栏滑出时盖住锁头/收藏按钮
+        val navRightInset = WindowInsets.navigationBarsIgnoringVisibility
+            .asPaddingValues()
+            .calculateRightPadding(LocalLayoutDirection.current)
         if (showLock) {
             Box(
                 modifier = Modifier
                     .align(Alignment.CenterEnd)
-                    .padding(end = BlinkDimens.Space12)
+                    .padding(end = BlinkDimens.Space12 + navRightInset)
                     .offset(y = lockOffsetY)
             ) {
                 LockButton(
@@ -574,7 +579,7 @@ fun PlayerOverlay(
             Column(
                 modifier = Modifier
                     .align(Alignment.CenterEnd)
-                    .padding(end = BlinkDimens.Space12)
+                    .padding(end = BlinkDimens.Space12 + navRightInset)
                     .offset(y = menuOffsetY),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(BlinkDimens.Space8)
@@ -783,8 +788,8 @@ private fun PlayerOsd(
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .fillMaxWidth()
-                // 始终按状态栏高度留白（不随系统栏显隐变化），避免控制层位置跳动
-                .windowInsetsPadding(WindowInsets.statusBarsIgnoringVisibility)
+                // 始终按系统栏安全区留白（不随系统栏显隐变化），横屏时右侧也为导航栏留出空间
+                .windowInsetsPadding(WindowInsets.systemBarsIgnoringVisibility)
                 .padding(
                     start = if (compact) BlinkDimens.Space4 else BlinkDimens.Space8,
                     end = if (compact) BlinkDimens.Space4 else BlinkDimens.Space8,
