@@ -29,6 +29,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.github.tvbox.osc.ui.theme.BlinkColors
 import com.github.tvbox.osc.ui.theme.LocalBlinkTypography
 
 data class DockItem(val key: String, val label: String, val iconRes: Int)
@@ -52,16 +53,16 @@ fun BlinkDock(
             .background(
                 Brush.linearGradient(
                     listOf(
-                        Color.White.copy(alpha = 0.84f),
-                        Color(0xFFFFF7F1).copy(alpha = 0.74f),
-                        Color.White.copy(alpha = 0.84f)
+                        BlinkColors.DockBg,
+                        BlinkColors.Card,
+                        BlinkColors.DockBg
                     )
                 )
             )
             .border(
                 width = 1.dp,
                 brush = Brush.linearGradient(
-                    listOf(Color.White, Color.White.copy(alpha = 0.62f))
+                    listOf(BlinkColors.Stroke, BlinkColors.Stroke.copy(alpha = 0.6f))
                 ),
                 shape = shape
             )
@@ -84,8 +85,8 @@ fun BlinkDock(
                         .then(
                             if (selected) {
                                 Modifier
-                                    .background(Color.White.copy(alpha = 0.78f))
-                                    .border(1.dp, Color.White, itemShape)
+                                    .background(BlinkColors.DockHighlight)
+                                    .border(1.dp, BlinkColors.Stroke, itemShape)
                             } else {
                                 Modifier
                             }
@@ -102,12 +103,12 @@ fun BlinkDock(
                     Icon(
                         painter = painterResource(id = item.iconRes),
                         contentDescription = item.label,
-                        tint = if (selected) Color(0xFF2A1E26) else Color(0xFF6C5862),
+                        tint = if (selected) BlinkColors.TextPrimary else BlinkColors.TextSecondary,
                         modifier = Modifier.size(19.dp)
                     )
                     Text(
                         text = item.label,
-                        color = if (selected) Color(0xFF2A1E26) else Color(0xFF6C5862),
+                        color = if (selected) BlinkColors.TextPrimary else BlinkColors.TextSecondary,
                         style = typography.caption.copy(
                             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
                         ),

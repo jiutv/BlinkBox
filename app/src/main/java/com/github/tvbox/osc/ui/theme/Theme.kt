@@ -2,11 +2,13 @@ package com.github.tvbox.osc.ui.theme
 
 import android.os.Build
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
@@ -70,8 +72,24 @@ fun TvBoxTheme(
         pack = BlinkThemePacks.of(prefs.themePack),
         prefs = prefs
     )
-    val colorScheme = remember(accent) {
-        lightColorScheme(
+    val pack = BlinkThemePacks.of(prefs.themePack)
+    BlinkColors.applyDark(pack.dark)
+    val colorScheme = remember(accent, pack.dark) {
+        if (pack.dark) darkColorScheme(
+            primary = accent,
+            onPrimary = BlinkColors.OnBrand,
+            secondary = BlinkColors.BrandSecondary,
+            onSecondary = BlinkColors.OnBrand,
+            background = Color.Transparent,
+            onBackground = BlinkColors.TextPrimary,
+            surface = BlinkColors.Overlay,
+            onSurface = BlinkColors.TextPrimary,
+            surfaceVariant = BlinkColors.OverlayElevated,
+            onSurfaceVariant = BlinkColors.TextSecondary,
+            outline = BlinkColors.Divider,
+            error = BlinkColors.Error,
+            onError = Color.White
+        ) else lightColorScheme(
             primary = accent,
             onPrimary = BlinkColors.OnBrand,
             secondary = BlinkColors.BrandSecondary,
@@ -94,9 +112,12 @@ fun TvBoxTheme(
         MaterialTheme(
             colorScheme = colorScheme,
             typography = materialTypography(type),
-            shapes = BlinkMaterialShapes,
-            content = content
-        )
+            shapes = BlinkMaterialShapes
+        ) {
+            key(prefs.themePack) {
+                content()
+            }
+        }
     }
 }
 

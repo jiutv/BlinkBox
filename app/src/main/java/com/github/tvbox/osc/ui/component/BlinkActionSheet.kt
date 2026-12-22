@@ -262,8 +262,8 @@ fun EpisodeSheet(
     if (episodes.isEmpty()) return
     val theme = LocalBlinkTheme.current
     val typography = LocalBlinkTypography.current
-    val sheetBackground = Color(0xFFFFF9F5)
-    val cellBackground = Color(0x122A1E26)
+    val sheetBackground = BlinkColors.Overlay
+    val cellBackground = BlinkColors.GhostFill
     val safeSelected = selected.coerceIn(0, episodes.size - 1)
     val columns = if (sideDrawer) 4 else 5
     val maxGridHeight = (LocalConfiguration.current.screenHeightDp * 0.52f).dp.coerceAtLeast(180.dp)
@@ -304,7 +304,7 @@ fun EpisodeSheet(
                         .width(BlinkComponent.SheetHandleWidth)
                         .height(BlinkComponent.SheetHandleHeight)
                         .clip(BlinkShapes.Capsule)
-                        .background(Color(0x332A1E26))
+                        .background(BlinkColors.Divider)
                 )
             }
             Row(
@@ -336,7 +336,7 @@ fun EpisodeSheet(
                     modifier = Modifier
                         .size(32.dp)
                         .clip(CircleShape)
-                        .background(Color(0x142A1E26))
+                        .background(BlinkColors.GhostFill)
                         .clickable { close(null) },
                     contentAlignment = Alignment.Center
                 ) {
@@ -415,7 +415,7 @@ fun EpisodeSidePanel(
     if (episodes.isEmpty()) return
     val theme = LocalBlinkTheme.current
     val typography = LocalBlinkTypography.current
-    val cellBackground = Color(0x122A1E26)
+    val cellBackground = BlinkColors.GhostFill
     val safeSelected = selected.coerceIn(0, episodes.size - 1)
     val columns = 4
     val gridState = rememberLazyGridState(
@@ -756,11 +756,11 @@ fun TwoPaneSettingsPanel(
                                         .clip(shape)
                                         .background(
                                             if (selected) theme.accent.copy(alpha = 0.10f)
-                                            else Color(0x122A1E26)
+                                            else BlinkColors.GhostFill
                                         )
                                         .border(
                                             1.dp,
-                                            if (selected) theme.accent else Color(0x142A1E26),
+                                            if (selected) theme.accent else BlinkColors.GhostFill,
                                             shape
                                         )
                                         .clickable { option.onClick() }
@@ -813,7 +813,7 @@ fun BlinkActionSheet(
     if (actions.isEmpty()) return
     val theme = LocalBlinkTheme.current
     val typography = LocalBlinkTypography.current
-    val sheetBackground = Color(0xFFFFF9F5)
+    val sheetBackground = BlinkColors.Overlay
     val maxListHeight = (LocalConfiguration.current.screenHeightDp * 0.55f).dp.coerceAtLeast(180.dp)
     val sheetContent: @Composable (close: (afterClose: (() -> Unit)?) -> Unit) -> Unit = { close ->
         Box(
@@ -851,7 +851,7 @@ fun BlinkActionSheet(
                         .width(BlinkComponent.SheetHandleWidth)
                         .height(BlinkComponent.SheetHandleHeight)
                         .clip(BlinkShapes.Capsule)
-                        .background(Color(0x332A1E26))
+                        .background(BlinkColors.Divider)
                 )
             }
             Row(
@@ -877,7 +877,7 @@ fun BlinkActionSheet(
                     modifier = Modifier
                         .size(32.dp)
                         .clip(CircleShape)
-                        .background(Color(0x142A1E26))
+                        .background(BlinkColors.GhostFill)
                         .clickable { close(null) },
                     contentAlignment = Alignment.Center
                 ) {
@@ -955,7 +955,7 @@ fun DramaListSheet(
 ) {
     val theme = LocalBlinkTheme.current
     val typography = LocalBlinkTypography.current
-    val sheetBackground = Color(0xFFFFF9F5)
+    val sheetBackground = BlinkColors.Overlay
     val maxListHeight = (LocalConfiguration.current.screenHeightDp * 0.62f).dp.coerceAtLeast(200.dp)
     var pendingDelete by remember { mutableStateOf<LibraryDramaItem?>(null) }
     BottomDrawer(onDismiss = onDismiss) { close ->
@@ -977,7 +977,7 @@ fun DramaListSheet(
                     .width(BlinkComponent.SheetHandleWidth)
                     .height(BlinkComponent.SheetHandleHeight)
                     .clip(BlinkShapes.Capsule)
-                    .background(Color(0x332A1E26))
+                    .background(BlinkColors.Divider)
             )
             Row(
                 modifier = Modifier
@@ -1012,7 +1012,7 @@ fun DramaListSheet(
                     modifier = Modifier
                         .size(32.dp)
                         .clip(CircleShape)
-                        .background(Color(0x142A1E26))
+                        .background(BlinkColors.GhostFill)
                         .clickable { close(null) },
                     contentAlignment = Alignment.Center
                 ) {
@@ -1049,7 +1049,7 @@ fun DramaListSheet(
                             .fillMaxWidth()
                             .padding(horizontal = BlinkDimens.Space12, vertical = 5.dp)
                             .clip(RoundedCornerShape(16.dp))
-                            .background(Color(0xFFFFF2EA))
+                            .background(BlinkColors.Card)
                         val clickableModifier = if (onDelete != null) {
                             cardModifier.combinedClickable(
                                 onClick = { close { onSelect(item) } },
@@ -1127,7 +1127,7 @@ fun DramaListSheet(
                                             .weight(1f)
                                             .height(5.dp)
                                             .clip(BlinkShapes.Capsule)
-                                            .background(Color(0x1F2A1E26))
+                                            .background(BlinkColors.GhostFill)
                                     ) {
                                         val fraction = if (item.progressPercent > 0) {
                                             (item.progressPercent / 100f).coerceIn(0f, 1f)
@@ -1205,7 +1205,7 @@ private fun DramaDeleteConfirmDialog(
                     .widthIn(max = 420.dp)
                     .fillMaxWidth()
                     .clip(BlinkShapes.Dialog)
-                    .background(Color(0xFFFFFAF6))
+                    .background(BlinkColors.OverlayElevated)
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null

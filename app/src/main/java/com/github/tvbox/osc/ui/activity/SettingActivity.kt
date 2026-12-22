@@ -221,7 +221,7 @@ class SettingActivity : ComposeActivity() {
         var showBrandColor by remember { mutableStateOf(false) }
         var showDramaSourceDialog by remember { mutableStateOf(false) }
         val navActions = remember { MainNav.items(this@SettingActivity) }
-        DisposableEffect(subPage) {
+        DisposableEffect(subPage, ui.themePack) {
             applySystemBars(subPage == PAGE_HOME)
             onDispose { }
         }
@@ -638,10 +638,12 @@ class SettingActivity : ComposeActivity() {
         try {
             val window = window
             val controller = WindowCompat.getInsetsController(window, window.decorView)
-            window.statusBarColor = android.graphics.Color.parseColor("#F8E4D6")
-            window.navigationBarColor = android.graphics.Color.parseColor("#F8ECE4")
-            controller.isAppearanceLightStatusBars = true
-            controller.isAppearanceLightNavigationBars = true
+            val pack = Hawk.get(HawkConfig.THEME_PACK, 0)
+            val dark = pack == 2 || pack == 4 || pack == 5
+            window.statusBarColor = android.graphics.Color.parseColor(if (dark) "#0A0C10" else "#F8E4D6")
+            window.navigationBarColor = android.graphics.Color.parseColor(if (dark) "#0A0C10" else "#F8ECE4")
+            controller.isAppearanceLightStatusBars = !dark
+            controller.isAppearanceLightNavigationBars = !dark
         } catch (_: Throwable) {
         }
     }
@@ -839,7 +841,7 @@ class SettingActivity : ComposeActivity() {
                 item {
                     Text(
                         text = "LIQUID MORNING  ·  BLINKBOX v$version",
-                        color = Color(0xFF7C606E),
+                        color = BlinkColors.TextTertiary,
                         fontSize = 9.sp,
                         fontWeight = FontWeight.Bold,
                         letterSpacing = 1.6.sp,
@@ -873,7 +875,7 @@ class SettingActivity : ComposeActivity() {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = "BLINKBOX  ·  v$version",
-                    color = Color(0xFF7E52A8),
+                    color = BlinkColors.Brand,
                     fontSize = 9.5.sp,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = 2.sp
@@ -884,7 +886,7 @@ class SettingActivity : ComposeActivity() {
                 ) {
                     Text(
                         text = "我的",
-                        color = Color(0xFF2A1E26),
+                        color = BlinkColors.TextPrimary,
                         fontSize = 33.sp,
                         lineHeight = 36.sp,
                         fontWeight = FontWeight.Bold
@@ -892,7 +894,7 @@ class SettingActivity : ComposeActivity() {
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         text = "Liquid Morning",
-                        color = Color(0xFF7C525C),
+                        color = BlinkColors.TextSecondary,
                         fontSize = 12.sp,
                         fontFamily = FontFamily.Serif,
                         modifier = Modifier.padding(bottom = 6.dp)
@@ -900,7 +902,7 @@ class SettingActivity : ComposeActivity() {
                 }
                 Text(
                     text = "管理你的观影世界",
-                    color = Color(0xFF74626C),
+                    color = BlinkColors.TextSecondary,
                     fontSize = 11.5.sp,
                     modifier = Modifier.padding(top = 2.dp)
                 )
@@ -976,7 +978,7 @@ class SettingActivity : ComposeActivity() {
             Column(modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp)) {
                 Text(
                     text = "当前配置",
-                    color = Color(0xFF846E78),
+                    color = BlinkColors.TextTertiary,
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = 1.2.sp
@@ -992,14 +994,14 @@ class SettingActivity : ComposeActivity() {
                         Modifier
                             .width(1.dp)
                             .height(34.dp)
-                            .background(Color(0xFF7A5A68).copy(alpha = 0.22f))
+                            .background(BlinkColors.Divider)
                     )
                     ConfigMetric("播放器", playerName, Modifier.weight(1f).padding(start = 12.dp))
                     Box(
                         Modifier
                             .width(1.dp)
                             .height(34.dp)
-                            .background(Color(0xFF7A5A68).copy(alpha = 0.22f))
+                            .background(BlinkColors.Divider)
                     )
                     ConfigMetric("主题", packName, Modifier.weight(1f).padding(start = 12.dp))
                 }
@@ -1009,7 +1011,7 @@ class SettingActivity : ComposeActivity() {
                     .padding(horizontal = 16.dp)
                     .fillMaxWidth()
                     .height(1.dp)
-                    .background(Color(0xFF7A5A68).copy(alpha = 0.18f))
+                    .background(BlinkColors.Divider)
             )
             // 外观主推
             val appearanceShape = RoundedCornerShape(22.dp)
@@ -1018,15 +1020,7 @@ class SettingActivity : ComposeActivity() {
                     .padding(horizontal = 14.dp, vertical = 14.dp)
                     .fillMaxWidth()
                     .clip(appearanceShape)
-                    .background(
-                        Brush.linearGradient(
-                            listOf(
-                                Color(0xFFFFE8DC).copy(alpha = 0.76f),
-                                Color(0xFFFFDDEC).copy(alpha = 0.60f),
-                                Color(0xFFE4DCFF).copy(alpha = 0.58f)
-                            )
-                        )
-                    )
+                    .background(BlinkColors.Glass)
                     .border(1.dp, Color.White.copy(alpha = 0.86f), appearanceShape)
                     .clickable(onClick = onAppearance)
                     .padding(horizontal = 12.dp, vertical = 12.dp),
@@ -1056,7 +1050,7 @@ class SettingActivity : ComposeActivity() {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             text = "外观设置",
-                            color = Color(0xFF2A1E26),
+                            color = BlinkColors.TextPrimary,
                             fontSize = 18.sp,
                             fontWeight = FontWeight.Bold
                         )
@@ -1064,7 +1058,7 @@ class SettingActivity : ComposeActivity() {
                         Box(
                             modifier = Modifier
                                 .clip(BlinkShapes.Capsule)
-                                .background(Color(0xFF7E52A8))
+                                .background(BlinkColors.Brand)
                                 .padding(horizontal = 8.dp, vertical = 3.dp)
                         ) {
                             Text(
@@ -1077,7 +1071,7 @@ class SettingActivity : ComposeActivity() {
                     }
                     Text(
                         text = "$packName · $accentName · 字号 $fontScaleName",
-                        color = Color(0xFF5A4250),
+                        color = BlinkColors.TextSecondary,
                         fontSize = 11.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -1085,7 +1079,7 @@ class SettingActivity : ComposeActivity() {
                     )
                     Text(
                         text = "主题 / 品牌色 / 壁纸 / 动效",
-                        color = Color(0xFF806A76),
+                        color = BlinkColors.TextSecondary,
                         fontSize = 10.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -1104,7 +1098,7 @@ class SettingActivity : ComposeActivity() {
                     Icon(
                         painter = painterResource(id = R.drawable.icon_chevron_down),
                         contentDescription = null,
-                        tint = Color(0xFF7E52A8),
+                        tint = BlinkColors.Brand,
                         modifier = Modifier
                             .size(12.dp)
                             .rotate(-90f)
@@ -1114,7 +1108,7 @@ class SettingActivity : ComposeActivity() {
             // 功能设置
             Text(
                 text = "功能设置",
-                color = Color(0xFF846E78),
+                color = BlinkColors.TextTertiary,
                 fontSize = 10.5.sp,
                 fontWeight = FontWeight.Bold,
                 letterSpacing = 1.2.sp,
@@ -1190,12 +1184,12 @@ class SettingActivity : ComposeActivity() {
         Column(modifier = modifier) {
             Text(
                 text = label,
-                color = Color(0xFF84707A),
+                color = BlinkColors.TextTertiary,
                 fontSize = 9.8.sp
             )
             Text(
                 text = value,
-                color = Color(0xFF2A1E26),
+                color = BlinkColors.TextPrimary,
                 fontSize = 14.5.sp,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
@@ -1247,7 +1241,7 @@ class SettingActivity : ComposeActivity() {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = title,
-                        color = Color(0xFF2A1E26),
+                        color = BlinkColors.TextPrimary,
                         fontSize = 15.sp,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
@@ -1255,7 +1249,7 @@ class SettingActivity : ComposeActivity() {
                     )
                     Text(
                         text = subtitle,
-                        color = Color(0xFF74626C),
+                        color = BlinkColors.TextSecondary,
                         fontSize = 10.5.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -1266,13 +1260,13 @@ class SettingActivity : ComposeActivity() {
                     Box(
                         modifier = Modifier
                             .clip(BlinkShapes.Capsule)
-                            .background(Color(0xFF7E52A8).copy(alpha = 0.14f))
-                            .border(1.dp, Color(0xFF7E52A8).copy(alpha = 0.34f), BlinkShapes.Capsule)
+                            .background(BlinkColors.Brand.copy(alpha = 0.14f))
+                            .border(1.dp, BlinkColors.Brand.copy(alpha = 0.34f), BlinkShapes.Capsule)
                             .padding(horizontal = 9.dp, vertical = 3.dp)
                     ) {
                         Text(
                             text = pill,
-                            color = Color(0xFF7E52A8),
+                            color = BlinkColors.Brand,
                             fontSize = 9.5.sp,
                             fontWeight = FontWeight.Medium
                         )
@@ -1284,7 +1278,7 @@ class SettingActivity : ComposeActivity() {
                 Icon(
                     painter = painterResource(id = R.drawable.icon_chevron_down),
                     contentDescription = null,
-                    tint = Color(0xFF8C7480),
+                    tint = BlinkColors.TextSecondary,
                     modifier = Modifier
                         .size(12.dp)
                         .rotate(-90f)
@@ -1296,7 +1290,7 @@ class SettingActivity : ComposeActivity() {
                         .padding(start = 64.dp, end = 12.dp)
                         .fillMaxWidth()
                         .height(1.dp)
-                        .background(Color(0xFF7A5A68).copy(alpha = 0.14f))
+                        .background(BlinkColors.Divider)
                 )
             }
         }

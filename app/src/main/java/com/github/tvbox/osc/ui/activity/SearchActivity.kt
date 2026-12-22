@@ -998,7 +998,7 @@ private fun SearchTopBar(
             Surface(
                 onClick = onBack,
                 shape = CircleShape,
-                color = Color(0x142A1E26),
+                color = BlinkColors.GhostFill,
                 modifier = Modifier.size(32.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {

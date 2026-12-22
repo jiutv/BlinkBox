@@ -625,7 +625,7 @@ class ConfigManagerActivity : ComposeActivity() {
             dismissButton = {
                 TextButton(onClick = { addVisible = false }) { Text("取消", fontSize = 13.sp) }
             },
-            containerColor = Color(0xFFFFF9F5)
+            containerColor = BlinkColors.Overlay
         )
     }
 }

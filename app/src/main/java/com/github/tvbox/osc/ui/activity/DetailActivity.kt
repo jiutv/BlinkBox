@@ -1671,7 +1671,7 @@ class DetailActivity : ComposeActivity(), PipController.PipHost {
         LaunchedEffect(thumbPic) {
             backdropTint = PosterPalette.accent(thumbPic)
         }
-        val backdropColor = backdropTint?.let { lerp(it, Color(0xFFFFF6EC), 0.74f) } ?: BlinkColors.Background
+        val backdropColor = backdropTint?.let { lerp(it, BlinkColors.Background, 0.74f) } ?: BlinkColors.Background
         // 顶部留白与 16:9 预览播放器高度完全一致，避免播放器与详情之间露出海报主色条
         val configuration = LocalConfiguration.current
         val previewHeightDp = configuration.screenWidthDp * 9f / 16f
@@ -1706,12 +1706,12 @@ class DetailActivity : ComposeActivity(), PipController.PipHost {
                     .background(
                         Brush.verticalGradient(
                             colorStops = arrayOf(
-                                0f to Color(0x40FFF4EA),
-                                0.24f to Color(0x66FFF4EA),
-                                0.36f to Color(0xB8FFF6EC),
-                                0.56f to Color(0xE6FFF6EC),
-                                0.78f to Color(0xF7FFF6EC),
-                                1f to Color(0xFFFFF6EC)
+                                0f to BlinkColors.Background.copy(alpha = 0.25f),
+                                0.24f to BlinkColors.Background.copy(alpha = 0.40f),
+                                0.36f to BlinkColors.Background.copy(alpha = 0.72f),
+                                0.56f to BlinkColors.Background.copy(alpha = 0.90f),
+                                0.78f to BlinkColors.Background.copy(alpha = 0.97f),
+                                1f to BlinkColors.Background
                             )
                         )
                     )
@@ -2025,7 +2025,7 @@ class DetailActivity : ComposeActivity(), PipController.PipHost {
 
 /** 叠在封面上的文字阴影，避免亮色海报上发虚 */
 private val OnImageShadow = Shadow(
-    color = Color(0x99FFF6EC),
+    color = BlinkColors.Background.copy(alpha = 0.6f),
     offset = Offset(0f, 1.5f),
     blurRadius = 6f
 )
@@ -2064,10 +2064,10 @@ private fun DetailHeader(
             modifier = Modifier
                 .height(BlinkComponent.TouchTarget)
                 .clip(BlinkShapes.Capsule)
-                .background(if (collected) theme.accent.copy(alpha = BlinkDimens.TagAlpha) else Color(0x99FFFBF8))
+                .background(if (collected) theme.accent.copy(alpha = BlinkDimens.TagAlpha) else BlinkColors.Glass)
                 .border(
                     BlinkComponent.BorderWidth,
-                    if (collected) theme.accent else Color(0x80FFFFFF),
+                    if (collected) theme.accent else BlinkColors.Stroke,
                     BlinkShapes.Capsule
                 )
                 .clickable(onClick = onCollect)
@@ -2225,7 +2225,7 @@ private fun LoadingView() {
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xF2FFF6EC)),
+            .background(BlinkColors.Overlay),
         contentAlignment = Alignment.Center
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -2245,7 +2245,7 @@ private fun EmptyView(onBack: () -> Unit) {
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xF2FFF6EC)),
+            .background(BlinkColors.Overlay),
         contentAlignment = Alignment.Center
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {

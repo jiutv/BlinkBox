@@ -436,7 +436,7 @@ private fun HomeFilterDialog(
     Dialog(onDismissRequest = onDismiss) {
         Surface(
             shape = RoundedCornerShape(12.dp),
-            color = Color(0xF2FFF9F5)
+            color = BlinkColors.Overlay
         ) {
             Column(
                 modifier = Modifier
@@ -463,7 +463,7 @@ private fun HomeFilterDialog(
                             Surface(
                                 onClick = { onToggle(filter.key, entry.value) },
                                 shape = RoundedCornerShape(12.dp),
-                                color = if (active) MaterialTheme.colorScheme.primary else Color(0x142A1E26)
+                                color = if (active) MaterialTheme.colorScheme.primary else BlinkColors.GhostFill
                             ) {
                                 Text(
                                     text = entry.key,
@@ -509,7 +509,7 @@ private fun TextButtonChip(text: String, onClick: () -> Unit) {
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(12.dp),
-        color = Color(0x142A1E26)
+        color = BlinkColors.GhostFill
     ) {
         Text(
             text = text,

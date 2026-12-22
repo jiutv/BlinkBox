@@ -23,6 +23,8 @@ import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
 
 import com.github.tvbox.osc.R;
+import com.github.tvbox.osc.util.HawkConfig;
+import com.orhanobut.hawk.Hawk;
 import com.github.tvbox.osc.callback.EmptyCallback;
 import com.github.tvbox.osc.callback.LoadingCallback;
 import com.github.tvbox.osc.util.AppManager;
@@ -141,10 +143,12 @@ public abstract class BaseActivity extends AppCompatActivity implements CustomAd
             WindowInsetsControllerCompat insets =
                     WindowCompat.getInsetsController(window, decorView);
             insets.setSystemBarsBehavior(WindowInsetsControllerCompat.BEHAVIOR_SHOW_BARS_BY_TOUCH);
-            insets.setAppearanceLightStatusBars(true);
-            insets.setAppearanceLightNavigationBars(true);
-            window.setStatusBarColor(Color.parseColor("#F8E4D6"));
-            window.setNavigationBarColor(Color.parseColor("#F8ECE4"));
+            int pack = Hawk.get(HawkConfig.THEME_PACK, 0);
+            boolean dark = pack == 2 || pack == 4 || pack == 5;
+            insets.setAppearanceLightStatusBars(!dark);
+            insets.setAppearanceLightNavigationBars(!dark);
+            window.setStatusBarColor(Color.parseColor(dark ? "#0A0C10" : "#F8E4D6"));
+            window.setNavigationBarColor(Color.parseColor(dark ? "#0A0C10" : "#F8ECE4"));
             insets.show(WindowInsetsCompat.Type.systemBars());
             decorView.requestApplyInsets();
         } catch (Throwable ignored) {

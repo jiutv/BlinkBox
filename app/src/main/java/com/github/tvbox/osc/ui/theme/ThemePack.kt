@@ -13,7 +13,8 @@ data class BlinkThemePack(
     val glowAlpha: Float,
     val secondGlow: Color? = null,
     val secondGlowAlpha: Float = 0f,
-    val accent: Color
+    val accent: Color,
+    val dark: Boolean = false
 )
 
 object BlinkThemePacks {
@@ -50,17 +51,18 @@ object BlinkThemePacks {
     )
     val Graphite = BlinkThemePack(
         id = 2,
-        name = "燕麦奶",
+        name = "深海夜色",
         colors = listOf(
-            Color(0xFFFBF8F3),
-            Color(0xFFF3EEE7),
-            Color(0xFFF8F2EB)
+            Color(0xFF0E1218),
+            Color(0xFF151B26),
+            Color(0xFF101720)
         ),
-        glow = Color(0xFFD8C7B8),
+        glow = Color(0xFF3B6EA5),
         glowAlpha = 0.55f,
-        secondGlow = Color(0xFFFFD9B8),
-        secondGlowAlpha = 0.40f,
-        accent = Color(0xFFA8A29E)
+        secondGlow = Color(0xFF9C7CFF),
+        secondGlowAlpha = 0.35f,
+        accent = Color(0xFF8AB4FF),
+        dark = true
     )
     val Aurora = BlinkThemePack(
         id = 3,
@@ -79,32 +81,32 @@ object BlinkThemePacks {
     )
     val WarmFilm = BlinkThemePack(
         id = 4,
-        name = "暖桃胶片",
+        name = "暮紫夜空",
         colors = listOf(
-            Color(0xFFFFF4E8),
-            Color(0xFFFFE7D6),
-            Color(0xFFFFEFE4),
-            Color(0xFFFDEFE9)
+            Color(0xFF120F1C),
+            Color(0xFF1B1428),
+            Color(0xFF101A26)
         ),
-        glow = Color(0xFFFFB27E),
-        glowAlpha = 0.65f,
-        secondGlow = Color(0xFFFFD1A6),
-        secondGlowAlpha = 0.50f,
-        accent = Color(0xFFF59E0B)
+        glow = Color(0xFF8B5CF6),
+        glowAlpha = 0.50f,
+        secondGlow = Color(0xFFFF7EB6),
+        secondGlowAlpha = 0.32f,
+        accent = Color(0xFFB794FF),
+        dark = true
     )
     val PureBlack = BlinkThemePack(
         id = 5,
-        name = "纯白柔光",
+        name = "玄夜纯黑",
         colors = listOf(
-            Color(0xFFFFFFFF),
-            Color(0xFFFAF7F5),
-            Color(0xFFF5F0EC)
+            Color(0xFF06070A),
+            Color(0xFF0C0E13)
         ),
-        glow = Color(0xFFFFFFFF),
-        glowAlpha = 0f,
-        secondGlow = Color(0xFFFFE9DA),
-        secondGlowAlpha = 0.35f,
-        accent = Color(0xFF9CA3AF)
+        glow = Color(0xFF2B3445),
+        glowAlpha = 0.50f,
+        secondGlow = Color(0xFF9C7CFF),
+        secondGlowAlpha = 0.18f,
+        accent = Color(0xFF9CA3AF),
+        dark = true
     )
 
     val all = listOf(DeepSpace, Midnight, Graphite, Aurora, WarmFilm, PureBlack)
