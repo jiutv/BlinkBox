@@ -77,6 +77,7 @@ import com.github.tvbox.osc.ui.theme.BlinkThemePack
 import com.github.tvbox.osc.ui.theme.BlinkThemePacks
 import com.github.tvbox.osc.ui.theme.LocalBlinkTheme
 import com.github.tvbox.osc.ui.theme.LocalBlinkTypography
+import com.github.tvbox.osc.ui.theme.ThemeBackdrop
 import com.github.tvbox.osc.ui.theme.UiPrefs
 import androidx.recyclerview.widget.DiffUtil
 import com.github.tvbox.osc.api.ApiConfig
@@ -852,55 +853,11 @@ class SettingActivity : ComposeActivity() {
         }
     }
 
-    /** 日出流体渐变背景 */
+    /** 日出流体渐变背景（与全局 ThemeBackdrop 保持一致） */
     @Composable
     private fun MorningBackdrop(content: @Composable () -> Unit) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .drawWithCache {
-                    val w = size.width.coerceAtLeast(1f)
-                    val h = size.height.coerceAtLeast(1f)
-                    val base = Brush.linearGradient(
-                        colors = listOf(
-                            Color(0xFFFFF6EC),
-                            Color(0xFFFCE9DE),
-                            Color(0xFFF2E7FF),
-                            Color(0xFFE9F5FF),
-                            Color(0xFFFFEEF4)
-                        ),
-                        start = Offset.Zero,
-                        end = Offset(w, h)
-                    )
-                    val glowPeach = Brush.radialGradient(
-                        colors = listOf(Color(0xFFFFB27E).copy(alpha = 0.62f), Color.Transparent),
-                        center = Offset(w * 0.16f, h * 0.12f),
-                        radius = w * 0.95f
-                    )
-                    val glowLilac = Brush.radialGradient(
-                        colors = listOf(Color(0xFFB79AFF).copy(alpha = 0.50f), Color.Transparent),
-                        center = Offset(w * 0.92f, h * 0.22f),
-                        radius = w * 0.85f
-                    )
-                    val glowSky = Brush.radialGradient(
-                        colors = listOf(Color(0xFF88D4FF).copy(alpha = 0.55f), Color.Transparent),
-                        center = Offset(w * 0.86f, h * 0.68f),
-                        radius = w * 0.88f
-                    )
-                    val glowRose = Brush.radialGradient(
-                        colors = listOf(Color(0xFFFFA2C6).copy(alpha = 0.50f), Color.Transparent),
-                        center = Offset(w * 0.12f, h * 0.88f),
-                        radius = w * 0.85f
-                    )
-                    onDrawBehind {
-                        drawRect(base)
-                        drawRect(glowPeach)
-                        drawRect(glowLilac)
-                        drawRect(glowSky)
-                        drawRect(glowRose)
-                    }
-                }
-        ) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            ThemeBackdrop(modifier = Modifier.fillMaxSize())
             content()
         }
     }
