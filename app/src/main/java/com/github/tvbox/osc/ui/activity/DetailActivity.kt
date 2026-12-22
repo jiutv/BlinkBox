@@ -157,6 +157,8 @@ class DetailActivity : ComposeActivity(), PipController.PipHost {
     private var seriesVisible by mutableStateOf(false)
     /** 当前视频是否竖屏（短剧常见），决定预览比例与全屏方向 */
     private var videoPortrait by mutableStateOf(false)
+    /** 点播短剧：首次识别到竖屏视频后自动全屏竖屏播放，返回时直接回列表 */
+    private var autoFullscreenPortrait = false
 
     // ===== 业务字段 =====
     private var sourceViewModel: SourceViewModel? = null
@@ -1100,8 +1102,17 @@ class DetailActivity : ComposeActivity(), PipController.PipHost {
                     val portrait = height > width
                     if (portrait != videoPortrait) {
                         videoPortrait = portrait
-                        // 已全屏但方向与视频不符（例如尺寸回来晚于手动进全屏）时补一次
-                        if (fullWindows && !rotateLocked && !PipController.isInPip(this)) {
+                        if (portrait && !autoFullscreenPortrait && !PipController.isInPip(this) && !isFinishing) {
+                            // 点播短剧（竖屏视频）：识别后直接自动进入竖屏全屏，不停留在详情页
+                            autoFullscreenPortrait = true
+                            if (!fullWindows) {
+                                enterFullPreview()
+                            } else {
+                                handler.removeCallbacks(autoRotateRunnable)
+                                PlayerOrientation.enterFullscreen(this, true)
+                            }
+                        } else if (fullWindows && !rotateLocked && !PipController.isInPip(this)) {
+                            // 已全屏但方向与视频不符（例如尺寸回来晚于手动进全屏）时补一次
                             handler.removeCallbacks(autoRotateRunnable)
                             PlayerOrientation.enterFullscreen(this, portrait)
                         }
@@ -1146,7 +1157,12 @@ class DetailActivity : ComposeActivity(), PipController.PipHost {
 
     /** 播放器控制层用：预览 / 全屏切换 */
     fun toggleFullPreview() {
-        if (fullWindows) exitFullPreview() else enterFullPreview()
+        if (fullWindows) {
+            // 点播短剧自动全屏后，返回直接回点播列表，不再回详情页
+            if (autoFullscreenPortrait) finish() else exitFullPreview()
+        } else {
+            enterFullPreview()
+        }
     }
 
     /** 播放器控制层用：全屏竖屏 / 全屏横屏切换 */
@@ -1512,7 +1528,11 @@ class DetailActivity : ComposeActivity(), PipController.PipHost {
     override fun onBackPressed() {
         if (fullWindows) {
             if (playerFragment?.onBackPressed() == true) return
-            exitFullPreview()
+            if (autoFullscreenPortrait) {
+                finish()
+            } else {
+                exitFullPreview()
+            }
             return
         }
         if (showPreview) {
