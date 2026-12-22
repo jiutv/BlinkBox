@@ -93,6 +93,7 @@ import kotlin.math.abs
  * 控制条隐藏时由本层接管单击（唤出控制条）、双击（暂停/播放）与滑动
  * （左半屏亮度、右半屏音量、横滑进度）。
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PlayerOverlay(
     videoViewProvider: () -> VideoView<*>?,
