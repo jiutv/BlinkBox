@@ -1157,12 +1157,7 @@ class DetailActivity : ComposeActivity(), PipController.PipHost {
 
     /** 播放器控制层用：预览 / 全屏切换 */
     fun toggleFullPreview() {
-        if (fullWindows) {
-            // 点播短剧自动全屏后，返回直接回点播列表，不再回详情页
-            if (autoFullscreenPortrait) finish() else exitFullPreview()
-        } else {
-            enterFullPreview()
-        }
+        if (fullWindows) exitFullPreview() else enterFullPreview()
     }
 
     /** 播放器控制层用：全屏竖屏 / 全屏横屏切换 */
@@ -1528,11 +1523,7 @@ class DetailActivity : ComposeActivity(), PipController.PipHost {
     override fun onBackPressed() {
         if (fullWindows) {
             if (playerFragment?.onBackPressed() == true) return
-            if (autoFullscreenPortrait) {
-                finish()
-            } else {
-                exitFullPreview()
-            }
+            exitFullPreview()
             return
         }
         if (showPreview) {
