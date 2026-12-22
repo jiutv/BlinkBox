@@ -28,12 +28,16 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -1660,12 +1664,21 @@ class DetailActivity : ComposeActivity(), PipController.PipHost {
             backdropTint = PosterPalette.accent(thumbPic)
         }
         val backdropColor = backdropTint?.let { lerp(it, Color.Black, 0.62f) } ?: BlinkColors.Background
-        // 顶部留白 = 预览播放器高度与 32% 屏高中的较大者
+        // 顶部留白：横屏预览按 16:9 铺满宽度；竖屏短剧预览限制为屏高 48% 的居中竖卡，
+        // 留出下方详情与选集空间，避免预览画面占满整页遮挡返回键和内容
         val configuration = LocalConfiguration.current
-        val topSpace = maxOf(
-            configuration.screenHeightDp * 0.32f,
-            configuration.screenWidthDp * 9f / 16f
-        )
+        val screenWidthDp = configuration.screenWidthDp.toFloat()
+        val screenHeightDp = configuration.screenHeightDp.toFloat()
+        val statusBarTopDp = WindowInsets.statusBars.asPaddingValues().calculateTopPadding().value
+        val portraitPreviewHeightDp = minOf(screenHeightDp * 0.48f, (screenWidthDp - 32f) * 16f / 9f)
+        val previewHeightDp = if (videoPortrait) portraitPreviewHeightDp else screenWidthDp * 9f / 16f
+        val previewWidthDp = if (videoPortrait) previewHeightDp * 9f / 16f else screenWidthDp
+        val portraitPreviewTopDp = statusBarTopDp + 10f
+        val topSpace = if (videoPortrait) {
+            maxOf(screenHeightDp * 0.32f, portraitPreviewTopDp + previewHeightDp + 16f)
+        } else {
+            maxOf(screenHeightDp * 0.32f, screenWidthDp * 9f / 16f)
+        }
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -1861,22 +1874,6 @@ class DetailActivity : ComposeActivity(), PipController.PipHost {
                 }
             }
 
-            // 返回
-            Text(
-                text = "‹",
-                color = BlinkColors.TextPrimary,
-                fontSize = 26.sp,
-                modifier = Modifier
-                    .padding(
-                        start = BlinkDimens.PageHorizontal,
-                        top = BlinkDimens.Space8
-                    )
-                    .clip(BlinkShapes.Capsule)
-                    .background(BlinkColors.Glass)
-                    .clickable { finish() }
-                    .padding(horizontal = BlinkDimens.Space16, vertical = BlinkDimens.Space4)
-            )
-
             // 详情数据未回来前的骨架，避免白屏
             if (loading) {
                 DetailSkeleton()
@@ -1888,14 +1885,23 @@ class DetailActivity : ComposeActivity(), PipController.PipHost {
                 val pipOrFull = pipMode || fullWindows
                 // 还没挂播放器时，用封面占位而不是纯黑
                 val coverPlaceholder = !pipOrFull && playerFragment == null && thumbPic.isNotEmpty()
+                val previewShape = RoundedCornerShape(18.dp)
                 Box(
                     modifier = (if (pipOrFull) {
                         Modifier.fillMaxSize()
+                    } else if (videoPortrait) {
+                        // 竖屏短剧：居中竖卡，限制高度避免遮挡详情内容
+                        Modifier
+                            .align(Alignment.TopCenter)
+                            .padding(top = portraitPreviewTopDp.dp)
+                            .size(width = previewWidthDp.dp, height = previewHeightDp.dp)
+                            .clip(previewShape)
+                            .border(1.dp, Color.White.copy(alpha = 0.10f), previewShape)
                     } else {
-                        // 竖屏视频（短剧）按 9:16 显示，避免塞进 16:9 后左右大片黑边
+                        // 横屏视频：按 16:9 铺满宽度
                         Modifier
                             .fillMaxWidth()
-                            .aspectRatio(if (videoPortrait) 9f / 16f else 16f / 9f)
+                            .aspectRatio(16f / 9f)
                     })
                         .background(if (coverPlaceholder) Color.Transparent else Color.Black)
                 ) {
@@ -1940,6 +1946,22 @@ class DetailActivity : ComposeActivity(), PipController.PipHost {
                     loading -> LoadingView()
                     empty -> EmptyView(onBack = { finish() })
                 }
+                // 返回放在播放器之后绘制：避免被预览/全屏播放器画面遮挡
+                Text(
+                    text = "‹",
+                    color = BlinkColors.TextPrimary,
+                    fontSize = 26.sp,
+                    modifier = Modifier
+                        .statusBarsPadding()
+                        .padding(
+                            start = BlinkDimens.PageHorizontal,
+                            top = BlinkDimens.Space8
+                        )
+                        .clip(BlinkShapes.Capsule)
+                        .background(BlinkColors.Glass)
+                        .clickable { finish() }
+                        .padding(horizontal = BlinkDimens.Space16, vertical = BlinkDimens.Space4)
+                )
             }
         }
     }
