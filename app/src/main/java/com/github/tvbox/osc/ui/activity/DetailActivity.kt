@@ -1661,12 +1661,14 @@ class DetailActivity : ComposeActivity(), PipController.PipHost {
             backdropTint = PosterPalette.accent(thumbPic)
         }
         val backdropColor = backdropTint?.let { lerp(it, Color.Black, 0.62f) } ?: BlinkColors.Background
-        // 顶部留白 = 预览播放器高度与 32% 屏高中的较大者（统一按电影/电视剧的 16:9 预览）
+        // 顶部留白与 16:9 预览播放器高度完全一致，避免播放器与详情之间露出海报主色条
         val configuration = LocalConfiguration.current
-        val topSpace = maxOf(
-            configuration.screenHeightDp * 0.32f,
-            configuration.screenWidthDp * 9f / 16f
-        )
+        val previewHeightDp = configuration.screenWidthDp * 9f / 16f
+        val topSpace = if (showPreview) {
+            previewHeightDp
+        } else {
+            maxOf(configuration.screenHeightDp * 0.32f, previewHeightDp)
+        }
         Box(
             modifier = Modifier
                 .fillMaxSize()
