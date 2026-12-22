@@ -795,12 +795,16 @@ private fun PlayerOsd(
                 if (compact) BlinkDimens.Space2 else BlinkDimens.Space4
             )
         ) {
-            // 返回按钮：小窗预览态返回详情页，全屏返回上一层
-            OsdIconButton(
-                iconRes = R.drawable.icon_back,
-                desc = "返回",
-                onClick = { onBack?.invoke() ?: onDismiss() }
-            )
+            // 返回按钮：预览态详情页已有常驻返回按钮，这里占位避免与标题/返回键重叠；全屏返回上一层
+            if (!previewMode) {
+                OsdIconButton(
+                    iconRes = R.drawable.icon_back,
+                    desc = "返回",
+                    onClick = { onBack?.invoke() ?: onDismiss() }
+                )
+            } else {
+                Spacer(modifier = Modifier.size(BlinkComponent.TouchTarget))
+            }
             if (title.isNotEmpty()) {
                 Text(
                     text = title,
