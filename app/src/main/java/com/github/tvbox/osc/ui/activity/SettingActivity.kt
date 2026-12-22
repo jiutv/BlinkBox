@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -30,10 +31,12 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -41,11 +44,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -55,6 +63,7 @@ import com.github.tvbox.osc.ui.component.BlinkComponent
 import com.github.tvbox.osc.ui.component.BrandColorDialog
 import com.github.tvbox.osc.ui.component.DramaSourceDialog
 import com.github.tvbox.osc.ui.component.GlassSurface
+import com.github.tvbox.osc.ui.component.HomeAction
 import com.github.tvbox.osc.ui.component.HomeBottomNav
 import com.github.tvbox.osc.ui.component.MainNav
 import com.github.tvbox.osc.ui.component.SettingsRow
@@ -93,6 +102,7 @@ import com.github.tvbox.osc.util.HistoryHelper
 import com.github.tvbox.osc.util.OkGoHelper
 import com.github.tvbox.osc.util.PlayerHelper
 import com.github.tvbox.osc.viewmodel.SourceViewModel
+import androidx.core.view.WindowCompat
 import com.lzy.okgo.OkGo
 import com.lzy.okgo.callback.FileCallback
 import com.lzy.okgo.model.Response
@@ -209,6 +219,11 @@ class SettingActivity : ComposeActivity() {
         var showThemePicker by remember { mutableStateOf(false) }
         var showBrandColor by remember { mutableStateOf(false) }
         var showDramaSourceDialog by remember { mutableStateOf(false) }
+        val navActions = remember { MainNav.items(this@SettingActivity) }
+        DisposableEffect(subPage) {
+            applySystemBars(subPage == PAGE_HOME)
+            onDispose { }
+        }
         Box(modifier = Modifier.fillMaxSize()) {
             when (subPage) {
                 PAGE_CONTENT -> SettingsPage("内容设置", "站点、短剧与搜索") {
@@ -570,12 +585,21 @@ class SettingActivity : ComposeActivity() {
                 }
                 else -> SettingsHome(ui)
             }
-            HomeBottomNav(
-                actions = MainNav.items(this@SettingActivity),
-                onAction = { MainNav.navigate(this@SettingActivity, it, MainNav.KEY_SETTING) },
-                selectedKey = MainNav.KEY_SETTING,
-                modifier = Modifier.align(Alignment.BottomCenter)
-            )
+            if (subPage == PAGE_HOME) {
+                MilkDock(
+                    actions = navActions,
+                    onAction = { MainNav.navigate(this@SettingActivity, it, MainNav.KEY_SETTING) },
+                    selectedKey = MainNav.KEY_SETTING,
+                    modifier = Modifier.align(Alignment.BottomCenter)
+                )
+            } else {
+                HomeBottomNav(
+                    actions = navActions,
+                    onAction = { MainNav.navigate(this@SettingActivity, it, MainNav.KEY_SETTING) },
+                    selectedKey = MainNav.KEY_SETTING,
+                    modifier = Modifier.align(Alignment.BottomCenter)
+                )
+            }
             if (showThemePicker) {
                 ThemePickerDialog(
                     current = ui.themePack,
@@ -612,9 +636,34 @@ class SettingActivity : ComposeActivity() {
         }
     }
 
-    /** 我的：个人卡片 + 外观主推 + 配置管理 + 功能网格 */
+    override fun onResume() {
+        super.onResume()
+        applySystemBars(subPage == PAGE_HOME)
+    }
+
+    /** 首页（乳白玻璃页）使用浅色系统栏，其余二级页保持原有深色系统栏 */
+    private fun applySystemBars(light: Boolean) {
+        try {
+            val window = window
+            val controller = WindowCompat.getInsetsController(window, window.decorView)
+            if (light) {
+                window.statusBarColor = android.graphics.Color.parseColor("#F8E4D6")
+                window.navigationBarColor = android.graphics.Color.parseColor("#F8ECE4")
+                controller.isAppearanceLightStatusBars = true
+                controller.isAppearanceLightNavigationBars = true
+            } else {
+                window.statusBarColor = android.graphics.Color.parseColor("#0A0C10")
+                window.navigationBarColor = android.graphics.Color.parseColor("#0A0C10")
+                controller.isAppearanceLightStatusBars = false
+                controller.isAppearanceLightNavigationBars = false
+            }
+        } catch (_: Throwable) {
+        }
+    }
+
+    /** 旧版我的页（保留备用） */
     @Composable
-    private fun SettingsHome(ui: UiPrefs) {
+    private fun LegacySettingsHome(ui: UiPrefs) {
         val typography = LocalBlinkTypography.current
         val theme = LocalBlinkTheme.current
         val pack = BlinkThemePacks.of(ui.themePack)
@@ -750,6 +799,667 @@ class SettingActivity : ComposeActivity() {
                         tone = accentMain,
                         wide = true
                     ) { subPage = PAGE_ABOUT }
+                }
+            }
+        }
+    }
+
+    /** 我的：乳白色液态玻璃，整张面板承载配置 / 外观 / 功能入口 */
+    @Composable
+    private fun SettingsHome(ui: UiPrefs) {
+        val pack = BlinkThemePacks.of(ui.themePack)
+        val version = getVersionName()
+        val siteName = homeSiteName.ifEmpty { "未配置站点" }
+        val playerName = PlayerHelper.getPlayerName(playerType)
+        val accentName = getAccentName(ui.themeAccent)
+        val fontScaleName = FONT_SCALE_NAMES.getOrElse(ui.fontScaleIndex) { "" }
+        MorningBackdrop {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(
+                    start = 16.dp,
+                    end = 16.dp,
+                    top = 18.dp,
+                    bottom = BlinkComponent.DockHeight + 28.dp
+                )
+            ) {
+                item {
+                    MilkHeader(version = version)
+                }
+                item { Spacer(modifier = Modifier.height(14.dp)) }
+                item {
+                    MilkPanel(
+                        version = version,
+                        siteName = siteName,
+                        playerName = playerName,
+                        packName = pack.name,
+                        accentName = accentName,
+                        fontScaleName = fontScaleName,
+                        api = api,
+                        debugVisible = debugVisible,
+                        contentSubtitle = "$siteName · ${getHomeRecName(homeRec)}",
+                        playerSubtitle = "$playerName · $ijkCodec",
+                        networkSubtitle = "DNS · 嗅探 ${if (parseWebView) "系统" else "XWalk"}",
+                        aboutSubtitle = "版本 v$version · 检查更新 · 开源说明",
+                        onAppearance = { subPage = PAGE_APPEARANCE },
+                        onContent = { subPage = PAGE_CONTENT },
+                        onPlayer = { subPage = PAGE_PLAYER },
+                        onNetwork = { subPage = PAGE_NETWORK },
+                        onData = { subPage = PAGE_DATA },
+                        onConfig = { guard { jumpActivity(ConfigManagerActivity::class.java) } },
+                        onAbout = { subPage = PAGE_ABOUT },
+                        onDebug = { subPage = PAGE_DEBUG }
+                    )
+                }
+                item {
+                    Text(
+                        text = "LIQUID MORNING  ·  BLINKBOX v$version",
+                        color = Color(0xFF7C606E),
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.6.sp,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 10.dp)
+                    )
+                }
+            }
+        }
+    }
+
+    /** 日出流体渐变背景 */
+    @Composable
+    private fun MorningBackdrop(content: @Composable () -> Unit) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .drawWithCache {
+                    val w = size.width.coerceAtLeast(1f)
+                    val h = size.height.coerceAtLeast(1f)
+                    val base = Brush.linearGradient(
+                        colors = listOf(
+                            Color(0xFFFFF6EC),
+                            Color(0xFFFCE9DE),
+                            Color(0xFFF2E7FF),
+                            Color(0xFFE9F5FF),
+                            Color(0xFFFFEEF4)
+                        ),
+                        start = Offset.Zero,
+                        end = Offset(w, h)
+                    )
+                    val glowPeach = Brush.radialGradient(
+                        colors = listOf(Color(0xFFFFB27E).copy(alpha = 0.62f), Color.Transparent),
+                        center = Offset(w * 0.16f, h * 0.12f),
+                        radius = w * 0.95f
+                    )
+                    val glowLilac = Brush.radialGradient(
+                        colors = listOf(Color(0xFFB79AFF).copy(alpha = 0.50f), Color.Transparent),
+                        center = Offset(w * 0.92f, h * 0.22f),
+                        radius = w * 0.85f
+                    )
+                    val glowSky = Brush.radialGradient(
+                        colors = listOf(Color(0xFF88D4FF).copy(alpha = 0.55f), Color.Transparent),
+                        center = Offset(w * 0.86f, h * 0.68f),
+                        radius = w * 0.88f
+                    )
+                    val glowRose = Brush.radialGradient(
+                        colors = listOf(Color(0xFFFFA2C6).copy(alpha = 0.50f), Color.Transparent),
+                        center = Offset(w * 0.12f, h * 0.88f),
+                        radius = w * 0.85f
+                    )
+                    onDrawBehind {
+                        drawRect(base)
+                        drawRect(glowPeach)
+                        drawRect(glowLilac)
+                        drawRect(glowSky)
+                        drawRect(glowRose)
+                    }
+                }
+        ) {
+            content()
+        }
+    }
+
+    @Composable
+    private fun MilkHeader(version: String) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 4.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "BLINKBOX  ·  v$version",
+                    color = Color(0xFF7E52A8),
+                    fontSize = 9.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 2.sp
+                )
+                Row(
+                    verticalAlignment = Alignment.Bottom,
+                    modifier = Modifier.padding(top = 4.dp)
+                ) {
+                    Text(
+                        text = "我的",
+                        color = Color(0xFF2A1E26),
+                        fontSize = 33.sp,
+                        lineHeight = 36.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "Liquid Morning",
+                        color = Color(0xFF7C525C),
+                        fontSize = 12.sp,
+                        fontFamily = FontFamily.Serif,
+                        modifier = Modifier.padding(bottom = 6.dp)
+                    )
+                }
+                Text(
+                    text = "管理你的观影世界",
+                    color = Color(0xFF74626C),
+                    fontSize = 11.5.sp,
+                    modifier = Modifier.padding(top = 2.dp)
+                )
+            }
+            Box(modifier = Modifier.size(56.dp), contentAlignment = Alignment.Center) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.46f))
+                        .border(1.2.dp, Color.White.copy(alpha = 0.9f), CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(CircleShape)
+                            .background(
+                                Brush.linearGradient(
+                                    listOf(Color(0xFFFFB882), Color(0xFFFF76AA), Color(0xFFA07CFF))
+                                )
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            painter = painterResource(id = R.drawable.ic_person),
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                }
+                Box(
+                    modifier = Modifier
+                        .size(11.dp)
+                        .align(Alignment.BottomEnd)
+                        .offset(x = (-1).dp, y = (-1).dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFF4EDC96))
+                        .border(2.dp, Color.White, CircleShape)
+                )
+            }
+        }
+    }
+
+    @Composable
+    private fun MilkPanel(
+        version: String,
+        siteName: String,
+        playerName: String,
+        packName: String,
+        accentName: String,
+        fontScaleName: String,
+        api: String,
+        debugVisible: Boolean,
+        contentSubtitle: String,
+        playerSubtitle: String,
+        networkSubtitle: String,
+        aboutSubtitle: String,
+        onAppearance: () -> Unit,
+        onContent: () -> Unit,
+        onPlayer: () -> Unit,
+        onNetwork: () -> Unit,
+        onData: () -> Unit,
+        onConfig: () -> Unit,
+        onAbout: () -> Unit,
+        onDebug: () -> Unit
+    ) {
+        val panelShape = RoundedCornerShape(30.dp)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .shadow(18.dp, panelShape)
+                .clip(panelShape)
+                .background(
+                    Brush.linearGradient(
+                        listOf(
+                            Color.White.copy(alpha = 0.58f),
+                            Color(0xFFFFFAF6).copy(alpha = 0.46f),
+                            Color.White.copy(alpha = 0.52f)
+                        )
+                    )
+                )
+                .border(
+                    width = 1.2.dp,
+                    brush = Brush.linearGradient(
+                        listOf(Color.White.copy(alpha = 0.92f), Color.White.copy(alpha = 0.55f))
+                    ),
+                    shape = panelShape
+                )
+        ) {
+            // 当前配置
+            Column(modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp)) {
+                Text(
+                    text = "当前配置",
+                    color = Color(0xFF846E78),
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.2.sp
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 9.dp, bottom = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    ConfigMetric("当前站源", siteName, Modifier.weight(1f))
+                    Box(
+                        Modifier
+                            .width(1.dp)
+                            .height(34.dp)
+                            .background(Color(0xFF7A5A68).copy(alpha = 0.22f))
+                    )
+                    ConfigMetric("播放器", playerName, Modifier.weight(1f).padding(start = 12.dp))
+                    Box(
+                        Modifier
+                            .width(1.dp)
+                            .height(34.dp)
+                            .background(Color(0xFF7A5A68).copy(alpha = 0.22f))
+                    )
+                    ConfigMetric("主题", packName, Modifier.weight(1f).padding(start = 12.dp))
+                }
+            }
+            Box(
+                modifier = Modifier
+                    .padding(horizontal = 16.dp)
+                    .fillMaxWidth()
+                    .height(1.dp)
+                    .background(Color(0xFF7A5A68).copy(alpha = 0.18f))
+            )
+            // 外观主推
+            val appearanceShape = RoundedCornerShape(22.dp)
+            Row(
+                modifier = Modifier
+                    .padding(horizontal = 14.dp, vertical = 14.dp)
+                    .fillMaxWidth()
+                    .clip(appearanceShape)
+                    .background(
+                        Brush.linearGradient(
+                            listOf(
+                                Color(0xFFFFE8DC).copy(alpha = 0.76f),
+                                Color(0xFFFFDDEC).copy(alpha = 0.60f),
+                                Color(0xFFE4DCFF).copy(alpha = 0.58f)
+                            )
+                        )
+                    )
+                    .border(1.dp, Color.White.copy(alpha = 0.86f), appearanceShape)
+                    .clickable(onClick = onAppearance)
+                    .padding(horizontal = 12.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(46.dp)
+                        .clip(CircleShape)
+                        .background(
+                            Brush.linearGradient(
+                                listOf(Color(0xFFFFBC86), Color(0xFFFF74AA), Color(0xFF9C7CFF))
+                            )
+                        )
+                        .border(1.dp, Color.White.copy(alpha = 0.8f), CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        painter = painterResource(id = R.drawable.icon_filter_color),
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = "外观设置",
+                            color = Color(0xFF2A1E26),
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Box(
+                            modifier = Modifier
+                                .clip(BlinkShapes.Capsule)
+                                .background(Color(0xFF7E52A8))
+                                .padding(horizontal = 8.dp, vertical = 3.dp)
+                        ) {
+                            Text(
+                                text = "美化中心",
+                                color = Color.White,
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
+                    }
+                    Text(
+                        text = "$packName · $accentName · 字号 $fontScaleName",
+                        color = Color(0xFF5A4250),
+                        fontSize = 11.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(top = 3.dp)
+                    )
+                    Text(
+                        text = "主题 / 品牌色 / 壁纸 / 动效",
+                        color = Color(0xFF806A76),
+                        fontSize = 10.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(top = 1.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.width(8.dp))
+                Box(
+                    modifier = Modifier
+                        .size(30.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.48f))
+                        .border(1.dp, Color.White.copy(alpha = 0.9f), CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        painter = painterResource(id = R.drawable.icon_chevron_down),
+                        contentDescription = null,
+                        tint = Color(0xFF7E52A8),
+                        modifier = Modifier
+                            .size(12.dp)
+                            .rotate(-90f)
+                    )
+                }
+            }
+            // 功能设置
+            Text(
+                text = "功能设置",
+                color = Color(0xFF846E78),
+                fontSize = 10.5.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 1.2.sp,
+                modifier = Modifier.padding(start = 18.dp, top = 2.dp, bottom = 4.dp)
+            )
+            MilkSettingRow(
+                iconRes = R.drawable.icon_home,
+                title = "内容设置",
+                subtitle = contentSubtitle,
+                tileColor = Color(0xFFFFBA82),
+                iconColor = Color(0xFFB06438),
+                onClick = onContent
+            )
+            MilkSettingRow(
+                iconRes = R.drawable.icon_video,
+                title = "播放设置",
+                subtitle = playerSubtitle,
+                tileColor = Color(0xFF96C4FF),
+                iconColor = Color(0xFF406CAC),
+                onClick = onPlayer
+            )
+            MilkSettingRow(
+                iconRes = R.drawable.icon_push,
+                title = "网络与解析",
+                subtitle = networkSubtitle,
+                tileColor = Color(0xFF8CE4C4),
+                iconColor = Color(0xFF2C886C),
+                onClick = onNetwork
+            )
+            MilkSettingRow(
+                iconRes = R.drawable.icon_history,
+                title = "数据",
+                subtitle = "历史记录 · 缓存 · 备份",
+                tileColor = Color(0xFFFFA8CE),
+                iconColor = Color(0xFFA44A7E),
+                onClick = onData
+            )
+            MilkSettingRow(
+                iconRes = R.drawable.icon_setting,
+                title = "配置管理",
+                subtitle = api.ifEmpty { "接口、订阅与线路" },
+                tileColor = Color(0xFFB8ACFF),
+                iconColor = Color(0xFF6650A0),
+                pill = if (api.isNotEmpty()) "管理" else null,
+                onClick = onConfig
+            )
+            MilkSettingRow(
+                iconRes = R.drawable.icon_collect,
+                title = "关于 BlinkBox",
+                subtitle = aboutSubtitle,
+                tileColor = Color(0xFFFFC48C),
+                iconColor = Color(0xFF8E603A),
+                showDivider = debugVisible,
+                onClick = onAbout
+            )
+            if (debugVisible) {
+                MilkSettingRow(
+                    iconRes = R.drawable.icon_rotate,
+                    title = "调试",
+                    subtitle = "调试模式 · 短剧接口自检",
+                    tileColor = Color(0xFFD8D0FF),
+                    iconColor = Color(0xFF6B5CA5),
+                    showDivider = false,
+                    onClick = onDebug
+                )
+            }
+            Spacer(modifier = Modifier.height(6.dp))
+        }
+    }
+
+    @Composable
+    private fun ConfigMetric(label: String, value: String, modifier: Modifier = Modifier) {
+        Column(modifier = modifier) {
+            Text(
+                text = label,
+                color = Color(0xFF84707A),
+                fontSize = 9.8.sp
+            )
+            Text(
+                text = value,
+                color = Color(0xFF2A1E26),
+                fontSize = 14.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 3.dp)
+            )
+        }
+    }
+
+    @Composable
+    private fun MilkSettingRow(
+        iconRes: Int,
+        title: String,
+        subtitle: String,
+        tileColor: Color,
+        iconColor: Color,
+        pill: String? = null,
+        showDivider: Boolean = true,
+        onClick: () -> Unit
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = onClick)
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(
+                            Brush.linearGradient(
+                                listOf(tileColor.copy(alpha = 0.72f), tileColor.copy(alpha = 0.38f))
+                            )
+                        )
+                        .border(1.dp, Color.White.copy(alpha = 0.8f), RoundedCornerShape(12.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        painter = painterResource(id = iconRes),
+                        contentDescription = null,
+                        tint = iconColor,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = title,
+                        color = Color(0xFF2A1E26),
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = subtitle,
+                        color = Color(0xFF74626C),
+                        fontSize = 10.5.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(top = 1.dp)
+                    )
+                }
+                if (pill != null) {
+                    Box(
+                        modifier = Modifier
+                            .clip(BlinkShapes.Capsule)
+                            .background(Color(0xFF7E52A8).copy(alpha = 0.14f))
+                            .border(1.dp, Color(0xFF7E52A8).copy(alpha = 0.34f), BlinkShapes.Capsule)
+                            .padding(horizontal = 9.dp, vertical = 3.dp)
+                    ) {
+                        Text(
+                            text = pill,
+                            color = Color(0xFF7E52A8),
+                            fontSize = 9.5.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(6.dp))
+                } else {
+                    Spacer(modifier = Modifier.width(6.dp))
+                }
+                Icon(
+                    painter = painterResource(id = R.drawable.icon_chevron_down),
+                    contentDescription = null,
+                    tint = Color(0xFF8C7480),
+                    modifier = Modifier
+                        .size(12.dp)
+                        .rotate(-90f)
+                )
+            }
+            if (showDivider) {
+                Box(
+                    modifier = Modifier
+                        .padding(start = 64.dp, end = 12.dp)
+                        .fillMaxWidth()
+                        .height(1.dp)
+                        .background(Color(0xFF7A5A68).copy(alpha = 0.14f))
+                )
+            }
+        }
+    }
+
+    /** 乳白色悬浮玻璃 Dock（仅我的首页使用） */
+    @Composable
+    private fun MilkDock(
+        actions: List<HomeAction>,
+        onAction: (String) -> Unit,
+        selectedKey: String = "",
+        modifier: Modifier = Modifier
+    ) {
+        val typography = LocalBlinkTypography.current
+        val shape = RoundedCornerShape(30.dp)
+        Box(
+            modifier = modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 8.dp)
+                .height(BlinkComponent.DockHeight)
+                .shadow(16.dp, shape)
+                .clip(shape)
+                .background(
+                    Brush.linearGradient(
+                        listOf(
+                            Color.White.copy(alpha = 0.84f),
+                            Color(0xFFFFF7F1).copy(alpha = 0.74f),
+                            Color.White.copy(alpha = 0.84f)
+                        )
+                    )
+                )
+                .border(
+                    width = 1.dp,
+                    brush = Brush.linearGradient(
+                        listOf(Color.White, Color.White.copy(alpha = 0.62f))
+                    ),
+                    shape = shape
+                )
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 6.dp, vertical = 5.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                actions.forEach { item ->
+                    val selected = item.key == selectedKey
+                    val itemShape = RoundedCornerShape(24.dp)
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .clip(itemShape)
+                            .then(
+                                if (selected) {
+                                    Modifier
+                                        .background(Color.White.copy(alpha = 0.78f))
+                                        .border(1.dp, Color.White, itemShape)
+                                } else {
+                                    Modifier
+                                }
+                            )
+                            .clickable { onAction(item.key) }
+                            .padding(vertical = 4.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        Icon(
+                            painter = painterResource(id = item.icon),
+                            contentDescription = item.label,
+                            tint = if (selected) Color(0xFF2A1E26) else Color(0xFF6C5862),
+                            modifier = Modifier.size(19.dp)
+                        )
+                        Text(
+                            text = item.label,
+                            color = if (selected) Color(0xFF2A1E26) else Color(0xFF6C5862),
+                            style = typography.caption.copy(
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+                            ),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(top = 2.dp)
+                        )
+                    }
                 }
             }
         }
