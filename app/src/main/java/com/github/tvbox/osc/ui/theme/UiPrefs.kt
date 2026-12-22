@@ -20,7 +20,9 @@ class UiPrefs private constructor() {
         private set
     var bgMode by mutableStateOf(Hawk.get(HawkConfig.BG_MODE, DEFAULT_BG_MODE))
         private set
-    var themePack by mutableStateOf(Hawk.get(HawkConfig.THEME_PACK, DEFAULT_THEME_PACK))
+    var themePack by mutableStateOf(
+        BlinkThemePacks.of(Hawk.get(HawkConfig.THEME_PACK, DEFAULT_THEME_PACK)).id
+    )
         private set
     var homeLayout by mutableStateOf(Hawk.get(HawkConfig.HOME_LAYOUT, DEFAULT_HOME_LAYOUT))
         private set
@@ -62,8 +64,10 @@ class UiPrefs private constructor() {
     fun setDynamicColor(value: Boolean) = update(HawkConfig.THEME_DYNAMIC_COLOR, value) { dynamicColor = it }
     fun setBlur(value: Boolean) = update(HawkConfig.THEME_BLUR, value) { blur = it }
     fun setBgMode(value: Int) = update(HawkConfig.BG_MODE, value.coerceIn(0, 1)) { bgMode = it }
-    fun setThemePack(value: Int) =
-        update(HawkConfig.THEME_PACK, value.coerceIn(0, BlinkThemePacks.all.size - 1)) { themePack = it }
+    fun setThemePack(value: Int) {
+        val id = BlinkThemePacks.of(value).id
+        update(HawkConfig.THEME_PACK, id) { themePack = it }
+    }
     fun setHomeLayout(value: Int) = update(HawkConfig.HOME_LAYOUT, value.coerceIn(0, 2)) { homeLayout = it }
     fun setCardDensity(value: Int) = update(HawkConfig.CARD_DENSITY, value.coerceIn(0, 2)) { cardDensity = it }
     fun setMotionLevel(value: Int) = update(HawkConfig.MOTION_LEVEL, value.coerceIn(0, 2)) { motionLevel = it }
@@ -76,7 +80,7 @@ class UiPrefs private constructor() {
         dynamicColor = Hawk.get(HawkConfig.THEME_DYNAMIC_COLOR, true)
         blur = Hawk.get(HawkConfig.THEME_BLUR, true)
         bgMode = Hawk.get(HawkConfig.BG_MODE, DEFAULT_BG_MODE)
-        themePack = Hawk.get(HawkConfig.THEME_PACK, DEFAULT_THEME_PACK)
+        themePack = BlinkThemePacks.of(Hawk.get(HawkConfig.THEME_PACK, DEFAULT_THEME_PACK)).id
         homeLayout = Hawk.get(HawkConfig.HOME_LAYOUT, DEFAULT_HOME_LAYOUT)
         cardDensity = Hawk.get(HawkConfig.CARD_DENSITY, DEFAULT_CARD_DENSITY)
         motionLevel = Hawk.get(HawkConfig.MOTION_LEVEL, DEFAULT_MOTION_LEVEL)

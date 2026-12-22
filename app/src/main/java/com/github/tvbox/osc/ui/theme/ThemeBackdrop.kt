@@ -10,54 +10,54 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 
 /**
- * 主题背景：随主题包切换的乳白液态渐变底 + 多个柔和光斑，静态绘制，不参与动画。
+ * 主题背景：浅/深两套乳白液态渐变底，光斑颜色跟随品牌色变化。
  */
 @Composable
 fun ThemeBackdrop(modifier: Modifier = Modifier) {
-    val pack = LocalBlinkTheme.current.pack
-    val accent = LocalBlinkTheme.current.accent
+    val theme = LocalBlinkTheme.current
+    val pack = theme.pack
+    val gradient = theme.accentGradient
+    val accentA = gradient.getOrElse(0) { theme.accent }
+    val accentB = gradient.getOrElse(1) { theme.accent }
+    val accentC = gradient.getOrElse(2) { BlinkColors.BrandSecondary }
+    val glowAlpha = if (pack.dark) 0.36f else 0.46f
     Box(
         modifier = modifier
             .fillMaxSize()
             .drawWithCache {
                 val w = size.width.coerceAtLeast(1f)
                 val h = size.height.coerceAtLeast(1f)
-                val span = maxOf(w, h)
                 val base = Brush.linearGradient(
                     colors = pack.colors,
                     start = Offset.Zero,
                     end = Offset(w, h)
                 )
-                val glow = Brush.radialGradient(
-                    colors = listOf(pack.glow.copy(alpha = pack.glowAlpha), Color.Transparent),
+                val glowA = Brush.radialGradient(
+                    colors = listOf(accentA.copy(alpha = glowAlpha), Color.Transparent),
                     center = Offset(w * 0.16f, h * 0.12f),
                     radius = w * 0.95f
                 )
-                val second = pack.secondGlow
-                    ?.takeIf { pack.secondGlowAlpha > 0f }
-                    ?.let {
-                        Brush.radialGradient(
-                            colors = listOf(it.copy(alpha = pack.secondGlowAlpha), Color.Transparent),
-                            center = Offset(w * 0.86f, h * 0.68f),
-                            radius = w * 0.88f
-                        )
-                    }
-                val accentGlow = Brush.radialGradient(
-                    colors = listOf(accent.copy(alpha = 0.35f), Color.Transparent),
-                    center = Offset(w * 0.92f, h * 0.22f),
+                val glowB = Brush.radialGradient(
+                    colors = listOf(accentB.copy(alpha = glowAlpha), Color.Transparent),
+                    center = Offset(w * 0.90f, h * 0.22f),
                     radius = w * 0.85f
                 )
-                val roseGlow = Brush.radialGradient(
-                    colors = listOf(Color(0xFFFFA2C6).copy(alpha = 0.42f), Color.Transparent),
+                val glowC = Brush.radialGradient(
+                    colors = listOf(accentC.copy(alpha = glowAlpha), Color.Transparent),
+                    center = Offset(w * 0.86f, h * 0.68f),
+                    radius = w * 0.88f
+                )
+                val glowD = Brush.radialGradient(
+                    colors = listOf(accentA.copy(alpha = glowAlpha * 0.85f), Color.Transparent),
                     center = Offset(w * 0.12f, h * 0.88f),
                     radius = w * 0.85f
                 )
                 onDrawBehind {
                     drawRect(base)
-                    if (pack.glowAlpha > 0f) drawRect(glow)
-                    second?.let { drawRect(it) }
-                    drawRect(accentGlow)
-                    drawRect(roseGlow)
+                    drawRect(glowA)
+                    drawRect(glowB)
+                    drawRect(glowC)
+                    drawRect(glowD)
                 }
             }
     )
