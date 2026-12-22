@@ -182,9 +182,14 @@ class DetailActivity : ComposeActivity(), PipController.PipHost {
 
     private val handler = Handler(Looper.getMainLooper())
 
-    /** 延时把方向交还系统，仅未锁定时生效 */
+    /** 预览态延时把方向交还系统；全屏态始终保持与视频匹配的方向 */
     private val autoRotateRunnable = Runnable {
-        if (!rotateLocked) PlayerOrientation.followSystem(this)
+        if (rotateLocked) return@Runnable
+        if (fullWindows) {
+            PlayerOrientation.enterFullscreen(this, isPortraitVideo())
+        } else {
+            PlayerOrientation.followSystem(this)
+        }
     }
 
     /** 兜底完成退出全屏，防止个别设备未回调方向变化时卡在全屏 */
@@ -1096,8 +1101,8 @@ class DetailActivity : ComposeActivity(), PipController.PipHost {
                         videoPortrait = portrait
                         // 已全屏但方向与视频不符（例如尺寸回来晚于手动进全屏）时补一次
                         if (fullWindows && !rotateLocked && !PipController.isInPip(this)) {
+                            handler.removeCallbacks(autoRotateRunnable)
                             PlayerOrientation.enterFullscreen(this, portrait)
-                            scheduleFollowSystem()
                         }
                     }
                     refreshPipParams()
@@ -1132,10 +1137,10 @@ class DetailActivity : ComposeActivity(), PipController.PipHost {
     }
 
     private fun enterFullPreview() {
+        handler.removeCallbacks(autoRotateRunnable)
         setFullPreview(true)
-        // 竖屏视频（短剧）铺满竖屏，横屏视频强制横屏
+        // 竖屏视频（短剧）铺满竖屏，横屏视频强制横屏；全屏期间不交还系统方向，避免自动翻回竖屏
         PlayerOrientation.enterFullscreen(this, isPortraitVideo())
-        scheduleFollowSystem()
     }
 
     /** 播放器控制层用：预览 / 全屏切换 */
@@ -1148,8 +1153,8 @@ class DetailActivity : ComposeActivity(), PipController.PipHost {
         if (!fullWindows) return
         // 手动切换方向时视为解除旋转锁定
         if (rotateLocked) rotateLocked = false
+        handler.removeCallbacks(autoRotateRunnable)
         PlayerOrientation.rotate(this)
-        scheduleFollowSystem()
     }
 
     /** 播放器控制层用：旋转锁定开关（锁定后手机怎么转都保持当前朝向） */
@@ -1159,8 +1164,8 @@ class DetailActivity : ComposeActivity(), PipController.PipHost {
         if (rotateLocked) {
             PlayerOrientation.lock(this)
         } else if (fullWindows) {
+            handler.removeCallbacks(autoRotateRunnable)
             PlayerOrientation.enterFullscreen(this, isPortraitVideo())
-            scheduleFollowSystem()
         } else {
             PlayerOrientation.exitFullscreen(this)
             scheduleFollowSystem()
@@ -1177,10 +1182,11 @@ class DetailActivity : ComposeActivity(), PipController.PipHost {
     /** 详情浏览态显示上下系统栏，进入全屏播放后沉浸隐藏 */
     override fun isImmersiveMode(): Boolean = fullWindows
 
-    /** 延时把方向交还系统（2 秒），避免刚设置的方向被立即抖回 */
+    /** 预览态延时把方向交还系统（2 秒），避免刚设置的方向被立即抖回；全屏态不交还 */
     private fun scheduleFollowSystem() {
         handler.removeCallbacks(autoRotateRunnable)
-        if (rotateLocked) return
+        if (rotateLocked || fullWindows) return
+        if (!PlayerOrientation.isAutoRotateEnabled(this)) return
         handler.postDelayed(autoRotateRunnable, AUTO_ROTATE_DELAY_MS)
     }
 
@@ -1491,8 +1497,8 @@ class DetailActivity : ComposeActivity(), PipController.PipHost {
         if (rotateLocked) {
             PlayerOrientation.lock(this)
         } else {
+            handler.removeCallbacks(autoRotateRunnable)
             PlayerOrientation.enterFullscreen(this, isPortraitVideo())
-            scheduleFollowSystem()
         }
     }
 
