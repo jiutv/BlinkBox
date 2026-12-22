@@ -916,8 +916,8 @@ class HomeActivity : ComposeActivity() {
         var heroSeed by remember { mutableStateOf<Color?>(null) }
         LaunchedEffect(showBanner) { if (!showBanner) heroSeed = null }
         val pageBg by animateColorAsState(
-            targetValue = heroSeed?.let { PosterPalette.pageTint(it, Color(0xFFF1E8F7)) }
-                ?: Color(0xFFF1E8F7),
+            targetValue = heroSeed?.let { PosterPalette.pageTint(it, BlinkColors.Background) }
+                ?: BlinkColors.Background,
             animationSpec = tween(420),
             label = "home-tint"
         )
@@ -944,6 +944,7 @@ class HomeActivity : ComposeActivity() {
         Box(
             modifier = Modifier
                 .fillMaxSize()
+                .background(if (showBanner) pageBg else Color.Transparent)
         ) {
             Column(modifier = Modifier.fillMaxSize()) {
                 if (!showBanner) {
