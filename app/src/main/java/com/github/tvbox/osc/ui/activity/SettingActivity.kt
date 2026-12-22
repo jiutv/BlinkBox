@@ -640,8 +640,8 @@ class SettingActivity : ComposeActivity() {
             val controller = WindowCompat.getInsetsController(window, window.decorView)
             val pack = Hawk.get(HawkConfig.THEME_PACK, 0)
             val dark = pack == 2 || pack == 4 || pack == 5
-            window.statusBarColor = android.graphics.Color.parseColor(if (dark) "#0A0C10" else "#F8E4D6")
-            window.navigationBarColor = android.graphics.Color.parseColor(if (dark) "#0A0C10" else "#F8ECE4")
+            window.statusBarColor = android.graphics.Color.TRANSPARENT
+            window.navigationBarColor = android.graphics.Color.TRANSPARENT
             controller.isAppearanceLightStatusBars = !dark
             controller.isAppearanceLightNavigationBars = !dark
         } catch (_: Throwable) {

@@ -125,12 +125,35 @@ public abstract class BaseActivity extends AppCompatActivity implements CustomAd
         }
     }
 
+    /** 是否使用透明系统栏 + 背景延伸到系统栏下方（沉浸式边到边） */
+    protected boolean useTransparentSystemBars() {
+        return false;
+    }
+
     /** 普通页面显示系统栏：清除沉浸标记，让内容回到状态栏与导航栏之间 */
     private void showSysBarForPage() {
         try {
             final Window window = getWindow();
             final View decorView = window.getDecorView();
             window.clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
+            int pack = Hawk.get(HawkConfig.THEME_PACK, 0);
+            boolean dark = pack == 2 || pack == 4 || pack == 5;
+            if (useTransparentSystemBars()) {
+                WindowCompat.setDecorFitsSystemWindows(window, false);
+                WindowInsetsControllerCompat insets =
+                        WindowCompat.getInsetsController(window, decorView);
+                insets.setSystemBarsBehavior(WindowInsetsControllerCompat.BEHAVIOR_SHOW_BARS_BY_TOUCH);
+                insets.setAppearanceLightStatusBars(!dark);
+                insets.setAppearanceLightNavigationBars(!dark);
+                window.setStatusBarColor(Color.TRANSPARENT);
+                window.setNavigationBarColor(Color.TRANSPARENT);
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    window.setNavigationBarContrastEnforced(false);
+                }
+                insets.show(WindowInsetsCompat.Type.systemBars());
+                decorView.requestApplyInsets();
+                return;
+            }
             int uiOptions = decorView.getSystemUiVisibility();
             uiOptions &= ~(View.SYSTEM_UI_FLAG_LAYOUT_STABLE
                     | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
@@ -143,8 +166,6 @@ public abstract class BaseActivity extends AppCompatActivity implements CustomAd
             WindowInsetsControllerCompat insets =
                     WindowCompat.getInsetsController(window, decorView);
             insets.setSystemBarsBehavior(WindowInsetsControllerCompat.BEHAVIOR_SHOW_BARS_BY_TOUCH);
-            int pack = Hawk.get(HawkConfig.THEME_PACK, 0);
-            boolean dark = pack == 2 || pack == 4 || pack == 5;
             insets.setAppearanceLightStatusBars(!dark);
             insets.setAppearanceLightNavigationBars(!dark);
             window.setStatusBarColor(Color.parseColor(dark ? "#0A0C10" : "#F8E4D6"));

@@ -1,11 +1,15 @@
 package com.github.tvbox.osc.base
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ComposeView
+import androidx.core.view.WindowCompat
 import com.github.tvbox.osc.R
 import com.github.tvbox.osc.ui.theme.ThemeBackdrop
 import com.github.tvbox.osc.ui.theme.TvBoxTheme
@@ -20,9 +24,20 @@ abstract class ComposeActivity : BaseActivity() {
 
     override fun getLayoutResID(): Int = R.layout.activity_compose
 
+    /** 非播放器页面默认让背景延伸到系统栏下方 */
+    protected open fun edgeToEdge(): Boolean = true
+
+    override fun useTransparentSystemBars(): Boolean = edgeToEdge()
+
     override fun init() {
         PosterLoader.applyMemoryBudget()
         UiPrefs.shared.refresh()
+        val edge = edgeToEdge()
+        if (edge) {
+            WindowCompat.setDecorFitsSystemWindows(window, false)
+            window.statusBarColor = android.graphics.Color.TRANSPARENT
+            window.navigationBarColor = android.graphics.Color.TRANSPARENT
+        }
         findViewById<ComposeView>(R.id.compose_view).setContent {
             TvBoxTheme {
                 val prefs = UiPrefs.shared
@@ -31,7 +46,17 @@ abstract class ComposeActivity : BaseActivity() {
                 }
                 Box(modifier = Modifier.fillMaxSize()) {
                     if (!customWallpaper) ThemeBackdrop()
-                    Content()
+                    if (edge) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .windowInsetsPadding(WindowInsets.systemBars)
+                        ) {
+                            Content()
+                        }
+                    } else {
+                        Content()
+                    }
                 }
             }
         }

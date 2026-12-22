@@ -118,6 +118,8 @@ import java.util.regex.Pattern
  */
 class DetailActivity : ComposeActivity(), PipController.PipHost {
 
+    override fun edgeToEdge(): Boolean = false
+
     companion object {
         private const val STATE_FULL_WINDOWS = "detail_full_windows"
         private const val STATE_ROTATE_LOCKED = "detail_rotate_locked"
