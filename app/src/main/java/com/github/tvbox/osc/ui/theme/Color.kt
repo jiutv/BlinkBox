@@ -41,6 +41,7 @@ object MediaColors {
     val TextSecondary = Color(0xFF9BA3AF)
     val TextTertiary = Color(0xFF6B7280)
     val GhostFill = Color(0x0FFFFFFF)
+    val Warning = Color(0xFFF5A524)
     val Glass = Color(0xB8161A22)
     val OnBrand = Color(0xFF04141A)
     val Scrim = Color(0xCC000000)
