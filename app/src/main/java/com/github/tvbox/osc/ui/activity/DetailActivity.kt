@@ -1125,7 +1125,10 @@ class DetailActivity : ComposeActivity(), PipController.PipHost {
             }
         }
         fragment.onEnterPip = { enterPipMode() }
-        fragment.onAudioOnlyDetected = { if (!fullWindows) enterFullPreview() }
+        fragment.onAudioOnlyDetected = {
+            refreshPipParams()
+            if (!fullWindows) enterMusicFullPreview()
+        }
         fragment.onPipStateChanged = { runOnUiThread { refreshPipParams() } }
         supportFragmentManager.beginTransaction()
             .add(playerContainerId, fragment)
@@ -1152,11 +1155,20 @@ class DetailActivity : ComposeActivity(), PipController.PipHost {
         supportFragmentManager.beginTransaction().remove(fragment).commitNowAllowingStateLoss()
     }
 
+    private fun isAudioOnlyMode(): Boolean = playerFragment?.isAudioOnlyPlayback() == true
+
     private fun enterFullPreview() {
         handler.removeCallbacks(autoRotateRunnable)
         setFullPreview(true)
-        // 竖屏视频（短剧）铺满竖屏，横屏视频强制横屏；全屏期间不交还系统方向，避免自动翻回竖屏
-        PlayerOrientation.enterFullscreen(this, isPortraitVideo())
+        // 竖屏视频（短剧）与音乐播放铺满竖屏，横屏视频强制横屏；全屏期间不交还系统方向，避免自动翻回竖屏
+        PlayerOrientation.enterFullscreen(this, isPortraitVideo() || isAudioOnlyMode())
+    }
+
+    /** 纯音频（音乐）模式进入全屏：固定竖屏展示音乐播放页 */
+    private fun enterMusicFullPreview() {
+        handler.removeCallbacks(autoRotateRunnable)
+        setFullPreview(true)
+        PlayerOrientation.enterFullscreen(this, true)
     }
 
     /** 播放器控制层用：预览 / 全屏切换 */
@@ -1293,7 +1305,7 @@ class DetailActivity : ComposeActivity(), PipController.PipHost {
         // 竖屏视频（短剧）：竖着进全屏，横放不自动退出（手动旋转是合理操作）
         // 横屏视频：横过来进全屏，转回竖屏自动退出
         if (!rotateLocked && PlayerOrientation.isAutoRotateEnabled(this)) {
-            val portrait = isPortraitVideo()
+            val portrait = isPortraitVideo() || isAudioOnlyMode()
             val wantFullscreen = if (portrait) !nowLandscape else nowLandscape
             when {
                 wantFullscreen && !fullWindows
@@ -1596,8 +1608,11 @@ class DetailActivity : ComposeActivity(), PipController.PipHost {
     override fun isPipPlaying(): Boolean =
         playerFragment?.isPipPlaybackActive() == true
 
-    override fun canAutoEnterPip(): Boolean =
-        (fullWindows || showPreview) && isPipPlaying()
+    override fun canAutoEnterPip(): Boolean {
+        // 音乐（纯音频）模式由后台媒体通知接管，不需要弹出画中画小窗
+        if (isAudioOnlyMode()) return false
+        return (fullWindows || showPreview) && isPipPlaying()
+    }
 
     override fun togglePipPlayPause() {
         playerFragment?.togglePipPlayback()

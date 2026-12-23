@@ -45,6 +45,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -53,6 +54,8 @@ import com.github.tvbox.osc.R
 import com.github.tvbox.osc.ui.theme.BlinkColors
 import com.github.tvbox.osc.ui.theme.LocalBlinkTheme
 import com.github.tvbox.osc.ui.theme.LocalBlinkTypography
+import com.github.tvbox.osc.util.LyricsLine
+import com.github.tvbox.osc.util.LyricsRepository
 import com.github.tvbox.osc.util.PlayProgressStore
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -113,6 +116,14 @@ fun MusicPlayerOverlay(
         }
     }
 
+    var lyrics by remember { mutableStateOf<List<LyricsLine>>(emptyList()) }
+    var lyricsLoading by remember { mutableStateOf(true) }
+    LaunchedEffect(meta.title, meta.subtitle) {
+        lyricsLoading = true
+        lyrics = LyricsRepository.fetch(meta.title, meta.subtitle)
+        lyricsLoading = false
+    }
+
     val progress = if (duration > 0L) {
         (position.toFloat() / duration).coerceIn(0f, 1f)
     } else if (dragging) {
@@ -125,6 +136,7 @@ fun MusicPlayerOverlay(
     } else {
         position
     }
+    val activeLyric = lyrics.indexOfLast { it.timeMs <= displayed + 250L }
     val accent = theme.accent
     val accentGradient = theme.accentGradient.ifEmpty { listOf(accent, BlinkColors.BrandSecondary) }
 
@@ -153,7 +165,7 @@ fun MusicPlayerOverlay(
                 Row(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(horizontal = 32.dp, vertical = 18.dp),
+                        .padding(horizontal = 32.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Box(
@@ -163,7 +175,7 @@ fun MusicPlayerOverlay(
                         AlbumArt(
                             artwork = meta.artwork,
                             title = meta.title,
-                            size = minOf(boxMaxHeight - 44.dp, 330.dp)
+                            size = minOf(boxMaxHeight - 32.dp, 300.dp)
                         )
                     }
                     Column(
@@ -178,9 +190,20 @@ fun MusicPlayerOverlay(
                             onBack = onBack,
                             onOpenPlaylist = { playlistOpen = true }
                         )
-                        Spacer(modifier = Modifier.height(22.dp))
+                        Spacer(modifier = Modifier.height(10.dp))
                         TrackInfo(meta = meta)
-                        Spacer(modifier = Modifier.height(18.dp))
+                        Spacer(modifier = Modifier.height(6.dp))
+                        LyricsView(
+                            lyrics = lyrics,
+                            activeIndex = activeLyric,
+                            loading = lyricsLoading,
+                            accent = accent,
+                            maxNeighbors = 1,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(72.dp)
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
                         MusicProgress(
                             value = progress,
                             displayedMs = displayed,
@@ -197,7 +220,7 @@ fun MusicPlayerOverlay(
                                 dragging = false
                             }
                         )
-                        Spacer(modifier = Modifier.height(14.dp))
+                        Spacer(modifier = Modifier.height(8.dp))
                         MusicControls(
                             playing = playing,
                             shuffle = shuffle,
@@ -229,11 +252,22 @@ fun MusicPlayerOverlay(
                     AlbumArt(
                         artwork = meta.artwork,
                         title = meta.title,
-                        size = minOf(boxMaxWidth - 52.dp, boxMaxHeight * 0.40f, 320.dp)
+                        size = minOf(boxMaxWidth - 80.dp, boxMaxHeight * 0.30f, 280.dp)
                     )
-                    Spacer(modifier = Modifier.weight(1f))
+                    Spacer(modifier = Modifier.height(12.dp))
                     TrackInfo(meta = meta, centered = true)
-                    Spacer(modifier = Modifier.height(14.dp))
+                    Spacer(modifier = Modifier.height(4.dp))
+                    LyricsView(
+                        lyrics = lyrics,
+                        activeIndex = activeLyric,
+                        loading = lyricsLoading,
+                        accent = accent,
+                        maxNeighbors = 2,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
                     MusicProgress(
                         value = progress,
                         displayedMs = displayed,
@@ -790,5 +824,77 @@ private fun MusicIconButton(
             tint = if (active) theme.accent else BlinkColors.TextSecondary,
             modifier = Modifier.size(iconSize)
         )
+    }
+}
+
+
+@Composable
+private fun LyricsView(
+    lyrics: List<LyricsLine>,
+    activeIndex: Int,
+    loading: Boolean,
+    accent: Color,
+    maxNeighbors: Int,
+    modifier: Modifier = Modifier
+) {
+    val typography = LocalBlinkTypography.current
+    Box(modifier = modifier, contentAlignment = Alignment.Center) {
+        when {
+            loading -> Text(
+                text = "歌词加载中…",
+                color = BlinkColors.TextTertiary,
+                style = typography.caption
+            )
+            lyrics.isEmpty() -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    text = "暂无歌词",
+                    color = BlinkColors.TextTertiary,
+                    style = typography.caption.copy(fontSize = 13.sp)
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "纯音乐请欣赏",
+                    color = BlinkColors.TextTertiary.copy(alpha = 0.6f),
+                    style = typography.caption.copy(fontSize = 11.sp)
+                )
+            }
+            else -> {
+                val center = if (activeIndex in lyrics.indices) activeIndex else 0
+                val start = (center - maxNeighbors).coerceAtLeast(0)
+                val end = (center + maxNeighbors).coerceAtMost(lyrics.lastIndex)
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(if (maxNeighbors > 1) 8.dp else 4.dp)
+                ) {
+                    for (index in start..end) {
+                        val line = lyrics[index]
+                        val selected = index == activeIndex
+                        Text(
+                            text = line.text.ifBlank { "♪" },
+                            color = if (selected) {
+                                accent
+                            } else {
+                                BlinkColors.TextSecondary.copy(alpha = if (activeIndex < 0) 0.8f else 0.62f)
+                            },
+                            style = typography.sub.copy(
+                                fontSize = when {
+                                    selected && maxNeighbors > 1 -> 17.sp
+                                    selected -> 15.sp
+                                    maxNeighbors > 1 -> 13.sp
+                                    else -> 12.sp
+                                },
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                lineHeight = if (selected) 24.sp else 18.sp
+                            ),
+                            textAlign = TextAlign.Center,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+            }
+        }
     }
 }

@@ -2849,6 +2849,9 @@ class PlayFragment : BaseLazyFragment() {
         return getAudioOnlyPlayback() == true
     }
 
+    /** 当前是否为纯音频（音乐）播放，宿主据此禁用画中画自动进入 */
+    fun isAudioOnlyPlayback(): Boolean = audioPlayback || getAudioOnlyPlayback() == true
+
     private fun getAudioOnlyPlayback(): Boolean? {
         if (mVideoView == null) return null
         try {
