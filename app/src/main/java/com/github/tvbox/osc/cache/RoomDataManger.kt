@@ -28,7 +28,7 @@ object RoomDataManger {
 
     @JvmStatic
     fun insertVodRecord(sourceKey: String?, vodInfo: VodInfo) {
-        val dao = AppDataManager.get().vodRecordDao
+        val dao = AppDataManager.get().getVodRecordDao()
         if (Hawk.get(HawkConfig.HISTORY_MERGE, false)) {
             removeSameNameVodRecords(dao, sourceKey, vodInfo)
         }
@@ -42,7 +42,7 @@ object RoomDataManger {
 
     @JvmStatic
     fun getVodInfo(sourceKey: String?, vodId: String?): VodInfo? {
-        val record = AppDataManager.get().vodRecordDao.getVodRecord(sourceKey ?: "", vodId ?: "")
+        val record = AppDataManager.get().getVodRecordDao().getVodRecord(sourceKey ?: "", vodId ?: "")
         try {
             val json = record?.dataJson
             if (!json.isNullOrEmpty()) {
@@ -59,15 +59,15 @@ object RoomDataManger {
 
     @JvmStatic
     fun deleteVodRecord(sourceKey: String?, vodInfo: VodInfo) {
-        val record = AppDataManager.get().vodRecordDao.getVodRecord(sourceKey ?: "", vodInfo.id ?: "")
+        val record = AppDataManager.get().getVodRecordDao().getVodRecord(sourceKey ?: "", vodInfo.id ?: "")
         if (record != null) {
-            AppDataManager.get().vodRecordDao.delete(record)
+            AppDataManager.get().getVodRecordDao().delete(record)
         }
     }
 
     @JvmStatic
     fun getAllVodRecord(limit: Int): List<VodInfo> {
-        val dao = AppDataManager.get().vodRecordDao
+        val dao = AppDataManager.get().getVodRecordDao()
         val index: Int = Hawk.get(HawkConfig.HISTORY_NUM, 0)
         val hisNum: Int = HistoryHelper.getHisNum(index)
         val recordList = dao.getAll(Int.MAX_VALUE)
@@ -126,7 +126,7 @@ object RoomDataManger {
 
     @JvmStatic
     fun insertVodCollect(sourceKey: String?, vodInfo: VodInfo) {
-        val dao = AppDataManager.get().vodCollectDao
+        val dao = AppDataManager.get().getVodCollectDao()
         val exist = dao.getVodCollect(sourceKey ?: "", vodInfo.id ?: "")
         if (exist != null) return
         val record = VodCollect().apply {
@@ -141,34 +141,34 @@ object RoomDataManger {
 
     @JvmStatic
     fun deleteVodCollect(id: Int) {
-        AppDataManager.get().vodCollectDao.delete(id)
+        AppDataManager.get().getVodCollectDao().delete(id)
     }
 
     @JvmStatic
     fun deleteVodCollect(sourceKey: String?, vodInfo: VodInfo) {
-        val record = AppDataManager.get().vodCollectDao.getVodCollect(sourceKey ?: "", vodInfo.id ?: "")
+        val record = AppDataManager.get().getVodCollectDao().getVodCollect(sourceKey ?: "", vodInfo.id ?: "")
         if (record != null) {
-            AppDataManager.get().vodCollectDao.delete(record)
+            AppDataManager.get().getVodCollectDao().delete(record)
         }
     }
 
     @JvmStatic
     fun deleteVodCollectAll() {
-        AppDataManager.get().vodCollectDao.deleteAll()
+        AppDataManager.get().getVodCollectDao().deleteAll()
     }
 
     @JvmStatic
     fun deleteVodRecordAll() {
-        AppDataManager.get().vodRecordDao.deleteAll()
+        AppDataManager.get().getVodRecordDao().deleteAll()
     }
 
     @JvmStatic
     fun isVodCollect(sourceKey: String?, vodId: String?): Boolean {
-        val record = AppDataManager.get().vodCollectDao.getVodCollect(sourceKey ?: "", vodId ?: "")
+        val record = AppDataManager.get().getVodCollectDao().getVodCollect(sourceKey ?: "", vodId ?: "")
         return record != null
     }
 
     @JvmStatic
     fun getAllVodCollect(): List<VodCollect> =
-        AppDataManager.get().vodCollectDao.getAll()
+        AppDataManager.get().getVodCollectDao().getAll()
 }

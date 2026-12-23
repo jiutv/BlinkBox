@@ -34,7 +34,7 @@ object CacheManager {
             this.key = key.orEmpty()
             data = toByteArray(body)
         }
-        AppDataManager.get().cacheDao.delete(cache)
+        AppDataManager.get().getCacheDao().delete(cache)
     }
 
     @JvmStatic
@@ -43,12 +43,12 @@ object CacheManager {
             this.key = key.orEmpty()
             data = toByteArray(body)
         }
-        AppDataManager.get().cacheDao.save(cache)
+        AppDataManager.get().getCacheDao().save(cache)
     }
 
     @JvmStatic
     fun getCache(key: String?): Any? {
-        val cache = AppDataManager.get().cacheDao.getCache(key.orEmpty()) ?: return null
+        val cache = AppDataManager.get().getCacheDao().getCache(key.orEmpty()) ?: return null
         val bytes = cache.data ?: return null
         return toObject(bytes)
     }
