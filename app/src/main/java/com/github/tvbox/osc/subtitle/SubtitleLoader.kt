@@ -172,7 +172,7 @@ class SubtitleLoader private constructor() {
                 .headers("Referer", referer)
                 .headers("User-Agent", ua)
                 .execute()
-            val bytes = response.body().bytes()
+            val bytes = response.body()?.bytes() ?: ByteArray(0)
             val detector = UniversalDetector(null)
             detector.handleData(bytes, 0, bytes.size)
             detector.dataEnd()
