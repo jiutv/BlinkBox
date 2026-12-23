@@ -59,7 +59,7 @@ object RoomDataManger {
 
     @JvmStatic
     fun deleteVodRecord(sourceKey: String?, vodInfo: VodInfo) {
-        val record = AppDataManager.get().vodRecordDao.getVodRecord(sourceKey ?: "", vodInfo.id)
+        val record = AppDataManager.get().vodRecordDao.getVodRecord(sourceKey ?: "", vodInfo.id ?: "")
         if (record != null) {
             AppDataManager.get().vodRecordDao.delete(record)
         }
