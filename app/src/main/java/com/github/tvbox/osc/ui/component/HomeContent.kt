@@ -6,6 +6,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.calculateBottomPadding
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -125,6 +130,7 @@ fun HomeBottomNav(
         onSelect = onAction,
         modifier = modifier
             .fillMaxWidth()
+            .navigationBarsPadding()
             .padding(horizontal = BlinkDimens.PageHorizontal, vertical = BlinkDimens.Space8)
     )
 }
@@ -187,11 +193,12 @@ fun HomeGridContent(
             }
     }
 
+    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     LazyVerticalGrid(
         columns = GridCells.Fixed(spanCount),
         state = gridState,
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(bottom = BlinkDimens.Space24 + bottomInset),
+        contentPadding = PaddingValues(bottom = BlinkDimens.Space24 + bottomInset + navBottom),
         horizontalArrangement = Arrangement.spacedBy(BlinkDimens.CardGap),
         verticalArrangement = Arrangement.spacedBy(BlinkDimens.CardGap)
     ) {
@@ -345,18 +352,19 @@ fun HomeUserContent(
             )
         } else if (gridStyle) {
             val spanCount = LocalBlinkTheme.current.spanCount
+            val userNavBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
             LazyVerticalGrid(
                 columns = GridCells.Fixed(spanCount),
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = if (hasHeader) {
                     // header（轮播 + 分类）需要全宽出血，卡片页边距在下面按列补齐
-                    PaddingValues(bottom = 6.dp + bottomInset)
+                    PaddingValues(bottom = 6.dp + bottomInset + userNavBottom)
                 } else {
                     PaddingValues(
                         start = 12.dp,
                         end = 12.dp,
                         top = 6.dp,
-                        bottom = 6.dp + bottomInset
+                        bottom = 6.dp + bottomInset + userNavBottom
                     )
                 },
                 horizontalArrangement = Arrangement.spacedBy(8.dp),

@@ -907,6 +907,9 @@ class HomeActivity : ComposeActivity() {
         }
     }
 
+    /** 首页背景和列表延伸到系统导航栏下方，呈现真正的透明导航栏 */
+    override fun extendBehindNavigationBar(): Boolean = true
+
     @Composable
     override fun Content() {
         val blink = LocalBlinkTheme.current
