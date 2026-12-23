@@ -51,6 +51,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -92,6 +93,9 @@ import com.github.tvbox.osc.ui.activity.DetailActivity
 import com.github.tvbox.osc.ui.activity.RecordActivity
 import com.github.tvbox.osc.ui.component.ActionSidePanel
 import com.github.tvbox.osc.ui.component.BlinkActionSheet
+import com.github.tvbox.osc.ui.component.MusicMeta
+import com.github.tvbox.osc.ui.component.MusicPlayerOverlay
+import com.github.tvbox.osc.ui.component.MusicTrack
 import com.github.tvbox.osc.ui.component.DramaListSheet
 import com.github.tvbox.osc.ui.component.EpisodeSheet
 import com.github.tvbox.osc.ui.component.EpisodeSidePanel
@@ -158,6 +162,7 @@ import xyz.doikki.videoplayer.player.VideoView
 import com.github.tvbox.osc.util.DramaCollectStore
 import com.github.tvbox.osc.util.DramaHistoryStore
 import com.github.tvbox.osc.util.HongguoSource
+import kotlin.random.Random
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -201,7 +206,13 @@ class PlayFragment : BaseLazyFragment() {
     private var exoInternalSubtitle = false
 
     private var exitingPreview = false
-    private var audioPlayback = false
+    private var audioPlayback by mutableStateOf(false)
+    /** 音乐模式循环：0 顺序播放，1 列表循环，2 单曲循环 */
+    private var musicRepeat by mutableStateOf(1)
+    /** 音乐模式随机播放 */
+    private var musicShuffle by mutableStateOf(false)
+    /** 音乐模式自动进入全屏只触发一次，避免从全屏返回详情后又被迫弹回全屏 */
+    private var musicFullscreenRequested = false
     private var switchingPlayback = false
     private var reusePlayerOnSwitch = false
     private var releasePlayerOnSwitch = false
@@ -591,6 +602,51 @@ class PlayFragment : BaseLazyFragment() {
                 // 0 无；1 短剧历史；2 短剧收藏（播放器内底部抽屉）
                 var librarySheet by remember { mutableStateOf(0) }
                 Box(modifier = Modifier.fillMaxSize()) {
+                if (audioPlayback) {
+                    LaunchedEffect(Unit) {
+                        if (!musicFullscreenRequested) {
+                            musicFullscreenRequested = true
+                            onAudioOnlyDetected?.invoke()
+                        }
+                        mController?.hide()
+                    }
+                    MusicPlayerOverlay(
+                        modifier = Modifier.fillMaxSize(),
+                        videoViewProvider = { mVideoView },
+                        metaProvider = { buildMusicMeta() },
+                        repeatMode = musicRepeat,
+                        shuffle = musicShuffle,
+                        onCycleRepeat = { musicRepeat = (musicRepeat + 1) % 3 },
+                        onToggleShuffle = { musicShuffle = !musicShuffle },
+                        onTogglePlay = {
+                            val vv = mVideoView
+                            if (vv != null) {
+                                if (vv.isPlaying) vv.pause() else vv.start()
+                                updateMusicSession()
+                            }
+                        },
+                        onSeek = { pos ->
+                            mVideoView?.seekTo(pos)
+                            updateMusicSession()
+                        },
+                        onPrevious = { playPrevious() },
+                        onNext = { playNext(false) },
+                        onSelectTrack = { index -> selectMusicTrack(index) },
+                        onBack = {
+                            val custom = onPlayerBack
+                            if (custom != null) {
+                                custom()
+                            } else {
+                                val detail = activity as? DetailActivity
+                                if (detail != null) {
+                                    if (detail.isFullWindows()) detail.toggleFullPreview() else detail.finish()
+                                } else {
+                                    activity?.onBackPressed()
+                                }
+                            }
+                        }
+                    )
+                } else {
                 PlayerOverlay(
                     modifier = Modifier.padding(end = sideDrawerWidth),
                     videoViewProvider = { mVideoView },
@@ -890,6 +946,7 @@ class PlayFragment : BaseLazyFragment() {
                             onClose = { episodesVisible = false }
                         )
                     }
+                }
                 }
                 }
             }
@@ -2817,10 +2874,13 @@ class PlayFragment : BaseLazyFragment() {
             mVideoView!!.setArtwork(playArtwork)
         }
         if (mVodInfo == null || mVideoView == null || !audioPlayback ||
-            mVideoView!!.getCurrentPlayState() == VideoView.STATE_ERROR ||
-            mVideoView!!.getCurrentPlayState() == VideoView.STATE_PLAYBACK_COMPLETED) {
+            mVideoView!!.getCurrentPlayState() == VideoView.STATE_ERROR) {
             MusicPlaybackService.stop(context, this)
             audioPlayback = false
+            return
+        }
+        // 音乐模式单曲播完由自动切歌/单曲循环接管，这里保持音乐页与会话，避免界面闪回视频页
+        if (mVideoView!!.getCurrentPlayState() == VideoView.STATE_PLAYBACK_COMPLETED) {
             return
         }
         val currentSeries = getCurrentSeries(mVodInfo!!.playFlag, mVodInfo!!.playIndex)
@@ -2964,6 +3024,10 @@ class PlayFragment : BaseLazyFragment() {
     }
 
     fun playNext(isProgress: Boolean) {
+        if (audioPlayback) {
+            musicPlayNext(fromCompletion = isProgress)
+            return
+        }
         triedLineFlags.clear()
         val hasNext: Boolean
         if (mVodInfo == null || mVodInfo!!.seriesMap!!.get(mVodInfo!!.playFlag) == null) {
@@ -2987,6 +3051,10 @@ class PlayFragment : BaseLazyFragment() {
     }
 
     fun playPrevious() {
+        if (audioPlayback) {
+            musicPlayPrevious()
+            return
+        }
         triedLineFlags.clear()
         var hasPre = true
         if (mVodInfo == null || mVodInfo!!.seriesMap!!.get(mVodInfo!!.playFlag) == null) {
@@ -3006,6 +3074,123 @@ class PlayFragment : BaseLazyFragment() {
         mVodInfo!!.playIndex = mVodInfo!!.playIndex - 1
         reusePlayerOnSwitch = true
         play(false)
+    }
+
+    /** 当前歌曲列表（音乐模式下取播放线路的所有条目） */
+    private fun musicSeriesList(): MutableList<VodInfo.VodSeries>? {
+        val info = mVodInfo ?: return null
+        val flag = info.playFlag ?: return null
+        val list = info.seriesMap?.get(flag) ?: return null
+        return list
+    }
+
+    private fun selectMusicTrack(index: Int) {
+        val info = mVodInfo ?: return
+        val list = musicSeriesList() ?: return
+        if (index !in list.indices || index == info.playIndex) return
+        triedLineFlags.clear()
+        info.playIndex = index
+        reusePlayerOnSwitch = true
+        play(false)
+    }
+
+    private fun buildMusicMeta(): MusicMeta {
+        val info = mVodInfo
+        val vodName = info?.name.orEmpty()
+        val list = musicSeriesList()
+        val size = list?.size ?: 0
+        val index = (info?.playIndex ?: 0).coerceIn(0, (size - 1).coerceAtLeast(0))
+        val currentName = list?.getOrNull(index)?.name.orEmpty()
+        val title = currentName.ifBlank { vodName.ifBlank { "未知歌曲" } }
+        val subtitle = when {
+            vodName.isBlank() -> "BlinkBox 音乐"
+            currentName.isNotBlank() && vodName != currentName -> vodName
+            else -> if (size > 0) "音乐 · 第 ${index + 1} 首 / 共 $size 首" else "音乐"
+        }
+        val tracks = list?.mapIndexed { i, series ->
+            val name = series.name.orEmpty().ifBlank { "第 ${i + 1} 首" }
+            MusicTrack(
+                title = name,
+                subtitle = if (vodName.isNotBlank() && vodName != name) vodName else ""
+            )
+        } ?: emptyList()
+        return MusicMeta(
+            title = title,
+            subtitle = subtitle,
+            artwork = info?.pic,
+            tracks = tracks,
+            index = index
+        )
+    }
+
+    private fun musicPlayNext(fromCompletion: Boolean) {
+        val info = mVodInfo ?: return
+        val list = musicSeriesList()
+        if (list.isNullOrEmpty()) return
+        val current = info.playIndex.coerceIn(0, list.lastIndex)
+        // 单曲循环：播完重播当前歌曲（手动点下一首仍切歌）
+        if (fromCompletion && musicRepeat == 2) {
+            mVideoView?.seekTo(0)
+            mVideoView?.start()
+            updateMusicSession()
+            return
+        }
+        var target = -1
+        if (musicShuffle && list.size > 1) {
+            target = Random.nextInt(list.size)
+            if (target == current) target = (current + 1) % list.size
+        } else if (current + 1 < list.size) {
+            target = current + 1
+        } else if (musicRepeat != 0) {
+            // 列表循环：最后一首播完/下一首回到第一首
+            target = 0
+        }
+        if (target < 0) {
+            val custom = onNoNextEpisode
+            if (custom != null) {
+                custom()
+            } else if (!fromCompletion) {
+                Toast.makeText(requireContext(), "已经是最后一首了!", Toast.LENGTH_SHORT).show()
+            }
+            if (fromCompletion) MusicPlaybackService.stop(context, this)
+            return
+        }
+        selectMusicTrack(target)
+    }
+
+    private fun musicPlayPrevious() {
+        val vv = mVideoView
+        val pos = vv?.currentPosition ?: 0L
+        // 播放超过 5 秒时上一首先回到当前歌曲开头，符合常见音乐播放器习惯
+        if (pos > 5_000L) {
+            vv?.seekTo(0)
+            vv?.start()
+            updateMusicSession()
+            return
+        }
+        val info = mVodInfo ?: return
+        val list = musicSeriesList()
+        if (list.isNullOrEmpty()) return
+        val current = info.playIndex.coerceIn(0, list.lastIndex)
+        var target = -1
+        if (musicShuffle && list.size > 1) {
+            target = Random.nextInt(list.size)
+            if (target == current) target = (current + list.size - 1) % list.size
+        } else if (current - 1 >= 0) {
+            target = current - 1
+        } else if (musicRepeat == 1) {
+            target = list.lastIndex
+        }
+        if (target < 0) {
+            val custom = onNoPreviousEpisode
+            if (custom != null) {
+                custom()
+            } else {
+                Toast.makeText(requireContext(), "已经是第一首了!", Toast.LENGTH_SHORT).show()
+            }
+            return
+        }
+        selectMusicTrack(target)
     }
 
     fun showEpisodeDialog() {
@@ -4134,6 +4319,8 @@ class PlayFragment : BaseLazyFragment() {
     var onDramaList: (() -> Unit)? = null
 
     /** 进入画中画入口；由宿主 Activity 设置，为 null 时不显示画中画选项 */
+    /** 检测到纯音频流时通知宿主（用于自动进入音乐播放页全屏） */
+    var onAudioOnlyDetected: (() -> Unit)? = null
     var onEnterPip: (() -> Unit)? = null
 
     /** 播放状态或视频尺寸变化：通知宿主刷新画中画参数 */

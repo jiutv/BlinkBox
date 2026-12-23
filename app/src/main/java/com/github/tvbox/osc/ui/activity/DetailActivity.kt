@@ -1125,6 +1125,7 @@ class DetailActivity : ComposeActivity(), PipController.PipHost {
             }
         }
         fragment.onEnterPip = { enterPipMode() }
+        fragment.onAudioOnlyDetected = { if (!fullWindows) enterFullPreview() }
         fragment.onPipStateChanged = { runOnUiThread { refreshPipParams() } }
         supportFragmentManager.beginTransaction()
             .add(playerContainerId, fragment)
