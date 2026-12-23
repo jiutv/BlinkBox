@@ -29,26 +29,26 @@ object CacheManager {
     }
 
     @JvmStatic
-    fun <T> delete(key: String, body: T) {
+    fun <T> delete(key: String?, body: T) {
         val cache = Cache().apply {
-            this.key = key
+            this.key = key.orEmpty()
             data = toByteArray(body)
         }
         AppDataManager.get().cacheDao.delete(cache)
     }
 
     @JvmStatic
-    fun <T> save(key: String, body: T) {
+    fun <T> save(key: String?, body: T) {
         val cache = Cache().apply {
-            this.key = key
+            this.key = key.orEmpty()
             data = toByteArray(body)
         }
         AppDataManager.get().cacheDao.save(cache)
     }
 
     @JvmStatic
-    fun getCache(key: String): Any? {
-        val cache = AppDataManager.get().cacheDao.getCache(key) ?: return null
+    fun getCache(key: String?): Any? {
+        val cache = AppDataManager.get().cacheDao.getCache(key.orEmpty()) ?: return null
         val bytes = cache.data ?: return null
         return toObject(bytes)
     }

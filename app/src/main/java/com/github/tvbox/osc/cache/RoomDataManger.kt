@@ -32,7 +32,7 @@ object RoomDataManger {
         if (Hawk.get(HawkConfig.HISTORY_MERGE, false)) {
             removeSameNameVodRecords(dao, sourceKey, vodInfo)
         }
-        var record = dao.getVodRecord(sourceKey ?: "", vodInfo.id) ?: VodRecord()
+        var record = dao.getVodRecord(sourceKey ?: "", vodInfo.id ?: "") ?: VodRecord()
         record.sourceKey = sourceKey
         record.vodId = vodInfo.id
         record.updateTime = System.currentTimeMillis()
@@ -81,7 +81,7 @@ object RoomDataManger {
                 if (!TextUtils.isEmpty(json)) {
                     val type = object : TypeToken<VodInfo>() {}.type
                     info = getVodInfoGson().fromJson<VodInfo>(json, type)
-                    info?.sourceKey = record.sourceKey
+                    info?.sourceKey = record.sourceKey ?: ""
                     if (info?.name == null) info = null
                 }
             } catch (e: Exception) {
