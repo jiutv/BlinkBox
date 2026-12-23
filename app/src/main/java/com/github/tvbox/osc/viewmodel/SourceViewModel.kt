@@ -539,7 +539,8 @@ class SourceViewModel : ViewModel() {
                 .params(
                     "f",
                     if (sortDataValue.filterSelect == null || sortDataValue.filterSelect.size <= 0) "" else JSONObject(
-                        sortDataValue.filterSelect
+                        @Suppress("UNCHECKED_CAST")
+                        (sortDataValue.filterSelect as MutableMap<Any?, Any?>)
                     ).toString()
                 )
                 .execute(object : AbsCallback<String>() {
@@ -572,7 +573,7 @@ class SourceViewModel : ViewModel() {
             var ext = ""
             val extend = getFixUrl(bean.ext)
             if (sortDataValue.filterSelect.isNotEmpty()) {
-                val selectExt = JSONObject(sortDataValue.filterSelect).toString()
+                val selectExt = JSONObject(@Suppress("UNCHECKED_CAST") (sortDataValue.filterSelect as MutableMap<Any?, Any?>)).toString()
                 ext = Base64.encodeToString(selectExt.toByteArray(Charsets.UTF_8), Base64.DEFAULT or Base64.NO_WRAP)
             } else {
                 ext = Base64.encodeToString("{}".toByteArray(Charsets.UTF_8), Base64.DEFAULT or Base64.NO_WRAP)
