@@ -23,6 +23,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.navigationBarsIgnoringVisibility
 import androidx.compose.foundation.layout.offset
@@ -627,17 +629,18 @@ private fun FavoriteButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    GlassSurface(
+    Box(
         modifier = modifier
             .size(BlinkComponent.TouchTarget)
+            .clip(CircleShape)
+            .background(BlinkColors.Scrim.copy(alpha = 0.32f))
             .clickable(onClick = onClick),
-        shape = BlinkShapes.Capsule
+        contentAlignment = Alignment.Center
     ) {
         Text(
             text = if (favorite) "★" else "☆",
             color = if (favorite) Color(0xFFFFD54F) else BlinkColors.TextPrimary,
-            fontSize = 18.sp,
-            modifier = Modifier.align(Alignment.Center)
+            fontSize = 18.sp
         )
     }
 }
@@ -654,17 +657,18 @@ private fun SideLabelButton(
         modifier = modifier.clickable(onClick = onClick),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        GlassSurface(
-            modifier = Modifier.size(BlinkComponent.TouchTarget),
-            shape = BlinkShapes.Capsule
+        Box(
+            modifier = Modifier
+                .size(BlinkComponent.TouchTarget)
+                .clip(CircleShape)
+                .background(BlinkColors.Scrim.copy(alpha = 0.32f)),
+            contentAlignment = Alignment.Center
         ) {
             Icon(
                 painter = painterResource(id = iconRes),
                 contentDescription = label,
                 tint = BlinkColors.TextPrimary,
-                modifier = Modifier
-                    .align(Alignment.Center)
-                    .size(BlinkComponent.IconGlyph)
+                modifier = Modifier.size(BlinkComponent.IconGlyph)
             )
         }
         Text(
@@ -688,19 +692,19 @@ private fun LockButton(
     val icon: Painter = painterResource(
         id = if (locked) R.drawable.icon_lock else R.drawable.icon_unlock
     )
-    GlassSurface(
+    Box(
         modifier = modifier
             .size(BlinkComponent.TouchTarget)
+            .clip(CircleShape)
+            .background(BlinkColors.Scrim.copy(alpha = 0.32f))
             .clickable(onClick = onClick),
-        shape = BlinkShapes.Capsule
+        contentAlignment = Alignment.Center
     ) {
         Icon(
             painter = icon,
             contentDescription = if (locked) "已锁定" else "点击锁定",
             tint = if (locked) theme.accent else BlinkColors.TextPrimary,
-            modifier = Modifier
-                .align(Alignment.Center)
-                .size(BlinkComponent.IconGlyph)
+            modifier = Modifier.size(BlinkComponent.IconGlyph)
         )
     }
 }
@@ -789,28 +793,29 @@ private fun PlayerOsd(
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .fillMaxWidth()
-                // 始终按系统栏安全区留白（不随系统栏显隐变化），横屏时右侧也为导航栏留出空间
-                .windowInsetsPadding(WindowInsets.systemBarsIgnoringVisibility)
+                // 预览小窗已位于安全区内，不再叠加状态栏高度；全屏横屏只预留左右安全边距
+                .then(
+                    if (previewMode) Modifier
+                    else Modifier.windowInsetsPadding(
+                        WindowInsets.systemBarsIgnoringVisibility.only(WindowInsetsSides.Horizontal)
+                    )
+                )
                 .padding(
                     start = if (compact) BlinkDimens.Space4 else BlinkDimens.Space8,
                     end = if (compact) BlinkDimens.Space4 else BlinkDimens.Space8,
-                    top = BlinkDimens.Space8
+                    top = if (previewMode) BlinkDimens.Space4 else BlinkDimens.Space12
                 ),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(
                 if (compact) BlinkDimens.Space2 else BlinkDimens.Space4
             )
         ) {
-            // 返回按钮：预览态详情页已有常驻返回按钮，这里占位避免与标题/返回键重叠；全屏返回上一层
-            if (!previewMode) {
-                OsdIconButton(
-                    iconRes = R.drawable.icon_back,
-                    desc = "返回",
-                    onClick = { onBack?.invoke() ?: onDismiss() }
-                )
-            } else {
-                Spacer(modifier = Modifier.size(BlinkComponent.TouchTarget))
-            }
+            // 返回按钮：紧贴片名前方，随控制层一起显示/隐藏
+            OsdIconButton(
+                iconRes = R.drawable.icon_back,
+                desc = "返回",
+                onClick = { onBack?.invoke() ?: onDismiss() }
+            )
             if (title.isNotEmpty()) {
                 Text(
                     text = title,

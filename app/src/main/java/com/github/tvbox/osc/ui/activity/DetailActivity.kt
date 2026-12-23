@@ -1940,8 +1940,8 @@ class DetailActivity : ComposeActivity(), PipController.PipHost {
                     loading -> LoadingView()
                     empty -> EmptyView(onBack = { finish() })
                 }
-                // 详情预览态常驻返回（全屏播放时由播放器控制层提供返回，避免重复）
-                if (!fullWindows) Text(
+                // 仅在还没有播放器画面（加载/占位）时提供返回；预览播放时由播放器控制层自带随控制层显隐的返回
+                if (!fullWindows && (!showPreview || playerFragment == null)) Text(
                     text = "‹",
                     color = BlinkColors.TextPrimary,
                     fontSize = 26.sp,
