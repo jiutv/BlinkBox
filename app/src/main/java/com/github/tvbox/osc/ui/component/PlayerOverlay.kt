@@ -1,11 +1,16 @@
 package com.github.tvbox.osc.ui.component
 
 import android.app.Activity
+import android.content.BroadcastReceiver
+import android.content.Intent
+import android.content.IntentFilter
 import android.content.Context
 import android.content.ContextWrapper
 import android.media.AudioManager
+import android.os.BatteryManager
 import android.provider.Settings
 import android.view.WindowManager
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -57,6 +62,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
@@ -110,6 +116,13 @@ fun PlayerOverlay(
     onShowEpisodes: () -> Unit = {},
     /** 片头片尾入口：为 null 时不显示 */
     onShowIntroOutro: (() -> Unit)? = null,
+    /** 分开的片头 / 片尾入口 */
+    onShowIntro: (() -> Unit)? = null,
+    onShowOutro: (() -> Unit)? = null,
+    /** 投屏入口 */
+    onShowCast: (() -> Unit)? = null,
+    /** 画中画入口 */
+    onShowPip: (() -> Unit)? = null,
     onShowSpeed: () -> Unit = {},
     onRotateToggle: () -> Unit = {},
     onShowMore: () -> Unit = {},
@@ -539,7 +552,11 @@ fun PlayerOverlay(
                 onRewind = { videoViewProvider()?.let { seekBy(it, -10_000L) } },
                 onForward = { videoViewProvider()?.let { seekBy(it, 10_000L) } },
                 onPrevious = onPrevious,
-                onNext = onNext
+                onNext = onNext,
+                onIntro = onShowIntro,
+                onOutro = onShowOutro,
+                onCast = onShowCast,
+                onPip = onShowPip
             )
         }
 
@@ -770,7 +787,11 @@ private fun PlayerOsd(
     onRewind: () -> Unit = {},
     onForward: () -> Unit = {},
     onPrevious: (() -> Unit)? = null,
-    onNext: (() -> Unit)? = null
+    onNext: (() -> Unit)? = null,
+    onIntro: (() -> Unit)? = null,
+    onOutro: (() -> Unit)? = null,
+    onCast: (() -> Unit)? = null,
+    onPip: (() -> Unit)? = null
 ) {
     val theme = LocalBlinkTheme.current
     val typography = LocalBlinkTypography.current
@@ -797,7 +818,19 @@ private fun PlayerOsd(
                 onClick = onDismiss
             )
     ) {
-        // 顶部栏：← 返回 + 标题 + 剧单 / 倍速 / 更多
+        // 全屏时右上角按钮上方显示时间与电量
+        if (!previewMode) {
+            OsdStatusInfo(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .windowInsetsPadding(
+                        WindowInsets.systemBarsIgnoringVisibility.only(WindowInsetsSides.Horizontal)
+                    )
+                    .padding(top = 6.dp, end = if (compact) 10.dp else 16.dp)
+            )
+        }
+
+        // 顶部栏：← 返回 + 标题 + 剧单 / 投屏 / 画中画 / 倍速 / 更多
         Row(
             modifier = Modifier
                 .align(Alignment.TopCenter)
@@ -812,7 +845,7 @@ private fun PlayerOsd(
                 .padding(
                     start = if (compact) BlinkDimens.Space4 else BlinkDimens.Space8,
                     end = if (compact) BlinkDimens.Space4 else BlinkDimens.Space8,
-                    top = if (previewMode) BlinkDimens.Space4 else BlinkDimens.Space12
+                    top = if (previewMode) BlinkDimens.Space4 else 28.dp
                 ),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(
@@ -846,6 +879,24 @@ private fun PlayerOsd(
             val dramaListAction = onDramaList
             if (dramaListAction != null) {
                 OsdTextButton(text = "剧单", compact = compact, onClick = dramaListAction)
+            }
+            val castAction = onCast
+            if (castAction != null) {
+                OsdIconButton(
+                    iconRes = R.drawable.ic_osd_cast,
+                    desc = "投屏",
+                    onClick = castAction,
+                    iconSize = 22.dp
+                )
+            }
+            val pipAction = onPip
+            if (pipAction != null) {
+                OsdIconButton(
+                    iconRes = R.drawable.ic_osd_pip,
+                    desc = "画中画",
+                    onClick = pipAction,
+                    iconSize = 22.dp
+                )
             }
             // 倍速入口：非 1x 时直接显示 "1.5x" 并高亮
             OsdTextButton(
@@ -955,9 +1006,13 @@ private fun PlayerOsd(
                     )
                 }
                 Spacer(modifier = Modifier.weight(1f))
-                val introOutroAction = onIntroOutro
-                if (introOutroAction != null) {
-                    OsdTextButton(text = "片头尾", compact = compact, onClick = introOutroAction)
+                val introAction = onIntro ?: onIntroOutro
+                if (introAction != null) {
+                    OsdTextButton(text = "片头", compact = compact, onClick = introAction)
+                }
+                val outroAction = onOutro
+                if (outroAction != null) {
+                    OsdTextButton(text = "片尾", compact = compact, onClick = outroAction)
                 }
                 OsdTextButton(text = "选集", compact = compact, onClick = onEpisodes)
                 OsdIconButton(
@@ -1078,5 +1133,116 @@ private fun OsdTextButton(
             ),
             maxLines = 1
         )
+    }
+}
+
+/** 播放器右上角状态：当前时间 + 电量 */
+@Composable
+private fun OsdStatusInfo(modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    var clock by remember {
+        mutableStateOf(SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date()))
+    }
+    var battery by remember { mutableStateOf(readBatteryLevel(context)) }
+    LaunchedEffect(Unit) {
+        val fmt = SimpleDateFormat("HH:mm", Locale.getDefault())
+        while (isActive) {
+            clock = fmt.format(Date())
+            delay(10_000L)
+        }
+    }
+    DisposableEffect(Unit) {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(c: Context?, intent: Intent?) {
+                parseBatteryLevel(intent)?.let { battery = it }
+            }
+        }
+        try {
+            context.registerReceiver(receiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        } catch (_: Throwable) {
+        }
+        onDispose {
+            try {
+                context.unregisterReceiver(receiver)
+            } catch (_: Throwable) {
+            }
+        }
+    }
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Text(
+            text = clock,
+            color = Color.White.copy(alpha = 0.92f),
+            fontSize = 12.sp,
+            fontFeatureSettings = "tnum",
+            maxLines = 1
+        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            BatteryGlyph(level = battery)
+            Text(
+                text = "$battery%",
+                color = Color.White.copy(alpha = 0.92f),
+                fontSize = 12.sp,
+                fontFeatureSettings = "tnum",
+                maxLines = 1
+            )
+        }
+    }
+}
+
+@Composable
+private fun BatteryGlyph(level: Int, modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier.size(width = 22.dp, height = 11.dp)) {
+        val stroke = 1.2.dp.toPx()
+        val tipW = 2.dp.toPx()
+        val bodyW = size.width - tipW
+        drawRoundRect(
+            color = Color.White.copy(alpha = 0.9f),
+            topLeft = Offset.Zero,
+            size = Size(bodyW, size.height),
+            cornerRadius = CornerRadius(2.dp.toPx()),
+            style = Stroke(stroke)
+        )
+        drawRoundRect(
+            color = Color.White.copy(alpha = 0.9f),
+            topLeft = Offset(bodyW + 0.5.dp.toPx(), size.height * 0.3f),
+            size = Size(tipW, size.height * 0.4f),
+            cornerRadius = CornerRadius(1.dp.toPx())
+        )
+        val pad = 2.2.dp.toPx()
+        val maxW = (bodyW - pad * 2).coerceAtLeast(0f)
+        val fillW = maxW * (level.coerceIn(0, 100) / 100f)
+        if (fillW > 0f) {
+            drawRoundRect(
+                color = if (level <= 20) Color(0xFFFF4D4F) else Color.White,
+                topLeft = Offset(pad, pad),
+                size = Size(fillW, (size.height - pad * 2).coerceAtLeast(0f)),
+                cornerRadius = CornerRadius(1.dp.toPx())
+            )
+        }
+    }
+}
+
+private fun parseBatteryLevel(intent: Intent?): Int? {
+    if (intent == null) return null
+    val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+    val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
+    if (level < 0 || scale <= 0) return null
+    return (level * 100 / scale).coerceIn(0, 100)
+}
+
+private fun readBatteryLevel(context: Context): Int {
+    return try {
+        parseBatteryLevel(
+            context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        ) ?: 100
+    } catch (_: Throwable) {
+        100
     }
 }

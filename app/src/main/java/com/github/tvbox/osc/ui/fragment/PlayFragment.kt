@@ -218,6 +218,8 @@ class PlayFragment : BaseLazyFragment() {
     private var pendingSetData: Pair<Bundle, VodInfo?>? = null
     private var hgPlaySeq = 0
     private var introOutroVisible by mutableStateOf(false)
+    /** 片头片尾菜单模式：0 全部，1 仅片头，2 仅片尾 */
+    private var introOutroMode by mutableStateOf(0)
     private var introOutroEnabled by mutableStateOf(true)
     /** 横屏全屏投屏侧边抽屉显示状态，用于让播放器画面同步缩小让位 */
     private var castDrawerVisible by mutableStateOf(false)
@@ -615,7 +617,32 @@ class PlayFragment : BaseLazyFragment() {
                     speedProvider = { currentSpeedLabel() },
                     onShowEpisodes = { episodesVisible = true },
                     onShowIntroOutro = if (introOutroEnabled) {
-                        { introOutroVisible = true }
+                        {
+                            introOutroMode = 0
+                            introOutroVisible = true
+                        }
+                    } else {
+                        null
+                    },
+                    onShowIntro = if (introOutroEnabled) {
+                        {
+                            introOutroMode = 1
+                            introOutroVisible = true
+                        }
+                    } else {
+                        null
+                    },
+                    onShowOutro = if (introOutroEnabled) {
+                        {
+                            introOutroMode = 2
+                            introOutroVisible = true
+                        }
+                    } else {
+                        null
+                    },
+                    onShowCast = { performControlClick(R.id.play_cast) },
+                    onShowPip = if (onEnterPip != null && PipController.isSupported(mContext)) {
+                        { onEnterPip?.invoke() }
                     } else {
                         null
                     },
@@ -720,10 +747,11 @@ class PlayFragment : BaseLazyFragment() {
                 }
                 if (!useSideDrawer && introOutroVisible) {
                     BlinkActionSheet(
-                        title = "片头片尾",
-                        actions = buildIntroOutroActions(),
+                        title = introOutroTitle(introOutroMode),
+                        actions = buildIntroOutroActions(introOutroMode),
                         onDismiss = {
                             introOutroVisible = false
+                            introOutroMode = 0
                             restoreImmersive()
                         },
                         immersive = true
@@ -826,9 +854,12 @@ class PlayFragment : BaseLazyFragment() {
                         modifier = sideModifier
                     ) {
                         ActionSidePanel(
-                            title = "片头片尾",
-                            actions = buildIntroOutroActions(),
-                            onClose = { introOutroVisible = false }
+                            title = introOutroTitle(introOutroMode),
+                            actions = buildIntroOutroActions(introOutroMode),
+                            onClose = {
+                                introOutroVisible = false
+                                introOutroMode = 0
+                            }
                         )
                     }
                     val info = mVodInfo
@@ -1467,8 +1498,14 @@ class PlayFragment : BaseLazyFragment() {
         return actions
     }
 
-    /** 播放器「片头片尾」菜单项 */
-    private fun buildIntroOutroActions(): List<SheetAction> {
+    private fun introOutroTitle(mode: Int): String = when (mode) {
+        1 -> "片头"
+        2 -> "片尾"
+        else -> "片头片尾"
+    }
+
+    /** 播放器「片头 / 片尾」菜单项，mode 0 全部 / 1 仅片头 / 2 仅片尾 */
+    private fun buildIntroOutroActions(mode: Int = 0): List<SheetAction> {
         val cfg = mVodPlayerCfg
         val st = cfg?.optInt("st", 0) ?: 0
         val et = cfg?.optInt("et", 0) ?: 0
@@ -1476,31 +1513,35 @@ class PlayFragment : BaseLazyFragment() {
         val dur = (mVideoView?.getDuration() ?: 0L).coerceAtLeast(0L)
         val remaining = if (dur > 0L) (dur - pos).coerceAtLeast(0L) else 0L
         val actions = ArrayList<SheetAction>()
-        actions.add(
-            SheetAction("设为片头 · 当前 ${PlayProgressStore.formatTime(pos)}") {
-                setIntroAtCurrentPosition()
-            }
-        )
-        if (st > 0) {
+        if (mode != 2) {
             actions.add(
-                SheetAction("清除片头（${PlayProgressStore.formatTime(st * 1000L)}）") {
-                    clearIntroOutro(st = true, et = false)
+                SheetAction("设为片头 · 当前 ${PlayProgressStore.formatTime(pos)}") {
+                    setIntroAtCurrentPosition()
                 }
             )
-        }
-        actions.add(
-            SheetAction("设为片尾 · 剩余 ${PlayProgressStore.formatTime(remaining)}") {
-                setOutroAtCurrentPosition()
+            if (st > 0) {
+                actions.add(
+                    SheetAction("清除片头（${PlayProgressStore.formatTime(st * 1000L)}）") {
+                        clearIntroOutro(st = true, et = false)
+                    }
+                )
             }
-        )
-        if (et > 0) {
+        }
+        if (mode != 1) {
             actions.add(
-                SheetAction("清除片尾（跳过最后 ${PlayProgressStore.formatTime(et * 1000L)}）") {
-                    clearIntroOutro(st = false, et = true)
+                SheetAction("设为片尾 · 剩余 ${PlayProgressStore.formatTime(remaining)}") {
+                    setOutroAtCurrentPosition()
                 }
             )
+            if (et > 0) {
+                actions.add(
+                    SheetAction("清除片尾（跳过最后 ${PlayProgressStore.formatTime(et * 1000L)}）") {
+                        clearIntroOutro(st = false, et = true)
+                    }
+                )
+            }
         }
-        if (st > 0 || et > 0) {
+        if (mode == 0 && (st > 0 || et > 0)) {
             actions.add(
                 SheetAction("重置片头片尾", destructive = true) {
                     clearIntroOutro(st = true, et = true)
