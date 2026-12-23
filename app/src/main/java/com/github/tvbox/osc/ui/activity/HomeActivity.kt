@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -949,7 +950,11 @@ class HomeActivity : ComposeActivity() {
                 .fillMaxSize()
                 .background(if (showBanner) pageBg else Color.Transparent)
         ) {
-            Column(modifier = Modifier.fillMaxSize()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .statusBarsPadding()
+            ) {
                 if (!showBanner) {
                     HomeTopBar(
                         name = sourceName,
@@ -1030,7 +1035,9 @@ class HomeActivity : ComposeActivity() {
                     onNameClick = { showSiteSwitch() },
                     onNameLongClick = { refreshHomeSort() },
                     onSearch = { jumpActivity(SearchActivity::class.java) },
-                    modifier = Modifier.align(Alignment.TopCenter)
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .statusBarsPadding()
                 )
             }
         }

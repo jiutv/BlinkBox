@@ -1,8 +1,6 @@
 package com.github.tvbox.osc.base
 
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.systemBars
@@ -53,13 +51,8 @@ abstract class ComposeActivity : BaseActivity() {
                     if (!customWallpaper) ThemeBackdrop()
                     if (edge) {
                         val safeModifier = if (extendBehindNavigationBar()) {
-                            Modifier
-                                .fillMaxSize()
-                                .windowInsetsPadding(
-                                    WindowInsets.systemBars.only(
-                                        WindowInsetsSides.Horizontal + WindowInsetsSides.Top
-                                    )
-                                )
+                            // 背景和内容完全铺满到状态栏/导航栏下方，页面内部自行避让
+                            Modifier.fillMaxSize()
                         } else {
                             Modifier
                                 .fillMaxSize()
