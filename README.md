@@ -187,7 +187,7 @@ public interface OnControllerStateListener {
 
 ## 五、Kotlin 迁移进度
 
-当前规模：**Kotlin 194 个**、**Java 97 个**（main 91 + flavor 6）。
+当前规模：**Kotlin 195 个**、**Java 97 个**（main 91 + flavor 6）。
 
 ### 已完成（零 Java）
 
