@@ -80,7 +80,7 @@ versionCode = 1000 + run_number
 
 | 分类 | 使用 |
 | --- | --- |
-| 语言 | Kotlin 1.8.x（新代码全部）、Java（存量待迁移） |
+| 语言 | Kotlin 1.8.x（项目源码已全部迁移为 Kotlin，无 Java 文件） |
 | UI | Jetpack Compose + Material3（`compose-bom 2023.06.01`，Material3 1.1.1，编译器扩展 1.4.8） |
 | 播放 | Doikki VideoView（Exo / IJK / 系统）、`PlayFragment` + `VodController` / `LiveController` + Compose `PlayerOverlay` |
 | 网络 | OkGo / OkHttp、DoH（dnsoverhttps） |
@@ -113,22 +113,22 @@ Release 签名通过 `-PRELEASE_STORE_FILE/-PRELEASE_STORE_PASSWORD/-PRELEASE_KE
 
 ```
 app/src/main/java/com/github/tvbox/osc/
-├── base/                 ComposeActivity.kt（会话基类，Kt）；App / BaseActivity / BaseLazyFragment（Java）
+├── base/                 ComposeActivity、App、BaseActivity、BaseLazyFragment（全 Kotlin）
 ├── ui/
 │   ├── activity/         16 个页面，全部 Kotlin + Compose
 │   ├── component/        26 个 Compose 组件（Blink* 设计体系、PlayerOverlay、MusicPlayerOverlay、HomeContent …）
 │   ├── fragment/         PlayFragment.kt（播放核心，View 体系）
 │   ├── dialog/ adapter/ tv/   已全部 Kotlin（19 弹窗 / 9 适配器 / 3 自定义 View）
 │   └── theme/            BlinkColors / BlinkDimens / BlinkShapes / BlinkTypography、主题包
-├── player/               播放器封装（Java）；PlayerOrientation.kt（方向策略）
-│   ├── controller/       BaseController / VodController / LiveController（Java）
+├── player/               播放器封装（全 Kotlin）；PlayerOrientation.kt（方向策略）
+│   ├── controller/       BaseController / VodController / LiveController（Kotlin）
 │   └── danmu/ render/ thirdparty/
 ├── server/               Web 配置与推送服务（7 Kt + RemoteServer.java）
-├── subtitle/             字幕解析与渲染（Java，22）
-├── dlna/                 投屏（Java，7）
-├── cache/ data/          Room 实体、DAO、缓存（Java）
-├── bean/ api/ callback/ viewmodel/  数据与回调（Java）
-└── com/github/catvod/    内嵌爬虫引擎（Java，第三方，29 含 com.p2p）
+├── subtitle/             字幕解析与渲染（Kotlin，22）
+├── dlna/                 投屏（Kotlin，7）
+├── cache/ data/          Room 实体、DAO、缓存（Kotlin）
+├── bean/ api/ callback/ viewmodel/  数据与回调（Kotlin）
+└── com/github/catvod/    内嵌爬虫引擎（Kotlin，含 com.p2p）
 ```
 
 页面清单（16）：`HomeActivity`、`DetailActivity`、`DramaActivity`、`DramaPlayActivity`、`SearchActivity`、`FastSearchActivity`、`HistoryActivity`、`CollectActivity`、`RecordActivity`、`LocalFileActivity`、`PushActivity`、`TransferActivity`、`SettingActivity`、`ConfigManagerActivity`、`LivePlayActivity`、`CrashActivity`。
@@ -187,44 +187,23 @@ public interface OnControllerStateListener {
 
 ## 五、Kotlin 迁移进度
 
-当前规模：**Kotlin 201 个**、**Java 91 个**（main 85 + flavor 6）。
+当前规模：**Kotlin 292 个**、**Java 0 个**（main 与 flavor 源集全部迁移完成）。
 
-### 已完成（零 Java）
+### 已完成（全项目零 Java）
+- `cache/`（8）、`data/`（2）、`callback/`（2）、`bean/`（2）
+- `base/`（3）：`App`、`BaseActivity`、`BaseLazyFragment`
+- `viewmodel/`（2）、`api/`（2）
+- `player/`（19）：播放器封装、Controller、弹幕、渲染、第三方播放器
+- `server/`（1）、`dlna/`（7）
+- `subtitle/`（22）：字幕解析与渲染引擎
+- `com/github/catvod/`（25）与 `com/p2p`、`okhttp3/dnsoverhttps`（4）
+- flavor `python`（6）：Chaquopy 桥接
 
-| 范围 | 说明 |
-| --- | --- |
-| 页面（14） | 全部 Kotlin + Compose |
-| 弹窗 / 适配器 / 自定义控件（31） | `ui/dialog`、`ui/adapter`、`ui/tv` 零 Java |
-| 公共组件（26） | `ui/component` 全部 Compose |
-| `util/`、`event/` | 零 Java |
-| `glide/`（3）、`picasso/`（2） | 图片加载扩展 |
-| `receiver/`（3） | 广播接收 |
-| `server/`（7/8） | 仅剩 `RemoteServer.java`（NanoHTTPD 继承层，主动保留） |
-
-### 剩余 Java（main 99 + flavor 6）
-
-| 模块 | 数量 | 说明 | 优先级 |
-| --- | --- | --- | --- |
-| `com/`（catvod、p2p） | 29 | 内嵌爬虫引擎、JS/RSA、P2P | P3 |
-| `subtitle/` | 22 | 字幕解析 / 渲染引擎 | P2 |
-| `player/` | 19 | 播放器、Controller、弹幕、渲染、第三方播放器 | P2 |
-| `dlna/` | 7 | 投屏 | P2 |
-| `base/` | 3 | `App`、`BaseActivity`、`BaseLazyFragment` | P1 |
-| `server/` | 1 | `RemoteServer`（NanoHTTPD 继承层） | P2 |
-| `viewmodel/` `api/` | 各 2 | ViewModel、JSON 转换器、配置 API | P1 |
-| flavor `python` | 6 | Chaquopy 桥接（`src/python/java`） | P2 |
-
-### 迁移顺序
-
-1. **P0 — UI 层**：弹窗 / 适配器 / 自定义控件 —— 已完成
-2. **P1 — 基础层**：`api` / `viewmodel` / `base` 仍有 7 个（`cache/` 8 个、`data/` 2 个、`callback/` 2 个、`bean/` 2 个已完成）
-3. **P2 — 播放与服务（70）**：`player`(19) → `server`(8) → `dlna`(7) → `receiver`(3) → `glide`(3)/`picasso`(2) → `subtitle`(22) → flavor 桥接(6)
-   - 已完成 15 个：`receiver`(3)、`glide`(3)、`picasso`(2)、`server`(7/8)；剩余 55 个
-4. **P3 — 内嵌第三方（29）**：`com.catvod.*`、`okhttp3.dnsoverhttps`、`com.p2p`。与上游保持一致更安全，最后处理并做完整回归
-
-> 方式：逐文件 `Rename` → 编译修复 → 删除旧 `.java` → 推送 CI 验证。每批完成后更新本节数字。
-
----
+### 笔记
+- Java 调 Kotlin `companion` 成员：字段用 `@JvmField`、方法用 `@JvmStatic`
+- Kotlin 自定义 View 使用 `@JvmOverloads` 保留 XML 构造器
+- Room DAO 通过 `kotlin-kapt` 处理
+- 迁移完成判定：CI universal flavor 编译通过 + 相关页面真机回归无崩溃
 
 ## 六、仓库强制约定
 
@@ -307,21 +286,21 @@ public interface OnControllerStateListener {
 - [ ] 竖屏全屏按 fit 缩放，19.5:9 屏幕上下有少量黑边（可选裁剪铺满，需评估字幕/弹幕对齐）
 - [ ] 返回键仍是 `onBackPressed()` 重写，未迁移 `OnBackPressedDispatcher`（targetSdk 28，暂无用户可见影响）
 - [ ] 播放内核仍在 Fragment 内，未抽成 Service + MediaController
-- [ ] `PlayFragment` 仅完成语言迁移，`VodController` / `LiveController`、字幕、弹幕仍为 Java View 体系
+- [ ] 播放器界面仍基于 View 体系（已全部为 Kotlin），未 Compose 化
 - [ ] 画中画依赖系统 Android 8+，部分 ROM 对后台小窗与关闭回调存在差异，需更多机型回归
 - [ ] 音乐模式对第三方系统媒体控制（耳机线控 / 车机蓝牙等）兼容尚未完整验证
 
 ### 适配与视觉
 - [ ] 竖屏按 600 × 1066 适配，TV 横屏 / 平板布局未单独回归
 - [ ] 弹窗虽已 Kotlin，但仍用 XML 布局 + AutoSize `vs_*` 尺寸，与 Compose 字号体系混用
-- [ ] 尚有 38 个 layout XML，多数服务于未迁移的播放器/字幕，迁移后逐批清理死资源
+- [ ] 尚有 38 个 layout XML，多数服务于播放器/字幕/自定义 View，可逐批清理死资源
 - [ ] 深色主题下部分旧页面 / 弹窗对比度与玻璃质感仍可继续打磨
 
 ### 工程与质量
 - [ ] 无单元测试 / UI 测试；CI 只做 `assembleRelease` 编译验证，无 lint、无静态检查
 - [ ] 崩溃日志仅写本地文件，无上报
 - [ ] 依赖版本较旧（compileSdk 33、targetSdk 28、AGP/Gradle、Material3 1.1.1），升级需兼容性验证
-- [ ] Python 桥接的 6 个 Chaquopy Java 文件迁移需确认 Kotlin 与注解/反射兼容性
+- [ ] Python 桥接已迁移为 Kotlin，仍需真机验证 Chaquopy 与反射调用兼容性
 
 ---
 
