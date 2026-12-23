@@ -12,7 +12,7 @@ interface CacheDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     fun save(cache: Cache): Long
 
-    @Query("select *from cache where `key`=?")
+    @Query("select *from cache where `key`=:key")
     fun getCache(key: String): Cache?
 
     @Delete
