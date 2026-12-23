@@ -187,7 +187,7 @@ public interface OnControllerStateListener {
 
 ## 五、Kotlin 迁移进度
 
-当前规模：**Kotlin 186 个**、**Java 105 个**（main 99 + flavor 6）。
+当前规模：**Kotlin 194 个**、**Java 97 个**（main 91 + flavor 6）。
 
 ### 已完成（零 Java）
 
@@ -208,7 +208,6 @@ public interface OnControllerStateListener {
 | `com/`（catvod、p2p） | 29 | 内嵌爬虫引擎、JS/RSA、P2P | P3 |
 | `subtitle/` | 22 | 字幕解析 / 渲染引擎 | P2 |
 | `player/` | 19 | 播放器、Controller、弹幕、渲染、第三方播放器 | P2 |
-| `cache/` | 8 | Room 实体、DAO、缓存管理 | P1 |
 | `dlna/` | 7 | 投屏 | P2 |
 | `base/` | 3 | `App`、`BaseActivity`、`BaseLazyFragment` | P1 |
 | `server/` | 1 | `RemoteServer`（NanoHTTPD 继承层） | P2 |
@@ -218,7 +217,7 @@ public interface OnControllerStateListener {
 ### 迁移顺序
 
 1. **P0 — UI 层**：弹窗 / 适配器 / 自定义控件 —— 已完成
-2. **P1 — 基础层**：`bean` / `cache` / `data` / `callback` / `api` / `viewmodel` / `base` 仍有 21 个
+2. **P1 — 基础层**：`bean` / `data` / `callback` / `api` / `viewmodel` / `base` 仍有 13 个（`cache/` 8 个已完成）
 3. **P2 — 播放与服务（70）**：`player`(19) → `server`(8) → `dlna`(7) → `receiver`(3) → `glide`(3)/`picasso`(2) → `subtitle`(22) → flavor 桥接(6)
    - 已完成 15 个：`receiver`(3)、`glide`(3)、`picasso`(2)、`server`(7/8)；剩余 55 个
 4. **P3 — 内嵌第三方（29）**：`com.catvod.*`、`okhttp3.dnsoverhttps`、`com.p2p`。与上游保持一致更安全，最后处理并做完整回归
