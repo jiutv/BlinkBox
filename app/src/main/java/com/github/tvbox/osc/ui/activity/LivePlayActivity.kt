@@ -169,7 +169,7 @@ import javax.xml.parsers.DocumentBuilderFactory
  */
 class LivePlayActivity : ComposeActivity(), PipController.PipHost {
 
-    override fun edgeToEdge(): Boolean = false
+    override fun edgeToEdge(): Boolean = true
 
     companion object {
         private const val PANEL_NONE = 0

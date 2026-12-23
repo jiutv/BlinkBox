@@ -59,6 +59,7 @@ import com.github.tvbox.osc.ui.theme.LocalBlinkTheme
 import com.github.tvbox.osc.ui.theme.LocalBlinkTypography
 import com.github.tvbox.osc.util.LyricsLine
 import com.github.tvbox.osc.util.LyricsRepository
+import com.github.tvbox.osc.util.MusicFavoriteStore
 import com.github.tvbox.osc.util.PlayProgressStore
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -121,7 +122,9 @@ fun MusicPlayerOverlay(
 
     var lyrics by remember { mutableStateOf<List<LyricsLine>>(emptyList()) }
     var lyricsLoading by remember { mutableStateOf(true) }
+    var favorite by remember { mutableStateOf(false) }
     LaunchedEffect(meta.title, meta.subtitle) {
+        favorite = MusicFavoriteStore.isFavorite(meta.title, meta.subtitle)
         lyricsLoading = true
         lyrics = LyricsRepository.fetch(meta.title, meta.subtitle)
         lyricsLoading = false
@@ -194,6 +197,10 @@ fun MusicPlayerOverlay(
                         MusicTopBar(
                             title = "正在播放",
                             count = meta.tracks.size,
+                            favorite = favorite,
+                            onToggleFavorite = {
+                                favorite = MusicFavoriteStore.toggle(meta.title, meta.subtitle)
+                            },
                             onBack = onBack,
                             onOpenPlaylist = { playlistOpen = true }
                         )
@@ -252,6 +259,10 @@ fun MusicPlayerOverlay(
                     MusicTopBar(
                         title = "正在播放",
                         count = meta.tracks.size,
+                        favorite = favorite,
+                        onToggleFavorite = {
+                            favorite = MusicFavoriteStore.toggle(meta.title, meta.subtitle)
+                        },
                         onBack = onBack,
                         onOpenPlaylist = { playlistOpen = true }
                     )
@@ -358,8 +369,15 @@ fun MusicPlayerOverlay(
                                 color = BlinkColors.TextPrimary,
                                 style = typography.sub.copy(fontWeight = FontWeight.SemiBold)
                             )
+                            val favCount = meta.tracks.count {
+                                MusicFavoriteStore.isFavorite(it.title, it.subtitle)
+                            }
                             Text(
-                                text = "共 ${meta.tracks.size} 首",
+                                text = if (favCount > 0) {
+                                    "共 ${meta.tracks.size} 首 · 收藏 $favCount 首"
+                                } else {
+                                    "共 ${meta.tracks.size} 首"
+                                },
                                 color = BlinkColors.TextTertiary,
                                 style = typography.caption
                             )
@@ -450,6 +468,14 @@ fun MusicPlayerOverlay(
                                             )
                                         }
                                     }
+                                    if (MusicFavoriteStore.isFavorite(track.title, track.subtitle)) {
+                                        Icon(
+                                            painter = painterResource(id = R.drawable.icon_collect),
+                                            contentDescription = "已收藏",
+                                            tint = accent,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -537,6 +563,8 @@ private fun AlbumArt(artwork: String?, title: String, size: Dp) {
 private fun MusicTopBar(
     title: String,
     count: Int,
+    favorite: Boolean,
+    onToggleFavorite: () -> Unit,
     onBack: () -> Unit,
     onOpenPlaylist: () -> Unit
 ) {
@@ -575,6 +603,23 @@ private fun MusicTopBar(
                 style = typography.caption.copy(fontSize = 10.sp, letterSpacing = 1.2.sp)
             )
         }
+        Box(
+            modifier = Modifier
+                .size(42.dp)
+                .clip(CircleShape)
+                .background(BlinkColors.Glass)
+                .border(1.dp, BlinkColors.Stroke, CircleShape)
+                .clickable(onClick = onToggleFavorite),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                painter = painterResource(id = R.drawable.icon_collect),
+                contentDescription = if (favorite) "取消收藏" else "收藏",
+                tint = if (favorite) theme.accent else BlinkColors.TextPrimary,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+        Spacer(modifier = Modifier.width(8.dp))
         Row(
             modifier = Modifier
                 .clip(CircleShape)

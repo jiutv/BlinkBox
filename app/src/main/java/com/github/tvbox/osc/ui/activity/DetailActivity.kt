@@ -34,6 +34,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -1210,8 +1211,8 @@ class DetailActivity : ComposeActivity(), PipController.PipHost {
     /** 详情浏览态显示上下系统栏，进入全屏播放后沉浸隐藏 */
     override fun isImmersiveMode(): Boolean = fullWindows && !isAudioOnlyMode()
 
-    /** 音乐播放页显示透明系统栏，让内容避开状态栏/导航栏 */
-    override fun useTransparentSystemBars(): Boolean = isAudioOnlyMode()
+    /** 详情页与音乐页统一使用透明系统栏，内容通过内边距避让 */
+    override fun useTransparentSystemBars(): Boolean = true
 
     /** 预览态延时把方向交还系统（2 秒），避免刚设置的方向被立即抖回；全屏态不交还 */
     private fun scheduleFollowSystem() {
@@ -1746,7 +1747,12 @@ class DetailActivity : ComposeActivity(), PipController.PipHost {
                         )
                     )
             )
-            Column(modifier = Modifier.fillMaxSize()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
+            ) {
                 // 顶部留白：给预览画面留出展示空间，内容直接压在其上
                 Spacer(modifier = Modifier.height(topSpace.dp))
 
@@ -1922,6 +1928,7 @@ class DetailActivity : ComposeActivity(), PipController.PipHost {
                     } else {
                         // 与电影/电视剧一致：统一 16:9 全宽预览，竖屏内容在预览框内自适应留黑边
                         Modifier
+                            .statusBarsPadding()
                             .fillMaxWidth()
                             .aspectRatio(16f / 9f)
                     })

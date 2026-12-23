@@ -38,7 +38,12 @@ object LyricsRepository {
             cache[query] = result
             if (result.isNotEmpty()) return@withContext result
         }
-        emptyList()
+        // 网易云无结果时，回退到 LRCLIB 公开歌词库
+        val fallbackKey = "lrclib:$cleanTitle|$cleanArtist"
+        cache[fallbackKey]?.let { return@withContext it }
+        val fallback = searchLrcLib(cleanTitle, cleanArtist)
+        cache[fallbackKey] = fallback
+        fallback
     }
 
     private fun cleanName(raw: String): String {
@@ -73,15 +78,46 @@ object LyricsRepository {
         }
     }
 
-    private fun httpGet(url: String): String? {
+    private fun searchLrcLib(title: String, artist: String): List<LyricsLine> {
+        val pairs = buildList {
+            if (artist.isNotBlank()) add(title to artist)
+            add(title to "")
+        }
+        for ((name, singer) in pairs) {
+            try {
+                val encodedName = URLEncoder.encode(name, "UTF-8")
+                val url = buildString {
+                    append("https://lrclib.net/api/search?track_name=")
+                    append(encodedName)
+                    if (singer.isNotBlank()) {
+                        append("&artist_name=")
+                        append(URLEncoder.encode(singer, "UTF-8"))
+                    }
+                }
+                val body = httpGet(url, referer = null) ?: continue
+                val array = org.json.JSONArray(body)
+                for (i in 0 until array.length()) {
+                    val item = array.optJSONObject(i) ?: continue
+                    val synced = item.optString("syncedLyrics")
+                    val parsed = parseLrc(synced)
+                    if (parsed.isNotEmpty()) return parsed
+                }
+            } catch (_: Throwable) {
+                continue
+            }
+        }
+        return emptyList()
+    }
+
+    private fun httpGet(url: String, referer: String? = "https://music.163.com/"): String? {
         var connection: HttpURLConnection? = null
         return try {
             connection = (URL(url).openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
                 connectTimeout = 5000
                 readTimeout = 5000
-                setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 12) BlinkBox")
-                setRequestProperty("Referer", "https://music.163.com/")
+                setRequestProperty("User-Agent", "BlinkBox/Android (https://github.com/jiutv/BlinkBox)")
+                if (referer != null) setRequestProperty("Referer", referer)
             }
             if (connection.responseCode !in 200..299) return null
             connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
