@@ -11,6 +11,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.TextView
+import androidx.lifecycle.Lifecycle
 import com.github.tvbox.osc.R
 import com.github.tvbox.osc.base.App
 import com.github.tvbox.osc.base.BaseActivity
@@ -246,6 +247,13 @@ class DramaPlayActivity : BaseActivity(), PipController.PipHost {
             loadingBox?.visibility = View.GONE
         } else {
             refreshPipParams()
+            window.decorView.postDelayed({
+                if (!isFinishing && !isDestroyed && !PipController.isInPip(this) &&
+                    lifecycle.currentState != Lifecycle.State.RESUMED
+                ) {
+                    playerFragment?.pausePlaybackForPipClosed()
+                }
+            }, 350L)
         }
     }
 

@@ -79,6 +79,7 @@ import com.github.tvbox.osc.ui.theme.LocalBlinkTheme
 import com.github.tvbox.osc.ui.theme.LocalBlinkTypography
 import com.github.tvbox.osc.ui.theme.PosterPalette
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.Lifecycle
 import com.github.tvbox.osc.R
 import com.github.tvbox.osc.api.ApiConfig
 import com.github.tvbox.osc.base.App
@@ -1631,6 +1632,14 @@ class DetailActivity : ComposeActivity(), PipController.PipHost {
         } else {
             refreshPipParams()
             if (fullWindows) refreshSystemBars()
+            // 系统右上角 X 关闭小窗：页面若已退到后台，立即停声，避免只剩声音
+            window.decorView.postDelayed({
+                if (!isFinishing && !isDestroyed && !PipController.isInPip(this) &&
+                    lifecycle.currentState != Lifecycle.State.RESUMED
+                ) {
+                    playerFragment?.pausePlaybackForPipClosed()
+                }
+            }, 350L)
         }
     }
 

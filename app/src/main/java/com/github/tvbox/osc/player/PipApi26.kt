@@ -70,9 +70,6 @@ internal object PipApi26 {
         val toggleIntent = Intent(context, PipActionReceiver::class.java)
             .setAction(PipController.ACTION_TOGGLE_PLAY)
         val togglePending = PendingIntent.getBroadcast(context, 1001, toggleIntent, flags)
-        val closeIntent = Intent(context, PipActionReceiver::class.java)
-            .setAction(PipController.ACTION_CLOSE)
-        val closePending = PendingIntent.getBroadcast(context, 1002, closeIntent, flags)
         val toggleLabel = if (playing) "暂停" else "播放"
         val toggleAction = RemoteAction(
             Icon.createWithResource(context, if (playing) R.drawable.ic_pip_pause else R.drawable.ic_pip_play),
@@ -80,13 +77,8 @@ internal object PipApi26 {
             toggleLabel,
             togglePending
         )
-        val closeAction = RemoteAction(
-            Icon.createWithResource(context, R.drawable.ic_pip_close),
-            "关闭",
-            "关闭画中画",
-            closePending
-        )
-        return listOf(toggleAction, closeAction)
+        // 关闭统一使用系统右上角 X（自定义关闭会和系统 X 重复）
+        return listOf(toggleAction)
     }
 }
 

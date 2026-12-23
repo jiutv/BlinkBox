@@ -551,6 +551,16 @@ class LivePlayActivity : ComposeActivity(), PipController.PipHost {
         } else {
             refreshPipParams()
             showPlayerControls()
+            window.decorView.postDelayed({
+                if (!isFinishing && !isDestroyed && !PipController.isInPip(this) &&
+                    lifecycle.currentState != Lifecycle.State.RESUMED
+                ) {
+                    exitingLivePlay = true
+                    pipPausePending?.let { handler.removeCallbacks(it) }
+                    pipPausePending = null
+                    if (webLiveActive) webController?.pause() else mVideoView?.pause()
+                }
+            }, 350L)
         }
     }
 
