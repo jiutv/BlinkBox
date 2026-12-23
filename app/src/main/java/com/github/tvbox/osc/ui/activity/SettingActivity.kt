@@ -155,6 +155,7 @@ class SettingActivity : ComposeActivity() {
     private var historyNum by mutableStateOf(0)
     private var scaleType by mutableStateOf(0)
     private var showPreview by mutableStateOf(true)
+    private var musicPlayerPage by mutableStateOf(true)
     private var ijkCachePlay by mutableStateOf(false)
 
     private val handler = Handler(Looper.getMainLooper())
@@ -206,6 +207,7 @@ class SettingActivity : ComposeActivity() {
         historyNum = Hawk.get(HawkConfig.HISTORY_NUM, 0)
         scaleType = Hawk.get(HawkConfig.PLAY_SCALE, 0)
         showPreview = Hawk.get(HawkConfig.SHOW_PREVIEW, true)
+        musicPlayerPage = Hawk.get(HawkConfig.MUSIC_PLAYER_PAGE, true)
         ijkCachePlay = Hawk.get(HawkConfig.IJK_CACHE_PLAY, false)
     }
 
@@ -344,7 +346,14 @@ class SettingActivity : ComposeActivity() {
                                     value = if (showPreview) "已开启" else "已关闭",
                                     iconRes = R.drawable.icon_live,
                                     checked = showPreview,
-                                    onCheckedChange = { toggleShowPreview() },
+                                    onCheckedChange = { toggleShowPreview() }
+                                )
+                                SettingsRow(
+                                    title = "音乐播放页",
+                                    value = if (musicPlayerPage) "已开启" else "已关闭",
+                                    iconRes = R.drawable.ic_music_note,
+                                    checked = musicPlayerPage,
+                                    onCheckedChange = { toggleMusicPlayerPage() },
                                     showDivider = false
                                 )
                             }
@@ -1990,6 +1999,11 @@ class SettingActivity : ComposeActivity() {
     private fun toggleShowPreview() {
         showPreview = !Hawk.get(HawkConfig.SHOW_PREVIEW, true)
         Hawk.put(HawkConfig.SHOW_PREVIEW, showPreview)
+    }
+
+    private fun toggleMusicPlayerPage() {
+        musicPlayerPage = !Hawk.get(HawkConfig.MUSIC_PLAYER_PAGE, true)
+        Hawk.put(HawkConfig.MUSIC_PLAYER_PAGE, musicPlayerPage)
     }
 
     private fun toggleIjkCachePlay() {

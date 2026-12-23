@@ -11,6 +11,7 @@ object HawkConfig {
     const val API_URL = "api_url"
     const val EPG_URL = "epg_url"
     const val SHOW_PREVIEW = "show_preview"
+    const val MUSIC_PLAYER_PAGE = "music_player_page"
     const val API_HISTORY = "api_history"
     const val API_LINE_LIST = "api_line_list"
     const val API_LINE_SOURCE = "api_line_source"

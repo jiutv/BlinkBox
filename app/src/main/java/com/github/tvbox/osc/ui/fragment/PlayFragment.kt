@@ -211,6 +211,8 @@ class PlayFragment : BaseLazyFragment() {
     private var musicRepeat by mutableStateOf(1)
     /** 音乐模式随机播放 */
     private var musicShuffle by mutableStateOf(false)
+    /** 设置中的「音乐播放页」开关 */
+    private var musicPageEnabled by mutableStateOf(Hawk.get(HawkConfig.MUSIC_PLAYER_PAGE, true))
     /** 音乐模式自动进入全屏只触发一次，避免从全屏返回详情后又被迫弹回全屏 */
     private var musicFullscreenRequested = false
     private var switchingPlayback = false
@@ -602,7 +604,7 @@ class PlayFragment : BaseLazyFragment() {
                 // 0 无；1 短剧历史；2 短剧收藏（播放器内底部抽屉）
                 var librarySheet by remember { mutableStateOf(0) }
                 Box(modifier = Modifier.fillMaxSize()) {
-                if (audioPlayback) {
+                if (audioPlayback && musicPageEnabled) {
                     LaunchedEffect(Unit) {
                         if (!musicFullscreenRequested) {
                             musicFullscreenRequested = true
@@ -2969,6 +2971,7 @@ class PlayFragment : BaseLazyFragment() {
     override fun onResume() {
         super.onResume()
         exitingPreview = false
+        musicPageEnabled = Hawk.get(HawkConfig.MUSIC_PLAYER_PAGE, true)
         pipPausePending?.let { mHandler.removeCallbacks(it) }
         pipPausePending = null
         val enabled = Hawk.get(HawkConfig.INTRO_OUTRO_SKIP, true)
@@ -3024,7 +3027,7 @@ class PlayFragment : BaseLazyFragment() {
     }
 
     fun playNext(isProgress: Boolean) {
-        if (audioPlayback) {
+        if (audioPlayback && musicPageEnabled) {
             musicPlayNext(fromCompletion = isProgress)
             return
         }
@@ -3051,7 +3054,7 @@ class PlayFragment : BaseLazyFragment() {
     }
 
     fun playPrevious() {
-        if (audioPlayback) {
+        if (audioPlayback && musicPageEnabled) {
             musicPlayPrevious()
             return
         }
