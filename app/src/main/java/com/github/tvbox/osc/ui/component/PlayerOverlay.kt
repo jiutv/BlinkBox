@@ -60,6 +60,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -1140,6 +1143,7 @@ private fun OsdTextButton(
 @Composable
 private fun OsdStatusInfo(modifier: Modifier = Modifier) {
     val context = LocalContext.current
+    val typography = LocalBlinkTypography.current
     var clock by remember {
         mutableStateOf(SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date()))
     }
@@ -1176,8 +1180,7 @@ private fun OsdStatusInfo(modifier: Modifier = Modifier) {
         Text(
             text = clock,
             color = Color.White.copy(alpha = 0.92f),
-            fontSize = 12.sp,
-            fontFeatureSettings = "tnum",
+            style = typography.caption.copy(fontSize = 12.sp, fontFeatureSettings = "tnum"),
             maxLines = 1
         )
         Row(
@@ -1188,8 +1191,7 @@ private fun OsdStatusInfo(modifier: Modifier = Modifier) {
             Text(
                 text = "$battery%",
                 color = Color.White.copy(alpha = 0.92f),
-                fontSize = 12.sp,
-                fontFeatureSettings = "tnum",
+                style = typography.caption.copy(fontSize = 12.sp, fontFeatureSettings = "tnum"),
                 maxLines = 1
             )
         }
