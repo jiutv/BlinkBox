@@ -146,7 +146,9 @@ fun MusicPlayerOverlay(
             ) { }
     ) {
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-            val landscape = maxWidth > maxHeight && maxWidth >= 560.dp
+            val boxMaxWidth = maxWidth
+            val boxMaxHeight = maxHeight
+            val landscape = boxMaxWidth > boxMaxHeight && boxMaxWidth >= 560.dp
             if (landscape) {
                 Row(
                     modifier = Modifier
@@ -161,7 +163,7 @@ fun MusicPlayerOverlay(
                         AlbumArt(
                             artwork = meta.artwork,
                             title = meta.title,
-                            size = minOf(maxHeight - 44.dp, 330.dp)
+                            size = minOf(boxMaxHeight - 44.dp, 330.dp)
                         )
                     }
                     Column(
@@ -227,7 +229,7 @@ fun MusicPlayerOverlay(
                     AlbumArt(
                         artwork = meta.artwork,
                         title = meta.title,
-                        size = minOf(maxWidth - 52.dp, maxHeight * 0.40f, 320.dp)
+                        size = minOf(boxMaxWidth - 52.dp, boxMaxHeight * 0.40f, 320.dp)
                     )
                     Spacer(modifier = Modifier.weight(1f))
                     TrackInfo(meta = meta, centered = true)
