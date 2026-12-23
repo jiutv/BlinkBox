@@ -13,9 +13,11 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
@@ -64,6 +66,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
@@ -128,6 +131,9 @@ fun PlayerOverlay(
     onSwipeNext: (() -> Unit)? = null,
     /** 屏幕中间区域下滑：切换上一集 */
     onSwipePrevious: (() -> Unit)? = null,
+    /** 底栏上一集 / 下一集按钮 */
+    onPrevious: (() -> Unit)? = null,
+    onNext: (() -> Unit)? = null,
     /** 返回按钮：为 null 时默认只收起控制条 */
     onBack: (() -> Unit)? = null,
     modifier: Modifier = Modifier
@@ -529,7 +535,11 @@ fun PlayerOverlay(
                 onRotate = onRotateToggle,
                 onMore = onShowMore,
                 onDramaList = onShowDramaList,
-                isDrama = onShowDramaList != null
+                isDrama = onShowDramaList != null,
+                onRewind = { videoViewProvider()?.let { seekBy(it, -10_000L) } },
+                onForward = { videoViewProvider()?.let { seekBy(it, 10_000L) } },
+                onPrevious = onPrevious,
+                onNext = onNext
             )
         }
 
@@ -633,13 +643,12 @@ private fun FavoriteButton(
         modifier = modifier
             .size(BlinkComponent.TouchTarget)
             .clip(CircleShape)
-            .background(BlinkColors.Scrim.copy(alpha = 0.32f))
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
         Text(
             text = if (favorite) "★" else "☆",
-            color = if (favorite) Color(0xFFFFD54F) else BlinkColors.TextPrimary,
+            color = if (favorite) Color(0xFFFFD54F) else Color.White,
             fontSize = 18.sp
         )
     }
@@ -658,16 +667,13 @@ private fun SideLabelButton(
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Box(
-            modifier = Modifier
-                .size(BlinkComponent.TouchTarget)
-                .clip(CircleShape)
-                .background(BlinkColors.Scrim.copy(alpha = 0.32f)),
+            modifier = Modifier.size(BlinkComponent.TouchTarget),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 painter = painterResource(id = iconRes),
                 contentDescription = label,
-                tint = BlinkColors.TextPrimary,
+                tint = Color.White,
                 modifier = Modifier.size(BlinkComponent.IconGlyph)
             )
         }
@@ -696,14 +702,13 @@ private fun LockButton(
         modifier = modifier
             .size(BlinkComponent.TouchTarget)
             .clip(CircleShape)
-            .background(BlinkColors.Scrim.copy(alpha = 0.32f))
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
         Icon(
             painter = icon,
             contentDescription = if (locked) "已锁定" else "点击锁定",
-            tint = if (locked) theme.accent else BlinkColors.TextPrimary,
+            tint = Color.White,
             modifier = Modifier.size(BlinkComponent.IconGlyph)
         )
     }
@@ -761,7 +766,11 @@ private fun PlayerOsd(
     onRotate: () -> Unit,
     onMore: () -> Unit,
     onDramaList: (() -> Unit)? = null,
-    isDrama: Boolean = false
+    isDrama: Boolean = false,
+    onRewind: () -> Unit = {},
+    onForward: () -> Unit = {},
+    onPrevious: (() -> Unit)? = null,
+    onNext: (() -> Unit)? = null
 ) {
     val theme = LocalBlinkTheme.current
     val typography = LocalBlinkTypography.current
@@ -852,7 +861,7 @@ private fun PlayerOsd(
             )
         }
 
-        // 底部控制区：播放/暂停 + 时间 + 进度条 + 选集 + 旋转按钮
+        // 底部控制区：时间 / 白色细进度条 / 播放·快退·快进·切集 / 片头尾·选集·旋转
         Column(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
@@ -864,141 +873,186 @@ private fun PlayerOsd(
                     else Modifier.windowInsetsPadding(WindowInsets.navigationBarsIgnoringVisibility)
                 )
                 .padding(
-                    start = BlinkDimens.Space12,
-                    end = BlinkDimens.Space12,
-                    bottom = BlinkDimens.Space12
+                    start = if (compact) BlinkDimens.Space8 else BlinkDimens.Space16,
+                    end = if (compact) BlinkDimens.Space8 else BlinkDimens.Space16,
+                    bottom = if (compact) BlinkDimens.Space8 else BlinkDimens.Space12
                 ),
-            verticalArrangement = Arrangement.spacedBy(if (isDrama) BlinkDimens.Space8 else 0.dp)
+            verticalArrangement = Arrangement.spacedBy(if (compact) BlinkDimens.Space2 else BlinkDimens.Space4)
         ) {
-            // 短剧剧名：显示在播放进度条上方
+            // 短剧剧名：显示在进度信息上方
             if (isDrama && dramaName.isNotBlank()) {
                 Text(
                     text = dramaName,
-                    color = BlinkColors.TextPrimary,
-                    style = typography.sub.copy(fontSize = 17.sp, fontWeight = FontWeight.SemiBold),
+                    color = Color.White,
+                    style = typography.sub.copy(fontSize = 16.sp, fontWeight = FontWeight.SemiBold),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(horizontal = BlinkDimens.Space4)
+                    modifier = Modifier.padding(horizontal = 2.dp)
                 )
             }
+            Text(
+                text = PlayProgressStore.formatTime(displayed) + " / " +
+                    PlayProgressStore.formatTime(duration),
+                color = Color.White,
+                style = typography.caption.copy(
+                    fontSize = if (compact) 11.sp else 13.sp,
+                    fontFeatureSettings = "tnum"
+                ),
+                maxLines = 1
+            )
+            OsdProgressSlider(
+                value = if (dragging) dragValue else progress,
+                onDragValue = onDrag,
+                onDragFinished = onDragFinished,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(if (compact) 22.dp else 26.dp)
+            )
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(
-                    if (compact) BlinkDimens.Space4 else BlinkDimens.Space8
-                )
+                horizontalArrangement = Arrangement.spacedBy(if (compact) 0.dp else 2.dp)
             ) {
-                // 播放/暂停（小图标）
-                Box(
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(CircleShape)
-                        .background(BlinkColors.Scrim.copy(alpha = 0.45f))
-                        .clickable(onClick = onPlayToggle),
-                    contentAlignment = Alignment.Center
-                ) {
-                    if (playing) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                            repeat(2) {
-                                Box(
-                                    modifier = Modifier
-                                        .width(4.dp)
-                                        .height(14.dp)
-                                        .clip(RoundedCornerShape(1.dp))
-                                        .background(BlinkColors.TextPrimary)
-                                )
-                            }
-                        }
-                    } else {
-                        Icon(
-                            painter = painterResource(id = R.drawable.icon_play),
-                            contentDescription = "播放",
-                            tint = BlinkColors.TextPrimary,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
+                val btnSize = if (compact) 32.dp else 40.dp
+                val glyph = if (compact) 20.dp else 24.dp
+                OsdIconButton(
+                    iconRes = if (playing) R.drawable.ic_osd_pause else R.drawable.icon_play,
+                    desc = if (playing) "暂停" else "播放",
+                    onClick = onPlayToggle,
+                    buttonSize = btnSize,
+                    iconSize = glyph
+                )
+                OsdIconButton(
+                    iconRes = R.drawable.ic_osd_rewind,
+                    desc = "快退 10 秒",
+                    onClick = onRewind,
+                    buttonSize = btnSize,
+                    iconSize = glyph
+                )
+                OsdIconButton(
+                    iconRes = R.drawable.ic_osd_forward,
+                    desc = "快进 10 秒",
+                    onClick = onForward,
+                    buttonSize = btnSize,
+                    iconSize = glyph
+                )
+                if (onPrevious != null) {
+                    OsdIconButton(
+                        iconRes = R.drawable.ic_osd_prev,
+                        desc = "上一集",
+                        onClick = onPrevious,
+                        buttonSize = btnSize,
+                        iconSize = glyph
+                    )
                 }
-                Text(
-                    text = PlayProgressStore.formatTime(displayed),
-                    color = BlinkColors.TextPrimary,
-                    // tnum：数字等宽，时间进位时 Slider 不会被挤压抖动
-                    style = typography.caption.copy(fontSize = 14.sp, fontFeatureSettings = "tnum"),
-                    textAlign = TextAlign.End,
-                    maxLines = 1,
-                    modifier = Modifier.widthIn(min = if (compact) 44.dp else 58.dp)
-                )
-                Slider(
-                    value = if (dragging) dragValue else progress,
-                    onValueChange = onDrag,
-                    onValueChangeFinished = onDragFinished,
-                    colors = SliderDefaults.colors(
-                        thumbColor = theme.accent,
-                        activeTrackColor = theme.accent,
-                        inactiveTrackColor = BlinkColors.Stroke.copy(alpha = 0.5f)
-                    ),
-                    modifier = Modifier.weight(1f)
-                )
-                Text(
-                    text = PlayProgressStore.formatTime(duration),
-                    color = BlinkColors.TextPrimary,
-                    style = typography.caption.copy(fontSize = 14.sp, fontFeatureSettings = "tnum"),
-                    textAlign = TextAlign.Start,
-                    maxLines = 1,
-                    modifier = Modifier.widthIn(min = if (compact) 44.dp else 58.dp)
-                )
-                // 片头片尾入口：位于选集按钮左侧
+                if (onNext != null) {
+                    OsdIconButton(
+                        iconRes = R.drawable.ic_osd_next,
+                        desc = "下一集",
+                        onClick = onNext,
+                        buttonSize = btnSize,
+                        iconSize = glyph
+                    )
+                }
+                Spacer(modifier = Modifier.weight(1f))
                 val introOutroAction = onIntroOutro
                 if (introOutroAction != null) {
                     OsdTextButton(text = "片头尾", compact = compact, onClick = introOutroAction)
                 }
-                // 选集入口：位于右下角旋转按钮左侧
                 OsdTextButton(text = "选集", compact = compact, onClick = onEpisodes)
-                // 全屏 / 横竖屏切换；详情页预览态点击进入全屏播放
-                Box(
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(CircleShape)
-                        .background(BlinkColors.Scrim.copy(alpha = 0.45f))
-                        .clickable(onClick = onRotate),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        painter = painterResource(id = R.drawable.icon_rotate),
-                        contentDescription = if (previewMode) "全屏播放" else "切换横竖屏",
-                        tint = BlinkColors.TextPrimary,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
+                OsdIconButton(
+                    iconRes = R.drawable.icon_rotate,
+                    desc = if (previewMode) "全屏播放" else "切换横竖屏",
+                    onClick = onRotate,
+                    buttonSize = btnSize,
+                    iconSize = glyph
+                )
             }
         }
     }
 }
 
-/** 播放器顶栏圆形图标按钮 */
+/** 极简白色进度条：细白线 + 小圆点，支持拖动与点击 */
+@Composable
+private fun OsdProgressSlider(
+    value: Float,
+    onDragValue: (Float) -> Unit,
+    onDragFinished: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val latestDrag by rememberUpdatedState(onDragValue)
+    val latestFinish by rememberUpdatedState(onDragFinished)
+    val clamped = value.coerceIn(0f, 1f)
+    BoxWithConstraints(
+        modifier = modifier.pointerInput(Unit) {
+            awaitEachGesture {
+                val down = awaitFirstDown()
+                down.consume()
+                val w = size.width.coerceAtLeast(1)
+                fun emit(x: Float) {
+                    latestDrag((x / w).coerceIn(0f, 1f))
+                }
+                emit(down.position.x)
+                drag(down.id) { change ->
+                    change.consume()
+                    emit(change.position.x)
+                }
+                latestFinish()
+            }
+        },
+        contentAlignment = Alignment.CenterStart
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(3.dp)
+                .clip(RoundedCornerShape(2.dp))
+                .background(Color.White.copy(alpha = 0.35f))
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxWidth(clamped)
+                .height(3.dp)
+                .clip(RoundedCornerShape(2.dp))
+                .background(Color.White)
+        )
+        val thumbSize = 10.dp
+        Box(
+            modifier = Modifier
+                .offset(x = (maxWidth - thumbSize) * clamped)
+                .size(thumbSize)
+                .clip(CircleShape)
+                .background(Color.White)
+        )
+    }
+}
+
+/** 播放器顶栏/底栏纯白图标按钮（无底色） */
 @Composable
 private fun OsdIconButton(
     iconRes: Int,
     desc: String,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    buttonSize: Dp = 40.dp,
+    iconSize: Dp = 24.dp
 ) {
     Box(
         modifier = Modifier
-            .size(40.dp)
+            .size(buttonSize)
             .clip(CircleShape)
-            .background(BlinkColors.Scrim.copy(alpha = 0.32f))
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
         Icon(
             painter = painterResource(id = iconRes),
             contentDescription = desc,
-            tint = BlinkColors.TextPrimary,
-            modifier = Modifier.size(20.dp)
+            tint = Color.White,
+            modifier = Modifier.size(iconSize)
         )
     }
 }
 
-/** 播放器顶栏文字按钮（选集 / 倍速） */
+/** 播放器顶栏/底栏纯白文字按钮 */
 @Composable
 private fun OsdTextButton(
     text: String,
@@ -1006,26 +1060,21 @@ private fun OsdTextButton(
     compact: Boolean = false,
     onClick: () -> Unit
 ) {
-    val theme = LocalBlinkTheme.current
     val typography = LocalBlinkTypography.current
     Box(
         modifier = Modifier
-            .height(38.dp)
+            .height(36.dp)
             .clip(CircleShape)
-            .background(
-                if (highlighted) theme.accent.copy(alpha = 0.24f)
-                else BlinkColors.Scrim.copy(alpha = 0.32f)
-            )
             .clickable(onClick = onClick)
-            .padding(horizontal = if (compact) 6.dp else BlinkDimens.Space12),
+            .padding(horizontal = if (compact) 6.dp else 8.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
             text = text,
-            color = if (highlighted) theme.accent else BlinkColors.TextPrimary,
+            color = Color.White,
             style = typography.caption.copy(
-                fontSize = if (compact) 13.sp else 15.sp,
-                fontWeight = FontWeight.Medium
+                fontSize = if (compact) 12.sp else 14.sp,
+                fontWeight = if (highlighted) FontWeight.SemiBold else FontWeight.Medium
             ),
             maxLines = 1
         )

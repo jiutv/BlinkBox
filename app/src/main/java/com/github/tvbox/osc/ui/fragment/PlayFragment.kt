@@ -662,6 +662,8 @@ class PlayFragment : BaseLazyFragment() {
                     },
                     onSwipeNext = { playNext(false) },
                     onSwipePrevious = { playPrevious() },
+                    onPrevious = { playPrevious() },
+                    onNext = { playNext(false) },
                     onBack = {
                         if (moreVisible || introOutroVisible || episodesVisible) {
                             moreVisible = false
