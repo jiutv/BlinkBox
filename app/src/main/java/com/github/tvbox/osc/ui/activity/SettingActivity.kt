@@ -17,14 +17,19 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
@@ -637,6 +642,8 @@ class SettingActivity : ComposeActivity() {
         }
     }
 
+    override fun extendBehindNavigationBar(): Boolean = true
+
     override fun onResume() {
         super.onResume()
         applySystemBars(subPage == PAGE_HOME)
@@ -809,14 +816,16 @@ class SettingActivity : ComposeActivity() {
         val playerName = PlayerHelper.getPlayerName(playerType)
         val accentName = getAccentName(ui.themeAccent)
         val fontScaleName = FONT_SCALE_NAMES.getOrElse(ui.fontScaleIndex) { "" }
+        val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+        val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
         MorningBackdrop {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(
                     start = 16.dp,
                     end = 16.dp,
-                    top = 18.dp,
-                    bottom = BlinkComponent.DockHeight + 28.dp
+                    top = 18.dp + statusTop,
+                    bottom = BlinkComponent.DockHeight + 28.dp + navBottom
                 )
             ) {
                 item {
@@ -1803,7 +1812,11 @@ class SettingActivity : ComposeActivity() {
         content: @Composable ColumnScope.() -> Unit
     ) {
         val typography = LocalBlinkTypography.current
-        Column(modifier = Modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+        ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
@@ -1869,12 +1882,13 @@ class SettingActivity : ComposeActivity() {
 
     @Composable
     private fun ColumnScope.SettingsList(content: LazyListScope.() -> Unit) {
+        val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
         LazyColumn(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
                 .padding(horizontal = BlinkDimens.PageHorizontal),
-            contentPadding = PaddingValues(bottom = BlinkComponent.DockHeight + BlinkDimens.Space24),
+            contentPadding = PaddingValues(bottom = BlinkComponent.DockHeight + BlinkDimens.Space24 + navBottom),
             verticalArrangement = Arrangement.spacedBy(BlinkDimens.Space8),
             content = content
         )

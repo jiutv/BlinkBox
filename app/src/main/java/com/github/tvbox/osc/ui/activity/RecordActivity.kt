@@ -10,9 +10,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -375,11 +379,17 @@ class RecordActivity : ComposeActivity() {
         EventBus.getDefault().unregister(this)
     }
 
+    override fun extendBehindNavigationBar(): Boolean = true
+
     @Composable
     override fun Content() {
         val blink = LocalBlinkTheme.current
         Box(modifier = Modifier.fillMaxSize()) {
-            Column(modifier = Modifier.fillMaxSize()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .statusBarsPadding()
+            ) {
                 RecordHeader()
                 when (tab) {
                     TAB_COLLECT -> CollectContent(spanCount = blink.spanCount)
@@ -408,6 +418,10 @@ class RecordActivity : ComposeActivity() {
             )
         }
     }
+
+    @Composable
+    private fun navBottomInset(): Dp =
+        WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
     @Composable
     private fun RecordHeader() {
@@ -511,7 +525,7 @@ class RecordActivity : ComposeActivity() {
                 start = BlinkDimens.PageHorizontal,
                 end = BlinkDimens.PageHorizontal,
                 top = BlinkDimens.Space8,
-                bottom = BlinkComponent.DockHeight + BlinkDimens.Space24
+                bottom = BlinkComponent.DockHeight + BlinkDimens.Space24 + navBottomInset()
             ),
             horizontalArrangement = Arrangement.spacedBy(BlinkDimens.CardGap),
             verticalArrangement = Arrangement.spacedBy(BlinkDimens.CardGapLarge)
@@ -554,7 +568,7 @@ class RecordActivity : ComposeActivity() {
                 start = BlinkDimens.PageHorizontal,
                 end = BlinkDimens.PageHorizontal,
                 top = BlinkDimens.Space8,
-                bottom = BlinkComponent.DockHeight + BlinkDimens.Space24
+                bottom = BlinkComponent.DockHeight + BlinkDimens.Space24 + navBottomInset()
             ),
             horizontalArrangement = Arrangement.spacedBy(BlinkDimens.CardGap),
             verticalArrangement = Arrangement.spacedBy(BlinkDimens.CardGapLarge)
@@ -596,7 +610,7 @@ class RecordActivity : ComposeActivity() {
                 start = BlinkDimens.PageHorizontal,
                 end = BlinkDimens.PageHorizontal,
                 top = BlinkDimens.Space8,
-                bottom = BlinkComponent.DockHeight + BlinkDimens.Space24
+                bottom = BlinkComponent.DockHeight + BlinkDimens.Space24 + navBottomInset()
             ),
             horizontalArrangement = Arrangement.spacedBy(BlinkDimens.CardGap),
             verticalArrangement = Arrangement.spacedBy(BlinkDimens.CardGapLarge)
@@ -639,7 +653,7 @@ class RecordActivity : ComposeActivity() {
                 start = BlinkDimens.PageHorizontal,
                 end = BlinkDimens.PageHorizontal,
                 top = BlinkDimens.Space8,
-                bottom = BlinkComponent.DockHeight + BlinkDimens.Space24
+                bottom = BlinkComponent.DockHeight + BlinkDimens.Space24 + navBottomInset()
             ),
             horizontalArrangement = Arrangement.spacedBy(BlinkDimens.CardGap),
             verticalArrangement = Arrangement.spacedBy(BlinkDimens.CardGapLarge)
