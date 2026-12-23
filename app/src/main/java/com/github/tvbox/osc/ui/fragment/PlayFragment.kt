@@ -471,7 +471,7 @@ class PlayFragment : BaseLazyFragment() {
 
             override fun searchDanmuUi(longClick: Boolean) {
                 val series = if (mVodInfo == null) null else getCurrentSeries(mVodInfo!!.playFlag, mVodInfo!!.playIndex)
-                ApiConfig.get().searchDanmuUi(if (mVodInfo == null) "" else mVodInfo!!.name, if (series == null) "" else series.name, longClick)
+                ApiConfig.get().searchDanmuUi(if (mVodInfo == null) "" else mVodInfo!!.name ?: "", if (series == null) "" else series.name ?: "", longClick)
             }
 
             override fun playNext(rmProgress: Boolean) {
