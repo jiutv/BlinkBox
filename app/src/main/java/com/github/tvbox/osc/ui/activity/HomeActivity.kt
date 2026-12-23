@@ -953,7 +953,7 @@ class HomeActivity : ComposeActivity() {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .statusBarsPadding()
+                    .then(if (showBanner) Modifier else Modifier.statusBarsPadding())
             ) {
                 if (!showBanner) {
                     HomeTopBar(

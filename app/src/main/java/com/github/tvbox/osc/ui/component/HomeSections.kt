@@ -7,6 +7,9 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -249,9 +252,10 @@ fun HomeBannerCarousel(
     LaunchedEffect(currentVideo?.pic) {
         onAmbientChange(PosterPalette.accent(currentVideo?.pic))
     }
+    val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val bannerHeight = (LocalConfiguration.current.screenHeightDp * 0.54f)
         .dp
-        .coerceIn(320.dp, 520.dp)
+        .coerceIn(320.dp, 520.dp) + statusTop
     if (videos.size > 1 && motion.level != 2) {
         LaunchedEffect(pagerState, videos.size) {
             while (true) {
@@ -310,7 +314,7 @@ fun HomeBannerCarousel(
                         text = noteText,
                         modifier = Modifier
                             .align(Alignment.TopEnd)
-                            .padding(top = 60.dp, end = BlinkDimens.PageHorizontal)
+                            .padding(top = 60.dp + statusTop, end = BlinkDimens.PageHorizontal)
                     )
                 }
                 Column(
