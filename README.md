@@ -3,7 +3,8 @@
 影视聚合客户端（点播 + 直播），基于原 TVBox OSC 代码重构。
 
 - UI 已整体迁移到 **Kotlin + Jetpack Compose + Material3**，按**手机竖屏**重新适配
-- 播放内核沿用成熟的 Doikki `VideoView` + `PlayFragment`，控制层已改为 **Compose 覆盖层**（`PlayerOverlay`）
+- 界面采用**液态玻璃 / 乳白玻璃**设计体系，支持浅色（晨光奶白）与深色（深海夜色）双主题，并支持品牌色、自定义色值、壁纸与动效
+- 播放内核沿用成熟的 Doikki `VideoView` + `PlayFragment`，控制层已改为 **Compose 覆盖层**（`PlayerOverlay`），纯音频源自动进入**音乐播放页**
 - 包名 `com.github.tvbox.osc.jun`（仅 `applicationId` 保留旧名，应用显示名为 BlinkBox）
 - minSdk 21 / compileSdk 33 / targetSdk 28
 - APK 产物：单一 `universal` flavor（armeabi-v7a + arm64-v8a + Python 桥接），一次构建只出一个包
@@ -26,11 +27,14 @@ versionCode = 1000 + run_number
 ## 一、当前功能
 
 ### 点播
-- 首页：站点名（点击切换 / 长按刷新）+ 搜索入口 + 分类 Tab + 筛选 + 网格列表 + 分页
+- 首页：站点名（点击切换 / 长按刷新）+ 搜索入口 + 分类 Tab + 筛选 + 网格列表 + 分页；轮播与背景随封面主色渐变
 - 详情页：影片信息、线路切换、剧集选择（分页 + 正序/倒序）、快速搜索、内嵌预览、全屏播放
 - 搜索：普通搜索 + 聚合搜索（FastSearch）、搜索历史、多站勾选
 - 收藏 / 观看历史 / 播放记录：网格展示、删除模式、清空、跳转详情
 - 播放：Exo / IJK / 系统播放器、线路自动切换、字幕、弹幕、倍速、投屏（DLNA）
+- 画中画：全屏播放后可进入系统画中画小窗；关闭小窗时自动停声，音乐模式不触发画中画
+- 短剧：点开短剧自动竖屏全屏播放，返回直接回到详情页；详情预览态与全屏态布局分离
+- 广告过滤：内置插播 / 片头广告过滤规则与域名拦截，持续补充规则
 
 ### 直播
 - 频道分组 / 频道列表 / 频道搜索、数字键换台
@@ -38,13 +42,31 @@ versionCode = 1000 + run_number
 - 时移（左右键唤出进度条，±10s）
 - 直播源密码组、多源切换、分辨率与网速状态、换台快照
 
+### 音乐播放
+- 纯音频流自动识别并进入**音乐播放页**（可在 设置 → 播放设置 → 播放器与画面 中开关）
+- 液态玻璃风格竖屏界面：封面 / 标题 / 歌手 / 进度条 / 歌词，横竖屏自适应
+- 控制：播放暂停、上一首 / 下一首、快退 / 快进 10s、拖动进度、播放列表抽屉
+- 播放模式：顺序 / 列表循环 / 单曲循环、随机播放
+- 在线歌词：按歌名 + 歌手自动匹配 LRC 并本地缓存，当前句高亮
+- 后台播放：同步系统媒体通知与锁屏控制，退到桌面后继续播放
+- 音乐模式显示透明系统状态栏 / 导航栏，不进入画中画
+
 ### 播放器交互（Compose OSD）
-- 顶栏：返回 / 标题 / 选集 / 倍速 / 横竖屏切换（仅全屏）/ 更多
-- 底栏：播放暂停、当前时间、进度条、总时长、全屏切换
+- 极简纯白图标风格，控制层显示时顶栏 / 底栏一起浮现、自动隐藏
+- 顶栏：返回（紧贴片名左侧，随控制层隐藏）/ 片名 / 投屏 / 画中画 / 倍速 / 设置；全屏时上方显示当前时间与电量
+- 底栏：播放暂停、快退 10s、快进 10s、上一集、下一集、片头、片尾（分开设置）、选集、横竖屏切换
+- 进度区：当前时间 / 总时长 + 细白线进度条，支持点击与拖动
 - 手势：单击唤出控制条、双击左 1/3 快退 10s / 右 1/3 快进 10s / 中间播放暂停、
   横滑进度、左 1/4 亮度、右 1/4 音量、长按锁屏
-- 锁屏：锁头居中右侧，锁定后 3 秒自动隐藏；点屏重新唤出，点锁头解锁
-- 全屏与方向：跟随系统自动旋转、手动旋转、旋转锁定、沉浸式系统栏补偿
+- 锁屏：锁头与收藏 / 历史等按钮使用统一深色半透明圆形底；锁定后自动隐藏控制条
+- 全屏与方向：跟随系统自动旋转、手动旋转、旋转锁定、沉浸式系统栏补偿；返回键回到详情页
+
+### 界面与主题
+- 液态玻璃设计体系：ThemeBackdrop 渐变光斑背景 + 乳白玻璃面板 / 胶囊 / 悬浮 Dock
+- 主题：**晨光奶白**（浅色）、**深海夜色**（深色）两套，旧主题偏好自动映射
+- 品牌色：多套预设 + 跟随封面取色 + 自定义色值（面板式输入，实时预览）；切换后背景光斑、卡片、高亮同步变化
+- 「我的」设置页：顶部当前配置概览 + 外观主推卡 + 功能列表；设置入口：内容 / 播放 / 外观 / 网络与解析 / 数据 / 配置管理 / 关于 / 调试（连按 0 四次显示）
+- 系统栏：边到边透明状态栏与导航栏，首页背景与列表延伸到系统栏下方，底部 Dock 与列表自动避让；图标颜色随主题深浅切换
 
 ### 配置与系统
 - 配置管理：点播 / 直播两个标签，历史列表支持启用（互斥单选）、复制、删除、新增；点播支持本地文件导入
@@ -93,8 +115,8 @@ Release 签名通过 `-PRELEASE_STORE_FILE/-PRELEASE_STORE_PASSWORD/-PRELEASE_KE
 app/src/main/java/com/github/tvbox/osc/
 ├── base/                 ComposeActivity.kt（会话基类，Kt）；App / BaseActivity / BaseLazyFragment（Java）
 ├── ui/
-│   ├── activity/         14 个页面，全部 Kotlin + Compose
-│   ├── component/        22 个 Compose 组件（Blink* 设计体系、PlayerOverlay、HomeContent …）
+│   ├── activity/         16 个页面，全部 Kotlin + Compose
+│   ├── component/        26 个 Compose 组件（Blink* 设计体系、PlayerOverlay、MusicPlayerOverlay、HomeContent …）
 │   ├── fragment/         PlayFragment.kt（播放核心，View 体系）
 │   ├── dialog/ adapter/ tv/   已全部 Kotlin（19 弹窗 / 9 适配器 / 3 自定义 View）
 │   └── theme/            BlinkColors / BlinkDimens / BlinkShapes / BlinkTypography、主题包
@@ -109,7 +131,7 @@ app/src/main/java/com/github/tvbox/osc/
 └── com/github/catvod/    内嵌爬虫引擎（Java，第三方，29 含 com.p2p）
 ```
 
-页面清单（14）：`HomeActivity`、`DetailActivity`、`SearchActivity`、`FastSearchActivity`、`HistoryActivity`、`CollectActivity`、`RecordActivity`、`LocalFileActivity`、`PushActivity`、`TransferActivity`、`SettingActivity`、`ConfigManagerActivity`、`LivePlayActivity`、`CrashActivity`。
+页面清单（16）：`HomeActivity`、`DetailActivity`、`DramaActivity`、`DramaPlayActivity`、`SearchActivity`、`FastSearchActivity`、`HistoryActivity`、`CollectActivity`、`RecordActivity`、`LocalFileActivity`、`PushActivity`、`TransferActivity`、`SettingActivity`、`ConfigManagerActivity`、`LivePlayActivity`、`CrashActivity`。
 
 ---
 
@@ -165,7 +187,7 @@ public interface OnControllerStateListener {
 
 ## 五、Kotlin 迁移进度
 
-当前规模：**Kotlin 167 个**、**Java 105 个**（main 99 + flavor 6）。
+当前规模：**Kotlin 186 个**、**Java 105 个**（main 99 + flavor 6）。
 
 ### 已完成（零 Java）
 
@@ -173,7 +195,7 @@ public interface OnControllerStateListener {
 | --- | --- |
 | 页面（14） | 全部 Kotlin + Compose |
 | 弹窗 / 适配器 / 自定义控件（31） | `ui/dialog`、`ui/adapter`、`ui/tv` 零 Java |
-| 公共组件（22） | `ui/component` 全部 Compose |
+| 公共组件（26） | `ui/component` 全部 Compose |
 | `util/`、`event/` | 零 Java |
 | `glide/`（3）、`picasso/`（2） | 图片加载扩展 |
 | `receiver/`（3） | 广播接收 |
@@ -233,28 +255,31 @@ public interface OnControllerStateListener {
 
 ---
 
-## 七、最近更新（2026-12-15）
+## 七、最近更新（2026-12-24）
 
-**播放层**
-- 竖屏短剧支持：`MyVideoView` 暴露视频尺寸回调，`PlayFragment.isPortraitVideo()` 判定竖屏视频；
-  全屏按视频方向选 `USER_PORTRAIT` / `SENSOR_LANDSCAPE`，详情页预览自动切 9:16，OSD 在窄屏收紧间距
-- 抽出 `PlayerOrientation` 统一方向策略，补自动旋转交接、旋转锁定、沉浸式补偿、状态保存恢复
-- 详情页横屏自动进全屏增加播放状态校验（`showPreview && isPlaying`）
-- 修复锁屏后点屏唤不醒锁头（单一 `pointerInput` 合并 tap 与拦截）
-- 修复锁头图标语义（锁定显示 `icon_lock`、未锁显示 `icon_unlock`）
-- 时间格式支持 `hh:mm:ss`；时间文字等宽，进度条不再抖动
-- 横滑进度按总时长自适应（满屏 ≈ 1/4，30s~20min）
-- 双击分区：左 1/3 快退 / 右 1/3 快进 10s，中间播放暂停
-- 控制器状态改事件驱动（`OnControllerStateListener`），移除 200ms 轮询
-- 退出播放器归还窗口亮度
+**界面与主题**
+- 全新液态玻璃 / 乳白玻璃 UI：「我的」页改为整张连续玻璃面板，新增 Morning/Liquid 渐变光斑背景与乳白悬浮 Dock
+- 首页背景与列表延伸到透明状态栏 / 导航栏下方，系统导航键直接浮在内容上；底部 Dock 与列表尾部自动避让
+- 主题精简为「晨光奶白（浅色）」「深海夜色（深色）」，跟随品牌色动态生成背景光斑
+- 品牌色自定义色值改为面板式输入，带实时色值和胶囊应用按钮
+- 设置页重做：当前配置概览、外观主推卡、功能列表、深色 / 浅色自适应系统栏
+- 全 App 页面与新设计语言统一，修复旧页面背景、卡片与设置页风格不一致问题
 
-**详情页**
-- 选集分页与过滤；正序开关移至选集标题栏右侧；移除「立即播放」按钮
-- 移除返回键方向 hack（强制竖屏 → 强制横屏）
+**播放器**
+- 播放器控制层改为纯白极简风格：无底色图标、细进度条 + 圆点，顶部返回键紧贴片名并随控制层显隐
+- 顶栏新增投屏、画中画、当前时间与电量；底栏拆分为播放暂停 / 快退 10s / 快进 10s / 上一集 / 下一集 / 片头 / 片尾 / 选集 / 横竖屏
+- 修复竖屏预览控制条居中、全屏顶栏过靠下、锁屏按钮底色不匹配等问题
+- 画中画关闭后自动停声，移除重复的关闭按钮
+- 新增纯音频流音乐播放页：液态玻璃风格、在线歌词、播放列表、随机 / 列表循环 / 单曲循环、后台媒体通知；设置中提供开关
+- 播放设置新增「音乐播放页」开关
+
+**功能与修复**
+- 短剧自动竖屏全屏播放，返回键直接回到详情页
+- 广告过滤规则补充，支持插播广告域名拦截
+- 修复画中画关闭后仍有声音、全屏横屏被系统栏遮挡等问题
 
 **工程**
-- P2 首批 Java → Kotlin：`glide`(3)、`picasso`(2)、`receiver`(3)、`server`(7)
-- README 统计更新（Kotlin 167 / Java 105）
+- Kotlin 186 个 / Java 105 个（main 99 + flavor 6），新增音乐歌词仓库、主题包与组件
 
 ---
 
@@ -269,17 +294,29 @@ public interface OnControllerStateListener {
 - [ ] 时移条由 `SeekBar` 改为 `Slider`，左右键唤出后需再按 ±10s
 - [ ] EPG 节目单改为独立浮层，平板/大屏空间利用待调
 - [ ] 已移除应用内「扫码配置」入口（Web 配置页仍可访问）
+- [ ] 首页全出血透明系统栏适配目前仅首页启用，设置等二级页仍保留安全区，背景衔接可继续统一
+- [ ] 去广告依赖本地规则与域名拦截，加密 / 动态拼接的插播广告仍可能漏过
+- [ ] 短剧接口调试页仅开发自检用，尚未整理成通用诊断工具
+
+### 音乐播放
+- [ ] 歌词来源为网易云音乐公开接口，未做多平台源（QQ / 酷狗等）容错，冷门歌曲可能无歌词
+- [ ] 音乐播放页仅对纯音频流自动进入，普通视频源暂不支持手动切换到音乐模式
+- [ ] 播放列表来自当前详情剧集列表，暂不支持自建歌单 / 收藏歌曲
+- [ ] 音乐播放仍依附详情页的播放器和媒体通知，应用被彻底杀死后不保留播放队列
 
 ### 播放层
 - [ ] 竖屏全屏按 fit 缩放，19.5:9 屏幕上下有少量黑边（可选裁剪铺满，需评估字幕/弹幕对齐）
 - [ ] 返回键仍是 `onBackPressed()` 重写，未迁移 `OnBackPressedDispatcher`（targetSdk 28，暂无用户可见影响）
 - [ ] 播放内核仍在 Fragment 内，未抽成 Service + MediaController
 - [ ] `PlayFragment` 仅完成语言迁移，`VodController` / `LiveController`、字幕、弹幕仍为 Java View 体系
+- [ ] 画中画依赖系统 Android 8+，部分 ROM 对后台小窗与关闭回调存在差异，需更多机型回归
+- [ ] 音乐模式对第三方系统媒体控制（耳机线控 / 车机蓝牙等）兼容尚未完整验证
 
 ### 适配与视觉
 - [ ] 竖屏按 600 × 1066 适配，TV 横屏 / 平板布局未单独回归
 - [ ] 弹窗虽已 Kotlin，但仍用 XML 布局 + AutoSize `vs_*` 尺寸，与 Compose 字号体系混用
 - [ ] 尚有 38 个 layout XML，多数服务于未迁移的播放器/字幕，迁移后逐批清理死资源
+- [ ] 深色主题下部分旧页面 / 弹窗对比度与玻璃质感仍可继续打磨
 
 ### 工程与质量
 - [ ] 无单元测试 / UI 测试；CI 只做 `assembleRelease` 编译验证，无 lint、无静态检查
