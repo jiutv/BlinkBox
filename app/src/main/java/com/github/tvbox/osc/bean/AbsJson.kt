@@ -132,7 +132,7 @@ class AbsJson : Serializable {
                 0
             }
             video.state = vod_state
-            video.note = vod_remarks
+            video.note = vod_remarks ?: ""
             video.actor = vod_actor
             video.director = vod_director
             val urlBean = Movie.Video.UrlBean()

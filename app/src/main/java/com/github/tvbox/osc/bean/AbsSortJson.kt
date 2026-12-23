@@ -15,7 +15,8 @@ class AbsSortJson : Serializable {
     fun toAbsSortXml(): AbsSortXml {
         val absSortXml = AbsSortXml()
         val movieSort = MovieSort()
-        movieSort.sortList = ArrayList()
+        val sortDataList = ArrayList<MovieSort.SortData>()
+        movieSort.sortList = sortDataList
         if (classes == null) classes = ArrayList()
         for (cls in classes!!) {
             if (cls.type_id == null || cls.type_name == null) continue
@@ -23,7 +24,7 @@ class AbsSortJson : Serializable {
             sortData.id = cls.type_id
             sortData.name = cls.type_name
             sortData.flag = cls.type_flag
-            movieSort.sortList.add(sortData)
+            sortDataList.add(sortData)
         }
         if (!list.isNullOrEmpty()) {
             val movie = Movie()
