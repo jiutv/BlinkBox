@@ -17,7 +17,7 @@ class QuickSearchAdapter : BaseQuickAdapter<Movie.Video, BaseViewHolder>(R.layou
             R.id.tvName,
             String.format(
                 "%s  %s %s %s",
-                ApiConfig.get().getSource(item.sourceKey).name,
+                ApiConfig.get().getSource(item.sourceKey)?.name ?: "",
                 item.name,
                 item.type ?: "",
                 item.note ?: ""
