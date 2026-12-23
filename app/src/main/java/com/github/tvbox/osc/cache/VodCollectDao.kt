@@ -14,13 +14,13 @@ interface VodCollectDao {
     @Query("select * from vodCollect  order by updateTime desc")
     fun getAll(): List<VodCollect>
 
-    @Query("select * from vodCollect where `id`=:id")
+    @Query("select * from vodCollect where `id`=?")
     fun getVodCollect(id: Int): VodCollect?
 
-    @Query("delete from vodCollect where `id`=:id")
+    @Query("delete from vodCollect where `id`=?")
     fun delete(id: Int)
 
-    @Query("select * from vodCollect where `sourceKey`=:sourceKey and `vodId`=:vodId")
+    @Query("select * from vodCollect where `sourceKey`=? and `vodId`=?")
     fun getVodCollect(sourceKey: String, vodId: String): VodCollect?
 
     @Delete
