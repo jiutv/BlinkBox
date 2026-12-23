@@ -99,7 +99,7 @@ open class RemoteTVBox {
 
                         override fun onResponse(call: Call, response: Response) {
                             try {
-                                val result = if (response.body() == null) "" else response.body().string()
+                                val result = response.body()?.string() ?: ""
                                 val end = finishedNum.incrementAndGet() == total
                                 if ("ok".equals(result, ignoreCase = true)) {
                                     foundNum.incrementAndGet()

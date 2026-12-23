@@ -665,7 +665,7 @@ open class VodController @JvmOverloads constructor(
                         defaultPos = p
                     }
                 }
-                val dialog = SelectDialog<Int>(mActivity)
+                val dialog = SelectDialog<Int>(mActivity!!)
                 dialog.setTip("请选择播放器")
                 dialog.setAdapter(object : SelectDialogAdapter.SelectDialogInterface<Int> {
                     override fun click(value: Int, pos: Int) {
@@ -883,7 +883,7 @@ open class VodController @JvmOverloads constructor(
             val scaleType = playerConfig.getInt("sc")
             val scales = ArrayList<Int>()
             for (i in 0..5) scales.add(i)
-            val dialog = SelectDialog<Int>(mActivity)
+            val dialog = SelectDialog<Int>(mActivity!!)
             dialog.setTip("请选择画面尺寸")
             dialog.setAdapter(object : SelectDialogAdapter.SelectDialogInterface<Int> {
                 override fun click(value: Int, pos: Int) {
@@ -923,7 +923,7 @@ open class VodController @JvmOverloads constructor(
             val speedOptions = floatArrayOf(0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f, 2.25f, 2.5f, 3.0f)
             for (value in speedOptions) speeds.add(value)
             val defaultPos = speeds.indexOf(speed)
-            val dialog = SelectDialog<Float>(mActivity)
+            val dialog = SelectDialog<Float>(mActivity!!)
             dialog.setTip("请选择播放倍速")
             dialog.setAdapter(object : SelectDialogAdapter.SelectDialogInterface<Float> {
                 override fun click(value: Float, pos: Int) {
@@ -985,13 +985,14 @@ open class VodController @JvmOverloads constructor(
 
         if (!::mLandscapePortraitBtn.isInitialized) return
         var showButton = false
-        if (mControlWrapper != null && mActivity != null && !ScreenUtils.isTv(mActivity)) {
+        val activity = mActivity
+        if (mControlWrapper != null && activity != null && !ScreenUtils.isTv(activity)) {
             val videoSize = mControlWrapper.getVideoSize()
             val width = videoSize[0]
             val height = videoSize[1]
             val duration = PlayerUtils.safeTimeMs(mControlWrapper.getDuration()).toLong()
             val shortVideo = duration > 0 && duration < 12 * 60 * 1000L
-            showButton = width > 0 && height > 0 && (width <= height || shortVideo) && ScreenUtils.getSqrt(mActivity) < 10.0
+            showButton = width > 0 && height > 0 && (width <= height || shortVideo) && ScreenUtils.getSqrt(activity) < 10.0
         }
         mLandscapePortraitBtn.visibility = if (showButton) View.VISIBLE else View.GONE
         if (showButton) mLandscapePortraitBtn.setText(if (isPortrait) "横屏" else "竖屏")

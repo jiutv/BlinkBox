@@ -4684,7 +4684,7 @@ class PlayFragment : BaseLazyFragment() {
             super.onPageFinished(view, url)
             LOG.i("echo-onPageFinished url:$url")
             if (url != "about:blank") {
-                mController!!.evaluateScript(sourceBean, url, view, null)
+                sourceBean?.let { mController!!.evaluateScript(it, url, view, null) }
             }
         }
 
@@ -4840,7 +4840,7 @@ class PlayFragment : BaseLazyFragment() {
             super.onLoadFinished(view, url)
             LOG.i("echo-onLoadFinished url:$url")
             if (url != "about:blank") {
-                mController!!.evaluateScript(sourceBean, url, null, view)
+                sourceBean?.let { mController!!.evaluateScript(it, url, null, view) }
             }
         }
 
