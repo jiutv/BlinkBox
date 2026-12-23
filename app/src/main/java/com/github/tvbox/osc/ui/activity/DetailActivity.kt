@@ -1208,7 +1208,10 @@ class DetailActivity : ComposeActivity(), PipController.PipHost {
     fun isFullWindows(): Boolean = fullWindows
 
     /** 详情浏览态显示上下系统栏，进入全屏播放后沉浸隐藏 */
-    override fun isImmersiveMode(): Boolean = fullWindows
+    override fun isImmersiveMode(): Boolean = fullWindows && !isAudioOnlyMode()
+
+    /** 音乐播放页显示透明系统栏，让内容避开状态栏/导航栏 */
+    override fun useTransparentSystemBars(): Boolean = isAudioOnlyMode()
 
     /** 预览态延时把方向交还系统（2 秒），避免刚设置的方向被立即抖回；全屏态不交还 */
     private fun scheduleFollowSystem() {

@@ -581,6 +581,10 @@ class PlayFragment : BaseLazyFragment() {
             // 画中画模式下只显示视频画面，移除全部 Compose 控件与手势层
             if (!pipMode) {
             TvBoxTheme {
+                // 音乐播放页需要显示系统状态栏/导航栏，视频全屏则保持隐藏
+                LaunchedEffect(audioPlayback, musicPageEnabled) {
+                    (activity as? BaseActivity)?.refreshSystemBars()
+                }
                 var moreVisible by remember { mutableStateOf(false) }
                 var episodesVisible by remember { mutableStateOf(false) }
                 var settingsVersion by remember { mutableStateOf(0) }
