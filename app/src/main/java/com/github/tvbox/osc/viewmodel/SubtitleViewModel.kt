@@ -27,7 +27,7 @@ import java.util.regex.Pattern
 
 class SubtitleViewModel : ViewModel() {
 
-    var searchResult: MutableLiveData<SubtitleData> = MutableLiveData()
+    var searchResult: MutableLiveData<SubtitleData?> = MutableLiveData()
 
     fun searchResult(title: String, page: Int) {
         searchResultFromAssrt(title, page)
@@ -41,9 +41,8 @@ class SubtitleViewModel : ViewModel() {
         getSubtitleUrlFromAssrt(subtitle, subtitleLoader)
     }
 
-    @Suppress("UNCHECKED_CAST")
     private fun postSubtitleData(data: SubtitleData?) {
-        (searchResult as MutableLiveData<SubtitleData?>).postValue(data)
+        searchResult.postValue(data)
     }
 
     private fun setSearchListData(data: List<Subtitle>?, isNew: Boolean, isZip: Boolean) {

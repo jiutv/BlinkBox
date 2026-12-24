@@ -73,7 +73,7 @@ class SourceViewModel : ViewModel() {
     var detailFallbackSearchResult: MutableLiveData<AbsXml?> = MutableLiveData()
     var detailResult: MutableLiveData<AbsXml?> = MutableLiveData()
     var actionResult: MutableLiveData<JSONObject?> = MutableLiveData()
-    var playResult: MutableLiveData<JSONObject> = MutableLiveData()
+    var playResult: MutableLiveData<JSONObject?> = MutableLiveData()
     var gson: Gson = Gson()
     private val mainHandler = Handler(Looper.getMainLooper())
     private val playRequestSeq = AtomicInteger()
@@ -1474,9 +1474,8 @@ class SourceViewModel : ViewModel() {
         var headers = HashMap<String, String>()
     }
 
-    @Suppress("UNCHECKED_CAST")
     private fun setPlayResultValue(result: JSONObject?) {
-        (playResult as MutableLiveData<JSONObject?>).setValue(result)
+        playResult.setValue(result)
     }
 
     private fun postPlayResult(requestSeq: Int, result: JSONObject?) {

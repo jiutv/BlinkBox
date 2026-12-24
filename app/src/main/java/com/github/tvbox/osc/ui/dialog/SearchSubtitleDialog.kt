@@ -124,9 +124,15 @@ class SearchSubtitleDialog(context: Context) : BaseDialog(context) {
         subtitleViewModel =
             ViewModelProvider(mContext as ViewModelStoreOwner).get(SubtitleViewModel::class.java)
         subtitleViewModel.searchResult.observe(mContext as LifecycleOwner) { subtitleData ->
-            val data: List<Subtitle>? = subtitleData.subtitleList
             loadingBar.visibility = View.GONE
             mGridView.visibility = View.VISIBLE
+            if (subtitleData == null) {
+                mGridView.post {
+                    Toast.makeText(getContext(), "未查询到匹配字幕", Toast.LENGTH_SHORT).show()
+                }
+                return@observe
+            }
+            val data: List<Subtitle>? = subtitleData.subtitleList
             if (data == null) {
                 mGridView.post {
                     Toast.makeText(getContext(), "未查询到匹配字幕", Toast.LENGTH_SHORT).show()

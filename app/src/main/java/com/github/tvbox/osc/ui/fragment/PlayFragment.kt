@@ -198,7 +198,7 @@ class PlayFragment : BaseLazyFragment() {
     private var playerStage: View? = null
     private var mController: VodController? = null
     private var sourceViewModel: SourceViewModel? = null
-    private var playResultObserver: Observer<JSONObject>? = null
+    private var playResultObserver: Observer<JSONObject?>? = null
     private var qualityResult: JSONObject? = null
     private var mDanmuView: DanmakuView? = null
     private var danmuLoadController: DanmuLoadController? = null
@@ -2534,8 +2534,15 @@ class PlayFragment : BaseLazyFragment() {
 
     private fun initViewModel() {
         sourceViewModel = ViewModelProvider(this).get(SourceViewModel::class.java)
-        playResultObserver = object : Observer<JSONObject> {
-            override fun onChanged(info: JSONObject) {
+        playResultObserver = object : Observer<JSONObject?> {
+            override fun onChanged(info: JSONObject?) {
+                    if (info == null) {
+                        // playResult 支持以 null 表示解析失败/超时，避免非空参数触发 NPE
+                        LOG.i("echo--getPlay--empty result")
+                        mHandler.removeMessages(MSG_RESOLVE_PLAY_URL_TIMEOUT)
+                        handleResolvePlayUrlFailed("获取播放信息失败")
+                        return
+                    }
                     try {
                         if (isStalePlayResult(info)) {
                             LOG.i("echo-ignore stale play result")
