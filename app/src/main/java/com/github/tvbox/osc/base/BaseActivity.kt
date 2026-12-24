@@ -372,6 +372,16 @@ abstract class BaseActivity : AppCompatActivity(), CustomAdapt {
     }
 
     override fun getSizeInDp(): Float {
+        // 平板 / 宽屏（最小宽度 >= 600dp）：以实际屏幕宽度为基准，避免沿用 600dp 设计宽度把 XML 视图整体等比放大，
+        // 同时与 Compose 侧按 dp/sp 的自然缩放保持一致。
+        val config = resources.configuration
+        if (config.smallestScreenWidthDp >= 600) {
+            return if (isBaseOnWidth()) {
+                config.screenWidthDp.toFloat().coerceAtLeast(600f)
+            } else {
+                config.screenHeightDp.toFloat().coerceAtLeast(960f)
+            }
+        }
         // 手机竖屏设计尺寸（弹窗等 View 布局按 mm 折算，保证在竖屏手机上比例合适）
         return if (isBaseOnWidth()) 600f else 1066f
     }

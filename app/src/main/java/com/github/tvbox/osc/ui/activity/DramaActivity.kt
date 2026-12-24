@@ -69,6 +69,7 @@ import com.github.tvbox.osc.ui.component.BlinkChip
 import com.github.tvbox.osc.ui.component.PosterImage
 import com.github.tvbox.osc.ui.theme.BlinkColors
 import com.github.tvbox.osc.ui.theme.BlinkDimens
+import com.github.tvbox.osc.ui.theme.adaptiveSpanCount
 import com.github.tvbox.osc.ui.theme.BlinkShapes
 import com.github.tvbox.osc.ui.theme.LocalBlinkTypography
 import com.github.tvbox.osc.util.ApkDramaItem
@@ -1688,7 +1689,7 @@ class DramaActivity : ComposeActivity() {
                         }
                 }
                 LazyVerticalGrid(
-                    columns = GridCells.Fixed(2),
+                    columns = GridCells.Fixed(adaptiveSpanCount(2)),
                     state = gridState,
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(

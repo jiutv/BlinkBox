@@ -60,6 +60,7 @@ import com.github.tvbox.osc.ui.component.BlinkSectionCard
 import com.github.tvbox.osc.ui.component.PosterImage
 import com.github.tvbox.osc.ui.theme.BlinkColors
 import com.github.tvbox.osc.ui.theme.BlinkDimens
+import com.github.tvbox.osc.ui.theme.adaptiveSpanCount
 import com.github.tvbox.osc.ui.theme.BlinkShapes
 import com.github.tvbox.osc.ui.theme.LocalBlinkTypography
 import androidx.lifecycle.ViewModelProvider
@@ -890,7 +891,7 @@ class SearchActivity : ComposeActivity() {
                         )
                         if (gridMode) {
                             LazyVerticalGrid(
-                                columns = GridCells.Fixed(3),
+                                columns = GridCells.Fixed(adaptiveSpanCount(3)),
                                 modifier = Modifier.fillMaxSize().weight(1f),
                                 contentPadding = PaddingValues(
                                     start = 12.dp,

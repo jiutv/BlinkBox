@@ -27,4 +27,9 @@ object BlinkDimens {
     const val IconTileAlpha = 0.18f
 
     val SheetRadius = 20.dp
+
+    /** 平板 / 宽屏下，单列浏览内容的最大宽度（dp），避免在大屏上把文字行拉得过长 */
+    val MaxContentWidth = 720.dp
+    /** 平板 / 宽屏下，卡片网格区的最大宽度（dp） */
+    val MaxGridWidth = 1200.dp
 }

@@ -81,6 +81,7 @@ import com.github.tvbox.osc.ui.theme.BlinkShapes
 import com.github.tvbox.osc.ui.theme.BlinkThemePack
 import com.github.tvbox.osc.ui.theme.BlinkThemePacks
 import com.github.tvbox.osc.ui.theme.LocalBlinkTheme
+import com.github.tvbox.osc.ui.theme.adaptiveSpanCount
 import com.github.tvbox.osc.ui.theme.LocalBlinkTypography
 import com.github.tvbox.osc.ui.theme.ThemeBackdrop
 import com.github.tvbox.osc.ui.theme.UiPrefs
@@ -675,7 +676,7 @@ class SettingActivity : ComposeActivity() {
         val accentMid = gradient.getOrElse(1) { theme.accent }
         val accentEnd = gradient.getOrElse(2) { BlinkColors.BrandSecondary }
         LazyVerticalGrid(
-            columns = GridCells.Fixed(2),
+            columns = GridCells.Fixed(adaptiveSpanCount(2)),
             modifier = Modifier
                 .fillMaxSize()
                 .padding(horizontal = BlinkDimens.PageHorizontal),

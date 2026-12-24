@@ -52,6 +52,7 @@ import com.github.tvbox.osc.event.RefreshEvent
 import com.github.tvbox.osc.event.ServerEvent
 import com.github.tvbox.osc.ui.component.BlinkFilterChip
 import com.github.tvbox.osc.ui.theme.BlinkColors
+import com.github.tvbox.osc.ui.theme.adaptiveSpanCount
 import com.github.tvbox.osc.ui.theme.BlinkShapes
 import com.github.tvbox.osc.ui.component.VodGridCard
 import com.github.tvbox.osc.util.HistoryHelper
@@ -853,7 +854,7 @@ class FastSearchActivity : ComposeActivity() {
                         list.isEmpty() && empty -> CenterTip("没有搜索到相关内容")
                         list.isEmpty() -> CenterTip("正在搜索...")
                         else -> LazyVerticalGrid(
-                            columns = GridCells.Fixed(if (railExpanded) 2 else 3),
+                            columns = GridCells.Fixed(adaptiveSpanCount(if (railExpanded) 2 else 3)),
                             modifier = Modifier.fillMaxSize(),
                             contentPadding = PaddingValues(
                                 start = if (railExpanded) 4.dp else 12.dp,

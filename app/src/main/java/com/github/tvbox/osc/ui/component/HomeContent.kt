@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -193,14 +194,18 @@ fun HomeGridContent(
     }
 
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    LazyVerticalGrid(
-        columns = GridCells.Fixed(spanCount),
-        state = gridState,
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(bottom = BlinkDimens.Space24 + bottomInset + navBottom),
-        horizontalArrangement = Arrangement.spacedBy(BlinkDimens.CardGap),
-        verticalArrangement = Arrangement.spacedBy(BlinkDimens.CardGap)
-    ) {
+    // 平板 / 宽屏下限制网格最大宽度并居中，避免超宽屏把卡片拉得过宽
+    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(spanCount),
+            state = gridState,
+            modifier = Modifier
+                .widthIn(max = BlinkDimens.MaxGridWidth)
+                .fillMaxSize(),
+            contentPadding = PaddingValues(bottom = BlinkDimens.Space24 + bottomInset + navBottom),
+            horizontalArrangement = Arrangement.spacedBy(BlinkDimens.CardGap),
+            verticalArrangement = Arrangement.spacedBy(BlinkDimens.CardGap)
+        ) {
         header?.let { banner ->
             item(span = { GridItemSpan(maxLineSpan) }, key = "feed_banner") {
                 banner()
@@ -298,6 +303,7 @@ fun HomeGridContent(
             }
         }
     }
+    }
 
     if (state.filterVisible) {
         HomeFilterDialog(
@@ -354,7 +360,10 @@ fun HomeUserContent(
             val userNavBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
             LazyVerticalGrid(
                 columns = GridCells.Fixed(spanCount),
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier
+                    .align(Alignment.CenterHorizontally)
+                    .widthIn(max = BlinkDimens.MaxGridWidth)
+                    .fillMaxSize(),
                 contentPadding = if (hasHeader) {
                     // header（轮播 + 分类）需要全宽出血，卡片页边距在下面按列补齐
                     PaddingValues(bottom = 6.dp + bottomInset + userNavBottom)

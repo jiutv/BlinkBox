@@ -67,6 +67,7 @@ versionCode = 1000 + run_number
 - 品牌色：多套预设 + 跟随封面取色 + 自定义色值（面板式输入，实时预览）；切换后背景光斑、卡片、高亮同步变化
 - 「我的」设置页：顶部当前配置概览 + 外观主推卡 + 功能列表；设置入口：内容 / 播放 / 外观 / 网络与解析 / 数据 / 配置管理 / 关于 / 调试（连按 0 四次显示）
 - 系统栏：边到边透明状态栏与导航栏，首页背景与列表延伸到系统栏下方，底部 Dock 与列表自动避让；图标颜色随主题深浅切换
+- 平板 / 宽屏适配：Compose 网格按屏宽自适应列数（`adaptiveSpanCount`），首页/收藏网格最宽 1200dp 居中；AutoSize 在 `sw600dp` 设备按实际屏宽为基准，XML 弹窗与 Compose 缩放一致
 
 ### 配置与系统
 - 配置管理：点播 / 直播两个标签，历史列表支持启用（互斥单选）、复制、删除、新增；点播支持本地文件导入
@@ -80,13 +81,13 @@ versionCode = 1000 + run_number
 
 | 分类 | 使用 |
 | --- | --- |
-| 语言 | Kotlin 1.8.x（项目源码已全部迁移为 Kotlin，无 Java 文件） |
+| 语言 | Kotlin 1.8.22；`app` 模块已全部迁移为 Kotlin（292 个 / 0 Java），`player` / `quickjs` 内嵌第三方模块仍为 Java（66 个） |
 | UI | Jetpack Compose + Material3（`compose-bom 2023.06.01`，Material3 1.1.1，编译器扩展 1.4.8） |
 | 播放 | Doikki VideoView（Exo / IJK / 系统）、`PlayFragment` + `VodController` / `LiveController` + Compose `PlayerOverlay` |
 | 网络 | OkGo / OkHttp、DoH（dnsoverhttps） |
 | 数据 | Hawk（键值）、Room（历史 / 收藏 / 缓存） |
 | 爬虫 | catvod Spider（jar / js / python 三种模式） |
-| 适配 | AndroidAutoSize（600 × 1066，竖屏） |
+| 适配 | AndroidAutoSize（手机 600 × 1066 竖屏；平板 sw600dp 按实际宽度基准）+ Compose 自适应列数 |
 | 构建 | Gradle 7.5 / AGP 7.2.2、GitHub Actions 自动打包发布 |
 
 ### 本地构建
@@ -118,12 +119,12 @@ app/src/main/java/com/github/tvbox/osc/
 │   ├── activity/         16 个页面，全部 Kotlin + Compose
 │   ├── component/        26 个 Compose 组件（Blink* 设计体系、PlayerOverlay、MusicPlayerOverlay、HomeContent …）
 │   ├── fragment/         PlayFragment.kt（播放核心，View 体系）
-│   ├── dialog/ adapter/ tv/   已全部 Kotlin（19 弹窗 / 9 适配器 / 3 自定义 View）
+│   ├── dialog/ adapter/ tv/   已全部 Kotlin（17 弹窗 / 9 适配器 / 3 自定义 View）
 │   └── theme/            BlinkColors / BlinkDimens / BlinkShapes / BlinkTypography、主题包
 ├── player/               播放器封装（全 Kotlin）；PlayerOrientation.kt（方向策略）
 │   ├── controller/       BaseController / VodController / LiveController（Kotlin）
 │   └── danmu/ render/ thirdparty/
-├── server/               Web 配置与推送服务（7 Kt + RemoteServer.java）
+├── server/               Web 配置与推送服务（全 Kotlin，7 个文件）
 ├── subtitle/             字幕解析与渲染（Kotlin，22）
 ├── dlna/                 投屏（Kotlin，7）
 ├── cache/ data/          Room 实体、DAO、缓存（Kotlin）
@@ -187,9 +188,11 @@ public interface OnControllerStateListener {
 
 ## 五、Kotlin 迁移进度
 
-当前规模：**Kotlin 292 个**、**Java 0 个**（main 与 flavor 源集全部迁移完成）。
+当前规模：**app 模块 Kotlin 292 个 / Java 0 个**（app 源集全部迁移完成）。
 
-### 已完成（全项目零 Java）
+> 说明：仓库根目录的独立 `player/` 模块（Doikki VideoView + IJK，61 个 Java）与 `quickjs/` 模块（JS 引擎，5 个 Java）属内嵌第三方代码，**尚未迁移**，不计入 app 的迁移完成度。
+
+### 已完成（app 模块零 Java）
 - `cache/`（8）、`data/`（2）、`callback/`（2）、`bean/`（2）
 - `base/`（3）：`App`、`BaseActivity`、`BaseLazyFragment`
 - `viewmodel/`（2）、`api/`（2）
@@ -209,7 +212,7 @@ public interface OnControllerStateListener {
 
 - **不再新增任何 `.java` 文件**；新页面、新组件、新工具类一律 Kotlin
 - 已有 Java 文件只允许"语言迁移后删除"，不允许在 Java 里继续堆新逻辑
-- 最终目标：`find app/src -name "*.java" | wc -l` 为 **0**（含内嵌第三方，按 P3 逐步处理）
+- 最终目标：`app/src` 内 `find -name "*.java" | wc -l` 为 **0**（当前已达成；独立 `player`/`quickjs` 第三方模块按后续规划处理）
 - 迁移完成判定：CI universal flavor 编译通过 + 相关页面真机回归无崩溃
 - 颜色 / 间距 / 圆角 / 字体一律走主题 token（`BlinkColors` / `BlinkDimens` / `BlinkShapes` / `BlinkTypography`），禁止散落硬编码
 
@@ -257,7 +260,7 @@ public interface OnControllerStateListener {
 - 修复画中画关闭后仍有声音、全屏横屏被系统栏遮挡等问题
 
 **工程**
-- Kotlin 186 个 / Java 105 个（main 99 + flavor 6），新增音乐歌词仓库、主题包与组件
+- app 模块已 100% Kotlin（292 个 / Java 0）；`player`、`quickjs` 两个内嵌第三方模块仍为 Java（66 个），为后续迁移目标
 
 ---
 
@@ -291,10 +294,10 @@ public interface OnControllerStateListener {
 - [ ] 音乐模式对第三方系统媒体控制（耳机线控 / 车机蓝牙等）兼容尚未完整验证
 
 ### 适配与视觉
-- [ ] 竖屏按 600 × 1066 适配，TV 横屏 / 平板布局未单独回归
-- [ ] 弹窗虽已 Kotlin，但仍用 XML 布局 + AutoSize `vs_*` 尺寸，与 Compose 字号体系混用
-- [ ] 尚有 38 个 layout XML，多数服务于播放器/字幕/自定义 View，可逐批清理死资源
-- [ ] 深色主题下部分旧页面 / 弹窗对比度与玻璃质感仍可继续打磨
+- [ ] **平板 / 宽屏适配（首轮已完成）**：Compose 网格按宽度自适应列数（`Theme.kt` 的 `adaptiveSpanCount`：手机保持原列数，≥600dp 后每多 320dp 加一列、上限 8 列，已接入首页 / 搜索 / 聚合搜索 / 短剧 / 设置 / 记录页）；首页与收藏网格限制最大宽度 `MaxGridWidth = 1200dp` 并居中；`BaseActivity.getSizeInDp()` 在 `smallestScreenWidthDp >= 600` 时以实际屏宽为 AutoSize 基准，避免 XML 视图/弹窗被整体等比放大。**仍需 TV 横屏 / 平板真机回归，以及详情页、配置管理等其他页面的宽屏视觉打磨**
+- [ ] 弹窗虽已 Kotlin，但仍用 XML 布局 + AutoSize `vs_*` 尺寸，与 Compose 字号体系混用（已通过上条 AutoSize 平板基准放宽对齐，彻底统一需迁移为 Compose 弹窗，属于较大改造）
+- [ ] 尚有 36 个 layout XML（已清理 4 个死 layout：`item_keyboard`、`layout_keyborad`、`dialog_desc`、`dialog_remote` 及 2 个无用弹窗类 `DescDialog`/`RemoteDialog`），多数服务于播放器/字幕/自定义 View，可继续逐批清理死资源
+- [ ] 深色主题对比度：已提升 `BlinkColors` / `MediaColors` 的深色 `Stroke`、`Divider`、`TextTertiary` 对比度；**XML 弹窗仍使用固定浅色调色板**（`colors.xml` 的 `dialog_*`），深色主题下弹窗保持浅色，待后续做主题化改造
 
 ### 工程与质量
 - [ ] 无单元测试 / UI 测试；CI 只做 `assembleRelease` 编译验证，无 lint、无静态检查

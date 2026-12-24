@@ -21,15 +21,15 @@ object BlinkColors {
     val OverlayElevated: Color
         get() = if (isDark) Color(0xFF222836) else Color(0xFFFFFDFC)
     val Stroke: Color
-        get() = if (isDark) Color(0x14FFFFFF) else Color(0x80FFFFFF)
+        get() = if (isDark) Color(0x28FFFFFF) else Color(0x80FFFFFF)
     val Divider: Color
-        get() = if (isDark) Color(0x1FFFFFFF) else Color(0x1A7A5A68)
+        get() = if (isDark) Color(0x2EFFFFFF) else Color(0x1A7A5A68)
     val TextPrimary: Color
         get() = if (isDark) Color(0xFFF5F7FA) else Color(0xFF2A1E26)
     val TextSecondary: Color
         get() = if (isDark) Color(0xFF9BA3AF) else Color(0xFF6C5862)
     val TextTertiary: Color
-        get() = if (isDark) Color(0xFF6B7280) else Color(0xFF9B8790)
+        get() = if (isDark) Color(0xFF8B95A5) else Color(0xFF9B8790)
     val Brand: Color
         get() = if (isDark) Color(0xFFA78BFA) else Color(0xFF9C7CFF)
     val BrandSecondary: Color
@@ -70,11 +70,11 @@ object MediaColors {
     val Card = Color(0xFF12151C)
     val Overlay = Color(0xFF1A1F28)
     val OverlayElevated = Color(0xFF222836)
-    val Stroke = Color(0x14FFFFFF)
-    val Divider = Color(0x1FFFFFFF)
+    val Stroke = Color(0x28FFFFFF)
+    val Divider = Color(0x2EFFFFFF)
     val TextPrimary = Color(0xFFF5F7FA)
     val TextSecondary = Color(0xFF9BA3AF)
-    val TextTertiary = Color(0xFF6B7280)
+    val TextTertiary = Color(0xFF8B95A5)
     val GhostFill = Color(0x0FFFFFFF)
     val Warning = Color(0xFFF5A524)
     val Glass = Color(0xB8161A22)

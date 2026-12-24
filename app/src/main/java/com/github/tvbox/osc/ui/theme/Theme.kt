@@ -12,6 +12,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.platform.LocalConfiguration
 
 data class BlinkThemeState(
     val accent: Color,
@@ -31,6 +32,19 @@ val LocalBlinkTheme = compositionLocalOf<BlinkThemeState> {
     error("BlinkTheme is not present")
 }
 val LocalBlinkTypography = compositionLocalOf { blinkTypography(UiPrefs.DEFAULT_FONT_SCALE.toFloat()) }
+
+/**
+ * 平板 / 宽屏自适应列数：手机（< 600dp）保持 base；之后可用宽度每多 320dp 增加一列，最多 max 列。
+ * 避免手机竖屏的列数在平板上把卡片/内容拉得过宽。
+ */
+@Composable
+fun adaptiveSpanCount(base: Int, max: Int = 8): Int {
+    val widthDp = LocalConfiguration.current.screenWidthDp
+    return remember(base, widthDp) {
+        val extra = (widthDp - 600).coerceAtLeast(0) / 320
+        (base + extra).coerceAtMost(max)
+    }
+}
 
 @Composable
 fun TvBoxTheme(
@@ -64,7 +78,7 @@ fun TvBoxTheme(
         accentGradient = accentGradient,
         blur = prefs.blur && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S,
         motion = remember(prefs.motionLevel) { BlinkMotion(prefs.motionLevel) },
-        spanCount = prefs.spanCount,
+        spanCount = adaptiveSpanCount(prefs.spanCount),
         fontScale = prefs.fontScale,
         backgroundMode = prefs.bgMode,
         homeLayout = prefs.homeLayout,
