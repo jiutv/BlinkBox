@@ -168,7 +168,7 @@ object ProbeRequestRecorder {
         return try {
             val buffer = Buffer()
             body.writeTo(buffer)
-            val size = buffer.size()
+            val size = buffer.size
             if (size <= 0L) return ""
             val charset = try {
                 body.contentType()?.charset(Charsets.UTF_8) ?: Charsets.UTF_8
