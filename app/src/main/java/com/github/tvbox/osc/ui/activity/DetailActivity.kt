@@ -95,12 +95,14 @@ import com.github.tvbox.osc.player.PipController
 import com.github.tvbox.osc.player.PlayerOrientation
 import com.github.tvbox.osc.ui.dialog.QuickSearchDialog
 import com.github.tvbox.osc.ui.fragment.PlayFragment
+import com.github.tvbox.osc.util.ClipboardHelper
 import com.github.tvbox.osc.util.DefaultConfig
 import com.github.tvbox.osc.util.HawkConfig
 import com.github.tvbox.osc.util.ImgUtil
 import com.github.tvbox.osc.util.LOG
 import com.github.tvbox.osc.util.SearchHelper
 import com.github.tvbox.osc.util.SubtitleHelper
+import com.github.tvbox.osc.util.WatchLaterStore
 import com.github.tvbox.osc.viewmodel.SourceViewModel
 import com.lzy.okgo.OkGo
 import com.orhanobut.hawk.Hawk
@@ -153,6 +155,7 @@ class DetailActivity : ComposeActivity(), PipController.PipHost {
     private var descExpanded by mutableStateOf(false)
     private var playUrlText by mutableStateOf("")
     private var collectText by mutableStateOf("加入收藏")
+    private var watchLaterText by mutableStateOf("加入待看")
     private var thumbPic by mutableStateOf("")
     private var groupOptions by mutableStateOf<List<String>>(emptyList())
     private var qualityList by mutableStateOf<List<String>>(emptyList())
@@ -443,6 +446,7 @@ class DetailActivity : ComposeActivity(), PipController.PipHost {
         }
         sourceViewModel?.getDetail(sourceKey, vodId, fallback && detailFallbackActive)
         collectText = if (RoomDataManger.isVodCollect(sourceKey, vodId)) "取消收藏" else "加入收藏"
+        watchLaterText = if (WatchLaterStore.contains(sourceKey, vodId)) "移出待看" else "加入待看"
     }
 
     private fun handleEmptyDetail(data: AbsXml?) {
@@ -1795,7 +1799,9 @@ class DetailActivity : ComposeActivity(), PipController.PipHost {
                         item(key = "detail_actions") {
                             SecondaryActionRow(
                                 onQuickSearch = { openQuickSearch() },
-                                onCopyUrl = { copyPlayUrl() }
+                                onCopyUrl = { copyPlayUrl() },
+                                watchLaterText = watchLaterText,
+                                onWatchLater = { toggleWatchLater() }
                             )
                         }
                         if (seriesVisible) {
@@ -2049,10 +2055,26 @@ class DetailActivity : ComposeActivity(), PipController.PipHost {
         }
     }
 
+    private fun toggleWatchLater() {
+        val info = vodInfo
+        val id = info?.id ?: vodId
+        if (TextUtils.isEmpty(id)) {
+            toast("影片信息加载中，请稍后再试")
+            return
+        }
+        val key = info?.sourceKey ?: sourceKey
+        val title = info?.name ?: titleText
+        val pic = info?.pic ?: thumbPic
+        val added = WatchLaterStore.toggle(key, id, title, pic, info?.note)
+        watchLaterText = if (added) "移出待看" else "加入待看"
+        toast(if (added) "已加入待看" else "已移出待看")
+    }
+
     private fun copyPlayUrl() {
         val manager = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
         val url = playUrlText.replace("播放地址：", "")
         manager.setPrimaryClip(ClipData.newPlainText(null, url))
+        ClipboardHelper.markHandled(url)
         toast("已复制")
     }
 
@@ -2157,11 +2179,13 @@ private fun DescText(text: String, expanded: Boolean, onToggle: () -> Unit) {
     }
 }
 
-/** 次级操作：快搜 / 复制地址 */
+/** 次级操作：快搜 / 复制地址 / 待看清单 */
 @Composable
 private fun SecondaryActionRow(
     onQuickSearch: () -> Unit,
-    onCopyUrl: () -> Unit
+    onCopyUrl: () -> Unit,
+    watchLaterText: String,
+    onWatchLater: () -> Unit
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -2169,6 +2193,7 @@ private fun SecondaryActionRow(
     ) {
         ActionTile(text = "快搜", onClick = onQuickSearch, modifier = Modifier.weight(1f))
         ActionTile(text = "复制地址", onClick = onCopyUrl, modifier = Modifier.weight(1f))
+        ActionTile(text = watchLaterText, onClick = onWatchLater, modifier = Modifier.weight(1f))
     }
 }
 

@@ -82,6 +82,10 @@ object HawkConfig {
     const val MOTION_LEVEL = "motion_level"
     const val FONT_SCALE = "font_scale"
     const val SHOW_PROGRESS_ON_CARD = "show_progress_on_card"
+    /** 上次选择的播放倍速（跨剧集/影片记忆） */
+    const val PLAY_SPEED = "play_speed"
+    /** 上次选择的清晰度名称（跨剧集/影片记忆） */
+    const val PLAY_QUALITY = "play_quality"
 
     @JvmField
     var hotVodDelete: Boolean = false
@@ -111,5 +115,17 @@ object HawkConfig {
     @JvmStatic
     fun livePlayerType(): Int {
         return intValue(LIVE_PLAY_TYPE, intValue(PLAY_TYPE, 2))
+    }
+
+    /** 记忆的播放倍速，异常值回落 1.0 */
+    @JvmStatic
+    fun playSpeed(): Float {
+        val raw: Any? = Hawk.get(PLAY_SPEED, 1.0f)
+        val value = when (raw) {
+            is Number -> raw.toFloat()
+            is String -> raw.trim().toFloatOrNull() ?: 1.0f
+            else -> 1.0f
+        }
+        return if (value in 0.5f..4.0f) value else 1.0f
     }
 }

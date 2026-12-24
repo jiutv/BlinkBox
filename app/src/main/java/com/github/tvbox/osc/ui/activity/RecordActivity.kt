@@ -4,6 +4,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.os.Bundle
 import android.widget.Toast
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,6 +19,7 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -54,9 +56,11 @@ import com.github.tvbox.osc.ui.theme.BlinkDimens
 import com.github.tvbox.osc.ui.theme.LocalBlinkTheme
 import com.github.tvbox.osc.ui.theme.LocalBlinkTypography
 import com.github.tvbox.osc.util.DramaCollectStore
+import com.github.tvbox.osc.util.ClipboardHelper
 import com.github.tvbox.osc.util.DramaHistoryStore
 import com.github.tvbox.osc.util.HawkConfig
 import com.github.tvbox.osc.util.HongguoSource
+import com.github.tvbox.osc.util.WatchLaterStore
 import com.google.gson.Gson
 import com.orhanobut.hawk.Hawk
 import kotlinx.coroutines.CancellationException
@@ -78,6 +82,7 @@ class RecordActivity : ComposeActivity() {
         const val TAB_COLLECT = 1
         const val TAB_DRAMA_HISTORY = 2
         const val TAB_DRAMA_COLLECT = 3
+        const val TAB_WATCH_LATER = 4
     }
 
     private var tab by mutableStateOf(TAB_HISTORY)
@@ -86,6 +91,7 @@ class RecordActivity : ComposeActivity() {
     private var collectRecords by mutableStateOf<List<VodCollect>>(emptyList())
     private var dramaHistoryRecords by mutableStateOf<List<DramaHistoryStore.Entry>>(emptyList())
     private var dramaCollectRecords by mutableStateOf<List<DramaCollectStore.Entry>>(emptyList())
+    private var watchLaterRecords by mutableStateOf<List<WatchLaterStore.Entry>>(emptyList())
     private var dramaOpening by mutableStateOf(false)
     private var sheetTitle by mutableStateOf("")
     private var sheetActions by mutableStateOf<List<SheetAction>>(emptyList())
@@ -94,7 +100,7 @@ class RecordActivity : ComposeActivity() {
     override fun init() {
         super.init()
         tab = intent?.getIntExtra(EXTRA_TAB, TAB_HISTORY)
-            ?.coerceIn(TAB_HISTORY, TAB_DRAMA_COLLECT)
+            ?.coerceIn(TAB_HISTORY, TAB_WATCH_LATER)
             ?: TAB_HISTORY
         EventBus.getDefault().register(this)
         loadData()
@@ -116,6 +122,7 @@ class RecordActivity : ComposeActivity() {
         collectRecords = RoomDataManger.getAllVodCollect()
         dramaHistoryRecords = DramaHistoryStore.recent(100)
         dramaCollectRecords = DramaCollectStore.all()
+        watchLaterRecords = WatchLaterStore.all()
     }
 
     private fun switchTab(index: Int) {
@@ -291,6 +298,51 @@ class RecordActivity : ComposeActivity() {
         )
     }
 
+    private fun onWatchLaterClicked(item: WatchLaterStore.Entry) {
+        if (!acceptClick()) return
+        if (deleteMode) {
+            WatchLaterStore.remove(item.sourceKey, item.id)
+            loadData()
+            return
+        }
+        if (ApiConfig.get().getSource(item.sourceKey) != null) {
+            val bundle = Bundle().apply {
+                putString("id", item.id)
+                putString("sourceKey", item.sourceKey)
+                putString("title", item.title)
+                putString("picture", item.pic)
+            }
+            jumpActivity(DetailActivity::class.java, bundle)
+        } else {
+            searchSameName(item.title)
+        }
+    }
+
+    private fun showWatchLaterSheet(item: WatchLaterStore.Entry) {
+        sheetTitle = item.title
+        sheetActions = listOf(
+            SheetAction(
+                label = "删除",
+                iconRes = R.drawable.icon_delete,
+                destructive = true,
+                onClick = {
+                    WatchLaterStore.remove(item.sourceKey, item.id)
+                    loadData()
+                }
+            ),
+            SheetAction(
+                label = "复制链接",
+                iconRes = R.drawable.icon_transfer,
+                onClick = { copyLink(item.id) }
+            ),
+            SheetAction(
+                label = "同名搜索",
+                iconRes = R.drawable.icon_search,
+                onClick = { searchSameName(item.title) }
+            )
+        )
+    }
+
     private fun searchSameName(title: String?) {
         val bundle = Bundle().apply { putString("title", title.orEmpty()) }
         if (Hawk.get(HawkConfig.FAST_SEARCH_MODE, true)) {
@@ -355,6 +407,7 @@ class RecordActivity : ComposeActivity() {
         try {
             val manager = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
             manager.setPrimaryClip(ClipData.newPlainText("BlinkBox", link))
+            ClipboardHelper.markHandled(link)
             Toast.makeText(this, "已复制链接", Toast.LENGTH_SHORT).show()
         } catch (th: Throwable) {
         }
@@ -396,6 +449,7 @@ class RecordActivity : ComposeActivity() {
                     TAB_COLLECT -> CollectContent(spanCount = blink.spanCount)
                     TAB_DRAMA_HISTORY -> DramaHistoryContent(spanCount = blink.spanCount)
                     TAB_DRAMA_COLLECT -> DramaCollectContent(spanCount = blink.spanCount)
+                    TAB_WATCH_LATER -> WatchLaterContent(spanCount = blink.spanCount)
                     else -> HistoryContent(spanCount = blink.spanCount)
                 }
             }
@@ -432,12 +486,14 @@ class RecordActivity : ComposeActivity() {
             TAB_HISTORY -> "点击封面删除当前记录"
             TAB_COLLECT -> "点击封面删除当前收藏"
             TAB_DRAMA_HISTORY -> "点击封面删除短剧记录"
+            TAB_WATCH_LATER -> "点击封面移出待看"
             else -> "点击封面取消短剧收藏"
         }
         val clearType = when (tab) {
             TAB_HISTORY -> "History"
             TAB_COLLECT -> "Collect"
             TAB_DRAMA_HISTORY -> "DramaHistory"
+            TAB_WATCH_LATER -> "WatchLater"
             else -> "DramaCollect"
         }
         Column(modifier = Modifier.fillMaxWidth()) {
@@ -486,7 +542,8 @@ class RecordActivity : ComposeActivity() {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = BlinkDimens.PageHorizontal),
+                    .padding(horizontal = BlinkDimens.PageHorizontal)
+                    .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(BlinkDimens.Space8),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -501,6 +558,9 @@ class RecordActivity : ComposeActivity() {
                 })
                 BlinkChip(text = "短剧收藏", selected = tab == TAB_DRAMA_COLLECT, onClick = {
                     switchTab(TAB_DRAMA_COLLECT)
+                })
+                BlinkChip(text = "待看", selected = tab == TAB_WATCH_LATER, onClick = {
+                    switchTab(TAB_WATCH_LATER)
                 })
             }
         }
@@ -586,6 +646,49 @@ class RecordActivity : ComposeActivity() {
                     deleteMode = deleteMode,
                     onClick = { onCollectClicked(item) },
                     onLongClick = { showCollectSheet(item) }
+                )
+            }
+        }
+    }
+
+    @Composable
+    private fun WatchLaterContent(spanCount: Int) {
+        if (watchLaterRecords.isEmpty()) {
+            EmptyState(
+                title = "待看清单是空的",
+                description = "在详情页点「加入待看」，或在首页长按影片加入，稍后在这里集中观看",
+                actionText = "去首页",
+                onAction = {
+                    MainNav.navigate(this@RecordActivity, MainNav.KEY_HOME, MainNav.KEY_RECORD)
+                }
+            )
+            return
+        }
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(spanCount),
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(
+                start = BlinkDimens.PageHorizontal,
+                end = BlinkDimens.PageHorizontal,
+                top = BlinkDimens.Space8,
+                bottom = BlinkComponent.DockHeight + BlinkDimens.Space24 + navBottomInset()
+            ),
+            horizontalArrangement = Arrangement.spacedBy(BlinkDimens.CardGap),
+            verticalArrangement = Arrangement.spacedBy(BlinkDimens.CardGapLarge)
+        ) {
+            items(
+                items = watchLaterRecords,
+                key = { it.sourceKey + "_" + it.id },
+                contentType = { "poster" }
+            ) { item ->
+                VodPosterCard(
+                    pic = item.pic,
+                    title = item.title,
+                    badge = ApiConfig.get().getSource(item.sourceKey)?.name ?: "搜",
+                    note = item.note.ifBlank { null },
+                    deleteMode = deleteMode,
+                    onClick = { onWatchLaterClicked(item) },
+                    onLongClick = { showWatchLaterSheet(item) }
                 )
             }
         }

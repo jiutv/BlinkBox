@@ -2,6 +2,7 @@ package com.github.tvbox.osc.ui.activity
 
 import android.Manifest
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -73,11 +74,13 @@ import com.github.tvbox.osc.ui.dialog.TipDialog
 import com.github.tvbox.osc.ui.dialog.UpdateDialog
 import com.github.tvbox.osc.util.AppManager
 import com.github.tvbox.osc.util.AppUpdate
+import com.github.tvbox.osc.util.ClipboardHelper
 import com.github.tvbox.osc.util.CrashHandler
 import com.github.tvbox.osc.util.DefaultConfig
 import com.github.tvbox.osc.util.HawkConfig
 import com.github.tvbox.osc.util.ScreenUtils
 import com.github.tvbox.osc.util.UA
+import com.github.tvbox.osc.util.WatchLaterStore
 import com.github.tvbox.osc.viewmodel.SourceViewModel
 import com.google.gson.Gson
 import com.google.gson.JsonObject
@@ -107,6 +110,8 @@ class HomeActivity : ComposeActivity() {
     private var hotDeleteMode by mutableStateOf(false)
     private var sheetTitle by mutableStateOf("")
     private var sheetActions by mutableStateOf<List<SheetAction>>(emptyList())
+    /** 剪贴板识别结果：非空时弹提示条，避免同一内容重复弹出 */
+    private var clipboardCandidate by mutableStateOf<ClipboardHelper.Candidate?>(null)
 
     private val handler = Handler(Looper.getMainLooper())
     private var useCacheConfig = false
@@ -140,6 +145,59 @@ class HomeActivity : ComposeActivity() {
         showPendingCrashIfAny()
         checkUpdateSilently()
         initData()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        handler.postDelayed({ checkClipboard() }, 350L)
+    }
+
+    /** 智能剪贴板识别：首页前台时读取剪贴板，识别片名或链接后给出操作提示 */
+    private fun checkClipboard() {
+        if (isFinishing || isDestroyed) return
+        if (clipboardCandidate != null || sheetActions.isNotEmpty()) return
+        val candidate = ClipboardHelper.detect(this) ?: return
+        ClipboardHelper.markHandled(candidate.raw)
+        clipboardCandidate = candidate
+    }
+
+    private fun buildClipboardActions(candidate: ClipboardHelper.Candidate): List<SheetAction> {
+        val actions = ArrayList<SheetAction>()
+        val url = candidate.url
+        if (!url.isNullOrEmpty()) {
+            actions.add(
+                SheetAction(label = "打开链接", iconRes = R.drawable.icon_play) {
+                    openClipboardUrl(url)
+                }
+            )
+        }
+        val keyword = candidate.keyword
+        if (keyword.isNotEmpty()) {
+            actions.add(
+                SheetAction(label = "搜索「$keyword」", iconRes = R.drawable.icon_search) {
+                    searchKeyword(keyword)
+                }
+            )
+        }
+        return actions
+    }
+
+    private fun openClipboardUrl(url: String) {
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+        } catch (th: Throwable) {
+            toast("未找到可打开链接的应用")
+        }
+    }
+
+    private fun searchKeyword(word: String) {
+        val intent = if (Hawk.get(HawkConfig.FAST_SEARCH_MODE, true)) {
+            Intent(this, FastSearchActivity::class.java)
+        } else {
+            Intent(this, SearchActivity::class.java)
+        }
+        intent.putExtra("title", word)
+        startActivity(intent)
     }
 
     /** 启动静默检查更新：24 小时内只查一次，发现新版本才弹窗 */
@@ -502,6 +560,7 @@ class HomeActivity : ComposeActivity() {
         val sourceKey = video.sourceKey
         val vodId = video.id
         val collected = !vodId.isNullOrEmpty() && RoomDataManger.isVodCollect(sourceKey, vodId)
+        val inWatchLater = !vodId.isNullOrEmpty() && WatchLaterStore.contains(sourceKey, vodId)
         sheetTitle = video.name.orEmpty()
         sheetActions = listOf(
             SheetAction(
@@ -514,6 +573,18 @@ class HomeActivity : ComposeActivity() {
                         } else {
                             RoomDataManger.insertVodCollect(sourceKey, video.toVodInfo())
                         }
+                    }
+                }
+            ),
+            SheetAction(
+                label = if (inWatchLater) "移出待看" else "加入待看",
+                iconRes = R.drawable.icon_collect,
+                onClick = {
+                    if (!vodId.isNullOrEmpty()) {
+                        val added = WatchLaterStore.toggle(
+                            sourceKey, vodId, video.name, video.pic, video.note
+                        )
+                        toast(if (added) "已加入待看" else "已移出待看")
                     }
                 }
             ),
@@ -536,6 +607,7 @@ class HomeActivity : ComposeActivity() {
         try {
             val manager = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
             manager.setPrimaryClip(android.content.ClipData.newPlainText(video.name ?: "BlinkBox", link))
+            ClipboardHelper.markHandled(link)
             Toast.makeText(this, "已复制链接", Toast.LENGTH_SHORT).show()
         } catch (th: Throwable) {
         }
@@ -1046,6 +1118,14 @@ class HomeActivity : ComposeActivity() {
                 title = sheetTitle,
                 actions = sheetActions,
                 onDismiss = { sheetActions = emptyList() }
+            )
+        }
+        val clipboardItem = clipboardCandidate
+        if (clipboardItem != null) {
+            BlinkActionSheet(
+                title = if (clipboardItem.isUrl) "检测到剪贴板链接" else "检测到剪贴板内容",
+                actions = buildClipboardActions(clipboardItem),
+                onDismiss = { clipboardCandidate = null }
             )
         }
     }

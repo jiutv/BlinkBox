@@ -2,6 +2,8 @@ package com.github.tvbox.osc.ui.activity
 
 import android.content.Context
 import android.content.DialogInterface
+import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -53,11 +55,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.github.tvbox.osc.ui.component.BlinkActionSheet
 import com.github.tvbox.osc.ui.component.BlinkButton
 import com.github.tvbox.osc.ui.component.BlinkFilterChip
 import com.github.tvbox.osc.ui.component.BlinkSearchBar
 import com.github.tvbox.osc.ui.component.BlinkSectionCard
 import com.github.tvbox.osc.ui.component.PosterImage
+import com.github.tvbox.osc.ui.component.SheetAction
 import com.github.tvbox.osc.ui.theme.BlinkColors
 import com.github.tvbox.osc.ui.theme.BlinkDimens
 import com.github.tvbox.osc.ui.theme.adaptiveSpanCount
@@ -76,6 +80,7 @@ import com.github.tvbox.osc.event.ServerEvent
 import com.github.tvbox.osc.ui.component.VodGridCard
 import com.github.tvbox.osc.ui.component.vodKey
 import com.github.tvbox.osc.ui.dialog.SearchCheckboxDialog
+import com.github.tvbox.osc.util.ClipboardHelper
 import com.github.tvbox.osc.util.HawkConfig
 import com.github.tvbox.osc.util.HistoryHelper
 import com.github.tvbox.osc.util.SearchHelper
@@ -162,6 +167,9 @@ class SearchActivity : ComposeActivity() {
     private var sourceCount by mutableStateOf(0)
     /** 结果分源筛选：null 表示全部 */
     private var sourceFilter by mutableStateOf<String?>(null)
+    /** 剪贴板识别结果：非空时弹提示条 */
+    private var clipboardCandidate by mutableStateOf<ClipboardHelper.Candidate?>(null)
+    private val clipboardHandler by lazy { Handler(Looper.getMainLooper()) }
 
     // ===== 业务字段 =====
     private var sourceViewModel: SourceViewModel? = null
@@ -211,6 +219,43 @@ class SearchActivity : ComposeActivity() {
         super.onResume()
         if (searchPaused) resumePausedSearches()
         refreshWordChips()
+        clipboardHandler.postDelayed({ checkClipboard() }, 350L)
+    }
+
+    /** 智能剪贴板识别：搜索页前台时读取剪贴板，识别到片名或链接后给出操作提示 */
+    private fun checkClipboard() {
+        if (isFinishing || isDestroyed || clipboardCandidate != null) return
+        val candidate = ClipboardHelper.detect(this) ?: return
+        ClipboardHelper.markHandled(candidate.raw)
+        clipboardCandidate = candidate
+    }
+
+    private fun buildClipboardActions(candidate: ClipboardHelper.Candidate): List<SheetAction> {
+        val actions = ArrayList<SheetAction>()
+        val url = candidate.url
+        if (!url.isNullOrEmpty()) {
+            actions.add(SheetAction(label = "打开链接", iconRes = R.drawable.icon_play) {
+                openClipboardUrl(url)
+            })
+        }
+        val word = candidate.keyword
+        if (word.isNotEmpty()) {
+            actions.add(SheetAction(label = "搜索「$word」", iconRes = R.drawable.icon_search) {
+                keyword = word
+                hiddenImm()
+                clearSuggest()
+                startSearch(word)
+            })
+        }
+        return actions
+    }
+
+    private fun openClipboardUrl(url: String) {
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+        } catch (th: Throwable) {
+            toast("未找到可打开链接的应用")
+        }
     }
 
     private fun initData() {
@@ -964,6 +1009,14 @@ class SearchActivity : ComposeActivity() {
                     )
                 }
             }
+        }
+        val clipboardItem = clipboardCandidate
+        if (clipboardItem != null) {
+            BlinkActionSheet(
+                title = if (clipboardItem.isUrl) "检测到剪贴板链接" else "检测到剪贴板内容",
+                actions = buildClipboardActions(clipboardItem),
+                onDismiss = { clipboardCandidate = null }
+            )
         }
     }
 

@@ -7,6 +7,7 @@ import com.github.tvbox.osc.cache.RoomDataManger
 import com.github.tvbox.osc.event.RefreshEvent
 import com.github.tvbox.osc.util.DramaCollectStore
 import com.github.tvbox.osc.util.DramaHistoryStore
+import com.github.tvbox.osc.util.WatchLaterStore
 import org.greenrobot.eventbus.EventBus
 
 class ConfirmClearDialog(context: Context, type: String) : BaseDialog(context) {
@@ -23,6 +24,7 @@ class ConfirmClearDialog(context: Context, type: String) : BaseDialog(context) {
                 "History" -> RoomDataManger.deleteVodRecordAll()
                 "DramaCollect" -> DramaCollectStore.clear()
                 "DramaHistory" -> DramaHistoryStore.clear()
+                "WatchLater" -> WatchLaterStore.clear()
             }
             EventBus.getDefault().post(RefreshEvent(RefreshEvent.TYPE_HISTORY_REFRESH))
             dismiss()

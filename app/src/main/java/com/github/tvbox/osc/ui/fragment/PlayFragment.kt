@@ -162,6 +162,7 @@ import xyz.doikki.videoplayer.player.VideoView
 import com.github.tvbox.osc.util.DramaCollectStore
 import com.github.tvbox.osc.util.DramaHistoryStore
 import com.github.tvbox.osc.util.HongguoSource
+import com.github.tvbox.osc.util.WatchLaterStore
 import kotlin.random.Random
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -234,6 +235,17 @@ class PlayFragment : BaseLazyFragment() {
     /** 片头片尾菜单模式：0 全部，1 仅片头，2 仅片尾 */
     private var introOutroMode by mutableStateOf(0)
     private var introOutroEnabled by mutableStateOf(true)
+    /** 睡眠定时关闭面板显示状态 */
+    private var sleepSheetVisible by mutableStateOf(false)
+    /** 睡眠定时：剩余毫秒（定时模式） */
+    private var sleepRemainingMs = 0L
+    /** 睡眠定时：截止时间戳（定时模式） */
+    private var sleepEndAt = 0L
+    /** 睡眠定时：上次选择的分钟数，用于设置面板高亮 */
+    private var sleepTimerMinutes = 0
+    /** 睡眠定时：播完本集后关闭 */
+    private var sleepOnComplete = false
+    private var sleepRunnable: Runnable? = null
     /** 横屏全屏投屏侧边抽屉显示状态，用于让播放器画面同步缩小让位 */
     private var castDrawerVisible by mutableStateOf(false)
     /** 屏显开关：显示时间、网速与分辨率 */
@@ -497,6 +509,12 @@ class PlayFragment : BaseLazyFragment() {
 
             override fun updatePlayerCfg() {
                 mVodInfo!!.playerCfg = mVodPlayerCfg!!.toString()
+                // 原生倍速选择等入口同样写入全局记忆
+                try {
+                    val speed = mVodPlayerCfg!!.optDouble("sp", 1.0).toFloat()
+                    if (speed in 0.5f..4.0f) Hawk.put(HawkConfig.PLAY_SPEED, speed)
+                } catch (ignored: Throwable) {
+                }
                 EventBus.getDefault().post(RefreshEvent(RefreshEvent.TYPE_REFRESH, mVodPlayerCfg))
             }
 
@@ -754,10 +772,11 @@ class PlayFragment : BaseLazyFragment() {
                     onPrevious = { playPrevious() },
                     onNext = { playNext(false) },
                     onBack = {
-                        if (moreVisible || introOutroVisible || episodesVisible) {
+                        if (moreVisible || introOutroVisible || episodesVisible || sleepSheetVisible) {
                             moreVisible = false
                             introOutroVisible = false
                             episodesVisible = false
+                            sleepSheetVisible = false
                         } else {
                             val custom = onPlayerBack
                             if (custom != null) {
@@ -802,6 +821,17 @@ class PlayFragment : BaseLazyFragment() {
                         actions = buildMoreActions(),
                         onDismiss = {
                             moreVisible = false
+                            restoreImmersive()
+                        },
+                        immersive = true
+                    )
+                }
+                if (!useSideDrawer && sleepSheetVisible) {
+                    BlinkActionSheet(
+                        title = "定时关闭",
+                        actions = buildSleepActions(),
+                        onDismiss = {
+                            sleepSheetVisible = false
                             restoreImmersive()
                         },
                         immersive = true
@@ -1001,6 +1031,40 @@ class PlayFragment : BaseLazyFragment() {
                 }
             )
         )
+
+        categories.add(
+            SettingsCategory(
+                title = "定时关闭",
+                options = buildSleepOptions(onRefresh)
+            )
+        )
+
+        val vodInfo = mVodInfo
+        if (vodInfo != null && !TextUtils.isEmpty(vodInfo.id)) {
+            val key = vodInfo.sourceKey.ifEmpty { sourceKey.orEmpty() }
+            val inWatchLater = WatchLaterStore.contains(key, vodInfo.id)
+            categories.add(
+                SettingsCategory(
+                    title = "待看",
+                    options = listOf(
+                        SettingsOption(
+                            title = if (inWatchLater) "移出待看" else "加入待看",
+                            selected = inWatchLater
+                        ) {
+                            val added = WatchLaterStore.toggle(
+                                key, vodInfo.id, vodInfo.name, vodInfo.pic, vodInfo.note
+                            )
+                            Toast.makeText(
+                                mContext,
+                                if (added) "已加入待看" else "已移出待看",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                            onRefresh()
+                        }
+                    )
+                )
+            )
+        }
 
         val currentScale = cfg.optInt("sc", 0)
         categories.add(
@@ -1291,6 +1355,7 @@ class PlayFragment : BaseLazyFragment() {
             cfg.put("sp", value.toDouble())
             updatePlayerCfgFromPanel(cfg)
             mVideoView?.setSpeed(value)
+            Hawk.put(HawkConfig.PLAY_SPEED, value)
         } catch (th: Throwable) {
             th.printStackTrace()
         }
@@ -1534,9 +1599,172 @@ class PlayFragment : BaseLazyFragment() {
         }
     }
 
+    /** 睡眠定时是否已开启 */
+    private fun isSleepTimerActive(): Boolean = sleepOnComplete || sleepRemainingMs > 0L
+
+    /** 睡眠定时菜单标题（带剩余时间） */
+    private fun sleepTimerMenuLabel(): String {
+        if (!isSleepTimerActive()) return "定时关闭"
+        if (sleepOnComplete) return "定时关闭 · 播完本集"
+        if (sleepRemainingMs > 0L) {
+            return "定时关闭 · 剩余 ${PlayProgressStore.formatTime(sleepRemainingMs)}"
+        }
+        return "定时关闭"
+    }
+
+    private fun startSleepTimer(minutes: Int) {
+        if (!::mHandler.isInitialized || minutes <= 0) return
+        cancelSleepTimer()
+        sleepTimerMinutes = minutes
+        val total = minutes * 60_000L
+        sleepRemainingMs = total
+        sleepEndAt = System.currentTimeMillis() + total
+        val runnable = object : Runnable {
+            override fun run() {
+                if (sleepOnComplete || sleepRunnable !== this) return
+                val left = sleepEndAt - System.currentTimeMillis()
+                sleepRemainingMs = left.coerceAtLeast(0L)
+                if (left <= 0L) {
+                    triggerSleepTimer()
+                } else {
+                    mHandler.postDelayed(this, 1000L)
+                }
+            }
+        }
+        sleepRunnable = runnable
+        mHandler.postDelayed(runnable, 1000L)
+        Toast.makeText(mContext, "将在 $minutes 分钟后自动关闭播放", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun startSleepOnComplete() {
+        cancelSleepTimer()
+        sleepOnComplete = true
+        Toast.makeText(mContext, "本集播完后将自动暂停并退出播放", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun cancelSleepTimer() {
+        sleepRunnable?.let {
+            if (::mHandler.isInitialized) mHandler.removeCallbacks(it)
+        }
+        sleepRunnable = null
+        sleepRemainingMs = 0L
+        sleepEndAt = 0L
+        sleepTimerMinutes = 0
+        sleepOnComplete = false
+    }
+
+    /** 睡眠定时到点（或播完本集）：暂停播放并退出到详情/列表 */
+    private fun triggerSleepTimer() {
+        cancelSleepTimer()
+        sleepSheetVisible = false
+        try {
+            mVideoView?.pause()
+        } catch (ignored: Throwable) {
+        }
+        try {
+            MusicPlaybackService.stop(context, this)
+        } catch (ignored: Throwable) {
+        }
+        if (!isAdded) return
+        Toast.makeText(mContext, "定时关闭已生效，停止播放", Toast.LENGTH_SHORT).show()
+        val act = activity
+        if (act is DetailActivity) {
+            if (act.isFullWindows()) {
+                act.toggleFullPreview()
+            } else {
+                act.finish()
+            }
+            return
+        }
+        val custom = onPlayerBack
+        if (custom != null) {
+            custom()
+        } else {
+            act?.onBackPressed()
+        }
+    }
+
+    private fun buildSleepActions(): List<SheetAction> {
+        val actions = ArrayList<SheetAction>()
+        if (sleepOnComplete) {
+            actions.add(SheetAction(label = "关闭「播完本集」定时", destructive = true) {
+                cancelSleepTimer()
+                Toast.makeText(mContext, "已关闭定时关闭", Toast.LENGTH_SHORT).show()
+            })
+        } else if (sleepRemainingMs > 0L) {
+            actions.add(
+                SheetAction(
+                    label = "关闭定时（剩余 ${PlayProgressStore.formatTime(sleepRemainingMs)}）",
+                    destructive = true
+                ) {
+                    cancelSleepTimer()
+                    Toast.makeText(mContext, "已关闭定时关闭", Toast.LENGTH_SHORT).show()
+                }
+            )
+        }
+        listOf(15, 30, 45, 60, 90, 120).forEach { minutes ->
+            actions.add(SheetAction("${minutes} 分钟后关闭") { startSleepTimer(minutes) })
+        }
+        actions.add(SheetAction("播完本集后关闭") { startSleepOnComplete() })
+        return actions
+    }
+
+    /** 设置面板里的睡眠定时选项 */
+    private fun buildSleepOptions(onRefresh: () -> Unit): List<SettingsOption> {
+        val options = ArrayList<SettingsOption>()
+        if (sleepOnComplete) {
+            options.add(SettingsOption(title = "关闭「播完本集」定时", destructive = true) {
+                cancelSleepTimer()
+                onRefresh()
+            })
+        } else if (sleepRemainingMs > 0L) {
+            options.add(
+                SettingsOption(
+                    title = "关闭定时（剩余 ${PlayProgressStore.formatTime(sleepRemainingMs)}）",
+                    destructive = true
+                ) {
+                    cancelSleepTimer()
+                    onRefresh()
+                }
+            )
+        }
+        listOf(15, 30, 45, 60, 90, 120).forEach { minutes ->
+            options.add(
+                SettingsOption(
+                    title = "${minutes} 分钟后关闭",
+                    selected = sleepRemainingMs > 0L && sleepTimerMinutes == minutes
+                ) {
+                    startSleepTimer(minutes)
+                    onRefresh()
+                }
+            )
+        }
+        options.add(
+            SettingsOption(title = "播完本集后关闭", selected = sleepOnComplete) {
+                startSleepOnComplete()
+                onRefresh()
+            }
+        )
+        return options
+    }
+
     /** 播放器「更多」菜单项 */
     private fun buildMoreActions(): List<SheetAction> {
         val actions = ArrayList<SheetAction>()
+        val info = mVodInfo
+        if (info != null && !TextUtils.isEmpty(info.id)) {
+            val key = info.sourceKey.ifEmpty { sourceKey.orEmpty() }
+            val inWatchLater = WatchLaterStore.contains(key, info.id)
+            actions.add(SheetAction(if (inWatchLater) "移出待看" else "加入待看") {
+                val added = WatchLaterStore.toggle(key, info.id, info.name, info.pic, info.note)
+                Toast.makeText(
+                    mContext,
+                    if (added) "已加入待看" else "已移出待看",
+                    Toast.LENGTH_SHORT
+                ).show()
+            })
+        }
+        actions.add(SheetAction(sleepTimerMenuLabel()) { sleepSheetVisible = true })
         actions.add(SheetAction("下一集") { playNext(false) })
         actions.add(SheetAction("相关推荐") { loadRelatedDramas() })
         actions.add(
@@ -2636,6 +2864,9 @@ class PlayFragment : BaseLazyFragment() {
             val urls = JSONArray(quality.optString("url"))
             val url = urls.optString(position * 2 + 1)
             if (TextUtils.isEmpty(url)) return false
+            // 记忆本次选择的清晰度名称，下次起播自动优先
+            val qualityName = urls.optString(position * 2)
+            if (qualityName.isNotEmpty()) Hawk.put(HawkConfig.PLAY_QUALITY, qualityName)
             val urlPrefix = quality.optString("playUrl", "")
             val flag = quality.optString("flag")
             val parse = quality.optString("parse", "1") == "1"
@@ -2658,6 +2889,29 @@ class PlayFragment : BaseLazyFragment() {
         try {
             val urls = JSONArray(if (info == null) "" else info.optString("url"))
             if (urls.length() < 4 || urls.length() % 2 != 0) throw JSONException("invalid quality urls")
+            // 清晰度记忆：把上次选择的清晰度排到第一位，起播即按记忆线路，无需二次切换
+            val savedName: String = Hawk.get(HawkConfig.PLAY_QUALITY, "")
+            if (savedName.isNotEmpty()) {
+                val pairCount = urls.length() / 2
+                var matched = -1
+                for (i in 0 until pairCount) {
+                    if (urls.optString(i * 2) == savedName) {
+                        matched = i
+                        break
+                    }
+                }
+                if (matched > 0) {
+                    val reordered = JSONArray()
+                    reordered.put(urls.optString(matched * 2))
+                    reordered.put(urls.optString(matched * 2 + 1))
+                    for (i in 0 until pairCount) {
+                        if (i == matched) continue
+                        reordered.put(urls.optString(i * 2))
+                        reordered.put(urls.optString(i * 2 + 1))
+                    }
+                    info!!.put("url", reordered.toString())
+                }
+            }
             qualityResult = JSONObject(info!!.toString())
             EventBus.getDefault().post(RefreshEvent(RefreshEvent.TYPE_PLAY_QUALITY, qualityResult))
         } catch (th: Throwable) {
@@ -2754,7 +3008,8 @@ class PlayFragment : BaseLazyFragment() {
                 mVodPlayerCfg!!.put("sc", Hawk.get(HawkConfig.PLAY_SCALE, 0))
             }
             if (!mVodPlayerCfg!!.has("sp")) {
-                mVodPlayerCfg!!.put("sp", 1.0f)
+                // 新影片默认沿用上次选择的倍速
+                mVodPlayerCfg!!.put("sp", HawkConfig.playSpeed().toDouble())
             }
             if (!mVodPlayerCfg!!.has("st")) {
                 mVodPlayerCfg!!.put("st", 0)
@@ -3010,6 +3265,8 @@ class PlayFragment : BaseLazyFragment() {
     }
 
     override fun onDestroyView() {
+        cancelSleepTimer()
+        sleepSheetVisible = false
         castDrawerVisible = false
         pipPausePending?.let { if (::mHandler.isInitialized) mHandler.removeCallbacks(it) }
         pipPausePending = null
@@ -3041,6 +3298,11 @@ class PlayFragment : BaseLazyFragment() {
     }
 
     fun playNext(isProgress: Boolean) {
+        // 睡眠定时「播完本集」：自动连播前拦截并退出
+        if (isProgress && sleepOnComplete) {
+            triggerSleepTimer()
+            return
+        }
         if (audioPlayback && musicPageEnabled) {
             musicPlayNext(fromCompletion = isProgress)
             return
