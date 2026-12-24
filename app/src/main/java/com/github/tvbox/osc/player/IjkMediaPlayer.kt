@@ -42,9 +42,16 @@ open class IjkMediaPlayer(context: Context, codec: IJKCode?) : IjkPlayer(context
         val options = codecTmp.option
         if (options != null) {
             for ((key, value) in options) {
-                val opt = key.split("\\|")
-                val category = opt[0].trim().toInt()
-                val name = opt[1].trim()
+                // key 形如 "category|name"，远程/用户配置可能缺失 category 或格式异常，
+                // 直接 split + toInt 会抛 NumberFormatException（如 "4|opensles"）导致播放器 start 崩溃。
+                val pipeIndex = key.indexOf('|')
+                val categoryStr = if (pipeIndex >= 0) key.substring(0, pipeIndex).trim() else ""
+                val name = if (pipeIndex >= 0) key.substring(pipeIndex + 1).trim() else key.trim()
+                val category = categoryStr.toIntOrNull()
+                if (category == null || name.isEmpty()) {
+                    // 非法 option 跳过，避免崩溃
+                    continue
+                }
                 try {
                     val valLong = value.toLong()
                     mMediaPlayer.setOption(category, name, valLong)
