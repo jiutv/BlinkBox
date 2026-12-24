@@ -374,7 +374,8 @@ abstract class BaseActivity : AppCompatActivity(), CustomAdapt {
     override fun getSizeInDp(): Float {
         // 平板 / 宽屏（最小宽度 >= 600dp）：以实际屏幕宽度为基准，避免沿用 600dp 设计宽度把 XML 视图整体等比放大，
         // 同时与 Compose 侧按 dp/sp 的自然缩放保持一致。
-        val config = resources.configuration
+        // 注意：必须用 super.getResources()，否则会经由本类重写的 getResources() 再次触发 AutoSize 回调导致栈溢出
+        val config = super.getResources().configuration
         if (config.smallestScreenWidthDp >= 600) {
             return if (isBaseOnWidth()) {
                 config.screenWidthDp.toFloat().coerceAtLeast(600f)
