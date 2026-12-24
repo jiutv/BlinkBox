@@ -852,6 +852,7 @@ class SettingActivity : ComposeActivity() {
                         onPlayer = { subPage = PAGE_PLAYER },
                         onNetwork = { subPage = PAGE_NETWORK },
                         onData = { subPage = PAGE_DATA },
+                        onMusic = { guard { startActivity(Intent(this@SettingActivity, MusicActivity::class.java)) } },
                         onConfig = { guard { jumpActivity(ConfigManagerActivity::class.java) } },
                         onAbout = { subPage = PAGE_ABOUT },
                         onDebug = { subPage = PAGE_DEBUG }
@@ -986,6 +987,7 @@ class SettingActivity : ComposeActivity() {
         onPlayer: () -> Unit,
         onNetwork: () -> Unit,
         onData: () -> Unit,
+        onMusic: () -> Unit,
         onConfig: () -> Unit,
         onAbout: () -> Unit,
         onDebug: () -> Unit
@@ -1164,6 +1166,14 @@ class SettingActivity : ComposeActivity() {
                 tileColor = Color(0xFFFFA8CE),
                 iconColor = Color(0xFFA44A7E),
                 onClick = onData
+            )
+            MilkSettingRow(
+                iconRes = R.drawable.ic_music_note,
+                title = "我的音乐",
+                subtitle = "收藏歌曲 · 自建歌单 · 继续播放",
+                tileColor = Color(0xFF9DD8FF),
+                iconColor = Color(0xFF2F6EA8),
+                onClick = onMusic
             )
             MilkSettingRow(
                 iconRes = R.drawable.icon_setting,

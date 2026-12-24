@@ -121,6 +121,8 @@ import com.github.tvbox.osc.util.HawkConfig
 import com.github.tvbox.osc.util.ImgUtil
 import com.github.tvbox.osc.util.LOG
 import com.github.tvbox.osc.util.MD5
+import com.github.tvbox.osc.util.MusicLibraryStore
+import com.github.tvbox.osc.util.MusicQueueStore
 import com.github.tvbox.osc.util.PlayerHelper
 import com.github.tvbox.osc.util.PlayProgressStore
 import com.github.tvbox.osc.util.SubtitleHelper
@@ -264,6 +266,11 @@ class PlayFragment : BaseLazyFragment() {
     private var mVodPlayerCfg: JSONObject? = null
     private var sourceKey: String? = null
     private var sourceBean: SourceBean? = null
+    /** 外部音乐队列（收藏/歌单/队列恢复）：每首歌自带来源与地址 */
+    private var externalMusicQueue: List<MusicLibraryStore.Song>? = null
+    /** 独立音乐播放页：强制显示音乐覆盖层，不受「音乐播放页」设置开关影响 */
+    private var forceMusicOverlay by mutableStateOf(false)
+    private var lastQueuePersistAt = 0L
 
     private var autoRetryCount = 0
     private var lastRetryTime = 0L
@@ -600,7 +607,7 @@ class PlayFragment : BaseLazyFragment() {
             if (!pipMode) {
             TvBoxTheme {
                 // 音乐播放页需要显示系统状态栏/导航栏，视频全屏则保持隐藏
-                LaunchedEffect(audioPlayback, musicPageEnabled) {
+                LaunchedEffect(audioPlayback, musicPageEnabled, forceMusicOverlay) {
                     (activity as? BaseActivity)?.refreshSystemBars()
                 }
                 var moreVisible by remember { mutableStateOf(false) }
@@ -626,7 +633,7 @@ class PlayFragment : BaseLazyFragment() {
                 // 0 无；1 短剧历史；2 短剧收藏（播放器内底部抽屉）
                 var librarySheet by remember { mutableStateOf(0) }
                 Box(modifier = Modifier.fillMaxSize()) {
-                if (audioPlayback && musicPageEnabled) {
+                if (audioPlayback && (musicPageEnabled || forceMusicOverlay)) {
                     LaunchedEffect(Unit) {
                         if (!musicFullscreenRequested) {
                             musicFullscreenRequested = true
@@ -640,8 +647,14 @@ class PlayFragment : BaseLazyFragment() {
                         metaProvider = { buildMusicMeta() },
                         repeatMode = musicRepeat,
                         shuffle = musicShuffle,
-                        onCycleRepeat = { musicRepeat = (musicRepeat + 1) % 3 },
-                        onToggleShuffle = { musicShuffle = !musicShuffle },
+                        onCycleRepeat = {
+                            musicRepeat = (musicRepeat + 1) % 3
+                            updateMusicSession()
+                        },
+                        onToggleShuffle = {
+                            musicShuffle = !musicShuffle
+                            updateMusicSession()
+                        },
                         onTogglePlay = {
                             val vv = mVideoView
                             if (vv != null) {
@@ -656,6 +669,9 @@ class PlayFragment : BaseLazyFragment() {
                         onPrevious = { playPrevious() },
                         onNext = { playNext(false) },
                         onSelectTrack = { index -> selectMusicTrack(index) },
+                        onPlayLibrary = { songs, index, queueName ->
+                            playLibrarySongs(songs, index, queueName)
+                        },
                         onBack = {
                             val custom = onPlayerBack
                             if (custom != null) {
@@ -3135,11 +3151,110 @@ class PlayFragment : BaseLazyFragment() {
         }
     }
 
+    /** 设置外部音乐队列（收藏 / 歌单 / 队列恢复），每首歌携带自身来源与地址 */
+    fun setExternalMusicQueue(songs: List<MusicLibraryStore.Song>?) {
+        externalMusicQueue = songs
+    }
+
+    /** 强制显示音乐覆盖层（独立音乐播放页使用） */
+    fun setForceMusicOverlay(force: Boolean) {
+        forceMusicOverlay = force
+    }
+
+    /** 应用恢复的循环模式与随机播放状态 */
+    fun applyMusicQueueOptions(repeatMode: Int, shuffle: Boolean) {
+        musicRepeat = repeatMode.coerceIn(0, 2)
+        musicShuffle = shuffle
+    }
+
+    /** 解析当前歌曲实际使用的播放源：外部歌曲优先自身来源，来源失效时回退直链 */
+    private fun resolveMusicPlaySourceKey(song: MusicLibraryStore.Song?, rawUrl: String): String? {
+        if (song == null) return sourceKey
+        val key = song.sourceKey
+        if (key == "push_fallback") return key
+        if (key.isNotEmpty() && ApiConfig.get().getSource(key) != null) return key
+        if (rawUrl.startsWith("http://") || rawUrl.startsWith("https://")) return "push_fallback"
+        return if (key.isNotEmpty()) key else sourceKey
+    }
+
+    /** 持久化音乐播放队列，供杀进程后恢复 */
+    private fun persistMusicQueue(force: Boolean) {
+        val info = mVodInfo ?: return
+        val list = musicSeriesList() ?: return
+        if (list.isEmpty()) return
+        val now = System.currentTimeMillis()
+        if (!force && now - lastQueuePersistAt < 800L) return
+        lastQueuePersistAt = now
+        val queueName = info.name.orEmpty().ifBlank { "音乐播放" }
+        val songs = list.mapIndexed { i, series ->
+            val override = externalMusicQueue?.getOrNull(i)
+            val title = series.name.orEmpty().ifBlank { "第 ${i + 1} 首" }
+            val url = override?.url?.takeIf { it.isNotEmpty() } ?: series.url
+            val source = override?.sourceKey?.takeIf { it.isNotEmpty() } ?: sourceKey.orEmpty()
+            MusicLibraryStore.Song(
+                id = MusicLibraryStore.songId(source, title, queueName, url),
+                title = title,
+                artist = queueName,
+                url = url,
+                artwork = info.pic.orEmpty(),
+                sourceKey = source,
+                addedAt = 0L
+            )
+        }
+        MusicQueueStore.save(
+            MusicQueueStore.Snapshot(
+                vodId = info.id.orEmpty().ifEmpty { "music_" + queueName.hashCode().toString(16) },
+                queueName = queueName,
+                artwork = info.pic.orEmpty(),
+                playFlag = info.playFlag.ifEmpty { "音乐" },
+                songs = songs,
+                index = info.playIndex.coerceIn(0, (list.size - 1).coerceAtLeast(0)),
+                repeatMode = musicRepeat,
+                shuffle = musicShuffle,
+                updatedAt = now
+            )
+        )
+    }
+
+    /** 播放器内直接切换到收藏 / 歌单队列 */
+    private fun playLibrarySongs(songs: List<MusicLibraryStore.Song>, index: Int, queueName: String) {
+        val playable = songs.filter { it.url.isNotBlank() }
+        if (playable.isEmpty()) {
+            Toast.makeText(mContext, "该列表暂无可播放歌曲", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val target = songs.getOrNull(index)
+        val start = playable.indexOfFirst { it.id == target?.id }.takeIf { it >= 0 } ?: 0
+        val artwork = playable.firstOrNull()?.artwork.orEmpty().ifEmpty { mVodInfo?.pic.orEmpty() }
+        val snapshot = MusicQueueStore.snapshotFor(
+            vodId = "music_lib_" + queueName.hashCode().toString(16) + "_" + playable.size,
+            queueName = queueName,
+            artwork = artwork,
+            songs = playable,
+            startIndex = start,
+            repeatMode = musicRepeat,
+            shuffle = musicShuffle
+        )
+        val info = MusicQueueStore.buildVodInfo(snapshot)
+        externalMusicQueue = playable
+        App.getInstance().setVodInfo(info)
+        triedLineFlags.clear()
+        reusePlayerOnSwitch = true
+        applySetData(Bundle().apply { putString("sourceKey", info.sourceKey) }, info)
+        Toast.makeText(mContext, "正在播放「$queueName」", Toast.LENGTH_SHORT).show()
+    }
+
     private fun updateMusicSession() {
-        if (!MusicPlaybackService.isSupported(context)) return
         if (switchingPlayback) return
         val audioOnly = getAudioOnlyPlayback()
         if (audioOnly != null) audioPlayback = audioOnly
+        // 音乐模式持久化播放队列（杀进程后可恢复），与系统媒体会话能力无关
+        val vvState = mVideoView?.getCurrentPlayState()
+        if (audioPlayback && mVodInfo != null && mVideoView != null &&
+            vvState != VideoView.STATE_ERROR && vvState != VideoView.STATE_IDLE) {
+            persistMusicQueue(false)
+        }
+        if (!MusicPlaybackService.isSupported(context)) return
         if (audioPlayback && TextUtils.isEmpty(playArtwork) && mVodInfo != null && !TextUtils.isEmpty(mVodInfo!!.pic)) {
             playArtwork = mVodInfo!!.pic
             mVideoView!!.setArtwork(playArtwork)
@@ -3217,6 +3332,7 @@ class PlayFragment : BaseLazyFragment() {
 
     override fun onPause() {
         super.onPause()
+        if (audioPlayback) persistMusicQueue(true)
         val vv = mVideoView
         if (vv == null || exitingPreview || hasAudioOnlyPlayback() || pipMode) return
         val act = activity
@@ -3388,9 +3504,13 @@ class PlayFragment : BaseLazyFragment() {
         }
         val tracks = list?.mapIndexed { i, series ->
             val name = series.name.orEmpty().ifBlank { "第 ${i + 1} 首" }
+            val override = externalMusicQueue?.getOrNull(i)
             MusicTrack(
                 title = name,
-                subtitle = if (vodName.isNotBlank() && vodName != name) vodName else ""
+                subtitle = if (vodName.isNotBlank() && vodName != name) vodName else "",
+                url = override?.url?.takeIf { it.isNotEmpty() } ?: series.url,
+                sourceKey = override?.sourceKey?.takeIf { it.isNotEmpty() } ?: sourceKey.orEmpty(),
+                artwork = info?.pic.orEmpty()
             )
         } ?: emptyList()
         return MusicMeta(
@@ -3398,7 +3518,8 @@ class PlayFragment : BaseLazyFragment() {
             subtitle = subtitle,
             artwork = info?.pic,
             tracks = tracks,
-            index = index
+            index = index,
+            queueName = vodName
         )
     }
 
@@ -3780,6 +3901,10 @@ class PlayFragment : BaseLazyFragment() {
         playArtwork = ""
         exitingPreview = false
         val vs = mVodInfo!!.seriesMap!!.get(mVodInfo!!.playFlag)!!.get(mVodInfo!!.playIndex)
+        // 外部音乐队列（收藏/歌单/恢复队列）按当前曲目覆盖播放源与地址
+        val externalSong = externalMusicQueue?.getOrNull(mVodInfo!!.playIndex)
+        val playRawUrl = externalSong?.url?.takeIf { it.isNotEmpty() } ?: vs.url
+        val playSourceKey = resolveMusicPlaySourceKey(externalSong, playRawUrl)
         val hgSeq = ++hgPlaySeq
         hgPrefetchJob?.cancel()
         hgPrefetchJob = null
@@ -3843,22 +3968,22 @@ class PlayFragment : BaseLazyFragment() {
             }
         }
 
-        if (vs.url.startsWith(HongguoSource.EPISODE_PREFIX)) {
+        if (playRawUrl.startsWith(HongguoSource.EPISODE_PREFIX)) {
             cancelPlayTimeout()
-            playHongguoEpisode(vs.url.removePrefix(HongguoSource.EPISODE_PREFIX), hgSeq)
+            playHongguoEpisode(playRawUrl.removePrefix(HongguoSource.EPISODE_PREFIX), hgSeq)
             return
         }
-        if (Jianpian.isJpUrl(vs.url) == true) {//荐片地址特殊判断
-            val jpUrl = vs.url
+        if (Jianpian.isJpUrl(playRawUrl) == true) {//荐片地址特殊判断
+            val jpUrl = playRawUrl
             mController!!.showParse(false)
-            if (vs.url.startsWith("tvbox-xg:")) {
+            if (playRawUrl.startsWith("tvbox-xg:")) {
                 playUrl(Jianpian.JPUrlDec(jpUrl.substring(9)), null)
             } else {
                 playUrl(Jianpian.JPUrlDec(jpUrl), null)
             }
             return
         }
-        if (Thunder.play(vs.url, object : Thunder.ThunderCallback {
+        if (Thunder.play(playRawUrl, object : Thunder.ThunderCallback {
             override fun status(code: Int, info: String) {
                 if (code < 0) {
                     setTip(info, false, true)
@@ -3877,7 +4002,7 @@ class PlayFragment : BaseLazyFragment() {
             mController!!.showParse(false)
             return
         }
-        sourceViewModel?.getPlay(sourceKey, mVodInfo!!.playFlag, progressKey, vs.url, subtitleCacheKey)
+        sourceViewModel?.getPlay(playSourceKey, mVodInfo!!.playFlag, progressKey, playRawUrl, subtitleCacheKey)
     }
 
     private fun playHongguoEpisode(episodeId: String, seq: Int) {

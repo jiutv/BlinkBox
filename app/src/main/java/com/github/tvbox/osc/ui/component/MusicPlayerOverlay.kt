@@ -26,11 +26,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -59,20 +61,27 @@ import com.github.tvbox.osc.ui.theme.LocalBlinkTheme
 import com.github.tvbox.osc.ui.theme.LocalBlinkTypography
 import com.github.tvbox.osc.util.LyricsLine
 import com.github.tvbox.osc.util.LyricsRepository
-import com.github.tvbox.osc.util.MusicFavoriteStore
+import com.github.tvbox.osc.util.MusicLibraryStore
 import com.github.tvbox.osc.util.PlayProgressStore
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import xyz.doikki.videoplayer.player.VideoView
 
-data class MusicTrack(val title: String, val subtitle: String = "")
+data class MusicTrack(
+    val title: String,
+    val subtitle: String = "",
+    val url: String = "",
+    val sourceKey: String = "",
+    val artwork: String = ""
+)
 
 data class MusicMeta(
     val title: String,
     val subtitle: String,
     val artwork: String?,
     val tracks: List<MusicTrack>,
-    val index: Int
+    val index: Int,
+    val queueName: String = ""
 )
 
 /**
@@ -92,6 +101,8 @@ fun MusicPlayerOverlay(
     onPrevious: () -> Unit,
     onNext: () -> Unit,
     onSelectTrack: (Int) -> Unit,
+    /** 播放收藏 / 歌单队列 */
+    onPlayLibrary: (List<MusicLibraryStore.Song>, Int, String) -> Unit = { _, _, _ -> },
     onBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -105,6 +116,11 @@ fun MusicPlayerOverlay(
     var dragging by remember { mutableStateOf(false) }
     var dragValue by remember { mutableStateOf(0f) }
     var playlistOpen by remember { mutableStateOf(false) }
+    // 抽屉页签：0 当前队列 / 1 我的歌单 / 2 收藏歌曲
+    var drawerTab by remember { mutableStateOf(0) }
+    var selectedPlaylistId by remember { mutableStateOf<String?>(null) }
+    var newPlaylistName by remember { mutableStateOf("") }
+    var libraryVersion by remember { mutableStateOf(0) }
 
     LaunchedEffect(Unit) {
         while (isActive) {
@@ -123,8 +139,12 @@ fun MusicPlayerOverlay(
     var lyrics by remember { mutableStateOf<List<LyricsLine>>(emptyList()) }
     var lyricsLoading by remember { mutableStateOf(true) }
     var favorite by remember { mutableStateOf(false) }
-    LaunchedEffect(meta.title, meta.subtitle) {
-        favorite = MusicFavoriteStore.isFavorite(meta.title, meta.subtitle)
+    val currentSong = currentSongOf(meta)
+    val library = remember(libraryVersion, playlistOpen, drawerTab) {
+        MusicLibraryStore.favorites() to MusicLibraryStore.playlists()
+    }
+    LaunchedEffect(meta.index, meta.title, meta.subtitle) {
+        favorite = MusicLibraryStore.isFavorite(currentSongOf(meta).id)
         lyricsLoading = true
         lyrics = LyricsRepository.fetch(meta.title, meta.subtitle)
         lyricsLoading = false
@@ -199,7 +219,8 @@ fun MusicPlayerOverlay(
                             count = meta.tracks.size,
                             favorite = favorite,
                             onToggleFavorite = {
-                                favorite = MusicFavoriteStore.toggle(meta.title, meta.subtitle)
+                                favorite = MusicLibraryStore.toggleFavorite(currentSong)
+                                libraryVersion++
                             },
                             onBack = onBack,
                             onOpenPlaylist = { playlistOpen = true }
@@ -261,7 +282,8 @@ fun MusicPlayerOverlay(
                         count = meta.tracks.size,
                         favorite = favorite,
                         onToggleFavorite = {
-                            favorite = MusicFavoriteStore.toggle(meta.title, meta.subtitle)
+                            favorite = MusicLibraryStore.toggleFavorite(currentSong)
+                            libraryVersion++
                         },
                         onBack = onBack,
                         onOpenPlaylist = { playlistOpen = true }
@@ -369,15 +391,22 @@ fun MusicPlayerOverlay(
                                 color = BlinkColors.TextPrimary,
                                 style = typography.sub.copy(fontWeight = FontWeight.SemiBold)
                             )
-                            val favCount = meta.tracks.count {
-                                MusicFavoriteStore.isFavorite(it.title, it.subtitle)
+                            val subtitleText = when (drawerTab) {
+                                1 -> "我的歌单 ${library.second.size} 个"
+                                2 -> "收藏歌曲 ${library.first.size} 首"
+                                else -> {
+                                    val favCount = meta.tracks.count { track ->
+                                        MusicLibraryStore.isFavorite(trackSong(meta, track).id)
+                                    }
+                                    if (favCount > 0) {
+                                        "共 ${meta.tracks.size} 首 · 收藏 $favCount 首"
+                                    } else {
+                                        "共 ${meta.tracks.size} 首"
+                                    }
+                                }
                             }
                             Text(
-                                text = if (favCount > 0) {
-                                    "共 ${meta.tracks.size} 首 · 收藏 $favCount 首"
-                                } else {
-                                    "共 ${meta.tracks.size} 首"
-                                },
+                                text = subtitleText,
                                 color = BlinkColors.TextTertiary,
                                 style = typography.caption
                             )
@@ -397,84 +426,127 @@ fun MusicPlayerOverlay(
                             )
                         }
                     }
-                    Spacer(modifier = Modifier.height(10.dp))
-                    if (meta.tracks.isEmpty()) {
-                        Box(
-                            modifier = Modifier.fillMaxSize(),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = "暂无歌曲",
-                                color = BlinkColors.TextTertiary,
-                                style = typography.caption
-                            )
-                        }
-                    } else {
-                        val listState = rememberLazyListState()
-                        LaunchedEffect(meta.index) {
-                            if (meta.index in meta.tracks.indices) {
-                                listState.animateScrollToItem(meta.index)
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        BlinkChip(text = "队列", selected = drawerTab == 0, onClick = {
+                            drawerTab = 0
+                            selectedPlaylistId = null
+                        })
+                        BlinkChip(text = "歌单", selected = drawerTab == 1, onClick = {
+                            drawerTab = 1
+                        })
+                        BlinkChip(text = "收藏", selected = drawerTab == 2, onClick = {
+                            drawerTab = 2
+                            selectedPlaylistId = null
+                        })
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    when (drawerTab) {
+                        1 -> PlaylistDrawer(
+                            currentSong = currentSong,
+                            playlists = library.second,
+                            selectedPlaylistId = selectedPlaylistId,
+                            newPlaylistName = newPlaylistName,
+                            onNewNameChange = { newPlaylistName = it },
+                            onSelectPlaylist = { selectedPlaylistId = it },
+                            onLibraryChanged = { libraryVersion++ },
+                            onPlay = { songs, index, name ->
+                                playlistOpen = false
+                                onPlayLibrary(songs, index, name)
                             }
-                        }
-                        LazyColumn(
-                            state = listState,
-                            modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(bottom = 8.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            itemsIndexed(meta.tracks) { index, track ->
-                                val selected = index == meta.index
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(14.dp))
-                                        .background(
-                                            if (selected) accent.copy(alpha = 0.16f)
-                                            else BlinkColors.GhostFill
-                                        )
-                                        .clickable {
-                                            playlistOpen = false
-                                            if (index != meta.index) onSelectTrack(index)
-                                        }
-                                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically
+                        )
+                        2 -> FavoriteDrawer(
+                            favorites = library.first,
+                            onLibraryChanged = { libraryVersion++ },
+                            onPlay = { songs, index ->
+                                playlistOpen = false
+                                onPlayLibrary(songs, index, "我的收藏")
+                            }
+                        )
+                        else -> {
+                            if (meta.tracks.isEmpty()) {
+                                Box(
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentAlignment = Alignment.Center
                                 ) {
                                     Text(
-                                        text = if (selected) "♫" else "${index + 1}",
-                                        color = if (selected) accent else BlinkColors.TextTertiary,
-                                        style = typography.caption.copy(
-                                            fontSize = 12.sp,
-                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
-                                        ),
-                                        modifier = Modifier.width(28.dp)
+                                        text = "暂无歌曲",
+                                        color = BlinkColors.TextTertiary,
+                                        style = typography.caption
                                     )
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = track.title.ifBlank { "第 ${index + 1} 首" },
-                                            color = if (selected) accent else BlinkColors.TextPrimary,
-                                            style = typography.sub.copy(
-                                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
-                                            ),
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        if (track.subtitle.isNotBlank()) {
-                                            Text(
-                                                text = track.subtitle,
-                                                color = BlinkColors.TextTertiary,
-                                                style = typography.caption,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
+                                }
+                            } else {
+                                val listState = rememberLazyListState()
+                                LaunchedEffect(meta.index) {
+                                    if (meta.index in meta.tracks.indices) {
+                                        listState.animateScrollToItem(meta.index)
                                     }
-                                    if (MusicFavoriteStore.isFavorite(track.title, track.subtitle)) {
-                                        Icon(
-                                            painter = painterResource(id = R.drawable.icon_collect),
-                                            contentDescription = "已收藏",
-                                            tint = accent,
-                                            modifier = Modifier.size(14.dp)
-                                        )
+                                }
+                                LazyColumn(
+                                    state = listState,
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentPadding = PaddingValues(bottom = 8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    itemsIndexed(meta.tracks) { index, track ->
+                                        val selected = index == meta.index
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(14.dp))
+                                                .background(
+                                                    if (selected) accent.copy(alpha = 0.16f)
+                                                    else BlinkColors.GhostFill
+                                                )
+                                                .clickable {
+                                                    playlistOpen = false
+                                                    if (index != meta.index) onSelectTrack(index)
+                                                }
+                                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                text = if (selected) "♫" else "${index + 1}",
+                                                color = if (selected) accent else BlinkColors.TextTertiary,
+                                                style = typography.caption.copy(
+                                                    fontSize = 12.sp,
+                                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
+                                                ),
+                                                modifier = Modifier.width(28.dp)
+                                            )
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = track.title.ifBlank { "第 ${index + 1} 首" },
+                                                    color = if (selected) accent else BlinkColors.TextPrimary,
+                                                    style = typography.sub.copy(
+                                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+                                                    ),
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                if (track.subtitle.isNotBlank()) {
+                                                    Text(
+                                                        text = track.subtitle,
+                                                        color = BlinkColors.TextTertiary,
+                                                        style = typography.caption,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
+                                            }
+                                            if (MusicLibraryStore.isFavorite(trackSong(meta, track).id)) {
+                                                Icon(
+                                                    painter = painterResource(id = R.drawable.icon_collect),
+                                                    contentDescription = "已收藏",
+                                                    tint = accent,
+                                                    modifier = Modifier.size(14.dp)
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -487,6 +559,368 @@ fun MusicPlayerOverlay(
 }
 
 private fun metaFrom(provider: () -> MusicMeta): MusicMeta = provider()
+
+/** 将队列中的曲目转换为音乐库歌曲（与 PlayFragment 持久化队列时的标识保持一致） */
+private fun trackSong(meta: MusicMeta, track: MusicTrack): MusicLibraryStore.Song {
+    val title = track.title.ifBlank { meta.title }
+    val artist = meta.queueName.ifBlank { track.subtitle.ifBlank { meta.subtitle } }
+    val sourceKey = track.sourceKey
+    val url = track.url
+    return MusicLibraryStore.Song(
+        id = MusicLibraryStore.songId(sourceKey, title, artist, url),
+        title = title,
+        artist = artist,
+        url = url,
+        artwork = track.artwork.takeIf { it.isNotBlank() } ?: meta.artwork.orEmpty(),
+        sourceKey = sourceKey
+    )
+}
+
+private fun currentSongOf(meta: MusicMeta): MusicLibraryStore.Song {
+    val track = meta.tracks.getOrNull(meta.index)
+    if (track != null) return trackSong(meta, track)
+    val artist = meta.queueName.ifBlank { meta.subtitle }
+    return MusicLibraryStore.Song(
+        id = MusicLibraryStore.songId("", meta.title, artist, ""),
+        title = meta.title,
+        artist = artist,
+        url = "",
+        artwork = meta.artwork.orEmpty(),
+        sourceKey = ""
+    )
+}
+
+@Composable
+private fun PlaylistDrawer(
+    currentSong: MusicLibraryStore.Song,
+    playlists: List<MusicLibraryStore.Playlist>,
+    selectedPlaylistId: String?,
+    newPlaylistName: String,
+    onNewNameChange: (String) -> Unit,
+    onSelectPlaylist: (String?) -> Unit,
+    onLibraryChanged: () -> Unit,
+    onPlay: (List<MusicLibraryStore.Song>, Int, String) -> Unit
+) {
+    val typography = LocalBlinkTypography.current
+    if (selectedPlaylistId != null) {
+        val playlist = playlists.firstOrNull { it.id == selectedPlaylistId }
+        Column(modifier = Modifier.fillMaxSize()) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "‹ 返回",
+                    color = BlinkColors.TextSecondary,
+                    style = typography.caption,
+                    modifier = Modifier
+                        .clickable { onSelectPlaylist(null) }
+                        .padding(end = 10.dp)
+                )
+                Text(
+                    text = playlist?.name ?: "歌单不存在",
+                    color = BlinkColors.TextPrimary,
+                    style = typography.sub.copy(fontWeight = FontWeight.SemiBold),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                if (playlist != null) {
+                    Text(
+                        text = "删除",
+                        color = Color(0xFFFF6B6B),
+                        style = typography.caption,
+                        modifier = Modifier
+                            .clickable {
+                                MusicLibraryStore.deletePlaylist(playlist.id)
+                                onSelectPlaylist(null)
+                                onLibraryChanged()
+                            }
+                            .padding(start = 8.dp)
+                    )
+                }
+            }
+            if (playlist != null) {
+                Spacer(modifier = Modifier.height(8.dp))
+                val contains = playlist.songs.any { it.id == currentSong.id }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    BlinkButton(
+                        text = if (contains) "已在歌单" else "加入当前歌曲",
+                        enabled = !contains,
+                        onClick = {
+                            MusicLibraryStore.addToPlaylist(playlist.id, currentSong)
+                            onLibraryChanged()
+                        },
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                    )
+                    if (playlist.songs.isNotEmpty()) {
+                        BlinkButton(
+                            text = "播放全部",
+                            style = BlinkButtonStyle.Ghost,
+                            onClick = { onPlay(playlist.songs, 0, playlist.name) },
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                if (playlist.songs.isEmpty()) {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Text(
+                            text = "歌单还是空的\n点上方「加入当前歌曲」",
+                            color = BlinkColors.TextTertiary,
+                            style = typography.caption,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                } else {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(bottom = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        itemsIndexed(playlist.songs, key = { _, song -> song.id }) { index, song ->
+                            SongRow(
+                                index = index,
+                                title = song.displayTitle,
+                                artist = song.artist,
+                                playable = song.url.isNotBlank(),
+                                onClick = {
+                                    if (song.url.isNotBlank()) onPlay(playlist.songs, index, playlist.name)
+                                },
+                                onRemove = {
+                                    MusicLibraryStore.removeFromPlaylist(playlist.id, song.id)
+                                    onLibraryChanged()
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        return
+    }
+    Column(modifier = Modifier.fillMaxSize()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            OutlinedTextField(
+                value = newPlaylistName,
+                onValueChange = { if (it.length <= 24) onNewNameChange(it) },
+                modifier = Modifier.weight(1f),
+                singleLine = true,
+                placeholder = {
+                    Text(
+                        text = "新歌单名称",
+                        color = BlinkColors.TextTertiary,
+                        style = typography.caption
+                    )
+                },
+                textStyle = typography.caption.copy(color = BlinkColors.TextPrimary)
+            )
+            BlinkButton(
+                text = "创建",
+                enabled = newPlaylistName.isNotBlank(),
+                onClick = {
+                    val created = MusicLibraryStore.createPlaylist(newPlaylistName)
+                    if (created != null) {
+                        onNewNameChange("")
+                        onLibraryChanged()
+                        onSelectPlaylist(created.id)
+                    }
+                },
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
+            )
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+        if (playlists.isEmpty()) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text(
+                    text = "还没有歌单，先在上方创建一个吧",
+                    color = BlinkColors.TextTertiary,
+                    style = typography.caption
+                )
+            }
+        } else {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(bottom = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                items(playlists, key = { it.id }) { playlist ->
+                    val contains = playlist.songs.any { it.id == currentSong.id }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(BlinkColors.GhostFill)
+                            .clickable { onSelectPlaylist(playlist.id) }
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            painter = painterResource(id = R.drawable.ic_music_playlist),
+                            contentDescription = null,
+                            tint = BlinkColors.TextSecondary,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = playlist.name,
+                                color = BlinkColors.TextPrimary,
+                                style = typography.sub.copy(fontWeight = FontWeight.Medium),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "${playlist.songs.size} 首",
+                                color = BlinkColors.TextTertiary,
+                                style = typography.caption
+                            )
+                        }
+                        if (contains) {
+                            Text(
+                                text = "已添加",
+                                color = BlinkColors.Brand,
+                                style = typography.caption,
+                                modifier = Modifier.padding(start = 6.dp)
+                            )
+                        } else {
+                            Text(
+                                text = "添加当前",
+                                color = BlinkColors.Brand,
+                                style = typography.caption,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable {
+                                        MusicLibraryStore.addToPlaylist(playlist.id, currentSong)
+                                        onLibraryChanged()
+                                    }
+                                    .padding(horizontal = 4.dp, vertical = 4.dp)
+                            )
+                        }
+                        if (playlist.songs.isNotEmpty()) {
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = "播放",
+                                color = BlinkColors.TextPrimary,
+                                style = typography.caption.copy(fontWeight = FontWeight.Medium),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable { onPlay(playlist.songs, 0, playlist.name) }
+                                    .padding(horizontal = 4.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FavoriteDrawer(
+    favorites: List<MusicLibraryStore.Song>,
+    onLibraryChanged: () -> Unit,
+    onPlay: (List<MusicLibraryStore.Song>, Int) -> Unit
+) {
+    val typography = LocalBlinkTypography.current
+    if (favorites.isEmpty()) {
+        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Text(
+                text = "还没有收藏歌曲\n播放时点右上角心形即可收藏",
+                color = BlinkColors.TextTertiary,
+                style = typography.caption,
+                textAlign = TextAlign.Center
+            )
+        }
+        return
+    }
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(bottom = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        itemsIndexed(favorites, key = { _, song -> song.id }) { index, song ->
+            SongRow(
+                index = index,
+                title = song.displayTitle,
+                artist = song.artist,
+                playable = song.url.isNotBlank(),
+                onClick = { if (song.url.isNotBlank()) onPlay(favorites, index) },
+                onRemove = {
+                    MusicLibraryStore.removeFavorite(song.id)
+                    onLibraryChanged()
+                }
+            )
+        }
+    }
+}
+
+@Composable
+private fun SongRow(
+    index: Int,
+    title: String,
+    artist: String,
+    playable: Boolean,
+    onClick: () -> Unit,
+    onRemove: () -> Unit
+) {
+    val typography = LocalBlinkTypography.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(BlinkColors.GhostFill)
+            .clickable(enabled = playable, onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = "${index + 1}",
+            color = BlinkColors.TextTertiary,
+            style = typography.caption.copy(fontSize = 12.sp),
+            modifier = Modifier.width(26.dp)
+        )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                color = if (playable) BlinkColors.TextPrimary else BlinkColors.TextTertiary,
+                style = typography.sub,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (artist.isNotBlank()) {
+                Text(
+                    text = if (playable) artist else "$artist · 缺少播放地址",
+                    color = BlinkColors.TextTertiary,
+                    style = typography.caption,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+        Box(
+            modifier = Modifier
+                .size(28.dp)
+                .clip(CircleShape)
+                .clickable(onClick = onRemove),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = "×",
+                color = BlinkColors.TextSecondary,
+                fontSize = 16.sp
+            )
+        }
+    }
+}
 
 @Composable
 private fun AlbumArt(artwork: String?, title: String, size: Dp) {

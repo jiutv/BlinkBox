@@ -1,7 +1,9 @@
 package com.github.tvbox.osc.util
 
+import android.util.Base64
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
@@ -11,7 +13,7 @@ import java.util.concurrent.ConcurrentHashMap
 data class LyricsLine(val timeMs: Long, val text: String)
 
 /**
- * 在线歌词获取：按歌名 + 歌手搜索网易云音乐并取 LRC 歌词，本地缓存结果。
+ * 在线歌词获取：按歌名 + 歌手依次尝试网易云、QQ 音乐、酷狗，最后回退 LRCLIB 公开歌词库，本地缓存结果。
  */
 object LyricsRepository {
     private val cache = ConcurrentHashMap<String, List<LyricsLine>>()
@@ -34,11 +36,11 @@ object LyricsRepository {
                 if (cached.isNotEmpty()) return@withContext cached
                 continue
             }
-            val result = searchAndFetch(query)
+            val result = searchAllSources(query)
             cache[query] = result
             if (result.isNotEmpty()) return@withContext result
         }
-        // 网易云无结果时，回退到 LRCLIB 公开歌词库
+        // 多源均无结果时，回退到 LRCLIB 公开歌词库
         val fallbackKey = "lrclib:$cleanTitle|$cleanArtist"
         cache[fallbackKey]?.let { return@withContext it }
         val fallback = searchLrcLib(cleanTitle, cleanArtist)
@@ -54,7 +56,15 @@ object LyricsRepository {
         return value.trim()
     }
 
-    private fun searchAndFetch(query: String): List<LyricsLine> {
+    /** 依次尝试网易云 → QQ 音乐 → 酷狗 */
+    private fun searchAllSources(query: String): List<LyricsLine> {
+        searchNetEase(query).takeIf { it.isNotEmpty() }?.let { return it }
+        searchQQ(query).takeIf { it.isNotEmpty() }?.let { return it }
+        searchKuGou(query).takeIf { it.isNotEmpty() }?.let { return it }
+        return emptyList()
+    }
+
+    private fun searchNetEase(query: String): List<LyricsLine> {
         return try {
             val encoded = URLEncoder.encode(query, "UTF-8")
             val searchUrl =
@@ -78,6 +88,95 @@ object LyricsRepository {
         }
     }
 
+    /** QQ 音乐：搜索取 songmid，再拉取歌词接口 */
+    private fun searchQQ(query: String): List<LyricsLine> {
+        return try {
+            val encoded = URLEncoder.encode(query, "UTF-8")
+            val searchUrl =
+                "https://c.y.qq.com/soso/fcgi-bin/client_search_cp?w=$encoded&format=json&p=1&n=5&cr=1&new_json=1"
+            val searchBody = httpGet(searchUrl, referer = "https://y.qq.com/") ?: return emptyList()
+            val list = JSONObject(stripJsonp(searchBody))
+                .optJSONObject("data")
+                ?.optJSONObject("song")
+                ?.optJSONArray("list")
+                ?: return emptyList()
+            for (i in 0 until list.length()) {
+                val song = list.optJSONObject(i) ?: continue
+                val mid = song.optString("mid").ifEmpty { song.optString("songmid") }
+                if (mid.isEmpty()) continue
+                val lyricUrl =
+                    "https://c.y.qq.com/lyric/fcgi-bin/fcg_query_lyric_new.fcg?songmid=$mid&format=json&nobase64=1&g_tk=5381"
+                val lyricBody = httpGet(lyricUrl, referer = "https://y.qq.com/portal/player.html") ?: continue
+                val lrc = unescapeHtml(JSONObject(stripJsonp(lyricBody)).optString("lyric"))
+                val parsed = parseLrc(lrc)
+                if (parsed.isNotEmpty()) return parsed
+            }
+            emptyList()
+        } catch (_: Throwable) {
+            emptyList()
+        }
+    }
+
+    /** 酷狗音乐：搜索取 hash，再查歌词候选并下载 lrc（base64） */
+    private fun searchKuGou(query: String): List<LyricsLine> {
+        return try {
+            val encoded = URLEncoder.encode(query, "UTF-8")
+            val searchUrl =
+                "https://mobilecdn.kugou.com/api/v3/search/song?format=json&keyword=$encoded&page=1&pagesize=5&showtype=1"
+            val searchBody = httpGet(searchUrl, referer = "https://m.kugou.com/") ?: return emptyList()
+            val info = JSONObject(searchBody).optJSONObject("data")?.optJSONArray("info")
+                ?: return emptyList()
+            for (i in 0 until info.length()) {
+                val song = info.optJSONObject(i) ?: continue
+                val hash = song.optString("hash")
+                val duration = song.optLong("duration", 0L) * 1000L
+                val keyword = song.optString("filename").ifEmpty { query }
+                val candidateUrl = "https://krcs.kugou.com/search?ver=1&man=yes&client=mobi" +
+                    "&keyword=${URLEncoder.encode(keyword, "UTF-8")}&duration=$duration&hash=$hash"
+                val candidateBody = httpGet(candidateUrl, referer = "https://m.kugou.com/") ?: continue
+                val candidate = JSONObject(candidateBody).optJSONArray("candidates")?.optJSONObject(0)
+                    ?: continue
+                val id = candidate.optString("id")
+                val accessKey = candidate.optString("accesskey")
+                if (id.isEmpty() || accessKey.isEmpty()) continue
+                val downloadUrl =
+                    "https://lyrics.kugou.com/download?ver=1&client=pc&id=$id&accesskey=$accessKey&fmt=lrc&charset=utf8"
+                val downloadBody = httpGet(downloadUrl, referer = "https://m.kugou.com/") ?: continue
+                val content = JSONObject(downloadBody).optString("content")
+                if (content.isEmpty()) continue
+                val lrc = try {
+                    String(Base64.decode(content, Base64.DEFAULT), Charsets.UTF_8)
+                } catch (_: Throwable) {
+                    ""
+                }
+                val parsed = parseLrc(lrc)
+                if (parsed.isNotEmpty()) return parsed
+            }
+            emptyList()
+        } catch (_: Throwable) {
+            emptyList()
+        }
+    }
+
+    private fun stripJsonp(raw: String): String {
+        val trimmed = raw.trim()
+        if (trimmed.startsWith("{")) return trimmed
+        val start = trimmed.indexOf('{')
+        val end = trimmed.lastIndexOf('}')
+        return if (start >= 0 && end > start) trimmed.substring(start, end + 1) else trimmed
+    }
+
+    private fun unescapeHtml(text: String): String {
+        if (text.isEmpty()) return text
+        return text.replace("&apos;", "'")
+            .replace("&quot;", "\"")
+            .replace("&amp;", "&")
+            .replace("&#39;", "'")
+            .replace("&#10;", "\n")
+            .replace("&lt;", "<")
+            .replace("&gt;", ">")
+    }
+
     private fun searchLrcLib(title: String, artist: String): List<LyricsLine> {
         val pairs = buildList {
             if (artist.isNotBlank()) add(title to artist)
@@ -95,7 +194,7 @@ object LyricsRepository {
                     }
                 }
                 val body = httpGet(url, referer = null) ?: continue
-                val array = org.json.JSONArray(body)
+                val array = JSONArray(body)
                 for (i in 0 until array.length()) {
                     val item = array.optJSONObject(i) ?: continue
                     val synced = item.optString("syncedLyrics")
@@ -116,7 +215,7 @@ object LyricsRepository {
                 requestMethod = "GET"
                 connectTimeout = 5000
                 readTimeout = 5000
-                setRequestProperty("User-Agent", "BlinkBox/Android (https://github.com/jiutv/BlinkBox)")
+                setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 10) BlinkBox/Android")
                 if (referer != null) setRequestProperty("Referer", referer)
             }
             if (connection.responseCode !in 200..299) return null

@@ -1,0 +1,82 @@
+package com.github.tvbox.osc.ui.activity
+
+import android.app.Activity
+import android.content.Context
+import android.content.Intent
+import android.os.Bundle
+import android.view.KeyEvent
+import android.view.ViewGroup
+import android.view.WindowManager
+import com.github.tvbox.osc.R
+import com.github.tvbox.osc.base.App
+import com.github.tvbox.osc.base.BaseActivity
+import com.github.tvbox.osc.player.PlayerOrientation
+import com.github.tvbox.osc.ui.fragment.PlayFragment
+import com.github.tvbox.osc.util.MusicQueueStore
+
+/**
+ * 音乐播放页宿主：承载 PlayFragment，支持从音乐库 / 歌单 / 上次队列起播与恢复。
+ */
+class MusicPlayActivity : BaseActivity() {
+
+    companion object {
+        private const val EXTRA_SNAPSHOT = "music_snapshot"
+
+        fun start(context: Context, snapshot: MusicQueueStore.Snapshot) {
+            val intent = Intent(context, MusicPlayActivity::class.java)
+            intent.putExtra(EXTRA_SNAPSHOT, MusicQueueStore.encode(snapshot))
+            if (context !is Activity) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(intent)
+        }
+    }
+
+    private var playerFragment: PlayFragment? = null
+
+    override fun getLayoutResID(): Int = R.layout.activity_music_play
+
+    override fun init() {
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        val snapshot = intent?.getStringExtra(EXTRA_SNAPSHOT)?.let { MusicQueueStore.decode(it) }
+            ?: MusicQueueStore.load()
+        if (snapshot == null || snapshot.songs.isEmpty()) {
+            finish()
+            return
+        }
+        val fragment = ensurePlayFragment()
+        if (fragment == null) {
+            finish()
+            return
+        }
+        val info = MusicQueueStore.buildVodInfo(snapshot)
+        App.getInstance().setVodInfo(info)
+        fragment.setExternalMusicQueue(snapshot.songs)
+        fragment.setForceMusicOverlay(true)
+        fragment.applyMusicQueueOptions(snapshot.repeatMode, snapshot.shuffle)
+        fragment.setData(Bundle().apply { putString("sourceKey", info.sourceKey) })
+    }
+
+    private fun ensurePlayFragment(): PlayFragment? {
+        playerFragment?.let { return it }
+        val container = findViewById<ViewGroup>(R.id.music_player_container) ?: return null
+        val fragment = PlayFragment()
+        playerFragment = fragment
+        fragment.onPlayerBack = { finish() }
+        fragment.onRotateRequested = { PlayerOrientation.rotate(this) }
+        supportFragmentManager.beginTransaction()
+            .add(container.id, fragment)
+            .commitNowAllowingStateLoss()
+        fragment.setPreviewMode(false)
+        fragment.setAutoSwitchLineEnabled(false)
+        return fragment
+    }
+
+    override fun onBackPressed() {
+        if (playerFragment?.onBackPressed() == true) return
+        super.onBackPressed()
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (playerFragment?.dispatchKeyEvent(event) == true) return true
+        return super.dispatchKeyEvent(event)
+    }
+}
