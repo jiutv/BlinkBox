@@ -29,12 +29,16 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -42,6 +46,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -56,6 +61,16 @@ import com.github.tvbox.osc.base.ComposeActivity
 import com.github.tvbox.osc.ui.theme.BlinkColors
 import com.github.tvbox.osc.event.RefreshEvent
 import com.github.tvbox.osc.util.AppManager
+import com.github.tvbox.osc.util.ConfigHealthChecker
+import com.github.tvbox.osc.util.ConfigHealthChecker.ConfigCheckResult
+import com.github.tvbox.osc.util.ConfigHealthChecker.ConfigHealthSnapshot
+import com.github.tvbox.osc.util.ConfigHealthChecker.LiveCheckResult
+import com.github.tvbox.osc.util.ConfigHealthChecker.RequestTrace
+import com.github.tvbox.osc.util.ConfigHealthChecker.SiteCheckResult
+import com.github.tvbox.osc.util.ConfigHealthChecker.SiteHealthSnapshot
+import com.github.tvbox.osc.util.ConfigHealthStore
+import com.github.tvbox.osc.util.ConfigUpdateManager
+import com.github.tvbox.osc.util.ConfigUpdateManager.PendingUpdate
 import com.github.tvbox.osc.util.FileUtils
 import com.github.tvbox.osc.util.HawkConfig
 import com.github.tvbox.osc.util.HistoryHelper
@@ -89,16 +104,30 @@ class ConfigManagerActivity : ComposeActivity() {
     private var addText by mutableStateOf("")
     private var menuItem by mutableStateOf<String?>(null)
 
+    // 健康检查与订阅更新状态
+    private var healthVersion by mutableStateOf(0)
+    private var checkingUrl by mutableStateOf<String?>(null)
+    private var checkProgressDone by mutableStateOf(0)
+    private var checkProgressTotal by mutableStateOf(0)
+    private var checkProgressText by mutableStateOf("")
+    private var reportUrl by mutableStateOf<String?>(null)
+    private var detailSite by mutableStateOf<SiteCheckResult?>(null)
+    private var pendingUpdates by mutableStateOf<Map<String, PendingUpdate>>(emptyMap())
+    private var autoHours by mutableStateOf(12)
+
     private val handler = Handler(Looper.getMainLooper())
 
     override fun init() {
         super.init()
         loadData()
+        refreshHealthState()
     }
 
     override fun onResume() {
         super.onResume()
         loadData()
+        refreshHealthState()
+        ConfigUpdateManager.autoCheckIfDue { refreshHealthState() }
     }
 
     override fun onDestroy() {
@@ -367,6 +396,157 @@ class ConfigManagerActivity : ComposeActivity() {
         Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
     }
 
+    // ===== 健康检查 / 订阅更新 =====
+
+    private fun refreshHealthState() {
+        autoHours = ConfigUpdateManager.autoUpdateHours()
+        pendingUpdates = ConfigUpdateManager.pendingAll().associateBy { it.apiUrl }
+        healthVersion++
+    }
+
+    /** 一键测速：并发拉取当前列表的全部配置地址，只测配置本身可用性与耗时 */
+    private fun runSpeedTestAll() {
+        if (checkingUrl != null) {
+            toast("正在体检，请稍候")
+            return
+        }
+        val list = (if (tab == TAB_VOD) vodList else liveList).filter { it.isNotBlank() }
+        if (list.isEmpty()) {
+            toast("当前列表没有可测速的配置")
+            return
+        }
+        checkingUrl = "all"
+        checkProgressDone = 0
+        checkProgressTotal = list.size
+        checkProgressText = "准备测速 ${list.size} 个配置…"
+        Thread {
+            val pool = java.util.concurrent.Executors.newFixedThreadPool(4)
+            val futures = ArrayList<java.util.concurrent.Future<*>>()
+            val done = java.util.concurrent.atomic.AtomicInteger(0)
+            for (url in list) {
+                futures.add(pool.submit(java.util.concurrent.Callable {
+                    try {
+                        ConfigHealthChecker.checkReachability(url)
+                    } catch (_: Throwable) {
+                    }
+                    val current = done.incrementAndGet()
+                    handler.post {
+                        checkProgressDone = current
+                        checkProgressText = "已测速 $current/${list.size}"
+                    }
+                }))
+            }
+            for (future in futures) {
+                try {
+                    future.get()
+                } catch (_: Throwable) {
+                }
+            }
+            pool.shutdownNow()
+            handler.post {
+                checkingUrl = null
+                healthVersion++
+                toast("测速完成：共 ${list.size} 个配置")
+            }
+        }.apply { isDaemon = true }.start()
+    }
+
+    /** 站点体检：quick=false 为快速（首页/JAR），true 为深度（搜索接口 + 执行 Spider） */
+    private fun runSiteCheck(apiUrl: String, deep: Boolean) {
+        if (checkingUrl != null) {
+            toast("正在体检，请稍候")
+            return
+        }
+        if (apiUrl.isBlank()) {
+            toast("当前没有可体检的配置")
+            return
+        }
+        checkingUrl = apiUrl
+        checkProgressDone = 0
+        checkProgressTotal = 0
+        checkProgressText = if (deep) "深度体检准备中…" else "站点体检准备中…"
+        Thread {
+            val result = try {
+                ConfigHealthChecker.checkConfig(apiUrl, deep) { done, total, text ->
+                    handler.post {
+                        checkProgressDone = done
+                        checkProgressTotal = total
+                        checkProgressText = text
+                    }
+                }
+            } catch (th: Throwable) {
+                ConfigHealthChecker.recordFailure(apiUrl, "体检异常: ${th.message ?: th.javaClass.simpleName}")
+            }
+            handler.post {
+                checkingUrl = null
+                healthVersion++
+                reportUrl = apiUrl
+                detailSite = null
+                toast(
+                    if (result.ok) {
+                        if (deep) "深度体检完成" else "站点体检完成"
+                    } else {
+                        "体检发现问题：${result.error.ifEmpty { "部分站点不可用" }}"
+                    }
+                )
+            }
+        }.apply { isDaemon = true }.start()
+    }
+
+    private fun cycleAutoHours() {
+        val options = listOf(0, 6, 12, 24)
+        var index = options.indexOf(ConfigUpdateManager.autoUpdateHours())
+        if (index < 0) index = 0
+        val next = options[(index + 1) % options.size]
+        ConfigUpdateManager.setAutoUpdateHours(next)
+        refreshHealthState()
+        toast(if (next == 0) "已关闭配置自动更新" else "配置每 $next 小时自动检查更新")
+    }
+
+    private fun checkUpdatesManually() {
+        if (checkingUrl != null) {
+            toast("正在体检，请稍候")
+            return
+        }
+        toast("正在检查配置更新…")
+        ConfigUpdateManager.checkNow {
+            refreshHealthState()
+            val pending = ConfigUpdateManager.pendingAll()
+            if (pending.isEmpty()) {
+                toast("所有配置均为最新")
+            } else {
+                toast("发现 ${pending.size} 个配置有更新")
+            }
+        }
+    }
+
+    private fun applyPendingUpdate(apiUrl: String) {
+        if (apiUrl.isBlank()) return
+        toast("正在应用更新…")
+        ConfigUpdateManager.applyUpdate(apiUrl) { ok, message ->
+            refreshHealthState()
+            if (!ok) {
+                toast(message)
+                return@applyUpdate
+            }
+            val currentVodUrl: String = Hawk.get(HawkConfig.API_URL, "")
+            val currentLiveUrl: String = Hawk.get(HawkConfig.LIVE_API_URL, "")
+            if (apiUrl == currentVodUrl || apiUrl == currentLiveUrl) {
+                toast(message)
+                reportUrl = null
+                scheduleReload()
+            } else {
+                toast("$message（下次切换该配置时生效）")
+            }
+        }
+    }
+
+    private fun ignorePendingUpdate(apiUrl: String) {
+        ConfigUpdateManager.ignorePending(apiUrl)
+        refreshHealthState()
+        toast("已忽略本次更新")
+    }
+
     // ===== UI =====
 
     @OptIn(ExperimentalFoundationApi::class)
@@ -377,6 +557,45 @@ class ConfigManagerActivity : ComposeActivity() {
                 Header(onBack = { finish() }, onAdd = { openAddDialog() })
                 TabBar()
                 val list = if (tab == TAB_VOD) vodList else liveList
+                val tabUrl = if (tab == TAB_VOD) currentVod else currentLive
+                HealthToolbar(
+                    autoHours = autoHours,
+                    checking = checkingUrl != null,
+                    pendingCount = pendingUpdates.size,
+                    onSpeedTestAll = { runSpeedTestAll() },
+                    onCurrentCheck = {
+                        val url = if (tab == TAB_VOD) currentVod else if (currentLive.isNotEmpty()) currentLive else currentVod
+                        runSiteCheck(url, false)
+                    },
+                    onCheckUpdates = { checkUpdatesManually() },
+                    onCycleAutoHours = { cycleAutoHours() }
+                )
+                val checking = checkingUrl
+                if (checking != null) {
+                    CheckProgressBar(
+                        done = checkProgressDone,
+                        total = checkProgressTotal,
+                        text = checkProgressText
+                    )
+                }
+                val pendingForTab = pendingUpdates[tabUrl] ?: run {
+                    var found: PendingUpdate? = null
+                    for (url in list) {
+                        val item = pendingUpdates[url]
+                        if (item != null) {
+                            found = item
+                            break
+                        }
+                    }
+                    found
+                }
+                if (pendingForTab != null) {
+                    UpdateBanner(
+                        pending = pendingForTab,
+                        onApply = { applyPendingUpdate(pendingForTab.apiUrl) },
+                        onIgnore = { ignorePendingUpdate(pendingForTab.apiUrl) }
+                    )
+                }
                 if (tab == TAB_VOD && list.isEmpty()) {
                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Text(
@@ -423,9 +642,11 @@ class ConfigManagerActivity : ComposeActivity() {
                         }
                         items(count = list.size) { index ->
                             val item = list[index]
+                            val record = remember(healthVersion, item) { ConfigHealthStore.snapshot(item) }
+                            val pendingItem = pendingUpdates[item]
                             ConfigRow(
                                 item = item,
-                                isCurrent = item == if (tab == TAB_VOD) currentVod else currentLive,
+                                isCurrent = item == tabUrl,
                                 isVod = tab == TAB_VOD,
                                 menuVisible = menuItem == item,
                                 onClick = { switchTo(item) },
@@ -440,13 +661,56 @@ class ConfigManagerActivity : ComposeActivity() {
                                 onMenuClick = { menuItem = item },
                                 onDismissMenu = { if (menuItem == item) menuItem = null },
                                 onCopy = { copyItem(item) },
-                                onDelete = { deleteItem(item) }
+                                onDelete = { deleteItem(item) },
+                                healthRecord = record,
+                                pendingUpdate = pendingItem,
+                                checkingThis = checkingUrl == item,
+                                onSiteCheck = {
+                                    menuItem = null
+                                    runSiteCheck(item, false)
+                                },
+                                onDeepCheck = {
+                                    menuItem = null
+                                    runSiteCheck(item, true)
+                                },
+                                onOpenReport = {
+                                    menuItem = null
+                                    reportUrl = item
+                                    detailSite = null
+                                },
+                                onApplyUpdate = {
+                                    menuItem = null
+                                    applyPendingUpdate(item)
+                                },
+                                onIgnoreUpdate = {
+                                    menuItem = null
+                                    ignorePendingUpdate(item)
+                                }
                             )
                         }
                     }
                 }
             }
             if (addVisible) AddDialog()
+            val currentReportUrl = reportUrl
+            if (currentReportUrl != null) {
+                HealthReportOverlay(
+                    apiUrl = currentReportUrl,
+                    result = remember(healthVersion, currentReportUrl) { ConfigHealthChecker.lastResult(currentReportUrl) },
+                    snapshot = remember(healthVersion, currentReportUrl) { ConfigHealthStore.snapshot(currentReportUrl) },
+                    checking = checkingUrl != null,
+                    checkingText = checkProgressText,
+                    onBack = {
+                        detailSite = null
+                        reportUrl = null
+                    },
+                    onRecheckQuick = { runSiteCheck(currentReportUrl, false) },
+                    onRecheckDeep = { runSiteCheck(currentReportUrl, true) },
+                    detailSite = detailSite,
+                    onSiteClick = { site -> detailSite = site },
+                    onSiteBack = { detailSite = null }
+                )
+            }
         }
     }
 
@@ -531,12 +795,47 @@ class ConfigManagerActivity : ComposeActivity() {
         onDelete: () -> Unit,
         titleOverride: String? = null,
         subtitleOverride: String? = null,
-        showMenu: Boolean = true
+        showMenu: Boolean = true,
+        healthRecord: ConfigHealthSnapshot? = null,
+        pendingUpdate: PendingUpdate? = null,
+        checkingThis: Boolean = false,
+        onSiteCheck: (() -> Unit)? = null,
+        onDeepCheck: (() -> Unit)? = null,
+        onOpenReport: (() -> Unit)? = null,
+        onApplyUpdate: (() -> Unit)? = null,
+        onIgnoreUpdate: (() -> Unit)? = null
     ) {
+        val dead = healthRecord != null && !healthRecord.ok
+        val bgColor = if (dead) BlinkColors.Card.copy(alpha = 0.42f) else BlinkColors.Card
+        val titleColor = if (dead) BlinkColors.TextTertiary else BlinkColors.TextPrimary
+        val iconTint = if (dead) BlinkColors.TextTertiary else BlinkColors.TextPrimary
+        val subtitleText = if (subtitleOverride != null) {
+            subtitleOverride
+        } else {
+            buildString {
+                append(if (isCurrent) "当前使用" else if (isVod) "点播源" else "直播源")
+                if (checkingThis) {
+                    append(" · 体检中…")
+                } else if (healthRecord != null) {
+                    append(" · ")
+                    append(if (healthRecord.ok) "✓ " else "✗ ")
+                    append(healthRecord.summary)
+                    if (healthRecord.checkedAt > 0) {
+                        append(" · ").append(formatClock(healthRecord.checkedAt))
+                    }
+                }
+                if (pendingUpdate != null) append(" · 有新源")
+            }
+        }
+        val subtitleColor = when {
+            dead -> BlinkColors.Error.copy(alpha = 0.85f)
+            subtitleOverride == null && (isCurrent || pendingUpdate != null) -> BlinkColors.Brand
+            else -> BlinkColors.TextSecondary
+        }
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(BlinkColors.Card, RoundedCornerShape(8.dp))
+                .background(bgColor, RoundedCornerShape(8.dp))
                 .combinedClickable(onClick = onClick, onLongClick = onLongClick)
                 .padding(horizontal = 10.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -544,23 +843,34 @@ class ConfigManagerActivity : ComposeActivity() {
             Icon(
                 painter = painterResource(id = if (isVod) R.drawable.icon_video else R.drawable.icon_live),
                 contentDescription = null,
-                tint = BlinkColors.TextPrimary,
+                tint = iconTint,
                 modifier = Modifier.size(20.dp)
             )
             Spacer(modifier = Modifier.width(10.dp))
             Column(modifier = Modifier.weight(1f)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = titleOverride ?: if (HistoryHelper.isApiLineSource(item)) "[仓] $item" else item,
+                        color = titleColor,
+                        fontSize = 13.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (dead) BadgeTag("失效", BlinkColors.Error)
+                    if (pendingUpdate != null) {
+                        BadgeTag(if (pendingUpdate.addedCount > 0) "有新源" else "有更新", BlinkColors.Brand)
+                    }
+                    if (checkingThis) BadgeTag("体检中", BlinkColors.Brand)
+                }
                 Text(
-                    text = titleOverride ?: if (HistoryHelper.isApiLineSource(item)) "[仓] $item" else item,
-                    color = BlinkColors.TextPrimary,
-                    fontSize = 13.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = subtitleOverride ?: if (isCurrent) "当前使用" else if (isVod) "点播源" else "直播源",
-                    color = if (isCurrent) BlinkColors.Brand else BlinkColors.TextSecondary,
+                    text = subtitleText,
+                    color = subtitleColor,
                     fontSize = 10.sp,
-                    maxLines = 1,
+                    maxLines = if (subtitleOverride == null && healthRecord != null) 2 else 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(top = 2.dp)
                 )
@@ -577,6 +887,36 @@ class ConfigManagerActivity : ComposeActivity() {
                     )
                     DropdownMenu(expanded = menuVisible, onDismissRequest = onDismissMenu) {
                         DropdownMenuItem(text = { Text("复制", fontSize = 13.sp) }, onClick = onCopy)
+                        if (onSiteCheck != null) {
+                            DropdownMenuItem(
+                                text = { Text("站点体检（快速）", fontSize = 13.sp) },
+                                onClick = onSiteCheck
+                            )
+                        }
+                        if (onDeepCheck != null) {
+                            DropdownMenuItem(
+                                text = { Text("深度体检（搜索 + Spider）", fontSize = 13.sp) },
+                                onClick = onDeepCheck
+                            )
+                        }
+                        if (onOpenReport != null && healthRecord != null) {
+                            DropdownMenuItem(
+                                text = { Text("查看体检报告", fontSize = 13.sp) },
+                                onClick = onOpenReport
+                            )
+                        }
+                        if (pendingUpdate != null && onApplyUpdate != null) {
+                            DropdownMenuItem(
+                                text = { Text("应用更新：${pendingUpdate.describe()}", fontSize = 13.sp) },
+                                onClick = onApplyUpdate
+                            )
+                        }
+                        if (pendingUpdate != null && onIgnoreUpdate != null) {
+                            DropdownMenuItem(
+                                text = { Text("忽略更新", fontSize = 13.sp) },
+                                onClick = onIgnoreUpdate
+                            )
+                        }
                         DropdownMenuItem(text = { Text("删除", fontSize = 13.sp) }, onClick = onDelete)
                     }
                 }
@@ -627,5 +967,735 @@ class ConfigManagerActivity : ComposeActivity() {
             },
             containerColor = BlinkColors.Overlay
         )
+    }
+
+    // ===== 健康检查 / 更新 UI =====
+
+    private fun formatClock(ts: Long): String {
+        if (ts <= 0) return ""
+        return java.text.SimpleDateFormat("MM-dd HH:mm", java.util.Locale.getDefault()).format(java.util.Date(ts))
+    }
+
+    private fun siteTypeLabel(type: Int): String = when (type) {
+        0 -> "XML 接口"
+        1 -> "JSON 接口"
+        3 -> "Spider 爬虫"
+        4 -> "JSON 爬虫扩展"
+        else -> "未知类型"
+    }
+
+    private fun snapshotSiteToResult(site: SiteHealthSnapshot): SiteCheckResult {
+        val lines = ArrayList<String>()
+        lines.add("key: ${site.key}")
+        lines.add("name: ${site.name}")
+        lines.add("type: ${site.type} (${siteTypeLabel(site.type)})")
+        lines.add("protocol: ${site.protocol}")
+        lines.add("请求地址: ${site.primaryUrl}")
+        lines.add("状态: HTTP ${site.status} · 耗时 ${site.latencyMs}ms")
+        if (site.error.isNotEmpty()) lines.add("错误: ${site.error}")
+        return SiteCheckResult(
+            key = site.key,
+            name = site.name,
+            type = site.type,
+            protocol = site.protocol,
+            primaryUrl = site.primaryUrl,
+            ok = site.ok,
+            latencyMs = site.latencyMs,
+            httpStatus = site.status,
+            error = site.error,
+            detailLines = lines
+        )
+    }
+
+    @Composable
+    private fun HealthToolbar(
+        autoHours: Int,
+        checking: Boolean,
+        pendingCount: Int,
+        onSpeedTestAll: () -> Unit,
+        onCurrentCheck: () -> Unit,
+        onCheckUpdates: () -> Unit,
+        onCycleAutoHours: () -> Unit
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 2.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                ToolButton("测速全部", enabled = !checking, onClick = onSpeedTestAll)
+                ToolButton("当前体检", enabled = !checking, onClick = onCurrentCheck)
+                ToolButton("检查更新", enabled = !checking, onClick = onCheckUpdates)
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = if (autoHours <= 0) {
+                        "订阅自动检查：已关闭（点击切换）"
+                    } else {
+                        "订阅自动检查：每 $autoHours 小时（点击切换）"
+                    },
+                    color = BlinkColors.TextTertiary,
+                    fontSize = 10.sp,
+                    modifier = Modifier
+                        .clickable { onCycleAutoHours() }
+                        .padding(vertical = 2.dp)
+                )
+                Spacer(modifier = Modifier.weight(1f))
+                if (pendingCount > 0) {
+                    Text(
+                        text = "$pendingCount 个配置有新源",
+                        color = BlinkColors.Brand,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun ToolButton(text: String, enabled: Boolean, onClick: () -> Unit) {
+        Text(
+            text = text,
+            color = if (enabled) BlinkColors.Brand else BlinkColors.TextTertiary,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Medium,
+            modifier = Modifier
+                .background(
+                    BlinkColors.Brand.copy(alpha = if (enabled) 0.12f else 0.05f),
+                    RoundedCornerShape(8.dp)
+                )
+                .clickable(enabled = enabled, onClick = onClick)
+                .padding(horizontal = 10.dp, vertical = 5.dp)
+        )
+    }
+
+    @Composable
+    private fun CheckProgressBar(done: Int, total: Int, text: String) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 4.dp)
+        ) {
+            Text(
+                text = if (total > 0) "正在检测 $done/$total · $text" else text,
+                color = BlinkColors.Brand,
+                fontSize = 10.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            LinearProgressIndicator(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(2.dp),
+                color = BlinkColors.Brand,
+                trackColor = BlinkColors.GhostFill
+            )
+        }
+    }
+
+    @Composable
+    private fun UpdateBanner(pending: PendingUpdate, onApply: () -> Unit, onIgnore: () -> Unit) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 4.dp)
+                .background(BlinkColors.Brand.copy(alpha = 0.12f), RoundedCornerShape(10.dp))
+                .padding(horizontal = 10.dp, vertical = 8.dp)
+        ) {
+            Text(
+                text = "发现配置更新：${pending.describe()}",
+                color = BlinkColors.Brand,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium
+            )
+            if (pending.addedNames.isNotEmpty()) {
+                Text(
+                    text = "新增源：" + pending.addedNames.take(6).joinToString("、") +
+                        if (pending.addedNames.size > 6) "…" else "",
+                    color = BlinkColors.TextSecondary,
+                    fontSize = 10.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 2.dp)
+                )
+            }
+            Text(
+                text = pending.apiUrl,
+                color = BlinkColors.TextTertiary,
+                fontSize = 10.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 2.dp)
+            )
+            Row(
+                modifier = Modifier.padding(top = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                ToolButton("立即更新", enabled = true, onClick = onApply)
+                Text(
+                    text = "忽略",
+                    color = BlinkColors.TextSecondary,
+                    fontSize = 11.sp,
+                    modifier = Modifier
+                        .clickable(onClick = onIgnore)
+                        .padding(horizontal = 6.dp, vertical = 4.dp)
+                )
+            }
+        }
+    }
+
+    @Composable
+    private fun BadgeTag(text: String, color: Color) {
+        Text(
+            text = text,
+            color = color,
+            fontSize = 9.sp,
+            fontWeight = FontWeight.Medium,
+            modifier = Modifier
+                .padding(start = 4.dp)
+                .background(color.copy(alpha = 0.14f), RoundedCornerShape(6.dp))
+                .padding(horizontal = 4.dp, vertical = 1.dp)
+        )
+    }
+
+    @Composable
+    private fun HealthReportOverlay(
+        apiUrl: String,
+        result: ConfigCheckResult?,
+        snapshot: ConfigHealthSnapshot?,
+        checking: Boolean,
+        checkingText: String,
+        onBack: () -> Unit,
+        onRecheckQuick: () -> Unit,
+        onRecheckDeep: () -> Unit,
+        detailSite: SiteCheckResult?,
+        onSiteClick: (SiteCheckResult) -> Unit,
+        onSiteBack: () -> Unit
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(BlinkColors.Background)
+        ) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 6.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconButton(onClick = { if (detailSite != null) onSiteBack() else onBack() }) {
+                        Icon(
+                            painter = painterResource(id = R.drawable.icon_back),
+                            contentDescription = "返回",
+                            tint = BlinkColors.TextPrimary,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (detailSite != null) {
+                                detailSite.name.ifBlank { detailSite.key }
+                            } else {
+                                "体检报告"
+                            },
+                            color = BlinkColors.TextPrimary,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = if (detailSite != null) {
+                                detailSite.protocol.ifEmpty { siteTypeLabel(detailSite.type) }
+                            } else {
+                                apiUrl
+                            },
+                            color = BlinkColors.TextTertiary,
+                            fontSize = 10.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    if (detailSite == null) {
+                        ToolButton("快速体检", enabled = !checking, onClick = onRecheckQuick)
+                        Spacer(modifier = Modifier.width(4.dp))
+                        ToolButton("深度体检", enabled = !checking, onClick = onRecheckDeep)
+                    }
+                }
+                if (checking) {
+                    CheckProgressBar(done = 0, total = 0, text = checkingText)
+                }
+                if (detailSite != null) {
+                    SiteDetailContent(detailSite)
+                } else {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        val current = result
+                        if (current != null) {
+                            item(key = "summary") {
+                                ReportCard(title = "配置概览", lines = current.summaryLines)
+                            }
+                            if (current.configTrace.isNotEmpty()) {
+                                item(key = "config_trace") {
+                                    ReportTraceCard(title = "配置请求记录", traces = current.configTrace)
+                                }
+                            }
+                            if (current.sites.isNotEmpty()) {
+                                item(key = "sites_header") {
+                                    SectionLabel("站点检测：${current.sitesOk}/${current.sites.size} 可用（点开查看全部字段与请求 URL）")
+                                }
+                                items(current.sites) { site ->
+                                    SiteRow(site = site, onClick = { onSiteClick(site) })
+                                }
+                            } else if (current.sitesTotal > 0) {
+                                item(key = "sites_pending") {
+                                    HintText("尚未逐站点体检，点击右上角「快速体检」或「深度体检」测试全部 ${current.sitesTotal} 个站点")
+                                }
+                            }
+                            if (current.liveDetails.isNotEmpty()) {
+                                item(key = "live_header") {
+                                    SectionLabel("直播线路：${current.liveDetails.count { it.ok }}/${current.liveDetails.size} 组可用")
+                                }
+                                items(current.liveDetails) { live ->
+                                    LiveRow(live)
+                                }
+                            }
+                        } else if (snapshot != null) {
+                            item(key = "snapshot") {
+                                ReportCard(
+                                    title = "上次体检摘要",
+                                    lines = listOf(
+                                        "结果: ${if (snapshot.ok) "正常" else "异常"} · ${snapshot.summary}",
+                                        "检查时间: ${formatClock(snapshot.checkedAt)}",
+                                        "格式: ${snapshot.format.ifEmpty { "-" }}"
+                                    )
+                                )
+                            }
+                            if (snapshot.sites.isNotEmpty()) {
+                                item(key = "snapshot_sites_header") {
+                                    SectionLabel("站点状态（仅保留摘要，重新体检可查看全部字段与请求 URL）")
+                                }
+                                items(snapshot.sites) { site ->
+                                    val pseudo = snapshotSiteToResult(site)
+                                    SiteRow(site = pseudo, onClick = { onSiteClick(pseudo) })
+                                }
+                            }
+                        } else {
+                            item(key = "empty") {
+                                HintText("暂无体检记录，点击右上角「快速体检」开始检测")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun ReportCard(title: String, lines: List<String>) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(BlinkColors.Card, RoundedCornerShape(10.dp))
+                .padding(horizontal = 12.dp, vertical = 10.dp)
+        ) {
+            Text(
+                text = title,
+                color = BlinkColors.TextPrimary,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            lines.forEach { line ->
+                Text(
+                    text = line,
+                    color = BlinkColors.TextSecondary,
+                    fontSize = 10.sp,
+                    modifier = Modifier.padding(vertical = 2.dp)
+                )
+            }
+        }
+    }
+
+    @Composable
+    private fun ReportTraceCard(title: String, traces: List<RequestTrace>) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(BlinkColors.Card, RoundedCornerShape(10.dp))
+                .padding(horizontal = 12.dp, vertical = 10.dp)
+        ) {
+            Text(
+                text = title,
+                color = BlinkColors.TextPrimary,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            traces.forEachIndexed { index, trace ->
+                if (index > 0) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 4.dp)
+                            .height(1.dp)
+                            .background(BlinkColors.Stroke)
+                    )
+                }
+                TraceLine(trace)
+            }
+        }
+    }
+
+    @Composable
+    private fun TraceLine(trace: RequestTrace) {
+        Column(modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = if (trace.ok) "✓" else "✗",
+                    color = if (trace.ok) BlinkColors.Brand else BlinkColors.Error,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(modifier = Modifier.width(4.dp))
+                Text(
+                    text = "${trace.method} · ${trace.label}",
+                    color = BlinkColors.TextPrimary,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                val meta = buildString {
+                    if (trace.status > 0) append("HTTP ${trace.status} · ")
+                    append("${trace.elapsedMs}ms")
+                    if (trace.bytes > 0) append(" · ${ConfigHealthChecker.formatBytes(trace.bytes)}")
+                }
+                Text(meta, color = BlinkColors.TextSecondary, fontSize = 10.sp)
+            }
+            if (trace.url.isNotEmpty()) {
+                Text(
+                    text = trace.url,
+                    color = BlinkColors.Brand.copy(alpha = 0.9f),
+                    fontSize = 10.sp,
+                    modifier = Modifier.padding(top = 2.dp)
+                )
+            }
+            if (trace.error.isNotEmpty()) {
+                Text(
+                    text = "错误: ${trace.error}",
+                    color = BlinkColors.Error,
+                    fontSize = 10.sp,
+                    modifier = Modifier.padding(top = 1.dp)
+                )
+            }
+            if (trace.note.isNotEmpty()) {
+                Text(
+                    text = trace.note,
+                    color = BlinkColors.TextTertiary,
+                    fontSize = 10.sp,
+                    modifier = Modifier.padding(top = 1.dp)
+                )
+            }
+        }
+    }
+
+    @Composable
+    private fun SectionLabel(text: String) {
+        Text(
+            text = text,
+            color = BlinkColors.TextSecondary,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Medium,
+            modifier = Modifier.padding(top = 4.dp)
+        )
+    }
+
+    @Composable
+    private fun HintText(text: String) {
+        Text(
+            text = text,
+            color = BlinkColors.TextTertiary,
+            fontSize = 11.sp,
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(BlinkColors.GhostFill, RoundedCornerShape(10.dp))
+                .padding(horizontal = 12.dp, vertical = 10.dp)
+        )
+    }
+
+    @Composable
+    private fun SiteRow(site: SiteCheckResult, onClick: () -> Unit) {
+        val hasWarning = site.ok && site.warnings.isNotEmpty()
+        val dotColor = when {
+            !site.ok -> BlinkColors.Error
+            hasWarning -> BlinkColors.Warning
+            else -> BlinkColors.Brand
+        }
+        val bg = if (site.ok) BlinkColors.Card else BlinkColors.Card.copy(alpha = 0.35f)
+        val titleColor = if (site.ok) BlinkColors.TextPrimary else BlinkColors.TextTertiary
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(bg, RoundedCornerShape(10.dp))
+                .clickable(onClick = onClick)
+                .padding(horizontal = 10.dp, vertical = 8.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .size(8.dp)
+                        .background(dotColor, RoundedCornerShape(4.dp))
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = site.name.ifBlank { site.key },
+                    color = titleColor,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Text(
+                    text = if (site.ok) (if (hasWarning) "警告" else "可用") else "失效",
+                    color = dotColor,
+                    fontSize = 10.sp
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("${site.latencyMs}ms", color = BlinkColors.TextTertiary, fontSize = 10.sp)
+            }
+            Row(
+                modifier = Modifier.padding(top = 3.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "${site.protocol.ifEmpty { siteTypeLabel(site.type) }} · key=${site.key}",
+                    color = BlinkColors.TextTertiary,
+                    fontSize = 10.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                if (site.httpStatus > 0) {
+                    Text("HTTP ${site.httpStatus}", color = BlinkColors.TextTertiary, fontSize = 10.sp)
+                }
+            }
+            if (site.primaryUrl.isNotEmpty()) {
+                Text(
+                    text = "URL: ${site.primaryUrl}",
+                    color = BlinkColors.Brand.copy(alpha = if (site.ok) 0.9f else 0.55f),
+                    fontSize = 10.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 2.dp)
+                )
+            }
+            if (site.error.isNotEmpty()) {
+                Text(
+                    text = "错误: ${site.error}",
+                    color = BlinkColors.Error.copy(alpha = 0.9f),
+                    fontSize = 10.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 2.dp)
+                )
+            }
+            if (site.warnings.isNotEmpty()) {
+                Text(
+                    text = "提示: ${site.warnings.first()}" +
+                        if (site.warnings.size > 1) " 等 ${site.warnings.size} 条" else "",
+                    color = BlinkColors.Warning,
+                    fontSize = 10.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 2.dp)
+                )
+            }
+        }
+    }
+
+    @Composable
+    private fun LiveRow(live: LiveCheckResult) {
+        val dotColor = if (live.ok) BlinkColors.Brand else BlinkColors.Error
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(
+                    if (live.ok) BlinkColors.Card else BlinkColors.Card.copy(alpha = 0.35f),
+                    RoundedCornerShape(10.dp)
+                )
+                .padding(horizontal = 10.dp, vertical = 8.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .size(8.dp)
+                        .background(dotColor, RoundedCornerShape(4.dp))
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = live.name.ifBlank { "直播线路" },
+                    color = if (live.ok) BlinkColors.TextPrimary else BlinkColors.TextTertiary,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                if (live.channelCount > 0) {
+                    Text("${live.channelCount} 频道", color = BlinkColors.TextSecondary, fontSize = 10.sp)
+                    Spacer(modifier = Modifier.width(6.dp))
+                }
+                Text(if (live.ok) "可用" else "失效", color = dotColor, fontSize = 10.sp)
+                if (live.latencyMs > 0) {
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("${live.latencyMs}ms", color = BlinkColors.TextTertiary, fontSize = 10.sp)
+                }
+            }
+            if (live.url.isNotEmpty()) {
+                Text(
+                    text = "URL: ${live.url}",
+                    color = BlinkColors.Brand.copy(alpha = if (live.ok) 0.9f else 0.55f),
+                    fontSize = 10.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 2.dp)
+                )
+            }
+            if (live.epg.isNotEmpty()) {
+                Text(
+                    text = "EPG: ${live.epg}",
+                    color = BlinkColors.TextTertiary,
+                    fontSize = 10.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 1.dp)
+                )
+            }
+            if (live.error.isNotEmpty()) {
+                Text(
+                    text = "错误: ${live.error}",
+                    color = BlinkColors.Error,
+                    fontSize = 10.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 2.dp)
+                )
+            }
+            if (live.note.isNotEmpty()) {
+                Text(
+                    text = live.note,
+                    color = BlinkColors.TextTertiary,
+                    fontSize = 10.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 1.dp)
+                )
+            }
+            live.trace.forEach { trace -> TraceLine(trace) }
+        }
+    }
+
+    @Composable
+    private fun SiteDetailContent(site: SiteCheckResult) {
+        val statusColor = if (site.ok) BlinkColors.Brand else BlinkColors.Error
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            item(key = "status") {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(BlinkColors.Card, RoundedCornerShape(10.dp))
+                        .padding(horizontal = 12.dp, vertical = 10.dp)
+                ) {
+                    Text(
+                        text = if (site.ok) {
+                            "检测结果: 可用" + if (site.warnings.isNotEmpty()) "（${site.warnings.size} 条警告）" else ""
+                        } else {
+                            "检测结果: 失效"
+                        },
+                        color = statusColor,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    val meta = buildString {
+                        append("协议: ${site.protocol.ifEmpty { siteTypeLabel(site.type) }}")
+                        append(" · 耗时: ${site.latencyMs}ms")
+                        if (site.httpStatus > 0) append(" · HTTP ${site.httpStatus}")
+                        if (site.bytes > 0) append(" · ${ConfigHealthChecker.formatBytes(site.bytes)}")
+                        if (site.classCount > 0 || site.itemCount > 0) {
+                            append(" · 分类 ${site.classCount} / 内容 ${site.itemCount}")
+                        }
+                    }
+                    Text(meta, color = BlinkColors.TextSecondary, fontSize = 10.sp)
+                    if (site.primaryUrl.isNotEmpty()) {
+                        Text(
+                            text = "实际请求: ${site.primaryUrl}",
+                            color = BlinkColors.Brand,
+                            fontSize = 10.sp,
+                            modifier = Modifier.padding(top = 3.dp)
+                        )
+                    }
+                    if (site.error.isNotEmpty()) {
+                        Text(
+                            text = "错误: ${site.error}",
+                            color = BlinkColors.Error,
+                            fontSize = 10.sp,
+                            modifier = Modifier.padding(top = 3.dp)
+                        )
+                    }
+                    site.warnings.forEach { warning ->
+                        Text(
+                            text = "警告: $warning",
+                            color = BlinkColors.Warning,
+                            fontSize = 10.sp,
+                            modifier = Modifier.padding(top = 2.dp)
+                        )
+                    }
+                }
+            }
+            item(key = "fields") {
+                ReportCard(
+                    title = "站点全部配置字段",
+                    lines = if (site.detailLines.isEmpty()) {
+                        listOf("（无字段信息，请重新体检获取完整字段）")
+                    } else {
+                        site.detailLines
+                    }
+                )
+            }
+            if (site.trace.isNotEmpty()) {
+                item(key = "trace") {
+                    ReportTraceCard(title = "请求记录（${site.trace.size}）", traces = site.trace)
+                }
+            }
+            if (site.spiderOutput.isNotEmpty()) {
+                item(key = "spider_out") {
+                    ReportCard(title = "Spider 首页返回预览", lines = listOf(site.spiderOutput))
+                }
+            }
+        }
     }
 }

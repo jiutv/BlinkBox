@@ -16,6 +16,7 @@ object HawkConfig {
     const val API_LINE_LIST = "api_line_list"
     const val API_LINE_SOURCE = "api_line_source"
     const val LIVE_API_HISTORY = "live_api_history"
+    const val CONFIG_AUTO_UPDATE_HOURS = "config_auto_update_hours"
     const val EPG_HISTORY = "epg_history"
     const val HOME_API = "home_api"
     const val DEFAULT_PARSE = "parse_default"
@@ -115,6 +116,13 @@ object HawkConfig {
     @JvmStatic
     fun livePlayerType(): Int {
         return intValue(LIVE_PLAY_TYPE, intValue(PLAY_TYPE, 2))
+    }
+
+    /** 订阅配置自动更新间隔（小时），0 表示关闭，默认 12 小时 */
+    @JvmStatic
+    fun configAutoUpdateHours(): Int {
+        val value = intValue(CONFIG_AUTO_UPDATE_HOURS, 12)
+        return if (value <= 0) 0 else value.coerceIn(1, 48)
     }
 
     /** 记忆的播放倍速，异常值回落 1.0 */

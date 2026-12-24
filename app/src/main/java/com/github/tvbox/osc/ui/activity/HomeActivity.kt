@@ -75,6 +75,7 @@ import com.github.tvbox.osc.ui.dialog.UpdateDialog
 import com.github.tvbox.osc.util.AppManager
 import com.github.tvbox.osc.util.AppUpdate
 import com.github.tvbox.osc.util.ClipboardHelper
+import com.github.tvbox.osc.util.ConfigUpdateManager
 import com.github.tvbox.osc.util.CrashHandler
 import com.github.tvbox.osc.util.DefaultConfig
 import com.github.tvbox.osc.util.HawkConfig
@@ -150,6 +151,23 @@ class HomeActivity : ComposeActivity() {
     override fun onResume() {
         super.onResume()
         handler.postDelayed({ checkClipboard() }, 350L)
+        handler.postDelayed({ checkConfigUpdates() }, 1800L)
+    }
+
+    /** 订阅配置定时自动更新：后台检查到期后提示「有新源」 */
+    private fun checkConfigUpdates() {
+        if (isFinishing || isDestroyed) return
+        ConfigUpdateManager.autoCheckIfDue { pending ->
+            if (isFinishing || isDestroyed || pending.isEmpty()) return@autoCheckIfDue
+            val first = pending.first()
+            val addedTotal = pending.sumOf { it.addedCount }
+            val message = if (pending.size == 1) {
+                "发现新源：${first.describe()}，请到配置管理更新"
+            } else {
+                "发现 ${pending.size} 个配置有更新（新增 $addedTotal 个源），请到配置管理更新"
+            }
+            Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+        }
     }
 
     /** 智能剪贴板识别：首页前台时读取剪贴板，识别片名或链接后给出操作提示 */
