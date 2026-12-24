@@ -267,9 +267,9 @@ class PlayFragment : BaseLazyFragment() {
     private var sourceKey: String? = null
     private var sourceBean: SourceBean? = null
     /** 外部音乐队列（收藏/歌单/队列恢复）：每首歌自带来源与地址 */
-    private var externalMusicQueue: List<MusicLibraryStore.Song>? = null
+    private var musicQueueOverride: List<MusicLibraryStore.Song>? = null
     /** 独立音乐播放页：强制显示音乐覆盖层，不受「音乐播放页」设置开关影响 */
-    private var forceMusicOverlay by mutableStateOf(false)
+    private var forceMusicPage by mutableStateOf(false)
     private var lastQueuePersistAt = 0L
 
     private var autoRetryCount = 0
@@ -607,7 +607,7 @@ class PlayFragment : BaseLazyFragment() {
             if (!pipMode) {
             TvBoxTheme {
                 // 音乐播放页需要显示系统状态栏/导航栏，视频全屏则保持隐藏
-                LaunchedEffect(audioPlayback, musicPageEnabled, forceMusicOverlay) {
+                LaunchedEffect(audioPlayback, musicPageEnabled, forceMusicPage) {
                     (activity as? BaseActivity)?.refreshSystemBars()
                 }
                 var moreVisible by remember { mutableStateOf(false) }
@@ -633,7 +633,7 @@ class PlayFragment : BaseLazyFragment() {
                 // 0 无；1 短剧历史；2 短剧收藏（播放器内底部抽屉）
                 var librarySheet by remember { mutableStateOf(0) }
                 Box(modifier = Modifier.fillMaxSize()) {
-                if (audioPlayback && (musicPageEnabled || forceMusicOverlay)) {
+                if (audioPlayback && (musicPageEnabled || forceMusicPage)) {
                     LaunchedEffect(Unit) {
                         if (!musicFullscreenRequested) {
                             musicFullscreenRequested = true
@@ -3153,12 +3153,12 @@ class PlayFragment : BaseLazyFragment() {
 
     /** 设置外部音乐队列（收藏 / 歌单 / 队列恢复），每首歌携带自身来源与地址 */
     fun setExternalMusicQueue(songs: List<MusicLibraryStore.Song>?) {
-        externalMusicQueue = songs
+        musicQueueOverride = songs
     }
 
     /** 强制显示音乐覆盖层（独立音乐播放页使用） */
     fun setForceMusicOverlay(force: Boolean) {
-        forceMusicOverlay = force
+        forceMusicPage = force
     }
 
     /** 应用恢复的循环模式与随机播放状态 */
@@ -3187,7 +3187,7 @@ class PlayFragment : BaseLazyFragment() {
         lastQueuePersistAt = now
         val queueName = info.name.orEmpty().ifBlank { "音乐播放" }
         val songs = list.mapIndexed { i, series ->
-            val override = externalMusicQueue?.getOrNull(i)
+            val override = musicQueueOverride?.getOrNull(i)
             val title = series.name.orEmpty().ifBlank { "第 ${i + 1} 首" }
             val url = override?.url?.takeIf { it.isNotEmpty() } ?: series.url
             val source = override?.sourceKey?.takeIf { it.isNotEmpty() } ?: sourceKey.orEmpty()
@@ -3236,7 +3236,7 @@ class PlayFragment : BaseLazyFragment() {
             shuffle = musicShuffle
         )
         val info = MusicQueueStore.buildVodInfo(snapshot)
-        externalMusicQueue = playable
+        musicQueueOverride = playable
         App.getInstance().setVodInfo(info)
         triedLineFlags.clear()
         reusePlayerOnSwitch = true
@@ -3504,7 +3504,7 @@ class PlayFragment : BaseLazyFragment() {
         }
         val tracks = list?.mapIndexed { i, series ->
             val name = series.name.orEmpty().ifBlank { "第 ${i + 1} 首" }
-            val override = externalMusicQueue?.getOrNull(i)
+            val override = musicQueueOverride?.getOrNull(i)
             MusicTrack(
                 title = name,
                 subtitle = if (vodName.isNotBlank() && vodName != name) vodName else "",
@@ -3902,7 +3902,7 @@ class PlayFragment : BaseLazyFragment() {
         exitingPreview = false
         val vs = mVodInfo!!.seriesMap!!.get(mVodInfo!!.playFlag)!!.get(mVodInfo!!.playIndex)
         // 外部音乐队列（收藏/歌单/恢复队列）按当前曲目覆盖播放源与地址
-        val externalSong = externalMusicQueue?.getOrNull(mVodInfo!!.playIndex)
+        val externalSong = musicQueueOverride?.getOrNull(mVodInfo!!.playIndex)
         val playRawUrl = externalSong?.url?.takeIf { it.isNotEmpty() } ?: vs.url
         val playSourceKey = resolveMusicPlaySourceKey(externalSong, playRawUrl)
         val hgSeq = ++hgPlaySeq
