@@ -48,7 +48,22 @@ object ConfigHealthChecker {
         val bytes: Long = 0L,
         val ok: Boolean = false,
         val error: String = "",
-        val note: String = ""
+        val note: String = "",
+        val stage: String = "",
+        val query: String = "",
+        val headers: String = "",
+        val requestBody: String = "",
+        val contentType: String = "",
+        val responsePreview: String = ""
+    )
+
+    /** Spider 单个阶段（首页/分类/详情/搜索）的返回预览 */
+    data class StageOutput(
+        val label: String = "",
+        val ok: Boolean = false,
+        val elapsedMs: Long = 0L,
+        val output: String = "",
+        val error: String = ""
     )
 
     data class SiteCheckResult(
@@ -68,7 +83,10 @@ object ConfigHealthChecker {
         val warnings: List<String> = emptyList(),
         val trace: List<RequestTrace> = emptyList(),
         val detailLines: List<String> = emptyList(),
-        val spiderOutput: String = ""
+        val spiderOutput: String = "",
+        val stageOutputs: List<StageOutput> = emptyList(),
+        val sampleClassId: String = "",
+        val sampleVideoId: String = ""
     )
 
     data class LiveCheckResult(
@@ -204,6 +222,36 @@ object ConfigHealthChecker {
     // ===== 对外入口 =====
 
     fun lastResult(apiUrl: String): ConfigCheckResult? = fullResults[apiUrl]
+
+    /**
+     * 针对单个站点重新执行完整抓取（首页 / 分类 / 详情 / 搜索），返回带完整请求日志的检测结果。
+     * 用于在体检报告详情页点「抓取完整请求日志」时按需刷新单个站点，避免全量深度体检耗时过长。
+     */
+    fun traceSite(
+        apiUrl: String,
+        siteKey: String,
+        progress: ((text: String) -> Unit)? = null
+    ): SiteCheckResult? {
+        val fetch = fetchConfig(apiUrl)
+        if (fetch.content.isEmpty()) return null
+        val parsed = parseConfig(apiUrl, fetch.content)
+        val target = parsed.sites.firstOrNull { it.bean.key == siteKey } ?: return null
+        progress?.invoke("抓取 ${target.bean.name.ifBlank { target.bean.key }} 的首页/分类/详情/搜索请求…")
+        return try {
+            checkSite(target, parsed.spider, true)
+        } catch (th: Throwable) {
+            siteFail(target, "抓取请求日志异常: ${th.message ?: th.javaClass.simpleName}")
+        }
+    }
+
+    /** 用单站点重新抓取的结果替换本次体检结果中的对应站点，并刷新摘要缓存 */
+    fun updateSiteResult(apiUrl: String, site: SiteCheckResult) {
+        val current = fullResults[apiUrl] ?: return
+        val sites = current.sites.map { if (it.key == site.key) site else it }
+        val updated = current.copy(sites = sites, sitesOk = sites.count { it.ok })
+        fullResults[apiUrl] = updated
+        ConfigHealthStore.save(updated)
+    }
 
     /** 记录检查器自身异常（保证报告页仍能看到失败原因） */
     fun recordFailure(apiUrl: String, error: String): ConfigCheckResult {
@@ -1173,7 +1221,7 @@ object ConfigHealthChecker {
             )
         }
 
-        // 深度模式：真正加载 Spider 并执行 homeContent / searchContent，同时抓取脚本发出的真实站点请求
+        // 深度模式：真正加载 Spider 并依次执行 首页 / 分类 / 详情 / 搜索，同时抓取脚本发出的真实站点请求与完整参数
         val probeBean = SourceBean()
         probeBean.key = bean.key
         probeBean.name = bean.name
@@ -1186,17 +1234,26 @@ object ConfigHealthChecker {
         probeBean.timeout = bean.timeout
         val initMs = AtomicLong(0L)
         val homeMs = AtomicLong(0L)
+        val categoryMs = AtomicLong(0L)
+        val detailMs = AtomicLong(0L)
         val searchMs = AtomicLong(0L)
         val initErr = AtomicReference<String?>(null)
         val homeErr = AtomicReference<String?>(null)
+        val categoryErr = AtomicReference<String?>(null)
+        val detailErr = AtomicReference<String?>(null)
         val searchErr = AtomicReference<String?>(null)
         val homeOutRef = AtomicReference<String?>(null)
+        val categoryOutRef = AtomicReference<String?>(null)
+        val detailOutRef = AtomicReference<String?>(null)
         val searchOutRef = AtomicReference<String?>(null)
+        val sampleClassRef = AtomicReference<String?>(null)
+        val sampleVideoRef = AtomicReference<String?>(null)
         val recorderRef = AtomicReference<ProbeRequestRecorder.Session?>(null)
         val worker = Thread {
             val session = ProbeRequestRecorder.start()
             recorderRef.set(session)
             try {
+                ProbeRequestRecorder.markPhase(session, "初始化")
                 val t0 = SystemClock.elapsedRealtime()
                 val sp: Spider? = ApiConfig.get().getCSP(probeBean)
                 initMs.set(SystemClock.elapsedRealtime() - t0)
@@ -1204,6 +1261,8 @@ object ConfigHealthChecker {
                     initErr.set("Spider 类未加载（JAR/脚本无效或类名错误）")
                     return@Thread
                 }
+                // 首页
+                ProbeRequestRecorder.markPhase(session, "首页")
                 val t1 = SystemClock.elapsedRealtime()
                 try {
                     homeOutRef.set(sp.homeContent(true))
@@ -1211,19 +1270,55 @@ object ConfigHealthChecker {
                     homeErr.set(th.message ?: th.javaClass.simpleName)
                 }
                 homeMs.set(SystemClock.elapsedRealtime() - t1)
-                val t2 = SystemClock.elapsedRealtime()
+                // 分类：取首页第一个分类执行 categoryContent，抓取分类页请求参数
+                val classId = parseFirstClassId(homeOutRef.get())
+                if (classId.isNotEmpty()) {
+                    sampleClassRef.set(classId)
+                    ProbeRequestRecorder.markPhase(session, "分类")
+                    val t2 = SystemClock.elapsedRealtime()
+                    try {
+                        categoryOutRef.set(sp.categoryContent(classId, "1", true, HashMap<String, String>()))
+                    } catch (th: Throwable) {
+                        categoryErr.set(th.message ?: th.javaClass.simpleName)
+                    }
+                    categoryMs.set(SystemClock.elapsedRealtime() - t2)
+                }
+                // 详情：取分类/首页第一个视频执行 detailContent，抓取详情页请求参数
+                val videoId = parseFirstVideoId(categoryOutRef.get())
+                    .takeIf { it.isNotEmpty() }
+                    ?: parseFirstVideoId(homeOutRef.get())
+                if (videoId.isNotEmpty()) {
+                    sampleVideoRef.set(videoId)
+                    ProbeRequestRecorder.markPhase(session, "详情")
+                    val t3 = SystemClock.elapsedRealtime()
+                    try {
+                        detailOutRef.set(sp.detailContent(listOf(videoId)))
+                    } catch (th: Throwable) {
+                        detailErr.set(th.message ?: th.javaClass.simpleName)
+                    }
+                    detailMs.set(SystemClock.elapsedRealtime() - t3)
+                }
+                // 搜索
+                ProbeRequestRecorder.markPhase(session, "搜索")
+                val t4 = SystemClock.elapsedRealtime()
                 try {
                     searchOutRef.set(sp.searchContent("庆余年", false))
                 } catch (th: Throwable) {
                     searchErr.set(th.message ?: th.javaClass.simpleName)
                 }
-                searchMs.set(SystemClock.elapsedRealtime() - t2)
+                searchMs.set(SystemClock.elapsedRealtime() - t4)
             } catch (th: Throwable) {
                 val msg = th.message ?: th.javaClass.simpleName
                 if (initErr.get() == null && initMs.get() == 0L) {
                     initErr.set("初始化异常: $msg")
                 } else if (homeErr.get() == null) {
                     homeErr.set(msg)
+                } else if (categoryErr.get() == null) {
+                    categoryErr.set(msg)
+                } else if (detailErr.get() == null) {
+                    detailErr.set(msg)
+                } else if (searchErr.get() == null) {
+                    searchErr.set(msg)
                 }
             } finally {
                 ProbeRequestRecorder.stop()
@@ -1231,7 +1326,8 @@ object ConfigHealthChecker {
         }
         worker.isDaemon = true
         worker.start()
-        worker.join(25_000L)
+        val spiderTimeoutMs = 35_000L
+        worker.join(spiderTimeoutMs)
         val entryUrl = if (effectiveJar.isNotEmpty()) effectiveJar.split(";md5;")[0].trim() else api
         val jarBaseUrl = effectiveJar.split(";md5;")[0].trim().removePrefix("img+").trim()
         val scriptEntryUrl = if (isJs) api else ""
@@ -1250,7 +1346,13 @@ object ConfigHealthChecker {
                     elapsedMs = c.elapsedMs,
                     bytes = c.bytes,
                     ok = c.ok,
-                    error = c.error
+                    error = c.error,
+                    stage = c.phase,
+                    query = c.query,
+                    headers = c.requestHeaders,
+                    requestBody = c.requestBody,
+                    contentType = c.contentType,
+                    responsePreview = c.responsePreview
                 )
             )
         }
@@ -1263,13 +1365,13 @@ object ConfigHealthChecker {
                     label = "Spider 执行",
                     method = "EXEC",
                     url = entryUrl,
-                    elapsedMs = 25_000L,
+                    elapsedMs = spiderTimeoutMs,
                     ok = false,
-                    error = "执行超时（25s）",
+                    error = "执行超时（${spiderTimeoutMs / 1000}s）",
                     note = "入口: $api"
                 )
             )
-            return siteFail(siteRaw, "Spider 执行超时（25s）", protocol, traces, details).copy(warnings = warnings)
+            return siteFail(siteRaw, "Spider 执行超时（${spiderTimeoutMs / 1000}s）", protocol, traces, details).copy(warnings = warnings)
         }
         val initError = initErr.get()
         traces.add(
@@ -1310,6 +1412,16 @@ object ConfigHealthChecker {
                 }
             }
         }
+        val stageOutputs = ArrayList<StageOutput>()
+        stageOutputs.add(
+            StageOutput(
+                label = "首页",
+                ok = homeError == null && homeOut.isNotEmpty(),
+                elapsedMs = homeMs.get(),
+                output = homeOut.take(2000),
+                error = homeError.orEmpty()
+            )
+        )
         traces.add(
             RequestTrace(
                 label = "Spider 首页",
@@ -1321,9 +1433,77 @@ object ConfigHealthChecker {
                 note = "分类 $classCount · 内容 $itemCount"
             )
         )
+
+        val sampleClassId = sampleClassRef.get().orEmpty()
+        val categoryOut = categoryOutRef.get()?.trim().orEmpty()
+        val categoryError = categoryErr.get()
+        if (sampleClassId.isNotEmpty()) {
+            val categoryOk = categoryError == null && categoryOut.isNotEmpty()
+            stageOutputs.add(
+                StageOutput(
+                    label = "分类",
+                    ok = categoryOk,
+                    elapsedMs = categoryMs.get(),
+                    output = categoryOut.take(2000),
+                    error = categoryError.orEmpty()
+                )
+            )
+            traces.add(
+                RequestTrace(
+                    label = "Spider 分类",
+                    method = "EXEC",
+                    url = entryUrl,
+                    elapsedMs = categoryMs.get(),
+                    ok = categoryOk,
+                    error = categoryError ?: if (categoryOut.isEmpty()) "返回为空" else "",
+                    note = "tid=$sampleClassId · pg=1 · filter=true"
+                )
+            )
+            if (!categoryOk) warnings.add("Spider 分类异常: ${categoryError ?: "返回为空"}")
+        } else if (homeError == null && homeOut.isNotEmpty()) {
+            warnings.add("首页返回中未解析到分类 ID，未抓取分类请求")
+        }
+
+        val sampleVideoId = sampleVideoRef.get().orEmpty()
+        val detailOut = detailOutRef.get()?.trim().orEmpty()
+        val detailError = detailErr.get()
+        if (sampleVideoId.isNotEmpty()) {
+            val detailOk = detailError == null && detailOut.isNotEmpty()
+            stageOutputs.add(
+                StageOutput(
+                    label = "详情",
+                    ok = detailOk,
+                    elapsedMs = detailMs.get(),
+                    output = detailOut.take(2000),
+                    error = detailError.orEmpty()
+                )
+            )
+            traces.add(
+                RequestTrace(
+                    label = "Spider 详情",
+                    method = "EXEC",
+                    url = entryUrl,
+                    elapsedMs = detailMs.get(),
+                    ok = detailOk,
+                    error = detailError ?: if (detailOut.isEmpty()) "返回为空" else "",
+                    note = "id=$sampleVideoId"
+                )
+            )
+            if (!detailOk) warnings.add("Spider 详情异常: ${detailError ?: "返回为空"}")
+        }
+
         val searchOut = searchOutRef.get()?.trim().orEmpty()
         val searchError = searchErr.get()
         val searchOk = searchError == null && searchOut.isNotEmpty()
+        stageOutputs.add(
+            StageOutput(
+                label = "搜索",
+                ok = searchOk,
+                elapsedMs = searchMs.get(),
+                output = searchOut.take(2000),
+                error = searchError.orEmpty()
+            )
+        )
         traces.add(
             RequestTrace(
                 label = "Spider 搜索",
@@ -1356,7 +1536,7 @@ object ConfigHealthChecker {
             api = api,
             primaryUrl = siteUrl,
             ok = ok,
-            latencyMs = initMs.get() + homeMs.get() + searchMs.get(),
+            latencyMs = initMs.get() + homeMs.get() + categoryMs.get() + detailMs.get() + searchMs.get(),
             httpStatus = traces.lastOrNull { it.label == "站点请求" && it.status > 0 }?.status ?: 0,
             bytes = traces.sumOf { it.bytes },
             classCount = classCount,
@@ -1365,8 +1545,49 @@ object ConfigHealthChecker {
             warnings = warnings,
             trace = traces,
             detailLines = details,
-            spiderOutput = homeOut.take(300)
+            spiderOutput = homeOut.take(300),
+            stageOutputs = stageOutputs,
+            sampleClassId = sampleClassId,
+            sampleVideoId = sampleVideoId
         )
+    }
+
+    /** 从 Spider 首页 JSON 中取第一个分类 ID（type_id 或 id） */
+    private fun parseFirstClassId(json: String?): String {
+        if (json.isNullOrBlank()) return ""
+        return try {
+            val root = JsonParser.parseString(json.trim()).asJsonObject
+            val classes = root.getAsJsonArray("class") ?: return ""
+            for (el in classes) {
+                if (!el.isJsonObject) continue
+                val obj = el.asJsonObject
+                val id = DefaultConfig.safeJsonString(obj, "type_id", "")
+                    .ifEmpty { DefaultConfig.safeJsonString(obj, "id", "") }
+                if (id.isNotBlank()) return id
+            }
+            ""
+        } catch (_: Throwable) {
+            ""
+        }
+    }
+
+    /** 从 Spider 返回 JSON 中取第一个视频 ID（vod_id 或 id） */
+    private fun parseFirstVideoId(json: String?): String {
+        if (json.isNullOrBlank()) return ""
+        return try {
+            val root = JsonParser.parseString(json.trim()).asJsonObject
+            val list = root.getAsJsonArray("list") ?: return ""
+            for (el in list) {
+                if (!el.isJsonObject) continue
+                val obj = el.asJsonObject
+                val id = DefaultConfig.safeJsonString(obj, "vod_id", "")
+                    .ifEmpty { DefaultConfig.safeJsonString(obj, "id", "") }
+                if (id.isNotBlank()) return id
+            }
+            ""
+        } catch (_: Throwable) {
+            ""
+        }
     }
 
     private fun siteFail(
@@ -1645,6 +1866,8 @@ object ConfigHealthChecker {
 
     private fun httpGetText(url: String, label: String, maxBytes: Long): TextHttpResult {
         val started = SystemClock.elapsedRealtime()
+        val query = url.substringAfter('?', "")
+        val reqHeaders = "User-Agent: okhttp/3.15"
         var response: Response? = null
         return try {
             val request = Request.Builder()
@@ -1653,6 +1876,7 @@ object ConfigHealthChecker {
                 .build()
             response = client().newCall(request).execute()
             val code = response.code()
+            val contentType = response.header("Content-Type").orEmpty()
             val body = response.body()
             if (!response.isSuccessful || body == null) {
                 val err = if (!response.isSuccessful) "HTTP $code" else "响应体为空"
@@ -1663,7 +1887,10 @@ object ConfigHealthChecker {
                         status = code,
                         elapsedMs = SystemClock.elapsedRealtime() - started,
                         ok = false,
-                        error = err
+                        error = err,
+                        query = query,
+                        headers = reqHeaders,
+                        contentType = contentType
                     ),
                     "",
                     err
@@ -1692,6 +1919,7 @@ object ConfigHealthChecker {
                 }
                 val bytes = out.toByteArray()
                 val size = if (truncated) total else bytes.size.toLong()
+                val text = String(bytes, Charsets.UTF_8)
                 TextHttpResult(
                     RequestTrace(
                         label = label,
@@ -1700,9 +1928,13 @@ object ConfigHealthChecker {
                         elapsedMs = SystemClock.elapsedRealtime() - started,
                         bytes = size,
                         ok = true,
-                        note = if (truncated) "响应过大，仅读取前 ${formatBytes(maxBytes)}" else ""
+                        note = if (truncated) "响应过大，仅读取前 ${formatBytes(maxBytes)}" else "",
+                        query = query,
+                        headers = reqHeaders,
+                        contentType = contentType,
+                        responsePreview = if (label == "拉取配置") "" else text.take(4000)
                     ),
-                    String(bytes, Charsets.UTF_8),
+                    text,
                     ""
                 )
             }
@@ -1714,7 +1946,9 @@ object ConfigHealthChecker {
                     url = url,
                     elapsedMs = SystemClock.elapsedRealtime() - started,
                     ok = false,
-                    error = msg
+                    error = msg,
+                    query = query,
+                    headers = reqHeaders
                 ),
                 "",
                 msg
@@ -1729,6 +1963,8 @@ object ConfigHealthChecker {
 
     private fun httpGetBinary(url: String, label: String, maxBytes: Long): BinaryProbeResult {
         val started = SystemClock.elapsedRealtime()
+        val query = url.substringAfter('?', "")
+        val reqHeaders = "User-Agent: okhttp/3.15"
         var response: Response? = null
         return try {
             val request = Request.Builder()
@@ -1737,6 +1973,7 @@ object ConfigHealthChecker {
                 .build()
             response = client().newCall(request).execute()
             val code = response.code()
+            val contentType = response.header("Content-Type").orEmpty()
             val body = response.body()
             if (!response.isSuccessful || body == null) {
                 val err = if (!response.isSuccessful) "HTTP $code" else "响应体为空"
@@ -1747,7 +1984,10 @@ object ConfigHealthChecker {
                         status = code,
                         elapsedMs = SystemClock.elapsedRealtime() - started,
                         ok = false,
-                        error = err
+                        error = err,
+                        query = query,
+                        headers = reqHeaders,
+                        contentType = contentType
                     )
                 )
             } else {
@@ -1786,7 +2026,10 @@ object ConfigHealthChecker {
                         elapsedMs = SystemClock.elapsedRealtime() - started,
                         bytes = total,
                         ok = true,
-                        note = if (truncated) "文件较大，仅校验前 ${formatBytes(maxBytes)}" else ""
+                        note = if (truncated) "文件较大，仅校验前 ${formatBytes(maxBytes)}" else "",
+                        query = query,
+                        headers = reqHeaders,
+                        contentType = contentType
                     ),
                     total,
                     first.copyOf(firstSize),
@@ -1801,7 +2044,9 @@ object ConfigHealthChecker {
                     url = url,
                     elapsedMs = SystemClock.elapsedRealtime() - started,
                     ok = false,
-                    error = msg
+                    error = msg,
+                    query = query,
+                    headers = reqHeaders
                 )
             )
         } finally {

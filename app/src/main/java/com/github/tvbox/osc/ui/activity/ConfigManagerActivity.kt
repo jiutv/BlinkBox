@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -74,6 +75,7 @@ import com.github.tvbox.osc.util.ConfigUpdateManager.PendingUpdate
 import com.github.tvbox.osc.util.FileUtils
 import com.github.tvbox.osc.util.HawkConfig
 import com.github.tvbox.osc.util.HistoryHelper
+import com.github.tvbox.osc.util.RequestLogExporter
 import com.github.tvbox.osc.viewmodel.SourceViewModel
 import com.hjq.permissions.OnPermissionCallback
 import com.hjq.permissions.Permission
@@ -114,6 +116,9 @@ class ConfigManagerActivity : ComposeActivity() {
     private var detailSite by mutableStateOf<SiteCheckResult?>(null)
     private var pendingUpdates by mutableStateOf<Map<String, PendingUpdate>>(emptyMap())
     private var autoHours by mutableStateOf(12)
+    private var capturingSiteKey by mutableStateOf<String?>(null)
+    private var javaDialogVisible by mutableStateOf(false)
+    private var javaDialogCode by mutableStateOf("")
 
     private val handler = Handler(Looper.getMainLooper())
 
@@ -214,6 +219,73 @@ class ConfigManagerActivity : ComposeActivity() {
         manager.setPrimaryClip(ClipData.newPlainText("config", item))
         toast("已复制")
         menuItem = null
+    }
+
+    private fun copyText(text: String, message: String = "已复制") {
+        val manager = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        manager.setPrimaryClip(ClipData.newPlainText("BlinkBox", text))
+        toast(message)
+    }
+
+    /** 复制单个站点的完整请求日志（站点字段 + 全部请求参数/响应预览 + cURL） */
+    private fun copySiteLog(site: SiteCheckResult) {
+        val text = RequestLogExporter.buildLogText(site, reportUrl.orEmpty())
+        copyText(text, "已复制请求日志（${site.trace.size} 条请求）")
+    }
+
+    /** 根据抓包结果生成 Java Spider 骨架并弹窗预览 */
+    private fun showJavaForSite(site: SiteCheckResult) {
+        javaDialogCode = RequestLogExporter.buildJavaSpider(site)
+        javaDialogVisible = true
+    }
+
+    /** 对单个站点重新执行 首页 → 分类 → 详情 → 搜索 抓取，获取完整请求日志 */
+    private fun startSiteTrace(site: SiteCheckResult) {
+        if (checkingUrl != null) {
+            toast("正在体检，请稍候")
+            return
+        }
+        val apiUrl = reportUrl
+        if (apiUrl.isNullOrBlank()) {
+            toast("未找到当前配置")
+            return
+        }
+        if (site.key.isBlank()) {
+            toast("缺少站点 key，无法抓取")
+            return
+        }
+        if (site.type != 3) {
+            toast("仅 Spider 站点支持抓取完整请求日志")
+            return
+        }
+        checkingUrl = apiUrl
+        capturingSiteKey = site.key
+        checkProgressDone = 0
+        checkProgressTotal = 0
+        checkProgressText = "抓取 ${site.name.ifBlank { site.key }} 的首页/分类/详情/搜索请求…"
+        Thread {
+            var failMessage = ""
+            val result = try {
+                ConfigHealthChecker.traceSite(apiUrl, site.key) { text ->
+                    handler.post { checkProgressText = text }
+                }
+            } catch (th: Throwable) {
+                failMessage = th.message ?: th.javaClass.simpleName
+                null
+            }
+            handler.post {
+                checkingUrl = null
+                capturingSiteKey = null
+                if (result != null) {
+                    ConfigHealthChecker.updateSiteResult(apiUrl, result)
+                    detailSite = result
+                    healthVersion++
+                    toast("请求日志抓取完成：${result.trace.size} 条请求")
+                } else {
+                    toast("抓取失败：${failMessage.ifEmpty { "未找到站点 ${site.key}" }}")
+                }
+            }
+        }.apply { isDaemon = true }.start()
     }
 
     private fun deleteItem(item: String) {
@@ -711,7 +783,47 @@ class ConfigManagerActivity : ComposeActivity() {
                     onSiteBack = { detailSite = null }
                 )
             }
+            if (javaDialogVisible) JavaCodeDialog()
         }
+    }
+
+    @Composable
+    private fun JavaCodeDialog() {
+        AlertDialog(
+            onDismissRequest = { javaDialogVisible = false },
+            title = {
+                Text(
+                    text = "Java Spider 骨架",
+                    fontSize = 15.sp,
+                    color = BlinkColors.TextPrimary
+                )
+            },
+            text = {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 420.dp)
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    Text(
+                        text = javaDialogCode,
+                        color = BlinkColors.TextSecondary,
+                        fontSize = 9.sp
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { copyText(javaDialogCode, "已复制 Java 代码") }) {
+                    Text("复制 Java", fontSize = 13.sp)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { javaDialogVisible = false }) {
+                    Text("关闭", fontSize = 13.sp)
+                }
+            },
+            containerColor = BlinkColors.Overlay
+        )
     }
 
     @Composable
@@ -1240,8 +1352,15 @@ class ConfigManagerActivity : ComposeActivity() {
                 if (checking) {
                     CheckProgressBar(done = 0, total = 0, text = checkingText)
                 }
-                if (detailSite != null) {
-                    SiteDetailContent(detailSite)
+                val currentDetail = detailSite
+                if (currentDetail != null) {
+                    SiteDetailContent(
+                        site = currentDetail,
+                        capturing = capturingSiteKey == currentDetail.key,
+                        onCaptureTrace = { startSiteTrace(currentDetail) },
+                        onCopyLog = { copySiteLog(currentDetail) },
+                        onShowJava = { showJavaForSite(currentDetail) }
+                    )
                 } else {
                     LazyColumn(
                         modifier = Modifier.fillMaxSize(),
@@ -1336,7 +1455,11 @@ class ConfigManagerActivity : ComposeActivity() {
     }
 
     @Composable
-    private fun ReportTraceCard(title: String, traces: List<RequestTrace>) {
+    private fun ReportTraceCard(
+        title: String,
+        traces: List<RequestTrace>,
+        onCopyCurl: ((RequestTrace) -> Unit)? = null
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1360,13 +1483,16 @@ class ConfigManagerActivity : ComposeActivity() {
                             .background(BlinkColors.Stroke)
                     )
                 }
-                TraceLine(trace)
+                TraceLine(trace, onCopyCurl)
             }
         }
     }
 
     @Composable
-    private fun TraceLine(trace: RequestTrace) {
+    private fun TraceLine(trace: RequestTrace, onCopyCurl: ((RequestTrace) -> Unit)? = null) {
+        var expanded by remember(trace) { mutableStateOf(true) }
+        val hasDetails = trace.query.isNotEmpty() || trace.headers.isNotEmpty() ||
+            trace.requestBody.isNotEmpty() || trace.responsePreview.isNotEmpty()
         Column(modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
@@ -1377,7 +1503,7 @@ class ConfigManagerActivity : ComposeActivity() {
                 )
                 Spacer(modifier = Modifier.width(4.dp))
                 Text(
-                    text = "${trace.method} · ${trace.label}",
+                    text = "${trace.method} · ${trace.label}" + if (trace.stage.isNotEmpty()) " · ${trace.stage}" else "",
                     color = BlinkColors.TextPrimary,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Medium,
@@ -1400,6 +1526,34 @@ class ConfigManagerActivity : ComposeActivity() {
                     modifier = Modifier.padding(top = 2.dp)
                 )
             }
+            if (onCopyCurl != null && trace.url.isNotEmpty()) {
+                Row(
+                    modifier = Modifier.padding(top = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "复制 cURL",
+                        color = BlinkColors.Brand,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier
+                            .background(BlinkColors.Brand.copy(alpha = 0.12f), RoundedCornerShape(6.dp))
+                            .clickable { onCopyCurl(trace) }
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                    )
+                    if (hasDetails) {
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = if (expanded) "收起请求/响应详情" else "展开请求/响应详情",
+                            color = BlinkColors.TextTertiary,
+                            fontSize = 9.sp,
+                            modifier = Modifier
+                                .clickable { expanded = !expanded }
+                                .padding(vertical = 2.dp)
+                        )
+                    }
+                }
+            }
             if (trace.error.isNotEmpty()) {
                 Text(
                     text = "错误: ${trace.error}",
@@ -1416,6 +1570,44 @@ class ConfigManagerActivity : ComposeActivity() {
                     modifier = Modifier.padding(top = 1.dp)
                 )
             }
+            if (expanded && hasDetails) {
+                if (trace.query.isNotEmpty()) TraceDetailBlock("Query 参数", trace.query)
+                if (trace.headers.isNotEmpty()) TraceDetailBlock("请求头", trace.headers)
+                if (trace.requestBody.isNotEmpty()) TraceDetailBlock("请求体", trace.requestBody)
+                if (trace.contentType.isNotEmpty()) {
+                    Text(
+                        text = "响应类型: ${trace.contentType}",
+                        color = BlinkColors.TextSecondary,
+                        fontSize = 10.sp,
+                        modifier = Modifier.padding(top = 2.dp)
+                    )
+                }
+                if (trace.responsePreview.isNotEmpty()) TraceDetailBlock("响应预览", trace.responsePreview)
+            }
+        }
+    }
+
+    @Composable
+    private fun TraceDetailBlock(title: String, content: String) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 4.dp)
+                .background(BlinkColors.GhostFill, RoundedCornerShape(6.dp))
+                .padding(horizontal = 8.dp, vertical = 6.dp)
+        ) {
+            Text(
+                text = title,
+                color = BlinkColors.TextSecondary,
+                fontSize = 9.sp,
+                fontWeight = FontWeight.Medium
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = content,
+                color = BlinkColors.TextTertiary,
+                fontSize = 9.sp
+            )
         }
     }
 
@@ -1626,13 +1818,45 @@ class ConfigManagerActivity : ComposeActivity() {
     }
 
     @Composable
-    private fun SiteDetailContent(site: SiteCheckResult) {
+    private fun SiteDetailContent(
+        site: SiteCheckResult,
+        capturing: Boolean,
+        onCaptureTrace: () -> Unit,
+        onCopyLog: () -> Unit,
+        onShowJava: () -> Unit
+    ) {
         val statusColor = if (site.ok) BlinkColors.Brand else BlinkColors.Error
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
+            item(key = "actions") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (site.type == 3) {
+                        ToolButton(
+                            text = if (capturing) "抓取中…" else "抓取完整请求日志",
+                            enabled = !capturing,
+                            onClick = onCaptureTrace
+                        )
+                    }
+                    ToolButton(
+                        text = "复制日志",
+                        enabled = site.trace.isNotEmpty() || site.detailLines.isNotEmpty(),
+                        onClick = onCopyLog
+                    )
+                    ToolButton(text = "生成 Java", enabled = true, onClick = onShowJava)
+                }
+            }
+            if (site.type == 3 && site.trace.none { it.label == "站点请求" }) {
+                item(key = "trace_hint") {
+                    HintText("点击「抓取完整请求日志」会依次执行 首页 → 分类 → 详情 → 搜索，并记录每条 HTTP 请求的 URL、Query 参数、请求头、请求体与响应预览；「生成 Java」会按抓包结果生成 Spider 骨架")
+                }
+            }
             item(key = "status") {
                 Column(
                     modifier = Modifier
@@ -1659,6 +1883,7 @@ class ConfigManagerActivity : ComposeActivity() {
                         if (site.classCount > 0 || site.itemCount > 0) {
                             append(" · 分类 ${site.classCount} / 内容 ${site.itemCount}")
                         }
+                        if (site.trace.isNotEmpty()) append(" · 请求 ${site.trace.size} 条")
                     }
                     Text(meta, color = BlinkColors.TextSecondary, fontSize = 10.sp)
                     if (site.primaryUrl.isNotEmpty()) {
@@ -1670,7 +1895,7 @@ class ConfigManagerActivity : ComposeActivity() {
                         )
                     } else if (site.api.isNotEmpty()) {
                         Text(
-                            text = "站点地址: 由 Spider 脚本内部决定（接口: ${site.api}），点击右上角「深度体检」运行脚本并抓取其真实请求",
+                            text = "站点地址: 由 Spider 脚本内部决定（接口: ${site.api}），点击「抓取完整请求日志」运行脚本并抓取其真实请求",
                             color = BlinkColors.TextSecondary,
                             fontSize = 10.sp,
                             modifier = Modifier.padding(top = 3.dp)
@@ -1706,10 +1931,27 @@ class ConfigManagerActivity : ComposeActivity() {
             }
             if (site.trace.isNotEmpty()) {
                 item(key = "trace") {
-                    ReportTraceCard(title = "请求记录（${site.trace.size}）", traces = site.trace)
+                    ReportTraceCard(
+                        title = "请求日志（${site.trace.size} 条）",
+                        traces = site.trace,
+                        onCopyCurl = { trace ->
+                            val curl = RequestLogExporter.buildCurl(trace)
+                            if (curl.isEmpty()) toast("该记录没有可复现的 URL") else copyText(curl, "已复制 cURL")
+                        }
+                    )
                 }
             }
-            if (site.spiderOutput.isNotEmpty()) {
+            if (site.stageOutputs.isNotEmpty()) {
+                items(site.stageOutputs) { stage ->
+                    ReportCard(
+                        title = "Spider ${stage.label}返回预览" + if (stage.error.isNotEmpty()) "（失败）" else "",
+                        lines = listOf(
+                            "耗时: ${stage.elapsedMs}ms" + if (stage.error.isNotEmpty()) " · 错误: ${stage.error}" else "",
+                            stage.output.ifEmpty { "（空）" }
+                        )
+                    )
+                }
+            } else if (site.spiderOutput.isNotEmpty()) {
                 item(key = "spider_out") {
                     ReportCard(title = "Spider 首页返回预览", lines = listOf(site.spiderOutput))
                 }
