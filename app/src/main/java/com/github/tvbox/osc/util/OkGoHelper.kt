@@ -319,6 +319,7 @@ object OkGoHelper {
         }
 
         builder.addInterceptor(loggingInterceptor)
+        builder.addInterceptor(ProbeRequestRecorder.interceptor())
 
         builder.readTimeout(DEFAULT_MILLISECONDS, TimeUnit.MILLISECONDS)
         builder.writeTimeout(DEFAULT_MILLISECONDS, TimeUnit.MILLISECONDS)
@@ -365,6 +366,7 @@ object OkGoHelper {
         }
 
         builder.addInterceptor(loggingInterceptor)
+        builder.addInterceptor(ProbeRequestRecorder.interceptor())
 
         builder.readTimeout(DEFAULT_MILLISECONDS, TimeUnit.MILLISECONDS)
         builder.writeTimeout(DEFAULT_MILLISECONDS, TimeUnit.MILLISECONDS)

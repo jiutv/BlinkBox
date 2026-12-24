@@ -45,6 +45,7 @@ open class OkHttp {
                 .connectTimeout(TIMEOUT, TimeUnit.MILLISECONDS)
                 .readTimeout(TIMEOUT, TimeUnit.MILLISECONDS)
                 .writeTimeout(TIMEOUT, TimeUnit.MILLISECONDS)
+                .addInterceptor(com.github.tvbox.osc.util.ProbeRequestRecorder.interceptor())
             setOkHttpSsl(builder)
             clientInstance = builder.build()
             return clientInstance!!

@@ -990,7 +990,8 @@ class ConfigManagerActivity : ComposeActivity() {
         lines.add("name: ${site.name}")
         lines.add("type: ${site.type} (${siteTypeLabel(site.type)})")
         lines.add("protocol: ${site.protocol}")
-        lines.add("请求地址: ${site.primaryUrl}")
+        lines.add("api: ${site.api}")
+        lines.add("站点地址: ${site.primaryUrl.ifEmpty { "（Spider 内部请求，需重新深度体检抓取）" }}")
         lines.add("状态: HTTP ${site.status} · 耗时 ${site.latencyMs}ms")
         if (site.error.isNotEmpty()) lines.add("错误: ${site.error}")
         return SiteCheckResult(
@@ -998,6 +999,7 @@ class ConfigManagerActivity : ComposeActivity() {
             name = site.name,
             type = site.type,
             protocol = site.protocol,
+            api = site.api,
             primaryUrl = site.primaryUrl,
             ok = site.ok,
             latencyMs = site.latencyMs,
@@ -1500,8 +1502,17 @@ class ConfigManagerActivity : ComposeActivity() {
             }
             if (site.primaryUrl.isNotEmpty()) {
                 Text(
-                    text = "URL: ${site.primaryUrl}",
+                    text = "站点地址: ${site.primaryUrl}",
                     color = BlinkColors.Brand.copy(alpha = if (site.ok) 0.9f else 0.55f),
+                    fontSize = 10.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 2.dp)
+                )
+            } else if (site.api.isNotEmpty() && site.type == 3) {
+                Text(
+                    text = "接口: ${site.api}（深度体检抓取真实站点地址）",
+                    color = BlinkColors.TextTertiary,
                     fontSize = 10.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -1652,8 +1663,15 @@ class ConfigManagerActivity : ComposeActivity() {
                     Text(meta, color = BlinkColors.TextSecondary, fontSize = 10.sp)
                     if (site.primaryUrl.isNotEmpty()) {
                         Text(
-                            text = "实际请求: ${site.primaryUrl}",
+                            text = "站点地址: ${site.primaryUrl}",
                             color = BlinkColors.Brand,
+                            fontSize = 10.sp,
+                            modifier = Modifier.padding(top = 3.dp)
+                        )
+                    } else if (site.api.isNotEmpty()) {
+                        Text(
+                            text = "站点地址: 由 Spider 脚本内部决定（接口: ${site.api}），点击右上角「深度体检」运行脚本并抓取其真实请求",
+                            color = BlinkColors.TextSecondary,
                             fontSize = 10.sp,
                             modifier = Modifier.padding(top = 3.dp)
                         )

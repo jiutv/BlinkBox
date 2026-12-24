@@ -137,7 +137,8 @@ object ConfigHealthChecker {
         val status: Int = 0,
         val error: String = "",
         val protocol: String = "",
-        val primaryUrl: String = ""
+        val primaryUrl: String = "",
+        val api: String = ""
     )
 
     data class ConfigFetch(
@@ -1153,13 +1154,14 @@ object ConfigHealthChecker {
 
         if (!deep) {
             val ok = traces.none { !it.ok }
+            // Spider 站点的真实站点地址由脚本内部请求决定，快速体检阶段不把 JAR / 脚本地址当作站点地址
             return SiteCheckResult(
                 key = bean.key,
                 name = bean.name,
                 type = bean.type,
                 protocol = protocol,
                 api = api,
-                primaryUrl = traces.firstOrNull()?.url ?: api,
+                primaryUrl = "",
                 ok = ok,
                 latencyMs = traces.sumOf { it.elapsedMs },
                 httpStatus = traces.lastOrNull()?.status ?: 0,
@@ -1171,8 +1173,7 @@ object ConfigHealthChecker {
             )
         }
 
-        // 深度模式：真正加载 Spider 并执行 homeContent / searchContent
-        warnings.add("Spider 内部请求由脚本自行发起，无法逐条记录；已记录入口 / 脚本 / JAR 请求与执行结果")
+        // 深度模式：真正加载 Spider 并执行 homeContent / searchContent，同时抓取脚本发出的真实站点请求
         val probeBean = SourceBean()
         probeBean.key = bean.key
         probeBean.name = bean.name
@@ -1191,7 +1192,10 @@ object ConfigHealthChecker {
         val searchErr = AtomicReference<String?>(null)
         val homeOutRef = AtomicReference<String?>(null)
         val searchOutRef = AtomicReference<String?>(null)
+        val recorderRef = AtomicReference<ProbeRequestRecorder.Session?>(null)
         val worker = Thread {
+            val session = ProbeRequestRecorder.start()
+            recorderRef.set(session)
             try {
                 val t0 = SystemClock.elapsedRealtime()
                 val sp: Spider? = ApiConfig.get().getCSP(probeBean)
@@ -1221,12 +1225,38 @@ object ConfigHealthChecker {
                 } else if (homeErr.get() == null) {
                     homeErr.set(msg)
                 }
+            } finally {
+                ProbeRequestRecorder.stop()
             }
         }
         worker.isDaemon = true
         worker.start()
         worker.join(25_000L)
         val entryUrl = if (effectiveJar.isNotEmpty()) effectiveJar.split(";md5;")[0].trim() else api
+        val jarBaseUrl = effectiveJar.split(";md5;")[0].trim().removePrefix("img+").trim()
+        val scriptEntryUrl = if (isJs) api else ""
+        val captured = recorderRef.get()?.let { ProbeRequestRecorder.snapshot(it) }.orEmpty()
+            .filterNot { c ->
+                (jarBaseUrl.isNotEmpty() && c.url == jarBaseUrl) ||
+                    (scriptEntryUrl.isNotEmpty() && c.url == scriptEntryUrl)
+            }
+        captured.forEach { c ->
+            traces.add(
+                RequestTrace(
+                    label = "站点请求",
+                    method = c.method,
+                    url = c.url,
+                    status = c.status,
+                    elapsedMs = c.elapsedMs,
+                    bytes = c.bytes,
+                    ok = c.ok,
+                    error = c.error
+                )
+            )
+        }
+        if (captured.isEmpty()) {
+            warnings.add("未捕获到 Spider 对外请求（可能使用非统一网络库或异步线程）")
+        }
         if (worker.isAlive) {
             traces.add(
                 RequestTrace(
@@ -1315,16 +1345,19 @@ object ConfigHealthChecker {
                 warnings.add("Spider 搜索未返回结果（keyword=庆余年）")
             }
         }
+        val siteUrl = captured.firstOrNull { it.ok && it.url.isNotEmpty() }?.url
+            ?: captured.firstOrNull { it.url.isNotEmpty() }?.url
+            ?: ""
         return SiteCheckResult(
             key = bean.key,
             name = bean.name,
             type = bean.type,
             protocol = protocol,
             api = api,
-            primaryUrl = entryUrl,
+            primaryUrl = siteUrl,
             ok = ok,
             latencyMs = initMs.get() + homeMs.get() + searchMs.get(),
-            httpStatus = traces.lastOrNull { it.method == "GET" }?.status ?: 0,
+            httpStatus = traces.lastOrNull { it.label == "站点请求" && it.status > 0 }?.status ?: 0,
             bytes = traces.sumOf { it.bytes },
             classCount = classCount,
             itemCount = itemCount,
@@ -1350,7 +1383,11 @@ object ConfigHealthChecker {
             type = bean.type,
             protocol = protocol,
             api = bean.api,
-            primaryUrl = trace.lastOrNull()?.url ?: bean.api,
+            primaryUrl = if (bean.type == 3) {
+                trace.lastOrNull { it.label == "站点请求" }?.url ?: ""
+            } else {
+                trace.lastOrNull()?.url ?: bean.api
+            },
             ok = false,
             latencyMs = trace.sumOf { it.elapsedMs },
             httpStatus = trace.lastOrNull()?.status ?: 0,
@@ -1829,7 +1866,8 @@ object ConfigHealthStore {
                         status = it.httpStatus,
                         error = it.error,
                         protocol = it.protocol,
-                        primaryUrl = it.primaryUrl
+                        primaryUrl = it.primaryUrl,
+                        api = it.api
                     )
                 }
             )
