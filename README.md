@@ -215,6 +215,7 @@ public interface OnControllerStateListener {
 - 最终目标：`app/src` 内 `find -name "*.java" | wc -l` 为 **0**（当前已达成；独立 `player`/`quickjs` 第三方模块按后续规划处理）
 - 迁移完成判定：CI universal flavor 编译通过 + 相关页面真机回归无崩溃
 - 颜色 / 间距 / 圆角 / 字体一律走主题 token（`BlinkColors` / `BlinkDimens` / `BlinkShapes` / `BlinkTypography`），禁止散落硬编码
+- **分支约定：仓库只保留 `main` 分支**。所有改动直接提交并推送到 `main`，不新建、不推送其他分支；AI/工具若自动创建 `trae/agent-*` 临时分支，应切回 `main` 提交。本地可通过 `git config core.hooksPath .githooks` 启用钩子强制约束（见 `.githooks/`：`post-checkout` 自动切回 main，`pre-push` 拒绝推送非 main 分支）
 
 ### 版本约束（升级前必须整体评估）
 

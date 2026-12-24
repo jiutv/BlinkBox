@@ -1,0 +1,16 @@
+#!/bin/sh
+# 仓库约定：只使用 main 分支。
+# 若检出的是 trae/agent-* 这类临时分支（工具/会话自动创建），自动切回 main，
+# 避免后续提交落到临时分支上。
+branch_flag="$3"
+if [ "$branch_flag" != "1" ]; then
+  exit 0
+fi
+cur=$(git symbolic-ref --short HEAD 2>/dev/null) || exit 0
+case "$cur" in
+  trae/agent-*)
+    echo "[post-checkout] 检测到临时分支 $cur，自动切回 main（仓库约定只使用 main）" >&2
+    git checkout -q main
+    ;;
+esac
+exit 0

@@ -1,0 +1,12 @@
+#!/bin/sh
+# 仓库约定：只允许推送到 main，禁止推送其他分支。
+while read local_ref local_sha remote_ref remote_sha; do
+  case "$remote_ref" in
+    refs/heads/main) ;;
+    *)
+      echo "[pre-push] 拒绝推送到非 main 分支: $remote_ref（本仓库约定只推送 main）" >&2
+      exit 1
+      ;;
+  esac
+done
+exit 0
