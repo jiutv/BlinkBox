@@ -5,6 +5,7 @@ import android.app.Application
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import android.os.Looper
 import android.os.Process
 import android.util.Log
 import com.github.tvbox.osc.ui.activity.CrashActivity
@@ -45,6 +46,18 @@ object CrashHandler : Thread.UncaughtExceptionHandler {
     }
 
     override fun uncaughtException(thread: Thread, throwable: Throwable) {
+        // 第三方 Spider JAR 常用 Activity 上下文弹窗，并在延迟消息里 dismiss。
+        // 页面销毁后 DecorView 已从 WindowManager 移除，dismiss 会抛
+        // "not attached to window manager"；此时业务状态正常，只需恢复主线程消息循环。
+        if (isIgnorableWindowDetach(throwable) && isMainThread(thread) && escapedMainLooper(throwable)) {
+            Log.w(TAG, "忽略第三方弹窗窗口脱离异常: ${throwable.message}")
+            keepMainLoopAlive()
+            return
+        }
+        handleFatal(thread, throwable)
+    }
+
+    private fun handleFatal(thread: Thread, throwable: Throwable) {
         val context = appContext
         if (context == null || isCrashProcess(context)) {
             // 崩溃页自己再崩溃时交回系统处理，避免无限递归
@@ -73,6 +86,65 @@ object CrashHandler : Thread.UncaughtExceptionHandler {
         }
         runCatching { Process.killProcess(Process.myPid()) }
         exitProcess(10)
+    }
+
+    /** View 已从 WindowManager 移除后再调用 Dialog.dismiss / removeView 的无害异常 */
+    private fun isIgnorableWindowDetach(throwable: Throwable): Boolean {
+        var current: Throwable? = throwable
+        var depth = 0
+        while (current != null && depth < 6) {
+            if (current is IllegalArgumentException) {
+                val message = current.message.orEmpty()
+                if (message.contains("not attached to window manager", ignoreCase = true)) {
+                    return true
+                }
+            }
+            current = current.cause
+            depth++
+        }
+        return false
+    }
+
+    private fun isMainThread(thread: Thread): Boolean {
+        return try {
+            val mainLooper = Looper.getMainLooper()
+            mainLooper != null && mainLooper.thread === thread && Looper.myLooper() === mainLooper
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    /** 异常是否是从主线程消息循环（Handler.dispatchMessage → Looper.loop）逃出的 */
+    private fun escapedMainLooper(throwable: Throwable): Boolean {
+        return try {
+            throwable.stackTrace.any { frame ->
+                frame.className == "android.os.Looper" &&
+                    (frame.methodName == "loop" || frame.methodName == "loopOnce")
+            }
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    /**
+     * 异常已经让 Looper.loop() 退出；重新进入主线程消息循环，让应用继续响应。
+     * 后续再出现同类无害异常继续忽略，其他异常仍按正常崩溃流程处理。
+     */
+    private fun keepMainLoopAlive() {
+        while (true) {
+            try {
+                Looper.loop()
+                // 只有主线程消息队列退出时才会返回，无法恢复
+                return
+            } catch (th: Throwable) {
+                if (isIgnorableWindowDetach(th)) {
+                    Log.w(TAG, "忽略第三方弹窗窗口脱离异常: ${th.message}")
+                    continue
+                }
+                handleFatal(Thread.currentThread(), th)
+                return
+            }
+        }
     }
 
     /** 取出上次崩溃的报告（读取后即删除，避免每次启动都弹） */

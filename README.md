@@ -268,6 +268,7 @@ public interface OnControllerStateListener {
 - 短剧自动竖屏全屏播放，返回键直接回到详情页
 - 广告过滤规则补充，支持插播广告域名拦截
 - 修复画中画关闭后仍有声音、全屏横屏被系统栏遮挡等问题
+- 修复第三方 Spider 延迟关闭弹窗导致的 `not attached to window manager` 崩溃：崩溃处理忽略该类无害窗口脱离异常并恢复主线程消息循环；`AppManager.currentActivity()` 自动跳过已销毁页面
 
 **P0 体验补强**
 - 睡眠定时关闭：播放器定时关闭（多档分钟数 + 播完本集），到点暂停并退出

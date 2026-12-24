@@ -28,10 +28,20 @@ class AppManager private constructor() {
     }
 
     /**
-     * 获取当前Activity（堆栈中最后一个压入的）
+     * 获取当前Activity（堆栈中最后一个压入的）。
+     * 跳过已 finishing / 已销毁的页面，避免第三方 Spider 拿到失效的 Activity 上下文。
      */
     fun currentActivity(): Activity? {
-        return activityStack?.lastElement()
+        val stack = activityStack ?: return null
+        while (stack.isNotEmpty()) {
+            val activity = stack.lastElement()
+            if (activity.isFinishing || activity.isDestroyed) {
+                stack.removeElementAt(stack.size - 1)
+                continue
+            }
+            return activity
+        }
+        return null
     }
 
     /**
