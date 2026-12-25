@@ -55,6 +55,8 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.concurrent.Future
+import java.util.concurrent.FutureTask
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicInteger
@@ -84,8 +86,28 @@ class SourceViewModel : ViewModel() {
         private const val PUSH_HEADERS_MARKER = "@Headers="
 
         @JvmField
-        val spThreadPool: ExecutorService = Executors.newSingleThreadExecutor()
-        private val httpPrepareThreadPool: ExecutorService = Executors.newFixedThreadPool(3)
+        val spThreadPool: ExecutorService = Executors.newFixedThreadPool(4) { r ->
+            Thread(r, "blink-spider").apply { isDaemon = true }
+        }
+        private val httpPrepareThreadPool: ExecutorService = Executors.newFixedThreadPool(4) { r ->
+            Thread(r, "blink-prepare").apply { isDaemon = true }
+        }
+        /** 分类列表请求串行执行，避免快速切换分类时结果顺序错位 */
+        private val listThreadPool: ExecutorService = Executors.newSingleThreadExecutor { r ->
+            Thread(r, "blink-list").apply { isDaemon = true }
+        }
+        /** 详情请求串行执行，保证回退片源的返回顺序 */
+        private val detailThreadPool: ExecutorService = Executors.newSingleThreadExecutor { r ->
+            Thread(r, "blink-detail").apply { isDaemon = true }
+        }
+        /** 起播请求独立线程池，不再排队等待列表 / 详情 / 搜索 */
+        private val playThreadPool: ExecutorService = Executors.newFixedThreadPool(2) { r ->
+            Thread(r, "blink-play").apply { isDaemon = true }
+        }
+        /** Spider 调用统一超时执行池：复用线程，避免每次请求新建 SingleThreadExecutor */
+        private val spCallPool: ExecutorService = Executors.newCachedThreadPool { r ->
+            Thread(r, "blink-spider-call").apply { isDaemon = true }
+        }
 
         // homeContent缓存，最多存储5个sourceKey的AbsSortXml对象
         private val sortCache = object : LinkedHashMap<String, AbsSortXml?>(5, 0.75f, true) {
@@ -95,6 +117,131 @@ class SourceViewModel : ViewModel() {
         }
 
         private val extendCache = ConcurrentHashMap<String, String>()
+
+        // ===== 详情响应短时缓存 + 首页点击预取 =====
+        private const val DETAIL_CACHE_TTL_MS = 3 * 60 * 1000L
+        private const val DETAIL_CACHE_MAX = 24
+
+        private data class DetailCacheEntry(val time: Long, val raw: String)
+
+        private val detailCacheLock = Any()
+        private val detailRawCache = LinkedHashMap<String, DetailCacheEntry>()
+        private val detailFutures = HashMap<String, Future<String?>>()
+        private val detailFetchPool: ExecutorService = Executors.newFixedThreadPool(2) { r ->
+            Thread(r, "blink-detail-fetch").apply { isDaemon = true }
+        }
+
+        private fun detailCacheKey(beanKey: String, id: String): String = "$beanKey|$id"
+
+        private fun getCachedDetail(key: String): String? {
+            synchronized(detailCacheLock) {
+                val entry = detailRawCache[key] ?: return null
+                if (System.currentTimeMillis() - entry.time > DETAIL_CACHE_TTL_MS) {
+                    detailRawCache.remove(key)
+                    return null
+                }
+                return entry.raw
+            }
+        }
+
+        private fun putCachedDetail(key: String, raw: String?) {
+            if (raw.isNullOrEmpty()) return
+            synchronized(detailCacheLock) {
+                detailRawCache[key] = DetailCacheEntry(System.currentTimeMillis(), raw)
+                while (detailRawCache.size > DETAIL_CACHE_MAX) {
+                    val oldest = detailRawCache.keys.firstOrNull() ?: break
+                    detailRawCache.remove(oldest)
+                }
+            }
+        }
+
+        /** 详情请求去重：预取与正式请求共用同一个 Future，避免同站点重复请求 */
+        private fun startSpiderDetailFetch(bean: SourceBean, id: String): Future<String?> {
+            val key = detailCacheKey(bean.key, id)
+            synchronized(detailCacheLock) {
+                val old = detailFutures[key]
+                if (old != null && !old.isDone) return old
+                val holder = arrayOfNulls<Future<String?>>(1)
+                val task = FutureTask<String?>(Callable<String?> {
+                    var raw: String? = null
+                    try {
+                        val sp = ApiConfig.get().getCSP(bean)
+                        val ids = ArrayList<String>()
+                        ids.add(id)
+                        raw = sp.detailContent(ids)
+                    } catch (e: Exception) {
+                        LOG.i("echo--getDetail--error: " + e.message)
+                        raw = ""
+                    } finally {
+                        putCachedDetail(key, raw)
+                        synchronized(detailCacheLock) {
+                            if (detailFutures[key] === holder[0]) detailFutures.remove(key)
+                        }
+                    }
+                    raw
+                })
+                holder[0] = task
+                detailFutures[key] = task
+                detailFetchPool.execute(task)
+                return task
+            }
+        }
+
+        private fun awaitSpiderDetail(future: Future<String?>, timeoutSeconds: Long): String? {
+            return try {
+                future.get(timeoutSeconds, TimeUnit.SECONDS)
+            } catch (e: TimeoutException) {
+                LOG.i("echo--getDetail--timeout")
+                null
+            } catch (e: InterruptedException) {
+                null
+            } catch (e: ExecutionException) {
+                LOG.i("echo--getDetail--error: " + e.message)
+                null
+            } catch (th: Throwable) {
+                LOG.i("echo--getDetail--error: " + (th.message ?: th.javaClass.simpleName))
+                null
+            }
+        }
+
+        /** 点击卡片时提前抓取 Spider 详情原始响应，进入详情页后直接命中缓存 */
+        @JvmStatic
+        fun prefetchDetail(sourceKey: String?, id: String?) {
+            if (sourceKey.isNullOrEmpty() || id.isNullOrEmpty()) return
+            if (id.startsWith("msearch:") || id.startsWith("push://")) return
+            try {
+                val bean = ApiConfig.get().getSource(sourceKey) ?: return
+                if (bean.type != 3) return
+                val key = detailCacheKey(bean.key, id)
+                if (getCachedDetail(key) != null) return
+                startSpiderDetailFetch(bean, id)
+            } catch (_: Throwable) {
+            }
+        }
+
+        /** 给 Spider 调用加统一超时，复用线程池并提供中断/取消能力 */
+        private fun callWithTimeout(tag: String, timeoutSeconds: Long, call: Callable<String?>): String? {
+            val future = spCallPool.submit(call)
+            return try {
+                future.get(timeoutSeconds, TimeUnit.SECONDS)
+            } catch (e: TimeoutException) {
+                LOG.i("echo--$tag--timeout")
+                future.cancel(true)
+                null
+            } catch (e: InterruptedException) {
+                LOG.i("echo--$tag--interrupted--" + (e.message ?: ""))
+                future.cancel(true)
+                null
+            } catch (e: ExecutionException) {
+                val cause = e.cause
+                val name = if (cause != null) cause.javaClass.simpleName + ":" + cause.message else e.javaClass.simpleName
+                LOG.i("echo--$tag--error--$name")
+                null
+            } catch (th: Throwable) {
+                LOG.i("echo--$tag--error--" + (th.message ?: th.javaClass.simpleName))
+                null
+            }
+        }
 
         private fun cacheSort(sourceKey: String, sortXml: AbsSortXml?) {
             attachSortSource(sourceKey, sortXml)
@@ -112,10 +259,28 @@ class SourceViewModel : ViewModel() {
             sortCache.remove(sourceKey)
         }
 
+        private val xstreamLocal = ThreadLocal<XStream>()
+
+        /** 复用 XStream 实例（按线程隔离），避免每次解析 XML 都重新做注解扫描 */
+        private fun xstream(): XStream {
+            val cached = xstreamLocal.get()
+            if (cached != null) return cached
+            val created = XStream(DomDriver())
+            created.autodetectAnnotations(true)
+            created.processAnnotations(AbsXml::class.java)
+            created.ignoreUnknownElements()
+            xstreamLocal.set(created)
+            return created
+        }
+
         @JvmStatic
         fun clearRuntimeCache() {
             sortCache.clear()
             extendCache.clear()
+            synchronized(detailCacheLock) {
+                detailRawCache.clear()
+                detailFutures.clear()
+            }
         }
 
         private fun attachSortSource(sourceKey: String, sortXml: AbsSortXml?): AbsSortXml? {
@@ -259,65 +424,36 @@ class SourceViewModel : ViewModel() {
         val type = bean.type
         if (type == 3) {
             val waitResponse = Runnable {
-                val executor = Executors.newSingleThreadExecutor()
-                val future = executor.submit(Callable<String?> {
+                val homeJson = callWithTimeout("getSort:" + bean.key, 30L, Callable<String?> {
                     val sp = ApiConfig.get().getCSP(bean)
                     sp.homeContent(true)
                 })
-                var homeJson: String? = null
-                try {
-                    homeJson = future.get(30L, TimeUnit.SECONDS)
-                } catch (e: TimeoutException) {
-                    LOG.i("echo--getSort-timeout--" + bean.key)
-                    e.printStackTrace()
-                    future.cancel(true)
-                } catch (e: InterruptedException) {
-                    val cause = e.cause
-                    LOG.i(
-                        "echo--getSort-error--" + bean.key + "--" + e.javaClass.simpleName + "--" +
-                                (if (cause != null) cause.javaClass.simpleName + ":" + cause.message else e.message)
-                    )
-                    e.printStackTrace()
-                } catch (e: ExecutionException) {
-                    val cause = e.cause
-                    LOG.i(
-                        "echo--getSort-error--" + bean.key + "--" + e.javaClass.simpleName + "--" +
-                                (if (cause != null) cause.javaClass.simpleName + ":" + cause.message else e.message)
-                    )
-                    e.printStackTrace()
-                } finally {
-                    if (homeJson != null) {
-                        val sortDataXml = sortJson(sortResult, homeJson)
-                        attachSortSource(key, sortDataXml)
-                        if (sortDataXml != null && Hawk.get(HawkConfig.HOME_REC, HawkConfig.DEFAULT_HOME_REC) == 1) {
-                            val resultSortXml = sortDataXml
-                            val absXml = json(null, homeJson, bean.key)
-                            val videoList = absXml?.movie?.videoList
-                            if (absXml != null && videoList != null && videoList.isNotEmpty()) {
-                                resultSortXml.videoList = videoList
-                                postSortResult(key, resultSortXml)
-                                cacheSort(key, resultSortXml)
-                            } else {
-                                getHomeRecList(bean, null, object : HomeRecCallback {
-                                    override fun done(videos: List<Movie.Video>?) {
-                                        resultSortXml.videoList = videos
-                                        postSortResult(key, resultSortXml)
-                                        cacheSort(key, resultSortXml)
-                                    }
-                                })
-                            }
+                if (homeJson != null) {
+                    val sortDataXml = sortJson(sortResult, homeJson)
+                    attachSortSource(key, sortDataXml)
+                    if (sortDataXml != null && Hawk.get(HawkConfig.HOME_REC, HawkConfig.DEFAULT_HOME_REC) == 1) {
+                        val resultSortXml = sortDataXml
+                        val absXml = json(null, homeJson, bean.key)
+                        val videoList = absXml?.movie?.videoList
+                        if (absXml != null && videoList != null && videoList.isNotEmpty()) {
+                            resultSortXml.videoList = videoList
+                            postSortResult(key, resultSortXml)
+                            cacheSort(key, resultSortXml)
                         } else {
-                            postSortResult(key, sortDataXml)
-                            cacheSort(key, sortDataXml)
+                            getHomeRecList(bean, null, object : HomeRecCallback {
+                                override fun done(videos: List<Movie.Video>?) {
+                                    resultSortXml.videoList = videos
+                                    postSortResult(key, resultSortXml)
+                                    cacheSort(key, resultSortXml)
+                                }
+                            })
                         }
                     } else {
-                        postSortResult(key, null)
+                        postSortResult(key, sortDataXml)
+                        cacheSort(key, sortDataXml)
                     }
-                    try {
-                        executor.shutdown()
-                    } catch (th: Throwable) {
-                        th.printStackTrace()
-                    }
+                } else {
+                    postSortResult(key, null)
                 }
             }
             httpPrepareThreadPool.execute(waitResponse)
@@ -335,32 +471,37 @@ class SourceViewModel : ViewModel() {
                     }
 
                     override fun onSuccess(response: Response<String>) {
-                        val data: AbsSortXml? = if (type == 0) {
-                            val xmlBody = response.body()
-                            sortXml(sortResult, xmlBody)
-                        } else {
-                            val jsonBody = response.body()
-                            sortJson(sortResult, jsonBody)
+                        val body = response.body() ?: run {
+                            postSortResult(key, null)
+                            return
                         }
-                        attachSortSource(key, data)
-                        val list = data?.list
-                        val videoList = list?.videoList
-                        if (data != null && Hawk.get(HawkConfig.HOME_REC, HawkConfig.DEFAULT_HOME_REC) == 1 && videoList != null && videoList.isNotEmpty()) {
-                            val resultSortXml = data
-                            val ids = ArrayList<String>()
-                            for (vod in videoList) {
-                                ids.add(vod.id ?: "")
+                        // 首页分类 / 推荐解析放到后台，避免大 JSON / XML 阻塞主线程
+                        spCallPool.execute {
+                            val data: AbsSortXml? = if (type == 0) {
+                                sortXml(sortResult, body)
+                            } else {
+                                sortJson(sortResult, body)
                             }
-                            getHomeRecList(bean, ids, object : HomeRecCallback {
-                                override fun done(videos: List<Movie.Video>?) {
-                                    resultSortXml.videoList = videos
-                                    postSortResult(key, resultSortXml)
-                                    cacheSort(key, resultSortXml)
+                            attachSortSource(key, data)
+                            val list = data?.list
+                            val videoList = list?.videoList
+                            if (data != null && Hawk.get(HawkConfig.HOME_REC, HawkConfig.DEFAULT_HOME_REC) == 1 && videoList != null && videoList.isNotEmpty()) {
+                                val resultSortXml = data
+                                val ids = ArrayList<String>()
+                                for (vod in videoList) {
+                                    ids.add(vod.id ?: "")
                                 }
-                            })
-                        } else {
-                            postSortResult(key, data)
-                            cacheSort(key, data)
+                                getHomeRecList(bean, ids, object : HomeRecCallback {
+                                    override fun done(videos: List<Movie.Video>?) {
+                                        resultSortXml.videoList = videos
+                                        postSortResult(key, resultSortXml)
+                                        cacheSort(key, resultSortXml)
+                                    }
+                                })
+                            } else {
+                                postSortResult(key, data)
+                                cacheSort(key, data)
+                            }
                         }
                     }
 
@@ -370,6 +511,7 @@ class SourceViewModel : ViewModel() {
                     }
                 })
         } else if (type == 4) {
+            httpPrepareThreadPool.execute(Runnable {
             val extend = getFixUrl(bean.ext)
             if (URLEncoder.encode(extend).length < 1000) {
                 val request = OkGo.get<String>(bean.api)
@@ -392,29 +534,31 @@ class SourceViewModel : ViewModel() {
                     override fun onSuccess(response: Response<String>) {
                         val jsonBody = response.body()
                         if (jsonBody != null) {
-                            val data = sortJson(sortResult, jsonBody)
-                            attachSortSource(key, data)
-                            if (data != null && Hawk.get(HawkConfig.HOME_REC, HawkConfig.DEFAULT_HOME_REC) == 1) {
-                                val resultSortXml = data
-                                val absXml = json(null, jsonBody, bean.key)
-                                val movie = absXml?.movie
-                                val videoList = movie?.videoList
-                                if (absXml != null && movie != null && videoList != null && videoList.isNotEmpty()) {
-                                    resultSortXml.videoList = videoList
-                                    postSortResult(key, resultSortXml)
-                                    cacheSort(key, resultSortXml)
+                            spCallPool.execute {
+                                val data = sortJson(sortResult, jsonBody)
+                                attachSortSource(key, data)
+                                if (data != null && Hawk.get(HawkConfig.HOME_REC, HawkConfig.DEFAULT_HOME_REC) == 1) {
+                                    val resultSortXml = data
+                                    val absXml = json(null, jsonBody, bean.key)
+                                    val movie = absXml?.movie
+                                    val videoList = movie?.videoList
+                                    if (absXml != null && movie != null && videoList != null && videoList.isNotEmpty()) {
+                                        resultSortXml.videoList = videoList
+                                        postSortResult(key, resultSortXml)
+                                        cacheSort(key, resultSortXml)
+                                    } else {
+                                        getHomeRecList(bean, null, object : HomeRecCallback {
+                                            override fun done(videos: List<Movie.Video>?) {
+                                                resultSortXml.videoList = videos
+                                                postSortResult(key, resultSortXml)
+                                                cacheSort(key, resultSortXml)
+                                            }
+                                        })
+                                    }
                                 } else {
-                                    getHomeRecList(bean, null, object : HomeRecCallback {
-                                        override fun done(videos: List<Movie.Video>?) {
-                                            resultSortXml.videoList = videos
-                                            postSortResult(key, resultSortXml)
-                                            cacheSort(key, resultSortXml)
-                                        }
-                                    })
+                                    postSortResult(key, data)
+                                    cacheSort(key, data)
                                 }
-                            } else {
-                                postSortResult(key, data)
-                                cacheSort(key, data)
                             }
                         } else {
                             postSortResult(key, null)
@@ -463,6 +607,7 @@ class SourceViewModel : ViewModel() {
                     postSortResult(key, null)
                 }
             }
+            })
         } else {
             postSortResult(key, null)
         }
@@ -492,41 +637,16 @@ class SourceViewModel : ViewModel() {
         val beanKey = bean.key
         val type = bean.type
         if (type == 3) {
-            spThreadPool.execute(Runnable {
-                val executor = Executors.newSingleThreadExecutor()
-                val future = executor.submit(Callable<String?> {
+            listThreadPool.execute(Runnable {
+                val jsonStr = callWithTimeout("getList:" + beanKey, bean.getPlayTimeoutSeconds().toLong(), Callable<String?> {
                     val sp = ApiConfig.get().getCSP(bean)
                     syncDoubanHistory(bean, sortDataValue.id, page)
                     sp.categoryContent(sortDataValue.id, page.toString(), true, sortDataValue.filterSelect)
                 })
-                var jsonStr: String? = null
-                try {
-                    jsonStr = future.get(bean.getPlayTimeoutSeconds().toLong(), TimeUnit.SECONDS)
-                } catch (e: TimeoutException) {
-                    LOG.i("echo--getList-timeout--" + beanKey)
-                    e.printStackTrace()
-                    future.cancel(true)
-                } catch (e: InterruptedException) {
-                    val cause = e.cause
-                    LOG.i(
-                        "echo--getList-error--" + beanKey + "--" + e.javaClass.simpleName + "--" +
-                                (if (cause != null) cause.javaClass.simpleName + ":" + cause.message else e.message)
-                    )
-                    e.printStackTrace()
-                } catch (e: ExecutionException) {
-                    val cause = e.cause
-                    LOG.i(
-                        "echo--getList-error--" + beanKey + "--" + e.javaClass.simpleName + "--" +
-                                (if (cause != null) cause.javaClass.simpleName + ":" + cause.message else e.message)
-                    )
-                    e.printStackTrace()
-                } finally {
-                    executor.shutdown()
-                    if (jsonStr != null) {
-                        json(listResult, jsonStr, beanKey)
-                    } else {
-                        listResult.postValue(null)
-                    }
+                if (jsonStr != null) {
+                    json(listResult, jsonStr, beanKey)
+                } else {
+                    listResult.postValue(null)
                 }
             })
         } else if (type == 0 || type == 1) {
@@ -555,12 +675,14 @@ class SourceViewModel : ViewModel() {
                     }
 
                     override fun onSuccess(response: Response<String>) {
-                        if (type == 0) {
-                            val xmlBody = response.body()
-                            xml(listResult, xmlBody, beanKey)
-                        } else {
-                            val jsonBody = response.body()
-                            json(listResult, jsonBody, beanKey)
+                        val body = response.body() ?: return
+                        // 解析放到后台线程，避免 XML / JSON 解析阻塞主线程
+                        spCallPool.execute {
+                            if (type == 0) {
+                                xml(listResult, body, beanKey)
+                            } else {
+                                json(listResult, body, beanKey)
+                            }
                         }
                     }
 
@@ -570,49 +692,51 @@ class SourceViewModel : ViewModel() {
                     }
                 })
         } else if (type == 4) {
-            var ext = ""
-            val extend = getFixUrl(bean.ext)
-            if (sortDataValue.filterSelect.isNotEmpty()) {
-                val selectExt = JSONObject(@Suppress("UNCHECKED_CAST") (sortDataValue.filterSelect as MutableMap<Any?, Any?>)).toString()
-                ext = Base64.encodeToString(selectExt.toByteArray(Charsets.UTF_8), Base64.DEFAULT or Base64.NO_WRAP)
-            } else {
-                ext = Base64.encodeToString("{}".toByteArray(Charsets.UTF_8), Base64.DEFAULT or Base64.NO_WRAP)
-            }
+            httpPrepareThreadPool.execute(Runnable {
+                var ext = ""
+                val extend = getFixUrl(bean.ext)
+                if (sortDataValue.filterSelect.isNotEmpty()) {
+                    val selectExt = JSONObject(@Suppress("UNCHECKED_CAST") (sortDataValue.filterSelect as MutableMap<Any?, Any?>)).toString()
+                    ext = Base64.encodeToString(selectExt.toByteArray(Charsets.UTF_8), Base64.DEFAULT or Base64.NO_WRAP)
+                } else {
+                    ext = Base64.encodeToString("{}".toByteArray(Charsets.UTF_8), Base64.DEFAULT or Base64.NO_WRAP)
+                }
 
-            val request = OkGo.get<String>(bean.api)
-                .tag(bean.api)
-                .params("ac", "detail")
-                .params("filter", "true")
-                .params("t", sortDataValue.id)
-                .params("pg", page)
-                .params("ext", ext)
-            if (extend.isNotEmpty()) {
-                request.params("extend", extend)
-            }
-            request.execute(object : AbsCallback<String>() {
-                override fun convertResponse(response: okhttp3.Response): String {
-                    try {
-                        val body = response.body()
-                        return if (body != null) {
-                            body.string()
-                        } else {
-                            throw IllegalStateException("网络请求错误，response body 为 null")
+                val request = OkGo.get<String>(bean.api)
+                    .tag(bean.api)
+                    .params("ac", "detail")
+                    .params("filter", "true")
+                    .params("t", sortDataValue.id)
+                    .params("pg", page)
+                    .params("ext", ext)
+                if (extend.isNotEmpty()) {
+                    request.params("extend", extend)
+                }
+                request.execute(object : AbsCallback<String>() {
+                    override fun convertResponse(response: okhttp3.Response): String {
+                        try {
+                            val body = response.body()
+                            return if (body != null) {
+                                body.string()
+                            } else {
+                                throw IllegalStateException("网络请求错误，response body 为 null")
+                            }
+                        } catch (e: Exception) {
+                            LOG.i("echo-list: convertResponse error" + e.message)
+                            throw e
                         }
-                    } catch (e: Exception) {
-                        LOG.i("echo-list: convertResponse error" + e.message)
-                        throw e
                     }
-                }
 
-                override fun onSuccess(response: Response<String>) {
-                    val jsonBody = response.body()
-                    json(listResult, jsonBody, beanKey)
-                }
+                    override fun onSuccess(response: Response<String>) {
+                        val jsonBody = response.body() ?: return
+                        spCallPool.execute { json(listResult, jsonBody, beanKey) }
+                    }
 
-                override fun onError(response: Response<String>) {
-                    super.onError(response)
-                    listResult.postValue(null)
-                }
+                    override fun onError(response: Response<String>) {
+                        super.onError(response)
+                        listResult.postValue(null)
+                    }
+                })
             })
         } else {
             listResult.postValue(null)
@@ -630,25 +754,16 @@ class SourceViewModel : ViewModel() {
         val folderId = id ?: ""
         val type = bean.type
         if (type == 3) {
-            spThreadPool.execute(Runnable {
-                val executor = Executors.newSingleThreadExecutor()
-                val future = executor.submit(Callable<String?> {
+            listThreadPool.execute(Runnable {
+                val jsonStr = callWithTimeout("getList:" + bean.key, bean.getPlayTimeoutSeconds().toLong(), Callable<String?> {
                     val sp = ApiConfig.get().getCSP(bean)
                     syncDoubanHistory(bean, folderId, 1)
                     sp.categoryContent(folderId, "1", true, HashMap<String, String>())
                 })
-                var jsonStr: String? = null
-                try {
-                    jsonStr = future.get(bean.getPlayTimeoutSeconds().toLong(), TimeUnit.SECONDS)
-                } catch (ignored: Throwable) {
-                    future.cancel(true)
-                } finally {
-                    executor.shutdown()
-                    if (jsonStr != null) {
-                        json(listResult, jsonStr, bean.key)
-                    } else {
-                        listResult.postValue(null)
-                    }
+                if (jsonStr != null) {
+                    json(listResult, jsonStr, bean.key)
+                } else {
+                    listResult.postValue(null)
                 }
             })
         } else if (type == 0 || type == 1) {
@@ -665,8 +780,10 @@ class SourceViewModel : ViewModel() {
                     }
 
                     override fun onSuccess(response: Response<String>) {
-                        val body = response.body()
-                        if (type == 0) xml(listResult, body, bean.key) else json(listResult, body, bean.key)
+                        val body = response.body() ?: return
+                        spCallPool.execute {
+                            if (type == 0) xml(listResult, body, bean.key) else json(listResult, body, bean.key)
+                        }
                     }
 
                     override fun onError(response: Response<String>) {
@@ -675,30 +792,33 @@ class SourceViewModel : ViewModel() {
                     }
                 })
         } else if (type == 4) {
-            val extend = getFixUrl(bean.ext)
-            val request = OkGo.get<String>(bean.api)
-                .tag(bean.key + "_folder")
-                .params("ac", "detail")
-                .params("filter", "true")
-                .params("t", folderId)
-                .params("pg", 1)
-                .params("ext", Base64.encodeToString("{}".toByteArray(Charsets.UTF_8), Base64.DEFAULT or Base64.NO_WRAP))
-            if (!TextUtils.isEmpty(extend)) request.params("extend", extend)
-            request.execute(object : AbsCallback<String>() {
-                override fun convertResponse(response: okhttp3.Response): String {
-                    val body = response.body()
-                    if (body != null) return body.string()
-                    throw IllegalStateException("网络请求错误")
-                }
+            httpPrepareThreadPool.execute(Runnable {
+                val extend = getFixUrl(bean.ext)
+                val request = OkGo.get<String>(bean.api)
+                    .tag(bean.key + "_folder")
+                    .params("ac", "detail")
+                    .params("filter", "true")
+                    .params("t", folderId)
+                    .params("pg", 1)
+                    .params("ext", Base64.encodeToString("{}".toByteArray(Charsets.UTF_8), Base64.DEFAULT or Base64.NO_WRAP))
+                if (!TextUtils.isEmpty(extend)) request.params("extend", extend)
+                request.execute(object : AbsCallback<String>() {
+                    override fun convertResponse(response: okhttp3.Response): String {
+                        val body = response.body()
+                        if (body != null) return body.string()
+                        throw IllegalStateException("网络请求错误")
+                    }
 
-                override fun onSuccess(response: Response<String>) {
-                    json(listResult, response.body(), bean.key)
-                }
+                    override fun onSuccess(response: Response<String>) {
+                        val body = response.body() ?: return
+                        spCallPool.execute { json(listResult, body, bean.key) }
+                    }
 
-                override fun onError(response: Response<String>) {
-                    super.onError(response)
-                    listResult.postValue(null)
-                }
+                    override fun onError(response: Response<String>) {
+                        super.onError(response)
+                        listResult.postValue(null)
+                    }
+                })
             })
         } else {
             listResult.postValue(null)
@@ -714,39 +834,21 @@ class SourceViewModel : ViewModel() {
         val type = sourceBean.type
         if (type == 3) {
             val waitResponse = Runnable {
-                val executor = Executors.newSingleThreadExecutor()
-                val future = executor.submit(Callable<String?> {
+                val homeJson = callWithTimeout("getHomeRec:" + sourceBean.key, 20L, Callable<String?> {
                     val sp = ApiConfig.get().getCSP(sourceBean)
                     sp.homeVideoContent()
                 })
-                var homeJson: String? = null
-                try {
-                    homeJson = future.get(20L, TimeUnit.SECONDS)
-                } catch (e: TimeoutException) {
-                    e.printStackTrace()
-                    future.cancel(true)
-                } catch (e: InterruptedException) {
-                    e.printStackTrace()
-                } catch (e: ExecutionException) {
-                    e.printStackTrace()
-                } finally {
-                    if (homeJson != null) {
-                        val absXml = json(null, homeJson, sourceBean.key)
-                        val movie = absXml?.movie
-                        val videoList = movie?.videoList
-                        if (absXml != null && movie != null && videoList != null) {
-                            callback.done(videoList)
-                        } else {
-                            callback.done(null)
-                        }
+                if (homeJson != null) {
+                    val absXml = json(null, homeJson, sourceBean.key)
+                    val movie = absXml?.movie
+                    val videoList = movie?.videoList
+                    if (absXml != null && movie != null && videoList != null) {
+                        callback.done(videoList)
                     } else {
                         callback.done(null)
                     }
-                    try {
-                        executor.shutdown()
-                    } catch (th: Throwable) {
-                        th.printStackTrace()
-                    }
+                } else {
+                    callback.done(null)
                 }
             }
             spThreadPool.execute(waitResponse)
@@ -767,19 +869,23 @@ class SourceViewModel : ViewModel() {
                     }
 
                     override fun onSuccess(response: Response<String>) {
-                        val absXml: AbsXml? = if (sourceBean.type == 0) {
-                            val xmlBody = response.body()
-                            xml(null, xmlBody, sourceBean.key)
-                        } else {
-                            val jsonBody = response.body()
-                            json(null, jsonBody, sourceBean.key)
-                        }
-                        val movie = absXml?.movie
-                        val videoList = movie?.videoList
-                        if (absXml != null && movie != null && videoList != null) {
-                            callback.done(videoList)
-                        } else {
+                        val body = response.body() ?: run {
                             callback.done(null)
+                            return
+                        }
+                        spCallPool.execute {
+                            val absXml: AbsXml? = if (sourceBean.type == 0) {
+                                xml(null, body, sourceBean.key)
+                            } else {
+                                json(null, body, sourceBean.key)
+                            }
+                            val movie = absXml?.movie
+                            val videoList = movie?.videoList
+                            if (absXml != null && movie != null && videoList != null) {
+                                callback.done(videoList)
+                            } else {
+                                callback.done(null)
+                            }
                         }
                     }
 
@@ -829,71 +935,67 @@ class SourceViewModel : ViewModel() {
         }
         val bean = sourceBean!!
         val type = bean.type
+        val cacheKey = detailCacheKey(bean.key, id)
         if (type == 3) {
-            spThreadPool.execute(Runnable {
-                val executor = Executors.newSingleThreadExecutor()
-                val future = executor.submit(Callable<String?> {
-                    val sp = ApiConfig.get().getCSP(bean)
-                    val ids = ArrayList<String>()
-                    ids.add(id)
-                    try {
-                        sp.detailContent(ids)
-                    } catch (e: Exception) {
-                        LOG.i("echo--getDetail--error: " + e.message)
-                        ""
-                    }
-                })
-
-                var jsonStr: String? = null
-                try {
-                    jsonStr = future.get(if (fallback) 6L else 30L, TimeUnit.SECONDS)
-                } catch (e: TimeoutException) {
-                    LOG.i("echo--getDetail--timeout")
-                    future.cancel(true)
-                } catch (e: Exception) {
-                    LOG.i("echo--getDetail--error: " + e.message)
-                } finally {
-                    json(detailResult, jsonStr, bean.key)
-                    executor.shutdown()
-                }
+            // 预取或上次访问的详情原始响应命中时直接解析，省去一次网络请求
+            val cached = getCachedDetail(cacheKey)
+            if (cached != null) {
+                spCallPool.execute { json(detailResult, cached, bean.key) }
+                return
+            }
+            val future = startSpiderDetailFetch(bean, id)
+            detailThreadPool.execute(Runnable {
+                val raw = awaitSpiderDetail(future, if (fallback) 6L else 30L)
+                json(detailResult, raw, bean.key)
             })
         } else if (type == 0 || type == 1 || type == 4) {
-            val extend = if (fallback) getFixUrl(bean.ext, 6L) else getFixUrl(bean.ext)
-
-            val request = OkGo.get<String>(bean.api)
-                .tag("detail")
-                .params("ac", if (type == 0) "videolist" else "detail")
-                .params("ids", id)
-            // 当 extend 不为空且非空字符串时添加参数
-            if (!extend.isEmpty()) {
-                request.params("extend", extend)
+            val cached = getCachedDetail(cacheKey)
+            if (cached != null) {
+                spCallPool.execute {
+                    if (type == 0) xml(detailResult, cached, bean.key) else json(detailResult, cached, bean.key)
+                }
+                return
             }
-            request.execute(object : AbsCallback<String>() {
+            detailThreadPool.execute(Runnable {
+                val extend = if (fallback) getFixUrl(bean.ext, 6L) else getFixUrl(bean.ext)
+                val request = OkGo.get<String>(bean.api)
+                    .tag("detail")
+                    .params("ac", if (type == 0) "videolist" else "detail")
+                    .params("ids", id)
+                // 当 extend 不为空且非空字符串时添加参数
+                if (!extend.isEmpty()) {
+                    request.params("extend", extend)
+                }
+                request.execute(object : AbsCallback<String>() {
 
-                override fun convertResponse(response: okhttp3.Response): String {
-                    val body = response.body()
-                    return if (body != null) {
-                        body.string()
-                    } else {
-                        throw IllegalStateException("网络请求错误")
+                    override fun convertResponse(response: okhttp3.Response): String {
+                        val body = response.body()
+                        return if (body != null) {
+                            body.string()
+                        } else {
+                            throw IllegalStateException("网络请求错误")
+                        }
                     }
-                }
 
-                override fun onSuccess(response: Response<String>) {
-                    if (type == 0) {
-                        val xmlBody = response.body()
-                        xml(detailResult, xmlBody, bean.key)
-                    } else {
-                        val jsonBody = response.body()
-                        LOG.i(jsonBody)
-                        json(detailResult, jsonBody, bean.key)
+                    override fun onSuccess(response: Response<String>) {
+                        val body = response.body() ?: return
+                        putCachedDetail(cacheKey, body)
+                        // 解析放到后台线程，避免阻塞详情页主线程
+                        spCallPool.execute {
+                            if (type == 0) {
+                                xml(detailResult, body, bean.key)
+                            } else {
+                                LOG.i(body)
+                                json(detailResult, body, bean.key)
+                            }
+                        }
                     }
-                }
 
-                override fun onError(response: Response<String>) {
-                    super.onError(response)
-                    json(detailResult, "", bean.key)
-                }
+                    override fun onError(response: Response<String>) {
+                        super.onError(response)
+                        json(detailResult, "", bean.key)
+                    }
+                })
             })
         } else {
             val data = AbsXml()
@@ -954,16 +1056,13 @@ class SourceViewModel : ViewModel() {
         val bean = sourceBean
         val type = bean.type
         if (type == 3) {
-            try {
+            val search = callWithTimeout("getSearch:" + bean.key, bean.getPlayTimeoutSeconds().toLong(), Callable<String?> {
                 val sp = ApiConfig.get().getCSP(bean)
-                val search: String? = sp.searchContent(wd, false)
-                if (!TextUtils.isEmpty(search)) {
-                    json(result, search, bean.key, searchToken)
-                } else {
-                    json(result, "", bean.key, searchToken)
-                }
-            } catch (th: Throwable) {
-                th.printStackTrace()
+                sp.searchContent(wd, false)
+            })
+            if (!TextUtils.isEmpty(search)) {
+                json(result, search, bean.key, searchToken)
+            } else {
                 json(result, "", bean.key, searchToken)
             }
         } else if (type == 0 || type == 1) {
@@ -984,12 +1083,13 @@ class SourceViewModel : ViewModel() {
                     }
 
                     override fun onSuccess(response: Response<String>) {
-                        if (type == 0) {
-                            val xmlBody = response.body()
-                            xml(result, xmlBody, bean.key, searchToken)
-                        } else {
-                            val jsonBody = response.body()
-                            json(result, jsonBody, bean.key, searchToken)
+                        val body = response.body() ?: return
+                        spCallPool.execute {
+                            if (type == 0) {
+                                xml(result, body, bean.key, searchToken)
+                            } else {
+                                json(result, body, bean.key, searchToken)
+                            }
                         }
                     }
 
@@ -1030,8 +1130,8 @@ class SourceViewModel : ViewModel() {
                     }
 
                     override fun onSuccess(response: Response<String>) {
-                        val jsonBody = response.body()
-                        json(result, jsonBody, bean.key, searchToken)
+                        val jsonBody = response.body() ?: return
+                        spCallPool.execute { json(result, jsonBody, bean.key, searchToken) }
                     }
 
                     override fun onError(response: Response<String>) {
@@ -1060,11 +1160,13 @@ class SourceViewModel : ViewModel() {
         val bean = sourceBean
         val type = bean.type
         if (type == 3) {
-            try {
+            val search = callWithTimeout("getQuickSearch:" + bean.key, bean.getPlayTimeoutSeconds().toLong(), Callable<String?> {
                 val sp = ApiConfig.get().getCSP(bean)
-                json(quickSearchResult, sp.searchContent(wd, true), bean.key, searchToken)
-            } catch (th: Throwable) {
-                th.printStackTrace()
+                sp.searchContent(wd, true)
+            })
+            if (!TextUtils.isEmpty(search)) {
+                json(quickSearchResult, search, bean.key, searchToken)
+            } else {
                 postEmptySearchResult(quickSearchResult, bean.key, searchToken)
             }
         } else if (type == 0 || type == 1) {
@@ -1085,12 +1187,13 @@ class SourceViewModel : ViewModel() {
                     }
 
                     override fun onSuccess(response: Response<String>) {
-                        if (type == 0) {
-                            val xmlBody = response.body()
-                            xml(quickSearchResult, xmlBody, bean.key, searchToken)
-                        } else {
-                            val jsonBody = response.body()
-                            json(quickSearchResult, jsonBody, bean.key, searchToken)
+                        val body = response.body() ?: return
+                        spCallPool.execute {
+                            if (type == 0) {
+                                xml(quickSearchResult, body, bean.key, searchToken)
+                            } else {
+                                json(quickSearchResult, body, bean.key, searchToken)
+                            }
                         }
                     }
 
@@ -1124,9 +1227,11 @@ class SourceViewModel : ViewModel() {
                     }
 
                     override fun onSuccess(response: Response<String>) {
-                        val jsonBody = response.body()
-                        LOG.i(jsonBody)
-                        json(quickSearchResult, jsonBody, bean.key, searchToken)
+                        val jsonBody = response.body() ?: return
+                        spCallPool.execute {
+                            LOG.i(jsonBody)
+                            json(quickSearchResult, jsonBody, bean.key, searchToken)
+                        }
                     }
 
                     override fun onError(response: Response<String>) {
@@ -1160,9 +1265,9 @@ class SourceViewModel : ViewModel() {
         val bean = sourceBean!!
         val type = bean.type
         if (type == 3) {
-            spThreadPool.execute(Runnable {
-                val executor = Executors.newSingleThreadExecutor()
-                val future = executor.submit(Callable<String?> {
+            // 起播走独立线程池，避免被列表 / 详情 / 搜索请求排队阻塞
+            playThreadPool.execute(Runnable {
+                val jsonStr = callWithTimeout("getPlay:" + bean.key, bean.getPlayTimeoutSeconds().toLong(), Callable<String?> {
                     val sp = ApiConfig.get().getCSP(bean)
                     if (TextUtils.isEmpty(requestUrl)) return@Callable ""
                     try {
@@ -1173,12 +1278,9 @@ class SourceViewModel : ViewModel() {
                         ""
                     }
                 })
-
-                try {
-                    val jsonStr = future.get(bean.getPlayTimeoutSeconds().toLong(), TimeUnit.SECONDS)
-                    LOG.i("echo--getPlay--result:" + jsonStr)
-                    // 处理返回的 JSON
-                    if (!TextUtils.isEmpty(jsonStr)) {
+                LOG.i("echo--getPlay--result:" + jsonStr)
+                if (!TextUtils.isEmpty(jsonStr)) {
+                    try {
                         val result = normalizePlayerResult(JSONObject(jsonStr))!!
                         result.put("key", url)
                         mergePushHeaders(result, pushUrl)
@@ -1193,20 +1295,12 @@ class SourceViewModel : ViewModel() {
                         } else {
                             postPlayResult(requestSeq, result)
                         }
-                    } else {
+                    } catch (e: Exception) {
+                        LOG.i("echo--getPlay--error: " + e.message)
                         postPlayResult(requestSeq, null)
                     }
-                } catch (e: TimeoutException) {
-                    // 如果超时了，处理超时逻辑
-                    LOG.i("echo--getPlay--timeout")
-                    future.cancel(true)
+                } else {
                     postPlayResult(requestSeq, null)
-                } catch (e: Exception) {
-                    // 捕获其他异常
-                    LOG.i("echo--getPlay--error: " + e.message)
-                    postPlayResult(requestSeq, null)
-                } finally {
-                    executor.shutdown()
                 }
             })
         } else if (type == 0 || type == 1) {
@@ -1232,47 +1326,48 @@ class SourceViewModel : ViewModel() {
                 postPlayResult(requestSeq, null)
             }
         } else if (type == 4) {
-            val extend = getFixUrl(bean.ext)
-
-            val request = OkGo.get<String>(bean.api)
-                .tag("play")
-                .params("play", requestUrl)
-                .params("flag", playFlag)
-            // 当 extend 不为空且非空字符串时添加参数
-            if (!extend.isEmpty()) {
-                request.params("extend", extend)
-            }
-            request.execute(object : AbsCallback<String>() {
-                override fun convertResponse(response: okhttp3.Response): String {
-                    val body = response.body()
-                    return if (body != null) {
-                        body.string()
-                    } else {
-                        throw IllegalStateException("网络请求错误")
-                    }
+            playThreadPool.execute(Runnable {
+                val extend = getFixUrl(bean.ext)
+                val request = OkGo.get<String>(bean.api)
+                    .tag("play")
+                    .params("play", requestUrl)
+                    .params("flag", playFlag)
+                // 当 extend 不为空且非空字符串时添加参数
+                if (!extend.isEmpty()) {
+                    request.params("extend", extend)
                 }
+                request.execute(object : AbsCallback<String>() {
+                    override fun convertResponse(response: okhttp3.Response): String {
+                        val body = response.body()
+                        return if (body != null) {
+                            body.string()
+                        } else {
+                            throw IllegalStateException("网络请求错误")
+                        }
+                    }
 
-                override fun onSuccess(response: Response<String>) {
-                    val jsonBody = response.body()
-                    LOG.i(jsonBody)
-                    try {
-                        val result = normalizePlayerResult(JSONObject(jsonBody))!!
-                        result.put("key", url)
-                        mergePushHeaders(result, pushUrl)
-                        result.put("proKey", progressKey)
-                        result.put("subtKey", subtitleKey)
-                        if (!result.has("flag")) result.put("flag", playFlag)
-                        postPlayResult(requestSeq, result)
-                    } catch (th: Throwable) {
-                        th.printStackTrace()
+                    override fun onSuccess(response: Response<String>) {
+                        val jsonBody = response.body()
+                        LOG.i(jsonBody)
+                        try {
+                            val result = normalizePlayerResult(JSONObject(jsonBody))!!
+                            result.put("key", url)
+                            mergePushHeaders(result, pushUrl)
+                            result.put("proKey", progressKey)
+                            result.put("subtKey", subtitleKey)
+                            if (!result.has("flag")) result.put("flag", playFlag)
+                            postPlayResult(requestSeq, result)
+                        } catch (th: Throwable) {
+                            th.printStackTrace()
+                            postPlayResult(requestSeq, null)
+                        }
+                    }
+
+                    override fun onError(response: Response<String>) {
+                        super.onError(response)
                         postPlayResult(requestSeq, null)
                     }
-                }
-
-                override fun onError(response: Response<String>) {
-                    super.onError(response)
-                    postPlayResult(requestSeq, null)
-                }
+                })
             })
         } else {
             postPlayResult(requestSeq, null)
@@ -1501,7 +1596,7 @@ class SourceViewModel : ViewModel() {
             LOG.i("echo-getFixUrl Cache")
             return extendCache[key] ?: ext
         }
-        val future = spThreadPool.submit(Callable<String> {
+        return callWithTimeout("getFixUrl", timeoutSeconds, Callable<String?> {
             var result = ext
             if (ext.startsWith("http://127.0.0.1")) {
                 var path = ext.replace(Regex("^http.+/file/"), FileUtils.getRootPath() + "/")
@@ -1518,18 +1613,7 @@ class SourceViewModel : ViewModel() {
                 }
             }
             result
-        })
-
-        return try {
-            future.get(timeoutSeconds, TimeUnit.SECONDS)
-        } catch (te: TimeoutException) {
-            te.printStackTrace()
-            future.cancel(true)
-            ext
-        } catch (e: Exception) {
-            e.printStackTrace()
-            ext
-        }
+        }) ?: ext
     }
 
     private fun tryMinifyJson(raw: String): String {
@@ -1917,10 +2001,7 @@ class SourceViewModel : ViewModel() {
         searchToken: String
     ): AbsXml? {
         try {
-            val xstream = XStream(DomDriver()) // 创建Xstram对象
-            xstream.autodetectAnnotations(true)
-            xstream.processAnnotations(AbsXml::class.java)
-            xstream.ignoreUnknownElements()
+            val parser = xstream()
             var content = xml ?: throw IllegalArgumentException("xml is empty")
             if (content.contains("<year></year>")) {
                 content = content.replace("<year></year>", "<year>0</year>")
@@ -1928,7 +2009,7 @@ class SourceViewModel : ViewModel() {
             if (content.contains("<state></state>")) {
                 content = content.replace("<state></state>", "<state>0</state>")
             }
-            var data = xstream.fromXML(content) as AbsXml
+            var data = parser.fromXML(content) as AbsXml
             absXml(data, sourceKey, searchToken)
             if (searchResult == result) {
                 EventBus.getDefault().post(RefreshEvent(RefreshEvent.TYPE_SEARCH_RESULT, data))

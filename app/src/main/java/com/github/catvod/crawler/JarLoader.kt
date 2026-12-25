@@ -17,6 +17,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.io.InputStream
 import java.lang.reflect.Method
+import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
 import org.json.JSONObject
 
@@ -35,6 +36,7 @@ open class JarLoader {
     private val locks = ConcurrentHashMap<String, Any>()
     private val siteJarKeys = ConcurrentHashMap<String, String>()
     private val aliases = ConcurrentHashMap<String, String>()
+    private val injectedLoaders = Collections.newSetFromMap(ConcurrentHashMap<DexClassLoader, Boolean>())
     private val protectedInitJar = ProtectedInitJar()
 
     @Volatile
@@ -73,6 +75,7 @@ open class JarLoader {
         locks.clear()
         siteJarKeys.clear()
         aliases.clear()
+        injectedLoaders.clear()
         protectedInitJar.clear()
         recent = MAIN_KEY
     }
@@ -443,6 +446,8 @@ open class JarLoader {
     private fun injectProxyPort(loader: DexClassLoader?) {
         com.github.catvod.Proxy.set(getServerPort())
         if (loader == null) return
+        // 每个 JAR 的 DexClassLoader 只反射注入一次，避免每次取 Spider 都重复 loadClass/getMethod
+        if (!injectedLoaders.add(loader)) return
         try {
             val proxy = loader.loadClass("com.github.catvod.Proxy")
             val set = proxy.getMethod("set", Int::class.java)

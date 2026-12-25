@@ -14,6 +14,7 @@ object EpgUtil {
     private val epgHashMap: HashMap<String, JsonObject> = HashMap()
 
     @JvmStatic
+    @Synchronized
     fun init() {
         if (epgDoc != null) return
         try {
@@ -48,6 +49,8 @@ object EpgUtil {
     @JvmStatic
     fun getEpgInfo(channelName: String): Array<String>? {
         try {
+            // 首次真正需要 EPG 时才读取 assets/epg_data.json
+            if (epgDoc == null) init()
             if (epgHashMap.containsKey(channelName)) {
                 val obj = epgHashMap[channelName]!!
                 return arrayOf(

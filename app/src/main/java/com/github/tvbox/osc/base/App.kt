@@ -10,16 +10,13 @@ import com.github.tvbox.osc.data.AppDataManager
 import com.github.tvbox.osc.server.ControlManager
 import com.github.tvbox.osc.util.AppManager
 import com.github.tvbox.osc.util.CrashHandler
-import com.github.tvbox.osc.util.EpgUtil
 import com.github.tvbox.osc.util.FileUtils
 import com.github.tvbox.osc.util.HawkConfig
 import com.github.tvbox.osc.util.LOG
 import com.github.tvbox.osc.util.OkGoHelper
-import com.github.tvbox.osc.util.PlayerHelper
 import com.kingja.loadsir.core.LoadSir
 import com.orhanobut.hawk.Hawk
 import com.p2p.P2PClass
-import com.whl.quickjs.android.QuickJSLoader
 import com.github.catvod.crawler.JsLoader
 
 import me.jessyan.autosize.AutoSizeConfig
@@ -44,7 +41,6 @@ open class App : MultiDexApplication() {
         initParams()
         // OKGo
         OkGoHelper.init() // 台标获取
-        EpgUtil.init()
         // 初始化Web服务器
         ControlManager.init(this)
         // 初始化数据库
@@ -57,9 +53,15 @@ open class App : MultiDexApplication() {
             .setSupportDP(false)
             .setSupportSP(false)
             .setSupportSubunits(Subunits.MM)
-        PlayerHelper.init()
-        QuickJSLoader.init()
-        FileUtils.cleanPlayerCache()
+        // IJK 原生库改为 IJK 播放器启用时加载（PlayerHelper.updateCfg / SettingActivity），避免拖慢启动
+        // 播放器缓存清理放到后台线程，避免拖慢冷启动到首页的时间
+        Thread {
+            try {
+                FileUtils.cleanPlayerCache()
+            } catch (_: Throwable) {
+            }
+        }.apply { isDaemon = true }.start()
+        // EpgUtil 与 QuickJS 改为首次使用时懒加载，减少启动阻塞
     }
 
     private fun initParams() {

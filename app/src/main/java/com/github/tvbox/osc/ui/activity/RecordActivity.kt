@@ -57,10 +57,12 @@ import com.github.tvbox.osc.ui.theme.LocalBlinkTheme
 import com.github.tvbox.osc.ui.theme.LocalBlinkTypography
 import com.github.tvbox.osc.util.DramaCollectStore
 import com.github.tvbox.osc.util.ClipboardHelper
+import com.github.tvbox.osc.util.DetailPrefetcher
 import com.github.tvbox.osc.util.DramaHistoryStore
 import com.github.tvbox.osc.util.HawkConfig
 import com.github.tvbox.osc.util.HongguoSource
 import com.github.tvbox.osc.util.WatchLaterStore
+import com.github.tvbox.osc.viewmodel.SourceViewModel
 import com.google.gson.Gson
 import com.orhanobut.hawk.Hawk
 import kotlinx.coroutines.CancellationException
@@ -164,6 +166,8 @@ class RecordActivity : ComposeActivity() {
             putString("picture", item.pic)
         }
         if (ApiConfig.get().getSource(item.sourceKey) != null) {
+            DetailPrefetcher.prefetch(item.sourceKey, item.pic)
+            SourceViewModel.prefetchDetail(item.sourceKey, item.id)
             jumpActivity(DetailActivity::class.java, bundle)
         } else if (Hawk.get(HawkConfig.FAST_SEARCH_MODE, true)) {
             jumpActivity(FastSearchActivity::class.java, bundle)
@@ -187,6 +191,8 @@ class RecordActivity : ComposeActivity() {
                 putString("picture", item.pic)
                 putBoolean("collect", true)
             }
+            DetailPrefetcher.prefetch(item.sourceKey, item.pic)
+            SourceViewModel.prefetchDetail(item.sourceKey, item.vodId)
             jumpActivity(DetailActivity::class.java, bundle)
         } else {
             val bundle = Bundle().apply { putString("title", item.name) }
@@ -312,6 +318,8 @@ class RecordActivity : ComposeActivity() {
                 putString("title", item.title)
                 putString("picture", item.pic)
             }
+            DetailPrefetcher.prefetch(item.sourceKey, item.pic)
+            SourceViewModel.prefetchDetail(item.sourceKey, item.id)
             jumpActivity(DetailActivity::class.java, bundle)
         } else {
             searchSameName(item.title)

@@ -55,6 +55,7 @@ import com.github.tvbox.osc.ui.theme.BlinkColors
 import com.github.tvbox.osc.ui.theme.adaptiveSpanCount
 import com.github.tvbox.osc.ui.theme.BlinkShapes
 import com.github.tvbox.osc.ui.component.VodGridCard
+import com.github.tvbox.osc.util.DetailPrefetcher
 import com.github.tvbox.osc.util.HistoryHelper
 import com.github.tvbox.osc.util.SearchHelper
 import com.github.tvbox.osc.viewmodel.SourceViewModel
@@ -402,6 +403,8 @@ class FastSearchActivity : ComposeActivity() {
         bundle.putString("title", video.name)
         bundle.putString("picture", video.pic)
         putDetailFallbackCandidates(bundle, video)
+        DetailPrefetcher.prefetch(video.sourceKey, video.pic)
+        SourceViewModel.prefetchDetail(video.sourceKey, video.id)
         jumpActivity(DetailActivity::class.java, bundle)
     }
 

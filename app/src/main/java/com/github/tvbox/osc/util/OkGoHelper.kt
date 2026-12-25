@@ -18,6 +18,7 @@ import com.lzy.okgo.model.HttpHeaders
 import com.orhanobut.hawk.Hawk
 import com.squareup.picasso.Picasso
 import okhttp3.Cache
+import okhttp3.ConnectionPool
 import okhttp3.Dns
 import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
@@ -323,7 +324,9 @@ object OkGoHelper {
 
         builder.readTimeout(DEFAULT_MILLISECONDS, TimeUnit.MILLISECONDS)
         builder.writeTimeout(DEFAULT_MILLISECONDS, TimeUnit.MILLISECONDS)
-        builder.connectTimeout(DEFAULT_MILLISECONDS, TimeUnit.MILLISECONDS)
+        builder.connectTimeout(10_000L, TimeUnit.MILLISECONDS)
+        builder.connectionPool(ConnectionPool(16, 5, TimeUnit.MINUTES))
+        builder.retryOnConnectionFailure(true)
 
         builder.dns(CustomDns())
         builder.proxySelector(proxySelector())
@@ -337,6 +340,9 @@ object OkGoHelper {
         HttpHeaders.setUserAgent(Version.userAgent())
 
         val okHttpClient = builder.build()
+        // 主页/分类/详情/图片并行请求较多，提高总并发与单域名并发上限，复用长连接
+        okHttpClient.dispatcher().setMaxRequests(64)
+        okHttpClient.dispatcher().setMaxRequestsPerHost(10)
         OkGo.getInstance().setOkHttpClient(okHttpClient)
 
         defaultClientInstance = okHttpClient
@@ -370,7 +376,9 @@ object OkGoHelper {
 
         builder.readTimeout(DEFAULT_MILLISECONDS, TimeUnit.MILLISECONDS)
         builder.writeTimeout(DEFAULT_MILLISECONDS, TimeUnit.MILLISECONDS)
-        builder.connectTimeout(DEFAULT_MILLISECONDS, TimeUnit.MILLISECONDS)
+        builder.connectTimeout(10_000L, TimeUnit.MILLISECONDS)
+        builder.connectionPool(ConnectionPool(16, 5, TimeUnit.MINUTES))
+        builder.retryOnConnectionFailure(true)
 
         builder.dns(CustomDns())
         builder.proxySelector(proxySelector())
@@ -384,6 +392,8 @@ object OkGoHelper {
         HttpHeaders.setUserAgent(Version.userAgent())
 
         val okHttpClient = builder.build()
+        okHttpClient.dispatcher().setMaxRequests(64)
+        okHttpClient.dispatcher().setMaxRequestsPerHost(10)
         OkGo.getInstance().setOkHttpClient(okHttpClient)
 
         defaultClientInstance = okHttpClient

@@ -81,6 +81,7 @@ import com.github.tvbox.osc.ui.component.VodGridCard
 import com.github.tvbox.osc.ui.component.vodKey
 import com.github.tvbox.osc.ui.dialog.SearchCheckboxDialog
 import com.github.tvbox.osc.util.ClipboardHelper
+import com.github.tvbox.osc.util.DetailPrefetcher
 import com.github.tvbox.osc.util.HawkConfig
 import com.github.tvbox.osc.util.HistoryHelper
 import com.github.tvbox.osc.util.SearchHelper
@@ -569,6 +570,8 @@ class SearchActivity : ComposeActivity() {
         bundle.putString("title", video.name)
         bundle.putString("picture", video.pic)
         putDetailFallbackCandidates(bundle, video)
+        DetailPrefetcher.prefetch(video.sourceKey, video.pic)
+        SourceViewModel.prefetchDetail(video.sourceKey, video.id)
         jumpActivity(DetailActivity::class.java, bundle)
     }
 

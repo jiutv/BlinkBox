@@ -265,7 +265,7 @@ class HomeActivity : ComposeActivity() {
                 ApiConfig.get().loadJar(useCacheConfig, spider, object : ApiConfig.LoadConfigCallback {
                     override fun success() {
                         jarInitOk = true
-                        handler.postDelayed({ initData() }, 50)
+                        handler.post { initData() }
                     }
 
                     override fun notice(msg: String) {
@@ -275,10 +275,10 @@ class HomeActivity : ComposeActivity() {
                     override fun error(msg: String) {
                         jarInitOk = true
                         dataInitOk = true
-                        handler.postDelayed({
+                        handler.post {
                             toast("$msg jar load err")
                             initData()
-                        }, 50)
+                        }
                     }
                 })
             }
@@ -295,7 +295,7 @@ class HomeActivity : ComposeActivity() {
                 if (spider.isNullOrEmpty()) {
                     jarInitOk = true
                 }
-                handler.postDelayed({ initData() }, 50)
+                handler.post { initData() }
             }
 
             override fun error(msg: String) {
@@ -565,6 +565,8 @@ class HomeActivity : ComposeActivity() {
             }
         } else {
             bundle.putString("picture", video.pic)
+            // 点击后立即预取详情原始响应，进入详情页直接命中缓存
+            SourceViewModel.prefetchDetail(video.sourceKey, video.id)
             jumpActivity(DetailActivity::class.java, bundle)
         }
     }
@@ -763,6 +765,7 @@ class HomeActivity : ComposeActivity() {
         bundle.putString("sourceKey", vod.sourceKey)
         bundle.putString("title", vod.name)
         bundle.putString("picture", vod.pic)
+        SourceViewModel.prefetchDetail(vod.sourceKey, vod.id)
         jumpActivity(DetailActivity::class.java, bundle)
     }
 

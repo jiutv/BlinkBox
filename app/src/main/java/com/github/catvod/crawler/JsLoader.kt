@@ -7,6 +7,7 @@ import com.github.tvbox.osc.util.FileUtils
 import com.github.tvbox.osc.util.LOG
 import com.github.tvbox.osc.util.MD5
 import com.lzy.okgo.OkGo
+import com.whl.quickjs.android.QuickJSLoader
 import com.whl.quickjs.wrapper.QuickJSContext
 import dalvik.system.DexClassLoader
 import java.io.File
@@ -138,6 +139,7 @@ open class JsLoader {
         }
         try {
             Log.i("JSLoader", "echo-getSpider load")
+            ensureQuickJS()
             val sp = JsSpider(key, api, classLoader)
             sp.siteKey = key
             sp.init(App.getInstance(), ext)
@@ -163,6 +165,21 @@ open class JsLoader {
     companion object {
         private val spiders = ConcurrentHashMap<String, Spider>()
         private val classes = ConcurrentHashMap<String, Class<*>>()
+        private val quickjsLock = Any()
+
+        @Volatile
+        private var quickjsInited = false
+
+        /** QuickJS 原生库只在真正用到 JS 爬虫时初始化，避免拖慢冷启动 */
+        private fun ensureQuickJS() {
+            if (quickjsInited) return
+            synchronized(quickjsLock) {
+                if (!quickjsInited) {
+                    QuickJSLoader.init()
+                    quickjsInited = true
+                }
+            }
+        }
 
         @JvmStatic
         fun destroy() {

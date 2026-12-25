@@ -3946,7 +3946,7 @@ class PlayFragment : BaseLazyFragment() {
                 mVideoView!!.release()
             }
         }
-        ImgUtil.clearMemoryCache()
+        // 不再每次起播清空 Glide 内存缓存：避免切集时封面/剧照重新下载与解码
         subtitleCacheKey = mVodInfo!!.sourceKey + "-" + mVodInfo!!.id + "-" + mVodInfo!!.playFlag + "-" + mVodInfo!!.playIndex + "-" + vs.name + "-subt"
         progressKey = mVodInfo!!.sourceKey + mVodInfo!!.id + mVodInfo!!.playFlag + mVodInfo!!.playIndex + vs.name
         startResolvePlayUrlTimeout()
