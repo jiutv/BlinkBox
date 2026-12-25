@@ -30,13 +30,19 @@ object PosterLoader {
         label: String?,
         widthPx: Int,
         heightPx: Int,
-        radiusPx: Int
+        radiusPx: Int,
+        fitContent: Boolean = false
     ) {
         applyMemoryBudget()
-        val key = "$url|${widthPx}x$heightPx|$radiusPx|$label"
+        val key = "$url|${widthPx}x$heightPx|$radiusPx|$label|$fitContent"
         if (loadedKeys[view] == key) return
         loadedKeys[view] = key
-        ImgUtil.load(url, view, radiusPx, widthPx, heightPx, label)
+        if (fitContent) {
+            // 完整展示整张封面：按 FIT_CENTER 解码为 ARGB_8888，避免裁切与 RGB_565 色带
+            ImgUtil.load(url, view, radiusPx, widthPx, heightPx, label, ImageView.ScaleType.FIT_CENTER)
+        } else {
+            ImgUtil.load(url, view, radiusPx, widthPx, heightPx, label)
+        }
     }
 
     fun forget(view: ImageView) {

@@ -58,7 +58,7 @@ fun PosterImage(
                 }
             },
             update = { view ->
-                PosterLoader.load(view, url, label, widthPx, heightPx, radiusPx)
+                PosterLoader.load(view, url, label, widthPx, heightPx, radiusPx, fitContent)
             },
             modifier = Modifier.fillMaxSize()
         )

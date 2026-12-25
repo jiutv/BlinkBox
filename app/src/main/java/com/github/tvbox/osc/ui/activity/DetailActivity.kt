@@ -1775,7 +1775,17 @@ class DetailActivity : ComposeActivity(), PipController.PipHost {
         LaunchedEffect(thumbPic) {
             backdropTint = PosterPalette.accent(thumbPic)
         }
-        val backdropColor = backdropTint?.let { lerp(it, BlinkColors.Background, 0.74f) } ?: BlinkColors.Background
+        // 背景主色：海报主色与页面底色混合后再压暗，让封面背景更浓郁更深
+        val backdropColor = backdropTint?.let { seed ->
+            val mixed = lerp(
+                seed,
+                BlinkColors.Background,
+                if (BlinkColors.isDark) 0.72f else 0.50f
+            )
+            lerp(mixed, Color.Black, if (BlinkColors.isDark) 0.18f else 0.12f)
+        } ?: BlinkColors.Background
+        // 压暗遮罩：用深色半透明而非浅色底，降低透明度让封面纹理更清晰
+        val backdropScrim = lerp(backdropColor, Color.Black, if (BlinkColors.isDark) 0.15f else 0.12f)
         // 顶部留白与 16:9 预览播放器高度完全一致，避免播放器与详情之间露出海报主色条
         val configuration = LocalConfiguration.current
         val previewHeightDp = configuration.screenWidthDp * 9f / 16f
@@ -1803,19 +1813,19 @@ class DetailActivity : ComposeActivity(), PipController.PipHost {
                     fitContent = true
                 )
             }
-            // 文字区域压暗：海报顶部保留可见度，进入标题/简介区后迅速加深，保证亮色海报上也看得清
+            // 文字区域压暗：深色半透明遮罩，顶部保留封面清晰度，下方逐步加深保证文字可读
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(
                         Brush.verticalGradient(
                             colorStops = arrayOf(
-                                0f to BlinkColors.Background.copy(alpha = 0.25f),
-                                0.24f to BlinkColors.Background.copy(alpha = 0.40f),
-                                0.36f to BlinkColors.Background.copy(alpha = 0.72f),
-                                0.56f to BlinkColors.Background.copy(alpha = 0.90f),
-                                0.78f to BlinkColors.Background.copy(alpha = 0.97f),
-                                1f to BlinkColors.Background
+                                0f to backdropScrim.copy(alpha = 0.10f),
+                                0.24f to backdropScrim.copy(alpha = 0.24f),
+                                0.36f to backdropScrim.copy(alpha = 0.44f),
+                                0.56f to backdropScrim.copy(alpha = 0.66f),
+                                0.78f to backdropScrim.copy(alpha = 0.86f),
+                                1f to backdropScrim.copy(alpha = 0.96f)
                             )
                         )
                     )
