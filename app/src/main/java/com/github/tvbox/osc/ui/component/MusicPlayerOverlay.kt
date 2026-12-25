@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -48,6 +49,9 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -63,6 +67,8 @@ import com.github.tvbox.osc.util.LyricsLine
 import com.github.tvbox.osc.util.LyricsRepository
 import com.github.tvbox.osc.util.MusicLibraryStore
 import com.github.tvbox.osc.util.PlayProgressStore
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import xyz.doikki.videoplayer.player.VideoView
@@ -108,6 +114,41 @@ fun MusicPlayerOverlay(
 ) {
     val theme = LocalBlinkTheme.current
     val typography = LocalBlinkTypography.current
+    // 播放器 ComposeView 可能嵌在 AndroidView 中拿不到 Compose 窗口 Insets，这里额外从窗口根视图兜底读取系统栏高度
+    val hostView = LocalView.current
+    val rootHostView = remember(hostView) { hostView.rootView }
+    val density = LocalDensity.current
+    val layoutDirection = LocalLayoutDirection.current
+    var rootLeftPx by remember { mutableStateOf(0) }
+    var rootTopPx by remember { mutableStateOf(0) }
+    var rootRightPx by remember { mutableStateOf(0) }
+    var rootBottomPx by remember { mutableStateOf(0) }
+    LaunchedEffect(rootHostView) {
+        while (isActive) {
+            val root = ViewCompat.getRootWindowInsets(rootHostView)
+            if (root != null) {
+                val bars = root.getInsets(WindowInsetsCompat.Type.systemBars())
+                if (bars.left != rootLeftPx) rootLeftPx = bars.left
+                if (bars.top != rootTopPx) rootTopPx = bars.top
+                if (bars.right != rootRightPx) rootRightPx = bars.right
+                if (bars.bottom != rootBottomPx) rootBottomPx = bars.bottom
+            }
+            delay(300L)
+        }
+    }
+    val composeInsets = WindowInsets.systemBars.asPaddingValues()
+    val insetLeft = with(density) {
+        maxOf(rootLeftPx, composeInsets.calculateLeftPadding(layoutDirection).roundToPx()).toDp()
+    }
+    val insetTop = with(density) {
+        maxOf(rootTopPx, composeInsets.calculateTopPadding().roundToPx()).toDp()
+    }
+    val insetRight = with(density) {
+        maxOf(rootRightPx, composeInsets.calculateRightPadding(layoutDirection).roundToPx()).toDp()
+    }
+    val insetBottom = with(density) {
+        maxOf(rootBottomPx, composeInsets.calculateBottomPadding().roundToPx()).toDp()
+    }
     val latestMeta by rememberUpdatedState(metaProvider)
     var meta by remember { mutableStateOf(metaFrom(metaProvider)) }
     var position by remember { mutableStateOf(0L) }
@@ -186,7 +227,7 @@ fun MusicPlayerOverlay(
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
-                .windowInsetsPadding(WindowInsets.systemBars)
+                .padding(start = insetLeft, top = insetTop, end = insetRight, bottom = insetBottom)
         ) {
             val boxMaxWidth = maxWidth
             val boxMaxHeight = maxHeight

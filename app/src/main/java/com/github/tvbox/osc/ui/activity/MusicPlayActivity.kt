@@ -34,6 +34,9 @@ class MusicPlayActivity : BaseActivity() {
 
     override fun getLayoutResID(): Int = R.layout.activity_music_play
 
+    /** 音乐播放页全屏渐变铺到系统栏下方，由 MusicPlayerOverlay 自行避开状态栏/导航栏 */
+    override fun useTransparentSystemBars(): Boolean = true
+
     override fun init() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         val snapshot = intent?.getStringExtra(EXTRA_SNAPSHOT)?.let { MusicQueueStore.decode(it) }

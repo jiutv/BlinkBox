@@ -3539,7 +3539,7 @@ class PlayFragment : BaseLazyFragment() {
             triggerSleepTimer()
             return
         }
-        if (audioPlayback && musicPageEnabled) {
+        if (audioPlayback && (musicPageEnabled || forceMusicPage)) {
             musicPlayNext(fromCompletion = isProgress)
             return
         }
@@ -3566,7 +3566,7 @@ class PlayFragment : BaseLazyFragment() {
     }
 
     fun playPrevious() {
-        if (audioPlayback && musicPageEnabled) {
+        if (audioPlayback && (musicPageEnabled || forceMusicPage)) {
             musicPlayPrevious()
             return
         }
@@ -4016,8 +4016,10 @@ class PlayFragment : BaseLazyFragment() {
         val reusePlayer = reusePlayerOnSwitch && !releasePlayerOnSwitch
         reusePlayerOnSwitch = false
         releasePlayerOnSwitch = false
+        // 音乐页切歌：保持音乐界面与 audioPlayback 状态，避免切歌瞬间退回黑屏加载页
+        val keepMusicOverlay = audioPlayback && (musicPageEnabled || forceMusicPage)
         switchingPlayback = true
-        audioPlayback = false
+        if (!keepMusicOverlay) audioPlayback = false
         playArtwork = ""
         exitingPreview = false
         val vs = mVodInfo!!.seriesMap!!.get(mVodInfo!!.playFlag)!!.get(mVodInfo!!.playIndex)
@@ -4033,8 +4035,8 @@ class PlayFragment : BaseLazyFragment() {
         if (reusePlayer) {
             mPlayLoadTip.visibility = View.GONE
             mPlayLoadErr.visibility = View.GONE
-            mPlayLoading.visibility = View.VISIBLE
-        } else {
+            mPlayLoading.visibility = if (keepMusicOverlay) View.GONE else View.VISIBLE
+        } else if (!keepMusicOverlay) {
             setTip("正在获取播放信息", true, false)
         }
         val playTitleInfo = mVodInfo!!.name + " " + vs.name
