@@ -289,6 +289,14 @@ class PlayFragment : BaseLazyFragment() {
     private var inheritProgressKey: String? = null
     private var inheritProgress = 0L
     private var parseFlag: String? = null
+    /** 当前解析站点名称（直连播放时为空），用于播放器 OSD 显示 */
+    private var parseNameState by mutableStateOf("")
+    /** 当前是否可切换解析站点（解析列表非空且处于解析流程） */
+    private var parseSelectableState by mutableStateOf(false)
+    /** 解析站点选择面板显示状态 */
+    private var parseSheetVisible by mutableStateOf(false)
+    /** 当前播放站点名称（显示在播放器标题下方） */
+    private var playerSiteName by mutableStateOf("")
     private var webUrl: String? = null
     private var webUserAgent: String? = null
     private var webHeaderMap: HashMap<String, String>? = null
@@ -508,10 +516,7 @@ class PlayFragment : BaseLazyFragment() {
             }
 
             override fun changeParse(pb: ParseBean) {
-                autoRetryCount = 0
-                hasAutoSwitchedPlayer = false
-                triedLineFlags.clear()
-                doParse(pb)
+                selectParseFromPanel(pb)
             }
 
             override fun updatePlayerCfg() {
@@ -619,7 +624,7 @@ class PlayFragment : BaseLazyFragment() {
                     (activity as? BaseActivity)?.isImmersiveMode() == true
                 // 参考直播播放器分栏逻辑：侧边抽屉打开时播放器区域同步缩到左侧
                 val sidePanelOpen = useSideDrawer &&
-                    (moreVisible || episodesVisible || introOutroVisible || castDrawerVisible)
+                    (moreVisible || episodesVisible || introOutroVisible || castDrawerVisible || parseSheetVisible)
                 val sideDrawerWidth by animateDpAsState(
                     targetValue = if (sidePanelOpen) (config.screenWidthDp * 0.42f).dp else 0.dp,
                     animationSpec = tween(240),
@@ -710,6 +715,10 @@ class PlayFragment : BaseLazyFragment() {
                             ""
                         }
                     },
+                    parseNameProvider = { parseNameState },
+                    parseSelectableProvider = { parseSelectableState },
+                    onShowParse = { parseSheetVisible = true },
+                    siteNameProvider = { playerSiteName },
                     speedProvider = { currentSpeedLabel() },
                     onShowEpisodes = { episodesVisible = true },
                     onShowIntroOutro = if (introOutroEnabled) {
@@ -788,11 +797,12 @@ class PlayFragment : BaseLazyFragment() {
                     onPrevious = { playPrevious() },
                     onNext = { playNext(false) },
                     onBack = {
-                        if (moreVisible || introOutroVisible || episodesVisible || sleepSheetVisible) {
+                        if (moreVisible || introOutroVisible || episodesVisible || sleepSheetVisible || parseSheetVisible) {
                             moreVisible = false
                             introOutroVisible = false
                             episodesVisible = false
                             sleepSheetVisible = false
+                            parseSheetVisible = false
                         } else {
                             val custom = onPlayerBack
                             if (custom != null) {
@@ -815,7 +825,7 @@ class PlayFragment : BaseLazyFragment() {
                     }
                 )
                 // 横屏分栏面板打开时，点击左侧播放区域任意位置关闭侧边栏
-                if (useSideDrawer && (moreVisible || episodesVisible || introOutroVisible)) {
+                if (useSideDrawer && (moreVisible || episodesVisible || introOutroVisible || parseSheetVisible)) {
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
@@ -827,6 +837,7 @@ class PlayFragment : BaseLazyFragment() {
                                 moreVisible = false
                                 episodesVisible = false
                                 introOutroVisible = false
+                                parseSheetVisible = false
                                 settingsInitialCategory = null
                             }
                     )
@@ -837,6 +848,17 @@ class PlayFragment : BaseLazyFragment() {
                         actions = buildMoreActions(),
                         onDismiss = {
                             moreVisible = false
+                            restoreImmersive()
+                        },
+                        immersive = true
+                    )
+                }
+                if (!useSideDrawer && parseSheetVisible) {
+                    BlinkActionSheet(
+                        title = "解析站点",
+                        actions = buildParseActions(),
+                        onDismiss = {
+                            parseSheetVisible = false
                             restoreImmersive()
                         },
                         immersive = true
@@ -998,6 +1020,18 @@ class PlayFragment : BaseLazyFragment() {
                             onClose = { episodesVisible = false }
                         )
                     }
+                    AnimatedVisibility(
+                        visible = parseSheetVisible,
+                        enter = slideInHorizontally(initialOffsetX = { it }) + fadeIn(),
+                        exit = slideOutHorizontally(targetOffsetX = { it }) + fadeOut(),
+                        modifier = sideModifier
+                    ) {
+                        ActionSidePanel(
+                            title = "解析站点",
+                            actions = buildParseActions(),
+                            onClose = { parseSheetVisible = false }
+                        )
+                    }
                 }
                 }
                 }
@@ -1013,6 +1047,25 @@ class PlayFragment : BaseLazyFragment() {
     ): List<SettingsCategory> {
         val cfg = mVodPlayerCfg ?: JSONObject()
         val categories = ArrayList<SettingsCategory>()
+
+        val parseList = ApiConfig.get().getParseBeanList()
+        if (parseList.isNotEmpty() && (parseNameState.isNotEmpty() || parseSelectableState)) {
+            categories.add(
+                SettingsCategory(
+                    title = "解析站点",
+                    options = parseList.map { pb ->
+                        val name = parseBeanDisplayName(pb)
+                        SettingsOption(
+                            title = name,
+                            selected = name == parseNameState || (parseNameState.isEmpty() && pb.isDefault)
+                        ) {
+                            selectParseFromPanel(pb)
+                            onRefresh()
+                        }
+                    }
+                )
+            )
+        }
 
         val lineFlags = getLineFlagsInDisplayOrder()
         if (lineFlags.isNotEmpty()) {
@@ -1764,6 +1817,66 @@ class PlayFragment : BaseLazyFragment() {
         return options
     }
 
+    /** 当前播放站点名称，供播放器 OSD 展示 */
+    private fun currentPlayerSiteName(): String {
+        val bean = sourceBean
+            ?: sourceKey?.let { ApiConfig.get().getSource(it) }
+            ?: mVodInfo?.sourceKey?.takeIf { it.isNotEmpty() }?.let { ApiConfig.get().getSource(it) }
+        return bean?.name?.trim().orEmpty().ifEmpty { sourceKey.orEmpty() }
+    }
+
+    /** 解析节点显示名：优先配置里的 name，其次按类型给出兜底名称 */
+    private fun parseBeanDisplayName(pb: ParseBean): String {
+        if (pb.name.isNotBlank()) return pb.name
+        return when (pb.type) {
+            1 -> "JSON解析"
+            2 -> "网页嗅探"
+            3 -> "聚合解析"
+            4 -> "超级解析"
+            else -> "网页解析"
+        }
+    }
+
+    private fun buildParseActions(): List<SheetAction> {
+        val actions = ArrayList<SheetAction>()
+        val list = ApiConfig.get().getParseBeanList()
+        if (list.isEmpty()) {
+            actions.add(SheetAction("暂无可用解析站点") {})
+            return actions
+        }
+        for (pb in list) {
+            val name = parseBeanDisplayName(pb)
+            val selected = name == parseNameState || (parseNameState.isEmpty() && pb.isDefault)
+            actions.add(SheetAction((if (selected) "✓ " else "") + name) {
+                selectParseFromPanel(pb)
+            })
+        }
+        return actions
+    }
+
+    /** 切换解析站点：记忆为默认解析并立即用该节点重新解析当前播放地址 */
+    private fun selectParseFromPanel(pb: ParseBean) {
+        autoRetryCount = 0
+        hasAutoSwitchedPlayer = false
+        triedLineFlags.clear()
+        parseNameState = parseBeanDisplayName(pb)
+        parseSelectableState = ApiConfig.get().getParseBeanList().isNotEmpty()
+        parseSheetVisible = false
+        try {
+            val old = ApiConfig.get().getDefaultParse()
+            if (old != null && old !== pb) old.isDefault = false
+            ApiConfig.get().setDefaultParse(pb)
+        } catch (_: Throwable) {
+        }
+        doParse(pb)
+    }
+
+    private fun clearParseState() {
+        parseNameState = ""
+        parseSelectableState = false
+        parseSheetVisible = false
+    }
+
     /** 播放器「更多」菜单项 */
     private fun buildMoreActions(): List<SheetAction> {
         val actions = ArrayList<SheetAction>()
@@ -1779,6 +1892,9 @@ class PlayFragment : BaseLazyFragment() {
                     Toast.LENGTH_SHORT
                 ).show()
             })
+        }
+        if (parseNameState.isNotEmpty() && ApiConfig.get().getParseBeanList().isNotEmpty()) {
+            actions.add(SheetAction("解析站点：${parseNameState}") { parseSheetVisible = true })
         }
         actions.add(SheetAction(sleepTimerMenuLabel()) { sleepSheetVisible = true })
         actions.add(SheetAction("下一集") { playNext(false) })
@@ -2854,6 +2970,7 @@ class PlayFragment : BaseLazyFragment() {
                             initParse(flag, userJxList, urlPrefix, url)
                         } else {
                             mController!!.showParse(false)
+                            clearParseState()
                             playUrl(urlPrefix + url, headers)
                         }
                         if (TextUtils.isEmpty(danmaku)) {
@@ -2893,6 +3010,7 @@ class PlayFragment : BaseLazyFragment() {
                 initParse(flag, userJxList, urlPrefix, url)
             } else {
                 mController!!.showParse(false)
+                clearParseState()
                 playUrl(urlPrefix + url, headers)
             }
             return true
@@ -2981,6 +3099,7 @@ class PlayFragment : BaseLazyFragment() {
         mVodInfo = vodInfo
         sourceKey = bundle.getString("sourceKey")
         sourceBean = ApiConfig.get().getSource(sourceKey)
+        playerSiteName = currentPlayerSiteName()
         ApiConfig.get().setCurrentPlaySourceKey(sourceKey)
         initPlayerCfg()
         triedLineFlags.clear()
@@ -3384,6 +3503,7 @@ class PlayFragment : BaseLazyFragment() {
         cancelSleepTimer()
         sleepSheetVisible = false
         castDrawerVisible = false
+        clearParseState()
         pipPausePending?.let { if (::mHandler.isInitialized) mHandler.removeCallbacks(it) }
         pipPausePending = null
         pipMode = false
@@ -3921,6 +4041,7 @@ class PlayFragment : BaseLazyFragment() {
         mController!!.setTitle(playTitleInfo)
 
         stopParse()
+        clearParseState()
         playbackStarted = false
         playTimeoutBasePosition = 0L
         webPlayUrl = null
@@ -4111,7 +4232,8 @@ class PlayFragment : BaseLazyFragment() {
         var parseBean: ParseBean? = null
         mController!!.showParse(useParse)
         if (useParse) {
-            parseBean = ApiConfig.get().getDefaultParse()
+            // 默认解析为空时退回解析列表第一个，避免空指针
+            parseBean = ApiConfig.get().getDefaultParse() ?: ApiConfig.get().getParseBeanList().firstOrNull()
         } else {
             if (playUrl.startsWith("json:")) {
                 val bean = ParseBean()
@@ -4127,14 +4249,15 @@ class PlayFragment : BaseLazyFragment() {
                     }
                 }
             }
-            if (parseBean == null) {
-                val bean = ParseBean()
-                bean.type = 0
-                bean.url = playUrl
-                parseBean = bean
-            }
         }
-        doParse(parseBean!!)
+        val resolved = parseBean ?: ParseBean().apply {
+            type = 0
+            url = playUrl
+        }
+        parseNameState = parseBeanDisplayName(resolved)
+        parseSelectableState = ApiConfig.get().getParseBeanList().isNotEmpty()
+        parseSheetVisible = false
+        doParse(resolved)
     }
 
     private fun jsonParse(input: String, json: String): JSONObject? {

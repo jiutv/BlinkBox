@@ -115,6 +115,14 @@ fun PlayerOverlay(
     previewModeProvider: () -> Boolean,
     titleProvider: () -> String = { "" },
     dramaNameProvider: () -> String = { "" },
+    /** 当前播放站点名称（显示在标题下方） */
+    siteNameProvider: () -> String = { "" },
+    /** 当前解析站点名称（空表示直连，非空时在标题下方显示） */
+    parseNameProvider: () -> String = { "" },
+    /** 当前是否可切换解析站点 */
+    parseSelectableProvider: () -> Boolean = { false },
+    /** 点击解析信息打开解析站点选择 */
+    onShowParse: (() -> Unit)? = null,
     speedProvider: () -> String = { "倍速" },
     onShowEpisodes: () -> Unit = {},
     /** 片头片尾入口：为 null 时不显示 */
@@ -513,6 +521,10 @@ fun PlayerOverlay(
             PlayerOsd(
                 title = titleProvider(),
                 dramaName = dramaNameProvider(),
+                siteName = siteNameProvider(),
+                parseName = parseNameProvider(),
+                parseSelectable = parseSelectableProvider(),
+                onShowParse = onShowParse,
                 speedText = speedProvider(),
                 playing = playing,
                 position = position,
@@ -768,6 +780,10 @@ private fun applyBrightness(activity: Activity?, value: Float) {
 private fun PlayerOsd(
     title: String,
     dramaName: String = "",
+    siteName: String = "",
+    parseName: String = "",
+    parseSelectable: Boolean = false,
+    onShowParse: (() -> Unit)? = null,
     speedText: String,
     playing: Boolean,
     position: Long,
@@ -802,6 +818,11 @@ private fun PlayerOsd(
     val compact = LocalConfiguration.current.screenWidthDp < 600
     val progress = if (duration > 0L) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f
     val displayed = if (dragging) (dragValue * duration).toLong() else position
+    val metaParts = ArrayList<String>()
+    if (siteName.isNotBlank()) metaParts.add("站点：$siteName")
+    if (parseName.isNotBlank()) metaParts.add("解析：$parseName")
+    val metaText = metaParts.joinToString(" · ")
+    val canChangeParse = parseSelectable && onShowParse != null
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -861,20 +882,43 @@ private fun PlayerOsd(
                 desc = "返回",
                 onClick = { onBack?.invoke() ?: onDismiss() }
             )
-            if (title.isNotEmpty()) {
-                Text(
-                    text = title,
-                    color = BlinkColors.TextPrimary,
-                    style = typography.sub.copy(
-                        fontSize = 18.sp,
-                        fontWeight = if (isDrama) FontWeight.SemiBold else FontWeight.Normal
-                    ),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+            if (title.isNotEmpty() || metaText.isNotEmpty()) {
+                Column(
                     modifier = Modifier
                         .weight(1f)
                         .padding(horizontal = if (compact) BlinkDimens.Space4 else BlinkDimens.Space8)
-                )
+                        .then(
+                            if (canChangeParse) {
+                                Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable { onShowParse?.invoke() }
+                            } else {
+                                Modifier
+                            }
+                        )
+                ) {
+                    if (title.isNotEmpty()) {
+                        Text(
+                            text = title,
+                            color = BlinkColors.TextPrimary,
+                            style = typography.sub.copy(
+                                fontSize = 18.sp,
+                                fontWeight = if (isDrama) FontWeight.SemiBold else FontWeight.Normal
+                            ),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    if (metaText.isNotEmpty()) {
+                        Text(
+                            text = metaText + if (canChangeParse) "  ▾" else "",
+                            color = BlinkColors.TextPrimary.copy(alpha = 0.78f),
+                            style = typography.caption.copy(fontSize = if (compact) 11.sp else 12.sp),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
             } else {
                 Spacer(modifier = Modifier.weight(1f))
             }
