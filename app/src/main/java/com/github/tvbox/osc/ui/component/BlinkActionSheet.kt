@@ -1485,14 +1485,17 @@ fun QuickSearchSheet(
     }
 }
 
-/** 影片详情抽屉：完整简介 + 全部字段信息（站点/导演/演员/编剧/评分/备注等） */
+/** 影片详情抽屉：完整简介 + 全部字段信息（站点/导演/演员/编剧/评分/备注等）+ 链接复制 */
 @Composable
 fun DetailInfoSheet(
     title: String,
     rows: List<Pair<String, String>>,
     desc: String,
+    link: String,
+    onCopyLink: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    val theme = LocalBlinkTheme.current
     val typography = LocalBlinkTypography.current
     val sheetBackground = BlinkColors.Overlay
     val maxContentHeight = (LocalConfiguration.current.screenHeightDp * 0.68f).dp.coerceAtLeast(220.dp)
@@ -1584,6 +1587,37 @@ fun DetailInfoSheet(
                             modifier = Modifier.weight(1f)
                         )
                     }
+                }
+                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+                    Text(
+                        text = "链接：",
+                        color = BlinkColors.TextSecondary,
+                        style = typography.caption,
+                        maxLines = 1,
+                        modifier = Modifier.width(56.dp)
+                    )
+                    Text(
+                        text = link.ifBlank { "暂未获取到播放链接" },
+                        color = BlinkColors.TextPrimary.copy(alpha = 0.9f),
+                        style = typography.caption,
+                        lineHeight = 17.sp,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .clip(BlinkShapes.Capsule)
+                        .background(theme.accent)
+                        .clickable { onCopyLink() }
+                        .padding(horizontal = BlinkDimens.Space16, vertical = BlinkDimens.Space8),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "复制链接",
+                        color = BlinkColors.OnBrand,
+                        style = typography.caption.copy(fontWeight = FontWeight.SemiBold),
+                        maxLines = 1
+                    )
                 }
                 if (desc.isNotBlank()) {
                     Text(
