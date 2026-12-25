@@ -1871,21 +1871,10 @@ class DetailActivity : ComposeActivity(), PipController.PipHost {
                             DetailHeader(
                                 title = titleText,
                                 meta = detailMetaLine(),
+                                director = directorText,
+                                actors = actorText,
                                 score = scoreText
                             )
-                        }
-                        item(key = "detail_poster_info") {
-                            DetailPosterInfo(
-                                poster = thumbPic,
-                                title = titleText,
-                                sourceName = sourceNameText,
-                                note = noteText,
-                                director = directorText,
-                                actors = actorText
-                            )
-                        }
-                        item(key = "detail_link") {
-                            DetailLinkRow(link = playUrlText.replace("播放地址：", ""))
                         }
                         if (descText.isNotEmpty()) {
                             item(key = "detail_synopsis") {
@@ -1894,6 +1883,8 @@ class DetailActivity : ComposeActivity(), PipController.PipHost {
                         }
                         item(key = "detail_source") {
                             DetailSourceRow(
+                                sourceName = sourceNameText,
+                                note = noteText,
                                 collected = collectText == "取消收藏",
                                 onCollect = { toggleCollect() },
                                 onInfo = { detailInfoVisible = true }
@@ -2123,6 +2114,7 @@ class DetailActivity : ComposeActivity(), PipController.PipHost {
             if (detailInfoVisible) {
                 DetailInfoSheet(
                     title = titleText.ifBlank { "影片详情" },
+                    poster = thumbPic,
                     rows = detailRows,
                     desc = descText,
                     link = playUrlText.replace("播放地址：", ""),
@@ -2227,15 +2219,19 @@ private val OnImageShadow = Shadow(
     blurRadius = 6f
 )
 
-/** 详情头部：左侧标题/年份，右侧评分与星级 */
+/** 详情头部：左侧标题/年份/导演/演员，右侧评分与星级 */
 @Composable
 private fun DetailHeader(
     title: String,
     meta: String,
+    director: String,
+    actors: String,
     score: String
 ) {
     val theme = LocalBlinkTheme.current
     val typography = LocalBlinkTypography.current
+    var actorsExpanded by remember(actors) { mutableStateOf(false) }
+    val infoStyle = typography.caption.copy(shadow = OnImageShadow)
     Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
         Column(modifier = Modifier.weight(1f)) {
             Text(
@@ -2252,10 +2248,33 @@ private fun DetailHeader(
                 Text(
                     text = meta,
                     color = DetailTextSecondary,
-                    style = typography.caption.copy(shadow = OnImageShadow),
+                    style = infoStyle,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(top = BlinkDimens.Space4)
+                )
+            }
+            if (director.isNotEmpty()) {
+                Text(
+                    text = "导演: $director",
+                    color = DetailTextSecondary,
+                    style = infoStyle,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = BlinkDimens.Space4)
+                )
+            }
+            if (actors.isNotEmpty()) {
+                Text(
+                    text = "演员: $actors",
+                    color = DetailTextSecondary,
+                    style = infoStyle,
+                    maxLines = if (actorsExpanded) Int.MAX_VALUE else 1,
+                    overflow = if (actorsExpanded) TextOverflow.Clip else TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .padding(top = BlinkDimens.Space4)
+                        .fillMaxWidth()
+                        .clickable { actorsExpanded = !actorsExpanded }
                 )
             }
         }
@@ -2291,127 +2310,6 @@ private fun DetailHeader(
     }
 }
 
-/** 封面 + 站点/导演/演员信息块：封面在左，演员点击展开全部 */
-@Composable
-private fun DetailPosterInfo(
-    poster: String,
-    title: String,
-    sourceName: String,
-    note: String,
-    director: String,
-    actors: String
-) {
-    val theme = LocalBlinkTheme.current
-    val typography = LocalBlinkTypography.current
-    var actorsExpanded by remember(actors) { mutableStateOf(false) }
-    val infoStyle = typography.caption.copy(shadow = OnImageShadow)
-    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
-        if (poster.isNotEmpty()) {
-            PosterImage(
-                url = poster,
-                label = title,
-                modifier = Modifier
-                    .width(84.dp)
-                    .height(118.dp),
-                cornerRadius = 10.dp,
-                fitContent = true
-            )
-        }
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .padding(start = if (poster.isNotEmpty()) BlinkDimens.Space12 else 0.dp)
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .width(3.dp)
-                        .height(12.dp)
-                        .clip(BlinkShapes.Capsule)
-                        .background(theme.accent)
-                )
-                Text(
-                    text = sourceName,
-                    color = DetailTextSecondary,
-                    style = infoStyle,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false)
-                )
-                if (note.isNotBlank()) {
-                    Text(
-                        text = "|",
-                        color = DetailTextSecondary.copy(alpha = 0.5f),
-                        style = infoStyle
-                    )
-                    Text(
-                        text = note,
-                        color = DetailTextSecondary,
-                        style = infoStyle,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-            if (director.isNotEmpty()) {
-                Text(
-                    text = "导演: $director",
-                    color = DetailTextSecondary,
-                    style = infoStyle,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(top = 6.dp)
-                )
-            }
-            if (actors.isNotEmpty()) {
-                Text(
-                    text = "演员: $actors",
-                    color = DetailTextSecondary,
-                    style = infoStyle,
-                    maxLines = if (actorsExpanded) Int.MAX_VALUE else 2,
-                    overflow = if (actorsExpanded) TextOverflow.Clip else TextOverflow.Ellipsis,
-                    modifier = Modifier
-                        .padding(top = 6.dp)
-                        .fillMaxWidth()
-                        .clickable { actorsExpanded = !actorsExpanded }
-                )
-            }
-        }
-    }
-}
-
-/** 简介上方的链接显示开关 */
-@Composable
-private fun DetailLinkRow(link: String) {
-    val theme = LocalBlinkTheme.current
-    val typography = LocalBlinkTypography.current
-    var linkVisible by remember(link) { mutableStateOf(false) }
-    Column(modifier = Modifier.fillMaxWidth()) {
-        Text(
-            text = if (linkVisible) "隐藏链接" else "显示链接",
-            color = theme.accent,
-            style = typography.caption.copy(
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Medium,
-                shadow = OnImageShadow
-            ),
-            modifier = Modifier.clickable { linkVisible = !linkVisible }
-        )
-        if (linkVisible) {
-            Text(
-                text = link.ifBlank { "暂未获取到播放链接" },
-                color = DetailTextSecondary,
-                style = typography.caption.copy(fontSize = 12.sp),
-                lineHeight = 17.sp,
-                modifier = Modifier.padding(top = 4.dp)
-            )
-        }
-    }
-}
-
 /** 简介：默认 3 行，点击文字展开全部 / 收起 */
 @Composable
 private fun DetailSynopsis(text: String) {
@@ -2430,9 +2328,11 @@ private fun DetailSynopsis(text: String) {
     )
 }
 
-/** 收藏与详情入口：收藏 | 详情 › */
+/** 来源与操作入口：左侧站点/备注，右侧收藏 | 详情 › */
 @Composable
 private fun DetailSourceRow(
+    sourceName: String,
+    note: String,
     collected: Boolean,
     onCollect: () -> Unit,
     onInfo: () -> Unit
@@ -2442,37 +2342,69 @@ private fun DetailSourceRow(
     val textStyle = typography.caption.copy(fontSize = 12.sp)
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.End,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(
-            text = if (collected) "已收藏" else "收藏",
-            color = if (collected) theme.accent else DetailTextSecondary,
-            style = textStyle.copy(fontWeight = FontWeight.Medium),
-            maxLines = 1,
-            modifier = Modifier.clickable(onClick = onCollect)
-        )
-        Text(
-            text = " | ",
-            color = DetailTextSecondary.copy(alpha = 0.5f),
-            style = textStyle
-        )
         Row(
+            modifier = Modifier.weight(1f),
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.clickable(onClick = onInfo)
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Text(
-                text = "详情",
-                color = DetailTextSecondary,
-                style = textStyle.copy(fontWeight = FontWeight.Medium),
-                maxLines = 1
+            Box(
+                modifier = Modifier
+                    .width(3.dp)
+                    .height(12.dp)
+                    .clip(BlinkShapes.Capsule)
+                    .background(theme.accent)
             )
             Text(
-                text = " ›",
+                text = sourceName,
                 color = DetailTextSecondary,
                 style = textStyle,
-                maxLines = 1
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false)
             )
+            if (note.isNotBlank()) {
+                Text(text = "|", color = DetailTextSecondary.copy(alpha = 0.5f), style = textStyle)
+                Text(
+                    text = note,
+                    color = DetailTextSecondary,
+                    style = textStyle,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = if (collected) "已收藏" else "收藏",
+                color = if (collected) theme.accent else DetailTextSecondary,
+                style = textStyle.copy(fontWeight = FontWeight.Medium),
+                maxLines = 1,
+                modifier = Modifier.clickable(onClick = onCollect)
+            )
+            Text(
+                text = " | ",
+                color = DetailTextSecondary.copy(alpha = 0.5f),
+                style = textStyle
+            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.clickable(onClick = onInfo)
+            ) {
+                Text(
+                    text = "详情",
+                    color = DetailTextSecondary,
+                    style = textStyle.copy(fontWeight = FontWeight.Medium),
+                    maxLines = 1
+                )
+                Text(
+                    text = " ›",
+                    color = DetailTextSecondary,
+                    style = textStyle,
+                    maxLines = 1
+                )
+            }
         }
     }
 }

@@ -1489,6 +1489,7 @@ fun QuickSearchSheet(
 @Composable
 fun DetailInfoSheet(
     title: String,
+    poster: String,
     rows: List<Pair<String, String>>,
     desc: String,
     link: String,
@@ -1499,6 +1500,7 @@ fun DetailInfoSheet(
     val typography = LocalBlinkTypography.current
     val sheetBackground = BlinkColors.Overlay
     val maxContentHeight = (LocalConfiguration.current.screenHeightDp * 0.68f).dp.coerceAtLeast(220.dp)
+    var linkVisible by remember(link) { mutableStateOf(false) }
     BottomDrawer(onDismiss = onDismiss) { close ->
         Column(
             modifier = Modifier
@@ -1570,53 +1572,79 @@ fun DetailInfoSheet(
                     .padding(bottom = BlinkDimens.Space12),
                 verticalArrangement = Arrangement.spacedBy(BlinkDimens.Space8)
             ) {
-                rows.forEach { (label, value) ->
-                    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
-                        Text(
-                            text = "$label：",
-                            color = BlinkColors.TextSecondary,
-                            style = typography.caption,
-                            maxLines = 1,
-                            modifier = Modifier.width(56.dp)
+                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+                    if (poster.isNotBlank()) {
+                        PosterImage(
+                            url = poster,
+                            label = title,
+                            modifier = Modifier
+                                .width(84.dp)
+                                .height(118.dp),
+                            cornerRadius = 10.dp,
+                            fitContent = true
                         )
+                    }
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(start = if (poster.isNotBlank()) BlinkDimens.Space12 else 0.dp),
+                        verticalArrangement = Arrangement.spacedBy(BlinkDimens.Space8)
+                    ) {
+                        rows.forEach { (label, value) ->
+                            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+                                Text(
+                                    text = "$label：",
+                                    color = BlinkColors.TextSecondary,
+                                    style = typography.caption,
+                                    maxLines = 1,
+                                    modifier = Modifier.width(48.dp)
+                                )
+                                Text(
+                                    text = value,
+                                    color = BlinkColors.TextPrimary.copy(alpha = 0.9f),
+                                    style = typography.caption,
+                                    lineHeight = 17.sp,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(BlinkDimens.Space12)
+                ) {
+                    Text(
+                        text = if (linkVisible) "隐藏链接" else "显示链接",
+                        color = theme.accent,
+                        style = typography.caption.copy(fontWeight = FontWeight.Medium),
+                        maxLines = 1,
+                        modifier = Modifier.clickable { linkVisible = !linkVisible }
+                    )
+                    Box(
+                        modifier = Modifier
+                            .clip(BlinkShapes.Capsule)
+                            .background(theme.accent)
+                            .clickable { onCopyLink() }
+                            .padding(horizontal = BlinkDimens.Space16, vertical = BlinkDimens.Space8),
+                        contentAlignment = Alignment.Center
+                    ) {
                         Text(
-                            text = value,
-                            color = BlinkColors.TextPrimary.copy(alpha = 0.9f),
-                            style = typography.caption,
-                            lineHeight = 17.sp,
-                            modifier = Modifier.weight(1f)
+                            text = "复制链接",
+                            color = BlinkColors.OnBrand,
+                            style = typography.caption.copy(fontWeight = FontWeight.SemiBold),
+                            maxLines = 1
                         )
                     }
                 }
-                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
-                    Text(
-                        text = "链接：",
-                        color = BlinkColors.TextSecondary,
-                        style = typography.caption,
-                        maxLines = 1,
-                        modifier = Modifier.width(56.dp)
-                    )
+                if (linkVisible) {
                     Text(
                         text = link.ifBlank { "暂未获取到播放链接" },
                         color = BlinkColors.TextPrimary.copy(alpha = 0.9f),
                         style = typography.caption,
                         lineHeight = 17.sp,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-                Box(
-                    modifier = Modifier
-                        .clip(BlinkShapes.Capsule)
-                        .background(theme.accent)
-                        .clickable { onCopyLink() }
-                        .padding(horizontal = BlinkDimens.Space16, vertical = BlinkDimens.Space8),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = "复制链接",
-                        color = BlinkColors.OnBrand,
-                        style = typography.caption.copy(fontWeight = FontWeight.SemiBold),
-                        maxLines = 1
+                        modifier = Modifier.fillMaxWidth()
                     )
                 }
                 if (desc.isNotBlank()) {
