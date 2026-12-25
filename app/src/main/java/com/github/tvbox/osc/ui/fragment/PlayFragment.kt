@@ -4252,7 +4252,7 @@ class PlayFragment : BaseLazyFragment() {
         }
         val resolved = parseBean ?: ParseBean().apply {
             type = 0
-            url = playUrl
+            this.url = playUrl
         }
         parseNameState = parseBeanDisplayName(resolved)
         parseSelectableState = ApiConfig.get().getParseBeanList().isNotEmpty()
