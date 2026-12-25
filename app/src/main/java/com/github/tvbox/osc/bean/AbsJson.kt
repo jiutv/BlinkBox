@@ -138,7 +138,11 @@ class AbsJson : Serializable {
                 ?: ""
             video.actor = vod_actor
             video.director = vod_director
-            video.score = vod_score?.takeIf { it.isNotBlank() } ?: vod_douban_score
+            video.score = listOf(vod_score, vod_douban_score, vod_score_all, vod_score_num)
+                .firstOrNull { raw ->
+                    val text = raw?.trim().orEmpty()
+                    text.isNotEmpty() && (text.toDoubleOrNull()?.let { it > 0.0 } ?: true)
+                }?.trim()
             video.writer = vod_writer?.takeIf { it.isNotBlank() } ?: vod_author
             video.pubdate = vod_pubdate
             video.total = vod_total

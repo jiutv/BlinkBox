@@ -162,6 +162,9 @@ class DetailActivity : ComposeActivity(), PipController.PipHost {
     private var directorText by mutableStateOf("")
     private var actorText by mutableStateOf("")
     private var scoreText by mutableStateOf("")
+    /** 跨源保留同一影片的评分，避免部分源详情不返回评分时头部评分消失 */
+    private var knownScoreTitle = ""
+    private var knownScoreText = ""
     private var noteText by mutableStateOf("")
     private var sourceNameText by mutableStateOf("")
     /** 简介是否展开（默认 3 行折叠） */
@@ -360,7 +363,17 @@ class DetailActivity : ComposeActivity(), PipController.PipHost {
         val typeValue = cleanDetailValue(video.type)
         val categoryValue = cleanDetailValue(video.category)
         val tagValue = cleanDetailValue(video.tag)
-        val scoreValue = cleanScore(video.score)
+        val rawScore = cleanScore(video.score)
+        val movieTitle = video.name ?: ""
+        val scoreValue = rawScore.ifEmpty {
+            quickSearchData.firstOrNull {
+                it.name == movieTitle && cleanScore(it.score).isNotEmpty()
+            }?.let { cleanScore(it.score) } ?: if (knownScoreTitle == movieTitle) knownScoreText else ""
+        }
+        if (scoreValue.isNotEmpty()) {
+            knownScoreTitle = movieTitle
+            knownScoreText = scoreValue
+        }
         val actors = removeHtmlTag(video.actor)
         val directors = removeHtmlTag(video.director)
         val writerValue = cleanDetailValue(video.writer)
@@ -388,10 +401,16 @@ class DetailActivity : ComposeActivity(), PipController.PipHost {
         if (originalSourceName.isNotEmpty() && originalSourceName != currentSourceName) {
             addRow("原站点", originalSourceName)
         }
+        val flagNames = info.seriesFlags?.mapNotNull { it.name?.takeIf { name -> name.isNotBlank() } } ?: emptyList()
+        if (flagNames.isNotEmpty()) addRow("线路", flagNames.joinToString(" / "))
+        addRow("评分", scoreValue)
+        if (video.year != 0) addRow("年份", video.year.toString())
+        addRow("地区", cleanDetailValue(video.area))
+        addRow("语言", cleanDetailValue(video.lang))
+        addRow("类型", typeValue)
         addRow("导演", directors)
         addRow("演员", actors)
         addRow("编剧", writerValue)
-        addRow("评分", scoreValue)
         if (categoryValue.isNotEmpty() && categoryValue != typeValue) addRow("分类", categoryValue)
         if (tagValue.isNotEmpty() && tagValue != typeValue && tagValue != categoryValue) {
             addRow("标签", tagValue)
