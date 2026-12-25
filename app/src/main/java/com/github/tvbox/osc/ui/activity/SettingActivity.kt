@@ -1136,6 +1136,15 @@ class SettingActivity : ComposeActivity() {
                 modifier = Modifier.padding(start = 18.dp, top = 2.dp, bottom = 4.dp)
             )
             MilkSettingRow(
+                iconRes = R.drawable.icon_setting,
+                title = "配置管理",
+                subtitle = api.ifEmpty { "接口、订阅与线路" },
+                tileColor = Color(0xFFB8ACFF),
+                iconColor = Color(0xFF6650A0),
+                pill = if (api.isNotEmpty()) "管理" else null,
+                onClick = onConfig
+            )
+            MilkSettingRow(
                 iconRes = R.drawable.icon_home,
                 title = "内容设置",
                 subtitle = contentSubtitle,
@@ -1174,15 +1183,6 @@ class SettingActivity : ComposeActivity() {
                 tileColor = Color(0xFF9DD8FF),
                 iconColor = Color(0xFF2F6EA8),
                 onClick = onMusic
-            )
-            MilkSettingRow(
-                iconRes = R.drawable.icon_setting,
-                title = "配置管理",
-                subtitle = api.ifEmpty { "接口、订阅与线路" },
-                tileColor = Color(0xFFB8ACFF),
-                iconColor = Color(0xFF6650A0),
-                pill = if (api.isNotEmpty()) "管理" else null,
-                onClick = onConfig
             )
             MilkSettingRow(
                 iconRes = R.drawable.icon_collect,
