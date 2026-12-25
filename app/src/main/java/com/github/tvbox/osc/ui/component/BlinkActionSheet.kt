@@ -1485,3 +1485,122 @@ fun QuickSearchSheet(
     }
 }
 
+/** 影片详情抽屉：完整简介 + 全部字段信息（站点/导演/演员/编剧/评分/备注等） */
+@Composable
+fun DetailInfoSheet(
+    title: String,
+    rows: List<Pair<String, String>>,
+    desc: String,
+    onDismiss: () -> Unit
+) {
+    val typography = LocalBlinkTypography.current
+    val sheetBackground = BlinkColors.Overlay
+    val maxContentHeight = (LocalConfiguration.current.screenHeightDp * 0.68f).dp.coerceAtLeast(220.dp)
+    BottomDrawer(onDismiss = onDismiss) { close ->
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
+                .background(sheetBackground)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null
+                ) { }
+                .navigationBarsPadding()
+                .padding(top = BlinkDimens.Space8, bottom = BlinkDimens.Space8)
+        ) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterHorizontally)
+                    .width(BlinkComponent.SheetHandleWidth)
+                    .height(BlinkComponent.SheetHandleHeight)
+                    .clip(BlinkShapes.Capsule)
+                    .background(BlinkColors.Divider)
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(
+                        start = BlinkDimens.Space16,
+                        end = BlinkDimens.Space12,
+                        top = BlinkDimens.Space12,
+                        bottom = BlinkDimens.Space8
+                    ),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "影片详情",
+                        color = BlinkColors.TextPrimary,
+                        style = typography.headline,
+                        maxLines = 1
+                    )
+                    Text(
+                        text = title,
+                        color = BlinkColors.TextTertiary,
+                        style = typography.caption.copy(fontSize = 13.sp),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .size(32.dp)
+                        .clip(CircleShape)
+                        .background(BlinkColors.GhostFill)
+                        .clickable { close(null) },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "✕",
+                        color = BlinkColors.TextSecondary,
+                        fontSize = 14.sp
+                    )
+                }
+            }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = maxContentHeight)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = BlinkDimens.Space16)
+                    .padding(bottom = BlinkDimens.Space12),
+                verticalArrangement = Arrangement.spacedBy(BlinkDimens.Space8)
+            ) {
+                rows.forEach { (label, value) ->
+                    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+                        Text(
+                            text = "$label：",
+                            color = BlinkColors.TextSecondary,
+                            style = typography.caption,
+                            maxLines = 1,
+                            modifier = Modifier.width(56.dp)
+                        )
+                        Text(
+                            text = value,
+                            color = BlinkColors.TextPrimary.copy(alpha = 0.9f),
+                            style = typography.caption,
+                            lineHeight = 17.sp,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+                if (desc.isNotBlank()) {
+                    Text(
+                        text = "简介",
+                        color = BlinkColors.TextPrimary,
+                        style = typography.sub.copy(fontWeight = FontWeight.SemiBold),
+                        modifier = Modifier.padding(top = BlinkDimens.Space4)
+                    )
+                    Text(
+                        text = desc,
+                        color = BlinkColors.TextPrimary.copy(alpha = 0.88f),
+                        style = typography.caption,
+                        lineHeight = 18.sp
+                    )
+                }
+            }
+        }
+    }
+}
+

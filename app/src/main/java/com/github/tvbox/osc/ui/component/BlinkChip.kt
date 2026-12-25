@@ -41,18 +41,25 @@ fun BlinkChip(
     val theme = LocalBlinkTheme.current
     val typography = LocalBlinkTypography.current
     val interaction = remember { MutableInteractionSource() }
-    val shape = BlinkShapes.Capsule
+    val shape = if (onDark) BlinkShapes.Radius8 else BlinkShapes.Capsule
     val container = if (selected) {
-        modifier
+        val base = modifier
             .clip(shape)
-            .background(if (onDark) Color.White.copy(alpha = 0.92f) else BlinkColors.SelectedChip)
+            .background(
+                if (onDark) theme.accent.copy(alpha = 0.20f) else BlinkColors.SelectedChip
+            )
+        if (onDark) {
+            base.border(BlinkComponent.BorderWidth, theme.accent.copy(alpha = 0.45f), shape)
+        } else {
+            base
+        }
     } else {
         modifier
             .clip(shape)
-            .background(if (onDark) Color.White.copy(alpha = 0.12f) else BlinkColors.GhostFill)
+            .background(if (onDark) Color.White.copy(alpha = 0.08f) else BlinkColors.GhostFill)
             .border(
                 BlinkComponent.BorderWidth,
-                if (onDark) Color.White.copy(alpha = 0.22f) else BlinkColors.Stroke,
+                if (onDark) Color.White.copy(alpha = 0.14f) else BlinkColors.Stroke,
                 shape
             )
     }
@@ -69,8 +76,8 @@ fun BlinkChip(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(BlinkDimens.Space4)
     ) {
-        val selectedTextColor = if (onDark) Color(0xFF1E1A18) else BlinkColors.OnSelectedChip
-        val normalTextColor = if (onDark) Color.White.copy(alpha = 0.92f) else BlinkColors.TextPrimary
+        val selectedTextColor = if (onDark) theme.accent else BlinkColors.OnSelectedChip
+        val normalTextColor = if (onDark) Color.White.copy(alpha = 0.78f) else BlinkColors.TextPrimary
         Text(
             text = text,
             color = if (selected) selectedTextColor else normalTextColor,
