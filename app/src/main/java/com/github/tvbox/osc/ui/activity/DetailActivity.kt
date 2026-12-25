@@ -357,24 +357,25 @@ class DetailActivity : ComposeActivity(), PipController.PipHost {
         if (!video.area.isNullOrEmpty()) meta.add("地区：" + cleanDetailValue(video.area))
         if (!video.lang.isNullOrEmpty()) meta.add("语言：" + cleanDetailValue(video.lang))
         if (typeValue.isNotEmpty()) meta.add("类型：$typeValue")
-        if (scoreValue.isNotEmpty()) meta.add("评分：$scoreValue")
         metaText = meta
 
-        // 详情信息卡：站点、演员、导演、编剧、评分、上映、时长等全部字段都显示
+        // 标题下方直接显示：站点、导演、演员、简介（年份/地区/语言/类型已在标题下方展示，不再重复）
         val rows = ArrayList<Pair<String, String>>()
         fun addRow(label: String, value: String) {
             if (value.isNotBlank()) rows.add(label to value)
         }
         addRow("站点", currentSourceName)
         if (originalSourceName.isNotEmpty() && originalSourceName != currentSourceName) {
-            addRow("原始站点", originalSourceName)
+            addRow("原站点", originalSourceName)
         }
-        addRow("类型", typeValue)
-        if (categoryValue.isNotEmpty() && categoryValue != typeValue) addRow("分类", categoryValue)
-        if (video.year != 0) addRow("年份", video.year.toString())
-        addRow("地区", cleanDetailValue(video.area))
-        addRow("语言", cleanDetailValue(video.lang))
+        addRow("导演", directors)
+        addRow("演员", actors)
+        addRow("编剧", writerValue)
         addRow("评分", scoreValue)
+        if (categoryValue.isNotEmpty() && categoryValue != typeValue) addRow("分类", categoryValue)
+        if (tagValue.isNotEmpty() && tagValue != typeValue && tagValue != categoryValue) {
+            addRow("标签", tagValue)
+        }
         addRow("备注", noteValue)
         if (stateValue != null && stateValue != noteValue) addRow("状态", stateValue)
         val totalValue = cleanDetailValue(video.total)
@@ -386,12 +387,6 @@ class DetailActivity : ComposeActivity(), PipController.PipHost {
         addRow("上映", pubdateValue)
         val lastValue = cleanDetailValue(video.last)
         if (lastValue.isNotEmpty() && lastValue != pubdateValue) addRow("更新", lastValue)
-        if (tagValue.isNotEmpty() && tagValue != typeValue && tagValue != categoryValue) {
-            addRow("标签", tagValue)
-        }
-        addRow("演员", actors)
-        addRow("导演", directors)
-        addRow("编剧", writerValue)
         detailRows = rows
 
         descText = removeHtmlTag(video.des)
@@ -1851,18 +1846,24 @@ class DetailActivity : ComposeActivity(), PipController.PipHost {
                                 onCollect = { toggleCollect() }
                             )
                         }
-                        if (detailRows.isNotEmpty()) {
+                        if (detailRows.isNotEmpty() || descText.isNotEmpty()) {
                             item(key = "detail_info") {
-                                DetailInfoSection(rows = detailRows)
-                            }
-                        }
-                        if (descText.isNotEmpty()) {
-                            item(key = "detail_desc") {
-                                DescText(
-                                    text = descText,
-                                    expanded = descExpanded,
-                                    onToggle = { descExpanded = !descExpanded }
-                                )
+                                Column(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalArrangement = Arrangement.spacedBy(BlinkDimens.Space12)
+                                ) {
+                                    if (detailRows.isNotEmpty()) {
+                                        DetailInfoSection(rows = detailRows)
+                                    }
+                                    if (descText.isNotEmpty()) {
+                                        DescText(
+                                            text = descText,
+                                            label = "简介",
+                                            expanded = descExpanded,
+                                            onToggle = { descExpanded = !descExpanded }
+                                        )
+                                    }
+                                }
                             }
                         }
                         item(key = "detail_actions") {
@@ -2076,11 +2077,11 @@ class DetailActivity : ComposeActivity(), PipController.PipHost {
         return info.seriesMap?.get(flag) ?: emptyList()
     }
 
-    /** 简介上方的元信息：年份 · 地区 · 语言 · 类型 · 评分 */
+    /** 简介上方的元信息：年份 · 地区 · 语言 · 类型 */
     private fun detailMetaLine(): String {
         val wanted = metaText.mapNotNull { raw ->
             val key = raw.substringBefore("：")
-            if (key == "年份" || key == "地区" || key == "语言" || key == "类型" || key == "评分") {
+            if (key == "年份" || key == "地区" || key == "语言" || key == "类型") {
                 raw.substringAfter("：").takeIf { value ->
                     value.isNotBlank() &&
                         !value.contains("{") &&
@@ -2158,31 +2159,26 @@ private val OnImageShadow = Shadow(
     blurRadius = 6f
 )
 
-/** 详情信息卡：站点、类型、年份、演员、导演、编剧等字段完整展示 */
+/** 详情信息：直接跟在标题下方，以纯文字行展示，不加卡片底框 */
 @Composable
 private fun DetailInfoSection(rows: List<Pair<String, String>>) {
     val typography = LocalBlinkTypography.current
     Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(BlinkShapes.Radius12)
-            .background(BlinkColors.Glass)
-            .border(BlinkComponent.BorderWidth, BlinkColors.Stroke, BlinkShapes.Radius12)
-            .padding(horizontal = BlinkDimens.Space12, vertical = BlinkDimens.Space12),
-        verticalArrangement = Arrangement.spacedBy(BlinkDimens.Space8)
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(BlinkDimens.Space4)
     ) {
         rows.forEach { (label, value) ->
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
                 Text(
-                    text = label,
-                    color = BlinkColors.TextTertiary,
+                    text = "$label：",
+                    color = BlinkColors.TextSecondary,
                     style = typography.caption.copy(shadow = OnImageShadow),
                     maxLines = 1,
-                    modifier = Modifier.width(60.dp)
+                    modifier = Modifier.width(56.dp)
                 )
                 Text(
                     text = value,
-                    color = BlinkColors.TextPrimary.copy(alpha = 0.9f),
+                    color = BlinkColors.TextPrimary.copy(alpha = 0.88f),
                     style = typography.caption.copy(shadow = OnImageShadow),
                     lineHeight = 17.sp,
                     modifier = Modifier.weight(1f)
@@ -2248,17 +2244,18 @@ private fun DetailHeader(
 
 /** 简介：默认 3 行，点击展开全文 / 收起；内容较短时不显示开关 */
 @Composable
-private fun DescText(text: String, expanded: Boolean, onToggle: () -> Unit) {
+private fun DescText(text: String, expanded: Boolean, onToggle: () -> Unit, label: String = "") {
     val typography = LocalBlinkTypography.current
     val theme = LocalBlinkTheme.current
     var overflows by remember(text) { mutableStateOf(false) }
+    val displayText = if (label.isNotEmpty()) "$label：$text" else text
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(enabled = expanded || overflows, onClick = onToggle)
     ) {
         Text(
-            text = text,
+            text = displayText,
             color = BlinkColors.TextPrimary.copy(alpha = 0.86f),
             style = typography.caption.copy(shadow = OnImageShadow),
             lineHeight = 17.sp,
