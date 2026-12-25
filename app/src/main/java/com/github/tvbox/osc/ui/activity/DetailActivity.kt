@@ -5,7 +5,6 @@ import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
-import android.content.DialogInterface
 import android.content.res.Configuration
 import android.graphics.Rect
 import android.os.Build
@@ -94,7 +93,7 @@ import com.github.tvbox.osc.cache.RoomDataManger
 import com.github.tvbox.osc.event.RefreshEvent
 import com.github.tvbox.osc.player.PipController
 import com.github.tvbox.osc.player.PlayerOrientation
-import com.github.tvbox.osc.ui.dialog.QuickSearchDialog
+import com.github.tvbox.osc.ui.component.QuickSearchSheet
 import com.github.tvbox.osc.ui.fragment.PlayFragment
 import com.github.tvbox.osc.util.ClipboardHelper
 import com.github.tvbox.osc.util.DefaultConfig
@@ -224,6 +223,11 @@ class DetailActivity : ComposeActivity(), PipController.PipHost {
     private var quickSearchVodKey = ""
     private val quickSearchData = ArrayList<Movie.Video>()
     private val quickSearchWord = ArrayList<String>()
+    private var quickSearchVisible by mutableStateOf(false)
+    private var quickSearchResults by mutableStateOf<List<Movie.Video>>(emptyList())
+    private var quickSearchWords by mutableStateOf<List<String>>(emptyList())
+    private var quickSearchActiveWord by mutableStateOf("")
+    private var quickSearchPending by mutableStateOf(0)
     private var searchExecutorService: ExecutorService? = null
     private var pauseRunnable: List<Runnable>? = null
     private var mCheckSources: HashMap<String, String>? = null
@@ -1424,6 +1428,9 @@ class DetailActivity : ComposeActivity(), PipController.PipHost {
         searchTitle = mVideo?.name ?: ""
         quickSearchData.clear()
         quickSearchWord.addAll(SearchHelper.splitWords(searchTitle))
+        quickSearchWords = quickSearchWord.toList()
+        quickSearchActiveWord = searchTitle
+        quickSearchResults = emptyList()
         searchResult()
     }
 
@@ -1443,6 +1450,7 @@ class DetailActivity : ComposeActivity(), PipController.PipHost {
             if (mCheckSources != null && !mCheckSources!!.containsKey(bean.key)) continue
             siteKey.add(bean.key)
         }
+        quickSearchPending = siteKey.size
         for (key in siteKey) {
             executor.execute { sourceViewModel?.getQuickSearch(key, searchTitle) }
         }
@@ -1457,39 +1465,53 @@ class DetailActivity : ComposeActivity(), PipController.PipHost {
                 data.add(video)
             }
             quickSearchData.addAll(data)
-            EventBus.getDefault().post(RefreshEvent(RefreshEvent.TYPE_QUICK_SEARCH, data))
+            quickSearchResults = quickSearchData.toList()
         }
+        if (quickSearchPending > 0) quickSearchPending -= 1
     }
 
     private fun openQuickSearch() {
+        if (quickSearchVisible) return
         startQuickSearch()
-        val dialog = QuickSearchDialog(this)
-        EventBus.getDefault().post(RefreshEvent(RefreshEvent.TYPE_QUICK_SEARCH, quickSearchData))
-        EventBus.getDefault().post(RefreshEvent(RefreshEvent.TYPE_QUICK_SEARCH_WORD, quickSearchWord))
-        dialog.show()
+        quickSearchResults = quickSearchData.toList()
+        quickSearchWords = quickSearchWord.toList()
+        quickSearchActiveWord = searchTitle
+        quickSearchVisible = true
         val pause = pauseRunnable
         if (!pause.isNullOrEmpty()) {
             val executor = Executors.newFixedThreadPool(5)
             searchExecutorService = executor
+            quickSearchPending = pause.size
             for (runnable in pause) executor.execute(runnable)
             pauseRunnable = null
         }
-        dialog.setOnDismissListener(DialogInterface.OnDismissListener {
-            try {
-                val executor = searchExecutorService
-                if (executor != null) {
-                    pauseRunnable = executor.shutdownNow()
-                    searchExecutorService = null
-                }
-            } catch (ignored: Throwable) {
+    }
+
+    private fun closeQuickSearch() {
+        quickSearchVisible = false
+        quickSearchPending = 0
+        try {
+            val executor = searchExecutorService
+            if (executor != null) {
+                pauseRunnable = executor.shutdownNow()
+                searchExecutorService = null
             }
-        })
+        } catch (ignored: Throwable) {
+        }
+    }
+
+    private fun selectQuickSearchVideo(video: Movie.Video) {
+        vodName = video.name ?: ""
+        vodPicture = video.pic ?: ""
+        loadDetail(video.id, video.sourceKey)
     }
 
     private fun switchSearchWord(word: String) {
         OkGo.getInstance().cancelTag("quick_search")
         quickSearchData.clear()
+        quickSearchResults = emptyList()
         searchTitle = word
+        quickSearchActiveWord = word
         searchResult()
     }
 
@@ -1525,18 +1547,6 @@ class DetailActivity : ComposeActivity(), PipController.PipHost {
 
             RefreshEvent.TYPE_PLAY_QUALITY -> {
                 updateQualityOptions(event.obj as? JSONObject)
-            }
-
-            RefreshEvent.TYPE_QUICK_SEARCH_SELECT -> {
-                (event.obj as? Movie.Video)?.let { video ->
-                    vodName = video.name ?: ""
-                    vodPicture = video.pic ?: ""
-                    loadDetail(video.id, video.sourceKey)
-                }
-            }
-
-            RefreshEvent.TYPE_QUICK_SEARCH_WORD_CHANGE -> {
-                (event.obj as? String)?.let { switchSearchWord(it) }
             }
 
             RefreshEvent.TYPE_QUICK_SEARCH_RESULT -> {
@@ -2066,6 +2076,21 @@ class DetailActivity : ComposeActivity(), PipController.PipHost {
                         .background(BlinkColors.Glass)
                         .clickable { finish() }
                         .padding(horizontal = BlinkDimens.Space16, vertical = BlinkDimens.Space4)
+                )
+            }
+
+            if (quickSearchVisible) {
+                QuickSearchSheet(
+                    words = quickSearchWords,
+                    activeWord = quickSearchActiveWord,
+                    results = quickSearchResults,
+                    searching = quickSearchPending > 0,
+                    sourceNameProvider = { video ->
+                        ApiConfig.get().getSource(video.sourceKey)?.name ?: video.sourceKey
+                    },
+                    onWordClick = { switchSearchWord(it) },
+                    onSelect = { selectQuickSearchVideo(it) },
+                    onDismiss = { closeQuickSearch() }
                 )
             }
         }

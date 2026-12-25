@@ -16,6 +16,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -39,6 +40,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -70,6 +72,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
+import com.github.tvbox.osc.bean.Movie
 import com.github.tvbox.osc.ui.theme.BlinkColors
 import com.github.tvbox.osc.ui.theme.BlinkDimens
 import com.github.tvbox.osc.ui.theme.BlinkShapes
@@ -1261,6 +1264,220 @@ private fun DramaDeleteConfirmDialog(
                             style = typography.body.copy(fontWeight = FontWeight.SemiBold),
                             maxLines = 1
                         )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** 快搜抽屉：从底部上滑，展示其他数据源的相关资源；点击词条重搜，点击结果切换源 */
+@Composable
+fun QuickSearchSheet(
+    words: List<String>,
+    activeWord: String,
+    results: List<Movie.Video>,
+    searching: Boolean,
+    sourceNameProvider: (Movie.Video) -> String,
+    onWordClick: (String) -> Unit,
+    onSelect: (Movie.Video) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val theme = LocalBlinkTheme.current
+    val typography = LocalBlinkTypography.current
+    val sheetBackground = BlinkColors.Overlay
+    val maxListHeight = (LocalConfiguration.current.screenHeightDp * 0.62f).dp.coerceAtLeast(200.dp)
+    BottomDrawer(onDismiss = onDismiss) { close ->
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
+                .background(sheetBackground)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null
+                ) { }
+                .navigationBarsPadding()
+                .padding(top = BlinkDimens.Space8, bottom = BlinkDimens.Space8)
+        ) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterHorizontally)
+                    .width(BlinkComponent.SheetHandleWidth)
+                    .height(BlinkComponent.SheetHandleHeight)
+                    .clip(BlinkShapes.Capsule)
+                    .background(BlinkColors.Divider)
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(
+                        start = BlinkDimens.Space16,
+                        end = BlinkDimens.Space12,
+                        top = BlinkDimens.Space12,
+                        bottom = BlinkDimens.Space8
+                    ),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "快搜",
+                        color = BlinkColors.TextPrimary,
+                        style = typography.headline,
+                        maxLines = 1
+                    )
+                    Text(
+                        text = if (results.isEmpty() && !searching) {
+                            "其他数据源中的相关资源，没有找到可以尝试选词重搜"
+                        } else {
+                            "其他数据源中的相关资源 · 共 ${results.size} 条"
+                        },
+                        color = BlinkColors.TextTertiary,
+                        style = typography.caption.copy(fontSize = 13.sp),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .size(32.dp)
+                        .clip(CircleShape)
+                        .background(BlinkColors.GhostFill)
+                        .clickable { close(null) },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "✕",
+                        color = BlinkColors.TextSecondary,
+                        fontSize = 14.sp
+                    )
+                }
+            }
+            if (words.isNotEmpty()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(
+                            start = BlinkDimens.Space16,
+                            end = BlinkDimens.Space16,
+                            bottom = BlinkDimens.Space8
+                        ),
+                    horizontalArrangement = Arrangement.spacedBy(BlinkDimens.Space8)
+                ) {
+                    words.forEach { word ->
+                        val active = word == activeWord
+                        Box(
+                            modifier = Modifier
+                                .clip(BlinkShapes.Capsule)
+                                .background(if (active) theme.accent else BlinkColors.GhostFill)
+                                .clickable { onWordClick(word) }
+                                .padding(horizontal = 14.dp, vertical = 7.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = word,
+                                color = if (active) BlinkColors.OnBrand else BlinkColors.TextPrimary,
+                                style = typography.caption.copy(
+                                    fontSize = 13.sp,
+                                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal
+                                ),
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+            }
+            if (results.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(180.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = if (searching) "正在搜索其他站点…" else "暂未找到相关资源，点击上方词条重搜",
+                        color = BlinkColors.TextTertiary,
+                        style = typography.sub.copy(fontSize = 15.sp)
+                    )
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = maxListHeight),
+                    contentPadding = PaddingValues(bottom = BlinkDimens.Space8)
+                ) {
+                    itemsIndexed(
+                        items = results,
+                        key = { index, item -> "${item.sourceKey}:${item.id}:$index" }
+                    ) { _, video ->
+                        val sourceName = sourceNameProvider(video)
+                        val subtitle = listOfNotNull(
+                            video.type?.takeIf { it.isNotBlank() },
+                            if (video.year > 0) video.year.toString() else null,
+                            video.note.takeIf { it.isNotBlank() }
+                        ).joinToString(" · ")
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { close { onSelect(video) } }
+                                .padding(horizontal = BlinkDimens.Space16, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(BlinkDimens.Space8)
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(BlinkDimens.Space8)
+                                ) {
+                                    if (sourceName.isNotBlank()) {
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(4.dp))
+                                                .background(theme.accent.copy(alpha = BlinkDimens.TagAlpha))
+                                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                                        ) {
+                                            Text(
+                                                text = sourceName,
+                                                color = theme.accent,
+                                                style = typography.caption.copy(
+                                                    fontSize = 11.sp,
+                                                    fontWeight = FontWeight.Medium
+                                                ),
+                                                maxLines = 1
+                                            )
+                                        }
+                                    }
+                                    Text(
+                                        text = video.name.orEmpty().ifBlank { "未命名" },
+                                        color = BlinkColors.TextPrimary,
+                                        style = typography.sub.copy(
+                                            fontSize = 15.sp,
+                                            fontWeight = FontWeight.Medium
+                                        ),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false)
+                                    )
+                                }
+                                if (subtitle.isNotBlank()) {
+                                    Text(
+                                        text = subtitle,
+                                        color = BlinkColors.TextTertiary,
+                                        style = typography.caption.copy(fontSize = 12.sp),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.padding(top = 2.dp)
+                                    )
+                                }
+                            }
+                            Text(
+                                text = "›",
+                                color = BlinkColors.TextTertiary,
+                                fontSize = 18.sp
+                            )
+                        }
                     }
                 }
             }
