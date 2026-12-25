@@ -1,5 +1,6 @@
 package com.github.tvbox.osc.ui.component
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -128,10 +129,13 @@ fun MusicPlayerOverlay(
             val root = ViewCompat.getRootWindowInsets(rootHostView)
             if (root != null) {
                 val bars = root.getInsets(WindowInsetsCompat.Type.systemBars())
+                // 歌单命名输入时把底部让给软键盘
+                val imeBottom = root.getInsets(WindowInsetsCompat.Type.ime()).bottom
                 if (bars.left != rootLeftPx) rootLeftPx = bars.left
                 if (bars.top != rootTopPx) rootTopPx = bars.top
                 if (bars.right != rootRightPx) rootRightPx = bars.right
-                if (bars.bottom != rootBottomPx) rootBottomPx = bars.bottom
+                val bottom = maxOf(bars.bottom, imeBottom)
+                if (bottom != rootBottomPx) rootBottomPx = bottom
             }
             delay(300L)
         }
@@ -163,6 +167,16 @@ fun MusicPlayerOverlay(
     var newPlaylistName by remember { mutableStateOf("") }
     var libraryVersion by remember { mutableStateOf(0) }
 
+    // 播放列表抽屉打开时，系统返回先关闭抽屉而不是退出音乐页
+    BackHandler(enabled = playlistOpen) { playlistOpen = false }
+    // 切歌时清空上一首的进度与拖动状态，避免新歌短暂显示旧进度
+    LaunchedEffect(meta.index, meta.title) {
+        dragging = false
+        dragValue = 0f
+        position = 0L
+        duration = 0L
+    }
+
     LaunchedEffect(Unit) {
         while (isActive) {
             val latest = metaFrom(latestMeta)
@@ -184,8 +198,10 @@ fun MusicPlayerOverlay(
     val library = remember(libraryVersion, playlistOpen, drawerTab) {
         MusicLibraryStore.favorites() to MusicLibraryStore.playlists()
     }
-    LaunchedEffect(meta.index, meta.title, meta.subtitle) {
+    LaunchedEffect(meta.index, meta.title, meta.subtitle, libraryVersion) {
         favorite = MusicLibraryStore.isFavorite(currentSongOf(meta).id)
+    }
+    LaunchedEffect(meta.index, meta.title, meta.subtitle) {
         lyricsLoading = true
         lyrics = LyricsRepository.fetch(meta.title, meta.subtitle)
         lyricsLoading = false
@@ -275,6 +291,7 @@ fun MusicPlayerOverlay(
                             loading = lyricsLoading,
                             accent = accent,
                             maxNeighbors = 1,
+                            onSeekTo = onSeek,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(72.dp)
@@ -344,6 +361,7 @@ fun MusicPlayerOverlay(
                         loading = lyricsLoading,
                         accent = accent,
                         maxNeighbors = 2,
+                        onSeekTo = onSeek,
                         modifier = Modifier
                             .fillMaxWidth()
                             .weight(1f)
@@ -645,6 +663,7 @@ private fun PlaylistDrawer(
     val typography = LocalBlinkTypography.current
     if (selectedPlaylistId != null) {
         val playlist = playlists.firstOrNull { it.id == selectedPlaylistId }
+        var confirmDelete by remember(selectedPlaylistId) { mutableStateOf(false) }
         Column(modifier = Modifier.fillMaxSize()) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -672,11 +691,7 @@ private fun PlaylistDrawer(
                         color = Color(0xFFFF6B6B),
                         style = typography.caption,
                         modifier = Modifier
-                            .clickable {
-                                MusicLibraryStore.deletePlaylist(playlist.id)
-                                onSelectPlaylist(null)
-                                onLibraryChanged()
-                            }
+                            .clickable { confirmDelete = true }
                             .padding(start = 8.dp)
                     )
                 }
@@ -741,6 +756,20 @@ private fun PlaylistDrawer(
                     }
                 }
             }
+        }
+        if (confirmDelete && playlist != null) {
+            BlinkDialog(
+                title = "删除歌单",
+                message = "确定删除歌单「${playlist.name}」吗？删除后不可恢复。",
+                confirmText = "删除",
+                onConfirm = {
+                    confirmDelete = false
+                    MusicLibraryStore.deletePlaylist(playlist.id)
+                    onSelectPlaylist(null)
+                    onLibraryChanged()
+                },
+                onDismiss = { confirmDelete = false }
+            )
         }
         return
     }
@@ -1027,7 +1056,8 @@ private fun AlbumArt(artwork: String?, title: String, size: Dp) {
                     label = title,
                     modifier = Modifier.fillMaxSize(),
                     cornerRadius = 20.dp,
-                    fitContent = false
+                    fitContent = false,
+                    highQuality = true
                 )
             }
         }
@@ -1362,6 +1392,7 @@ private fun LyricsView(
     loading: Boolean,
     accent: Color,
     maxNeighbors: Int,
+    onSeekTo: (Long) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val typography = LocalBlinkTypography.current
@@ -1417,7 +1448,9 @@ private fun LyricsView(
                             textAlign = TextAlign.Center,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onSeekTo(line.timeMs) }
                         )
                     }
                 }
