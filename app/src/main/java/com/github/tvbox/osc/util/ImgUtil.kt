@@ -182,6 +182,36 @@ object ImgUtil {
             .into(view)
     }
 
+    /** 高清铺满裁切加载：ARGB_8888 + 全盘缓存，用于详情页全屏封面背景 */
+    @JvmStatic
+    fun loadHighQuality(url: String?, view: ImageView, roundingRadiusRaw: Int, newWidth: Int, newHeight: Int, label: String?) {
+        var roundingRadius = roundingRadiusRaw
+        view.setScaleType(ImageView.ScaleType.CENTER_CROP)
+        if (roundingRadius <= 0) roundingRadius = 1
+        val fallback = createTextDrawable(if (TextUtils.isEmpty(label)) "BlinkBox" else label, newWidth, newHeight, roundingRadius.toFloat())
+        val placeholder = createImagePlaceholderDrawable(newWidth, newHeight, roundingRadius.toFloat())
+        if (isInvalidImageUrl(url)) {
+            view.setImageDrawable(fallback)
+            return
+        }
+        var options: RequestOptions = RequestOptions()
+            .format(DecodeFormat.PREFER_ARGB_8888)
+            .diskCacheStrategy(DiskCacheStrategy.ALL)
+            .dontAnimate()
+            .transform(CenterCrop(), RoundedCorners(roundingRadius))
+        if (newWidth > 0 && newHeight > 0) {
+            options = options.override(newWidth, newHeight)
+        }
+        Glide.with(App.getInstance())
+            .asBitmap()
+            .load(getUrl(url))
+            .placeholder(placeholder)
+            .error(fallback)
+            .listener(getListener(view, ImageView.ScaleType.CENTER_CROP, fallback))
+            .apply(options)
+            .into(view)
+    }
+
     @JvmStatic
     fun loadUrl(url: String?, view: ImageView) {
         load(url, view, 10)

@@ -31,15 +31,18 @@ object PosterLoader {
         widthPx: Int,
         heightPx: Int,
         radiusPx: Int,
-        fitContent: Boolean = false
+        fitContent: Boolean = false,
+        highQuality: Boolean = false
     ) {
         applyMemoryBudget()
-        val key = "$url|${widthPx}x$heightPx|$radiusPx|$label|$fitContent"
+        val key = "$url|${widthPx}x$heightPx|$radiusPx|$label|$fitContent|$highQuality"
         if (loadedKeys[view] == key) return
         loadedKeys[view] = key
         if (fitContent) {
             // 完整展示整张封面：按 FIT_CENTER 解码为 ARGB_8888，避免裁切与 RGB_565 色带
             ImgUtil.load(url, view, radiusPx, widthPx, heightPx, label, ImageView.ScaleType.FIT_CENTER)
+        } else if (highQuality) {
+            ImgUtil.loadHighQuality(url, view, radiusPx, widthPx, heightPx, label)
         } else {
             ImgUtil.load(url, view, radiusPx, widthPx, heightPx, label)
         }

@@ -28,7 +28,9 @@ fun PosterImage(
     /** true 时完整显示整张图（留边），否则按容器裁切填满 */
     fitContent: Boolean = false,
     /** 模糊半径，>0 且系统为 Android 12+ 时生效 */
-    blurRadius: Float = 0f
+    blurRadius: Float = 0f,
+    /** 高清 ARGB_8888 加载（详情页全屏背景用），避免 RGB_565 色带与降采样发虚 */
+    highQuality: Boolean = false
 ) {
     val density = LocalDensity.current
     val shape = RoundedCornerShape(cornerRadius)
@@ -58,7 +60,7 @@ fun PosterImage(
                 }
             },
             update = { view ->
-                PosterLoader.load(view, url, label, widthPx, heightPx, radiusPx, fitContent)
+                PosterLoader.load(view, url, label, widthPx, heightPx, radiusPx, fitContent, highQuality)
             },
             modifier = Modifier.fillMaxSize()
         )

@@ -1829,7 +1829,7 @@ class DetailActivity : ComposeActivity(), PipController.PipHost {
         ) {
             // 画中画模式隐藏详情页全部内容，只保留视频画面
             if (!pipMode) {
-            // 封面铺满背景并轻度模糊，叠加深色渐变遮罩形成深色玻璃风格
+            // 封面铺满背景：高清 ARGB_8888 原图不模糊，借鉴 webhtv 的 centerCrop 全屏背景 + 轻遮罩
             if (thumbPic.isNotEmpty()) {
                 PosterImage(
                     url = thumbPic,
@@ -1839,22 +1839,22 @@ class DetailActivity : ComposeActivity(), PipController.PipHost {
                         .padding(top = if (showPreview || fullWindows) topSpace.dp else 0.dp),
                     cornerRadius = 0.dp,
                     fitContent = false,
-                    blurRadius = 20f
+                    highQuality = true
                 )
             }
-            // 压暗遮罩：顶部保留封面轮廓，向下逐步加深保证文字可读
+            // 轻压暗遮罩：保留清晰封面纹理，仅在文字区域逐步加深保证可读
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(
                         Brush.verticalGradient(
                             colorStops = arrayOf(
-                                0f to backdropScrim.copy(alpha = 0.26f),
-                                0.24f to backdropScrim.copy(alpha = 0.40f),
-                                0.36f to backdropScrim.copy(alpha = 0.58f),
-                                0.56f to backdropScrim.copy(alpha = 0.76f),
-                                0.78f to backdropScrim.copy(alpha = 0.90f),
-                                1f to backdropColor.copy(alpha = 0.97f)
+                                0f to backdropScrim.copy(alpha = 0.12f),
+                                0.24f to backdropScrim.copy(alpha = 0.22f),
+                                0.36f to backdropScrim.copy(alpha = 0.38f),
+                                0.56f to backdropScrim.copy(alpha = 0.56f),
+                                0.78f to backdropScrim.copy(alpha = 0.74f),
+                                1f to backdropColor.copy(alpha = 0.92f)
                             )
                         )
                     )
