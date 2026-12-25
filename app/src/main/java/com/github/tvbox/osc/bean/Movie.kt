@@ -89,6 +89,30 @@ class Movie : Serializable {
         var director: String? = null
 
         @JvmField
+        @field:XStreamAlias("score") // 评分
+        var score: String? = null
+
+        @JvmField
+        @field:XStreamAlias("writer") // 编剧
+        var writer: String? = null
+
+        @JvmField
+        @field:XStreamAlias("pubdate") // 上映日期
+        var pubdate: String? = null
+
+        @JvmField
+        @field:XStreamAlias("total") // 总集数
+        var total: String? = null
+
+        @JvmField
+        @field:XStreamAlias("duration") // 时长
+        var duration: String? = null
+
+        @JvmField
+        @field:XStreamAlias("category") // 分类 / 标签
+        var category: String? = null
+
+        @JvmField
         @field:XStreamAlias("dl")
         var urlBean: UrlBean? = null
 

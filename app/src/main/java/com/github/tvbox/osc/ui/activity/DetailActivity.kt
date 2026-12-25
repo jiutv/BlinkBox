@@ -36,6 +36,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -150,6 +151,8 @@ class DetailActivity : ComposeActivity(), PipController.PipHost {
     private var version by mutableStateOf(0)
     private var titleText by mutableStateOf("")
     private var metaText by mutableStateOf<List<String>>(emptyList())
+    /** 详情信息卡：站点、类型、年份、地区、演员、导演等全部可见字段 */
+    private var detailRows by mutableStateOf<List<Pair<String, String>>>(emptyList())
     private var descText by mutableStateOf("")
     /** 简介是否展开（默认 3 行折叠） */
     private var descExpanded by mutableStateOf(false)
@@ -176,6 +179,8 @@ class DetailActivity : ComposeActivity(), PipController.PipHost {
     var vodId: String? = null
     var sourceKey: String = ""
     var firstsourceKey: String = ""
+    /** 首次进入时点击的站点，自动换源后保留用于展示原始站点 */
+    private var detailOriginalSourceKey: String = ""
     private var fromCollect = false
     private var isReverse = false
     private var firstReverse = false
@@ -333,24 +338,62 @@ class DetailActivity : ComposeActivity(), PipController.PipHost {
 
         titleText = video.name ?: ""
         thumbPic = video.pic ?: ""
-        val displaySource = ApiConfig.get().getSource(firstsourceKey) ?: ApiConfig.get().getSource(sourceKey)
-        val typeLine = if (firstsourceKey != sourceKey) {
-            val name = ApiConfig.get().getSource(sourceKey)?.name ?: ""
-            "[$name] 解析"
-        } else {
-            video.type ?: ""
-        }
-        val meta = ArrayList<String>()
-        meta.add("来源：" + (displaySource?.name ?: ""))
-        if (video.year != 0) meta.add("年份：" + video.year)
-        if (!video.area.isNullOrEmpty()) meta.add("地区：" + video.area)
-        if (!video.lang.isNullOrEmpty()) meta.add("语言：" + video.lang)
-        if (typeLine.isNotEmpty()) meta.add("类型：$typeLine")
+        val currentSourceKey = sourceKey.ifEmpty { video.sourceKey }
+        val originalSourceKey = detailOriginalSourceKey.ifEmpty { currentSourceKey }
+        val currentSourceName = (ApiConfig.get().getSource(currentSourceKey)?.name ?: "").ifEmpty { currentSourceKey }
+        val originalSourceName = (ApiConfig.get().getSource(originalSourceKey)?.name ?: "").ifEmpty { originalSourceKey }
+        val typeValue = cleanDetailValue(video.type)
+        val categoryValue = cleanDetailValue(video.category)
+        val tagValue = cleanDetailValue(video.tag)
+        val scoreValue = cleanScore(video.score)
         val actors = removeHtmlTag(video.actor)
-        if (actors.isNotEmpty()) meta.add("演员：$actors")
         val directors = removeHtmlTag(video.director)
-        if (directors.isNotEmpty()) meta.add("导演：$directors")
+        val writerValue = cleanDetailValue(video.writer)
+        val noteValue = cleanDetailValue(video.note)
+        val stateValue = cleanDetailValue(video.state).takeUnless { it == "0" }
+
+        val meta = ArrayList<String>()
+        if (video.year != 0) meta.add("年份：" + video.year)
+        if (!video.area.isNullOrEmpty()) meta.add("地区：" + cleanDetailValue(video.area))
+        if (!video.lang.isNullOrEmpty()) meta.add("语言：" + cleanDetailValue(video.lang))
+        if (typeValue.isNotEmpty()) meta.add("类型：$typeValue")
+        if (scoreValue.isNotEmpty()) meta.add("评分：$scoreValue")
         metaText = meta
+
+        // 详情信息卡：站点、演员、导演、编剧、评分、上映、时长等全部字段都显示
+        val rows = ArrayList<Pair<String, String>>()
+        fun addRow(label: String, value: String) {
+            if (value.isNotBlank()) rows.add(label to value)
+        }
+        addRow("站点", currentSourceName)
+        if (originalSourceName.isNotEmpty() && originalSourceName != currentSourceName) {
+            addRow("原始站点", originalSourceName)
+        }
+        addRow("类型", typeValue)
+        if (categoryValue.isNotEmpty() && categoryValue != typeValue) addRow("分类", categoryValue)
+        if (video.year != 0) addRow("年份", video.year.toString())
+        addRow("地区", cleanDetailValue(video.area))
+        addRow("语言", cleanDetailValue(video.lang))
+        addRow("评分", scoreValue)
+        addRow("备注", noteValue)
+        if (stateValue != null && stateValue != noteValue) addRow("状态", stateValue)
+        val totalValue = cleanDetailValue(video.total)
+        if (totalValue.isNotEmpty()) {
+            addRow("集数", if (totalValue.endsWith("集")) totalValue else "共 $totalValue 集")
+        }
+        addRow("时长", cleanDetailValue(video.duration))
+        val pubdateValue = cleanDetailValue(video.pubdate)
+        addRow("上映", pubdateValue)
+        val lastValue = cleanDetailValue(video.last)
+        if (lastValue.isNotEmpty() && lastValue != pubdateValue) addRow("更新", lastValue)
+        if (tagValue.isNotEmpty() && tagValue != typeValue && tagValue != categoryValue) {
+            addRow("标签", tagValue)
+        }
+        addRow("演员", actors)
+        addRow("导演", directors)
+        addRow("编剧", writerValue)
+        detailRows = rows
+
         descText = removeHtmlTag(video.des)
         descExpanded = false
 
@@ -404,7 +447,27 @@ class DetailActivity : ComposeActivity(), PipController.PipHost {
         if (TextUtils.isEmpty(info)) return ""
         var text = info!!.replace(Regex("\\[a=cr:(?:\\{.*?\\}|\\[.*?\\])/](.*?)\\[/a]"), "$1")
         text = android.text.Html.fromHtml(text, android.text.Html.FROM_HTML_MODE_LEGACY).toString()
-        return text.replace(Regex("\\s"), "")
+        text = text.replace('\u00A0', ' ')
+        // 合并多余空白但保留词间空格，避免演员 / 简介被挤成一整串
+        return text.replace(Regex("\\s+"), " ").trim()
+    }
+
+    /** 清洗详情字段：去 HTML、合并空白，并过滤无意义的占位值 */
+    private fun cleanDetailValue(raw: String?): String {
+        if (raw.isNullOrBlank()) return ""
+        val value = removeHtmlTag(raw).trim()
+        if (value.isEmpty()) return ""
+        val lower = value.lowercase(Locale.ROOT)
+        if (lower == "null" || lower == "undefined" || lower == "0") return ""
+        return value
+    }
+
+    private fun cleanScore(raw: String?): String {
+        val value = cleanDetailValue(raw)
+        if (value.isEmpty()) return ""
+        val score = value.toDoubleOrNull()
+        if (score != null && score <= 0.0) return ""
+        return value
     }
 
     private var vodIdLoaded = false
@@ -431,6 +494,7 @@ class DetailActivity : ComposeActivity(), PipController.PipHost {
         vodId = vid
         sourceKey = key
         firstsourceKey = key
+        if (!fallback || detailOriginalSourceKey.isEmpty()) detailOriginalSourceKey = key
         vodIdLoaded = true
         if (TextUtils.isEmpty(vid) || vid!!.startsWith("msearch:") || ApiConfig.get().getSource(sourceKey) == null) {
             handleNoPlayableDetail()
@@ -1787,6 +1851,11 @@ class DetailActivity : ComposeActivity(), PipController.PipHost {
                                 onCollect = { toggleCollect() }
                             )
                         }
+                        if (detailRows.isNotEmpty()) {
+                            item(key = "detail_info") {
+                                DetailInfoSection(rows = detailRows)
+                            }
+                        }
                         if (descText.isNotEmpty()) {
                             item(key = "detail_desc") {
                                 DescText(
@@ -2007,11 +2076,11 @@ class DetailActivity : ComposeActivity(), PipController.PipHost {
         return info.seriesMap?.get(flag) ?: emptyList()
     }
 
-    /** 简介上方的元信息：年份 · 地区 · 语言 · 类型 */
+    /** 简介上方的元信息：年份 · 地区 · 语言 · 类型 · 评分 */
     private fun detailMetaLine(): String {
         val wanted = metaText.mapNotNull { raw ->
             val key = raw.substringBefore("：")
-            if (key == "年份" || key == "地区" || key == "语言" || key == "类型") {
+            if (key == "年份" || key == "地区" || key == "语言" || key == "类型" || key == "评分") {
                 raw.substringAfter("：").takeIf { value ->
                     value.isNotBlank() &&
                         !value.contains("{") &&
@@ -2088,6 +2157,40 @@ private val OnImageShadow = Shadow(
     offset = Offset(0f, 1.5f),
     blurRadius = 6f
 )
+
+/** 详情信息卡：站点、类型、年份、演员、导演、编剧等字段完整展示 */
+@Composable
+private fun DetailInfoSection(rows: List<Pair<String, String>>) {
+    val typography = LocalBlinkTypography.current
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(BlinkShapes.Radius12)
+            .background(BlinkColors.Glass)
+            .border(BlinkComponent.BorderWidth, BlinkColors.Stroke, BlinkShapes.Radius12)
+            .padding(horizontal = BlinkDimens.Space12, vertical = BlinkDimens.Space12),
+        verticalArrangement = Arrangement.spacedBy(BlinkDimens.Space8)
+    ) {
+        rows.forEach { (label, value) ->
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+                Text(
+                    text = label,
+                    color = BlinkColors.TextTertiary,
+                    style = typography.caption.copy(shadow = OnImageShadow),
+                    maxLines = 1,
+                    modifier = Modifier.width(60.dp)
+                )
+                Text(
+                    text = value,
+                    color = BlinkColors.TextPrimary.copy(alpha = 0.9f),
+                    style = typography.caption.copy(shadow = OnImageShadow),
+                    lineHeight = 17.sp,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+    }
+}
 
 @Composable
 private fun DetailHeader(

@@ -122,7 +122,8 @@ class AbsJson : Serializable {
                 0
             }
             video.name = vod_name
-            video.type = type_name
+            // 类型为空时用分类兜底，避免详情页类型空白
+            video.type = if (!type_name.isNullOrBlank()) type_name else vod_class
             video.pic = vod_pic
             video.lang = vod_lang
             video.area = vod_area
@@ -132,9 +133,22 @@ class AbsJson : Serializable {
                 0
             }
             video.state = vod_state
-            video.note = vod_remarks ?: ""
+            video.note = when {
+                !vod_remarks.isNullOrBlank() -> vod_remarks
+                !vod_serial.isNullOrBlank() -> vod_serial
+                else -> ""
+            }
             video.actor = vod_actor
             video.director = vod_director
+            video.score = if (!vod_score.isNullOrBlank()) vod_score else vod_douban_score
+            video.writer = if (!vod_writer.isNullOrBlank()) vod_writer else vod_author
+            video.pubdate = vod_pubdate
+            video.total = vod_total
+            video.duration = vod_duration
+            video.category = vod_class
+            if (video.last.isNullOrBlank() && !vod_pubdate.isNullOrBlank()) {
+                video.last = vod_pubdate
+            }
             val urlBean = Movie.Video.UrlBean()
             if (vod_play_from != null && vod_play_url != null) {
                 val playFlags = vod_play_from!!.split("\\$\\$\\$".toRegex()).dropLastWhile { it.isEmpty() }.toTypedArray()
@@ -150,7 +164,11 @@ class AbsJson : Serializable {
                 urlBean.infoList = infoList
             }
             video.urlBean = urlBean
-            video.des = vod_content
+            video.des = when {
+                !vod_content.isNullOrBlank() -> vod_content
+                !vod_blurb.isNullOrBlank() -> vod_blurb
+                else -> vod_plot
+            }
             return video
         }
     }
