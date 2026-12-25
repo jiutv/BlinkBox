@@ -85,7 +85,9 @@ fun EpisodeChip(
     text: String,
     selected: Boolean,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** 深色封面背景上使用亮色文字与半透明玻璃底 */
+    onDark: Boolean = false
 ) {
     val theme = LocalBlinkTheme.current
     val typography = LocalBlinkTypography.current
@@ -94,10 +96,20 @@ fun EpisodeChip(
         modifier = modifier
             .height(BlinkComponent.EpisodeHeight)
             .clip(shape)
-            .background(if (selected) theme.accent.copy(alpha = BlinkDimens.TagAlpha) else BlinkColors.GhostFill)
+            .background(
+                when {
+                    selected -> theme.accent.copy(alpha = if (onDark) 0.26f else BlinkDimens.TagAlpha)
+                    onDark -> Color.White.copy(alpha = 0.10f)
+                    else -> BlinkColors.GhostFill
+                }
+            )
             .border(
                 BlinkComponent.BorderWidth,
-                if (selected) theme.accent else BlinkColors.Stroke,
+                when {
+                    selected -> theme.accent
+                    onDark -> Color.White.copy(alpha = 0.16f)
+                    else -> BlinkColors.Stroke
+                },
                 shape
             )
             .clickable(onClick = onClick)
@@ -106,7 +118,11 @@ fun EpisodeChip(
     ) {
         Text(
             text = text,
-            color = if (selected) theme.accent else BlinkColors.TextPrimary,
+            color = when {
+                selected -> theme.accent
+                onDark -> Color.White.copy(alpha = 0.90f)
+                else -> BlinkColors.TextPrimary
+            },
             style = typography.sub.copy(fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal),
             maxLines = 1
         )

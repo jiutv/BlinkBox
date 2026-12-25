@@ -18,6 +18,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.github.tvbox.osc.ui.theme.BlinkColors
@@ -33,7 +34,9 @@ fun BlinkChip(
     selected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    count: Int = 0
+    count: Int = 0,
+    /** 深色封面/视频背景上使用亮色文字与半透明玻璃底 */
+    onDark: Boolean = false
 ) {
     val theme = LocalBlinkTheme.current
     val typography = LocalBlinkTypography.current
@@ -42,12 +45,16 @@ fun BlinkChip(
     val container = if (selected) {
         modifier
             .clip(shape)
-            .background(BlinkColors.SelectedChip)
+            .background(if (onDark) Color.White.copy(alpha = 0.92f) else BlinkColors.SelectedChip)
     } else {
         modifier
             .clip(shape)
-            .background(BlinkColors.GhostFill)
-            .border(BlinkComponent.BorderWidth, BlinkColors.Stroke, shape)
+            .background(if (onDark) Color.White.copy(alpha = 0.12f) else BlinkColors.GhostFill)
+            .border(
+                BlinkComponent.BorderWidth,
+                if (onDark) Color.White.copy(alpha = 0.22f) else BlinkColors.Stroke,
+                shape
+            )
     }
     Row(
         modifier = container
@@ -62,9 +69,11 @@ fun BlinkChip(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(BlinkDimens.Space4)
     ) {
+        val selectedTextColor = if (onDark) Color(0xFF1E1A18) else BlinkColors.OnSelectedChip
+        val normalTextColor = if (onDark) Color.White.copy(alpha = 0.92f) else BlinkColors.TextPrimary
         Text(
             text = text,
-            color = if (selected) BlinkColors.OnSelectedChip else BlinkColors.TextPrimary,
+            color = if (selected) selectedTextColor else normalTextColor,
             style = typography.sub.copy(
                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
             ),
@@ -75,7 +84,7 @@ fun BlinkChip(
                 modifier = Modifier
                     .size(BlinkComponent.ChipDot)
                     .clip(BlinkShapes.Capsule)
-                    .background(if (selected) BlinkColors.OnSelectedChip else theme.accent)
+                    .background(if (selected) selectedTextColor else theme.accent)
             )
         }
     }

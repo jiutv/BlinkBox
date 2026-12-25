@@ -22,6 +22,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.dp
 import com.github.tvbox.osc.ui.theme.BlinkColors
@@ -137,7 +138,7 @@ fun DetailSkeleton(modifier: Modifier = Modifier) {
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(BlinkColors.Background)
+            .background(Color(0xFF14110F))
     ) {
         Column(
             modifier = Modifier
