@@ -115,6 +115,10 @@ class HomeActivity : ComposeActivity() {
     private var clipboardCandidate by mutableStateOf<ClipboardHelper.Candidate?>(null)
 
     private val handler = Handler(Looper.getMainLooper())
+    /** 站点首屏请求兜底：超过 20s 还没结果就先给出错误态，不再让骨架屏干等 */
+    private val homeLoadTimeoutMs = 20_000L
+    private val homeLoadTimeoutRunnable = Runnable { onHomeLoadTimeout() }
+    private val spiderWarmRunnable = Runnable { ApiConfig.get().warmSearchSpiders() }
     private var useCacheConfig = false
     private var coldStart = false
     private var dataInitOk = false
@@ -366,7 +370,33 @@ class HomeActivity : ComposeActivity() {
         loadingSourceKey = home.key
         if (!keepCurrentContent) loadingHome = true
         loadError = null
+        armHomeLoadWatchdog()
         sourceViewModel.getSort(loadingSourceKey)
+    }
+
+    private fun armHomeLoadWatchdog() {
+        handler.removeCallbacks(homeLoadTimeoutRunnable)
+        handler.postDelayed(homeLoadTimeoutRunnable, homeLoadTimeoutMs)
+    }
+
+    private fun onHomeLoadTimeout() {
+        if (!homeSortLoading && loadingSourceKey == null) return
+        val hadContent = tabs.isNotEmpty()
+        homeSortLoading = false
+        loadingSourceKey = null
+        loadingHome = false
+        if (hadContent) {
+            // 后台刷新超时：保留当前内容，不把整页切成错误态
+            toast("站点刷新超时，已保留当前内容")
+        } else {
+            loadError = "站点加载超时，请重试或切换站点"
+        }
+    }
+
+    /** 首页内容出来后预热其它可搜索站点，首次搜索 / 换源少等一次 JAR 加载 */
+    private fun scheduleSpiderWarm() {
+        handler.removeCallbacks(spiderWarmRunnable)
+        handler.postDelayed(spiderWarmRunnable, 2500L)
     }
 
     private fun onSortResult(absXml: AbsSortXml?) {
@@ -376,6 +406,7 @@ class HomeActivity : ComposeActivity() {
         }
         if (!homeSortLoading && loadingSourceKey == null) return
         if (absXml?.sourceKey != null && loadingSourceKey != null && loadingSourceKey != absXml.sourceKey) return
+        handler.removeCallbacks(homeLoadTimeoutRunnable)
         loadingHome = false
         sortRecVideos = absXml?.videoList ?: emptyList()
         val homeKey = ApiConfig.get().homeSourceBean.key
@@ -411,6 +442,7 @@ class HomeActivity : ComposeActivity() {
         loadingSourceKey = null
         previousHomeName = null
         previousHomeSource = null
+        scheduleSpiderWarm()
     }
 
     /** 站点分类里是否已经有「推荐 / 首页」这类首屏分类 */
@@ -931,6 +963,7 @@ class HomeActivity : ComposeActivity() {
     }
 
     private fun cancelHomeSortLoading() {
+        handler.removeCallbacks(homeLoadTimeoutRunnable)
         homeSortLoading = false
         loadingSourceKey = null
         previousHomeSource?.let { ApiConfig.get().setSourceBean(it) }

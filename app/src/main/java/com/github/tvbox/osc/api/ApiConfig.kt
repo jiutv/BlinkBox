@@ -53,9 +53,12 @@ import java.io.InputStreamReader
 import java.net.URLDecoder
 import java.util.ArrayList
 import java.util.HashMap
+import java.util.HashSet
 import java.util.LinkedHashMap
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * @author pj567
@@ -90,6 +93,13 @@ class ApiConfig private constructor() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val configLoadExecutor: ExecutorService = Executors.newSingleThreadExecutor()
     private val jarLoadExecutor: ExecutorService = Executors.newSingleThreadExecutor()
+    /** 首页就绪后预热站点 spider，避免首次搜索 / 换源时再等 JAR 下载与初始化 */
+    private val warmExecutor: ExecutorService = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "blink-spider-warm").apply { isDaemon = true }
+    }
+    private val warmGeneration = AtomicInteger(0)
+    private val warmRunning = AtomicBoolean(false)
+    private val warmedGeneration = AtomicInteger(-1)
     private val danmuSearchExecutor: ExecutorService = Executors.newSingleThreadExecutor()
     private val userAgent = "okhttp/3.15"
     private var tempKey: String? = null
@@ -123,6 +133,7 @@ class ApiConfig private constructor() {
 
     companion object {
         private const val LOAD_JAR_MAX_RETRY = 1
+        private const val WARM_MAX_SITES = 5
         private var instance: ApiConfig? = null
         private var jarCache = "true"
 
@@ -721,6 +732,7 @@ class ApiConfig private constructor() {
     }
 
     private fun resetConfigData() {
+        warmGeneration.incrementAndGet()
         clearSpiderCache()
         currentPlaySourceKey = ""
         sourceBeanMap.clear()
@@ -1460,6 +1472,41 @@ class ApiConfig private constructor() {
         } else {
             currentPyKey = ""
             return jarLoader.getSpider(bean.key, bean.api, bean.ext, bean.jar)
+        }
+    }
+
+    /**
+     * 首页内容出来之后预热可搜索站点的 spider：把站点 JAR 的下载 / 校验 / Dex 初始化提前做掉，
+     * 首次搜索和换源就不用再等。串行、限量，并在配置变更时立刻停止。
+     */
+    fun warmSearchSpiders() {
+        val generation = warmGeneration.get()
+        if (warmedGeneration.get() == generation) return
+        if (!warmRunning.compareAndSet(false, true)) return
+        warmedGeneration.set(generation)
+        val sources = ArrayList(sourceBeanMap.values)
+        val homeKey = homeSourceBean.key
+        warmExecutor.execute {
+            var count = 0
+            try {
+                val warmed = HashSet<String>()
+                for (bean in sources) {
+                    if (generation != warmGeneration.get() || count >= WARM_MAX_SITES) break
+                    if (bean.type != 3 || !bean.isSearchable || bean.key == homeKey) continue
+                    // 只预热 JAR 类站点：js/py 站点的加载器有共享的当前站点状态，交给真实调用时机处理
+                    if (bean.api.contains(".js") || bean.api.contains(".py")) continue
+                    if (!warmed.add(bean.jar + "|" + bean.api)) continue
+                    count++
+                    try {
+                        getCSP(bean)
+                    } catch (th: Throwable) {
+                        LOG.i("echo-warm-spider-fail " + bean.key + ": " + th.message)
+                    }
+                }
+                LOG.i("echo-warm-spider-done $count")
+            } finally {
+                warmRunning.set(false)
+            }
         }
     }
 
