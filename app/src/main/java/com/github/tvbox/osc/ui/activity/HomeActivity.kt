@@ -541,7 +541,8 @@ class HomeActivity : ComposeActivity() {
             old[it].sortData.id == sortList[it].id && old[it].title == sortList[it].name.orEmpty()
         }
         if (unchanged) {
-            // 缓存先出内容后的静默刷新：分类没变就复用已加载的列表，避免整页重新请求
+            // 缓存先出内容后的静默刷新：分类没变就复用已加载的列表，只刷新推荐 / 历史这类本地内容
+            tabs.getOrNull(selectedTab)?.takeIf { it.isUser }?.let { loadHotVod() }
             return
         }
         val newTabs = sortList.map { HomeTab(it) }

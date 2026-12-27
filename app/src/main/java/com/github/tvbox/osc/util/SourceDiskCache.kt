@@ -19,7 +19,7 @@ object SourceDiskCache {
     /** 分类列表第一页缓存时长（30 分钟） */
     private const val LIST_TTL_MS = 30 * 60 * 1000L
     /** 缓存文件数量上限，超出按修改时间删除最旧的 */
-    private const val MAX_FILES = 60
+    private const val MAX_FILES = 24
 
     private const val DIR_NAME = "homecache"
     private const val KEY_SORT = "sort_"
@@ -41,11 +41,16 @@ object SourceDiskCache {
         }
     }
 
-    /** 写入首页站点内容缓存（调用方需在后台线程） */
+    /** 写入首页站点内容缓存（只保留分类与推荐内容，调用方需在后台线程） */
     fun saveSort(sourceKey: String, sortXml: AbsSortXml?) {
         if (sortXml == null) return
         val element = try {
-            gson.toJsonTree(sortXml)
+            val root = JsonObject()
+            root.addProperty("sourceKey", sourceKey)
+            root.add("classes", gson.toJsonTree(sortXml.classes))
+            val videos = sortXml.videoList
+            if (videos != null) root.add("videoList", gson.toJsonTree(videos))
+            root
         } catch (_: Throwable) {
             null
         }
