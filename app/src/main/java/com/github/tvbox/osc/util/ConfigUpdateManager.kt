@@ -231,6 +231,8 @@ object ConfigUpdateManager {
                 val applied = cached != fetch.content
                 if (applied) {
                     FileUtils.saveCache(cache, fetch.content)
+                    // 配置内容已变：清掉首页 / 列表缓存，重启首页时按新配置重新拉取
+                    SourceViewModel.clearRuntimeCache()
                     val pendingMap = loadPending()
                     pendingMap.remove(apiUrl)
                     savePending(pendingMap)

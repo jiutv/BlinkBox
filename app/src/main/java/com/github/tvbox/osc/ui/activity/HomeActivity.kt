@@ -122,6 +122,8 @@ class HomeActivity : ComposeActivity() {
     private val homeLoadTimeoutMs = 20_000L
     private val homeLoadTimeoutRunnable = Runnable { onHomeLoadTimeout() }
     private val spiderWarmRunnable = Runnable { ApiConfig.get().warmSearchSpiders() }
+    /** 下一个分类第一页的预取：切 tab 时直接命中磁盘缓存 */
+    private val prefetchTabRunnable = Runnable { prefetchNextTab() }
     private var useCacheConfig = false
     /** 自动更新去重：同一份内容只尝试应用一次，避免反复请求和弹提示（下次启动会重新尝试） */
     private val autoUpdateAttempts = HashSet<String>()
@@ -130,6 +132,10 @@ class HomeActivity : ComposeActivity() {
     private var coldStart = false
     private var dataInitOk = false
     private var jarInitOk = false
+    /** 主 JAR 是否正在后台加载 */
+    private var jarLoading = false
+    /** 首页内容是否已经开始请求，避免配置回调重复触发 */
+    private var homeSortStarted = false
     private var homeSortLoading = false
     private var loadingSourceKey: String? = null
     private var skipNextUpdate = false
@@ -321,35 +327,15 @@ class HomeActivity : ComposeActivity() {
     }
 
     private fun initData() {
-        if (dataInitOk && jarInitOk) {
-            loadHomeSort(false)
-            if (coldStart && Hawk.get(HawkConfig.DEFAULT_LOAD_LIVE, false)) {
-                jumpActivity(LivePlayActivity::class.java)
-            }
-            return
-        }
-        if (dataInitOk && !jarInitOk) {
-            val spider: String? = ApiConfig.get().spider
-            if (!spider.isNullOrEmpty()) {
-                ApiConfig.get().loadJar(useCacheConfig, spider, object : ApiConfig.LoadConfigCallback {
-                    override fun success() {
-                        jarInitOk = true
-                        handler.post { initData() }
-                    }
-
-                    override fun notice(msg: String) {
-                        handler.post { toast(msg) }
-                    }
-
-                    override fun error(msg: String) {
-                        jarInitOk = true
-                        dataInitOk = true
-                        handler.post {
-                            toast("$msg jar load err")
-                            initData()
-                        }
-                    }
-                })
+        if (dataInitOk) {
+            // 配置已就绪：JAR 与首页内容并行准备，首屏先用缓存出内容，不再串行等 JAR 加载完
+            maybeLoadJar()
+            if (!homeSortStarted) {
+                homeSortStarted = true
+                loadHomeSort(false)
+                if (coldStart && Hawk.get(HawkConfig.DEFAULT_LOAD_LIVE, false)) {
+                    jumpActivity(LivePlayActivity::class.java)
+                }
             }
             return
         }
@@ -360,10 +346,6 @@ class HomeActivity : ComposeActivity() {
 
             override fun success() {
                 dataInitOk = true
-                val spider: String? = ApiConfig.get().spider
-                if (spider.isNullOrEmpty()) {
-                    jarInitOk = true
-                }
                 handler.post { initData() }
             }
 
@@ -371,7 +353,6 @@ class HomeActivity : ComposeActivity() {
                 if (msg.equals("-1", ignoreCase = true)) {
                     handler.post {
                         dataInitOk = true
-                        jarInitOk = true
                         initData()
                     }
                     return
@@ -389,7 +370,6 @@ class HomeActivity : ComposeActivity() {
 
                             override fun right() {
                                 dataInitOk = true
-                                jarInitOk = true
                                 handler.post {
                                     dismissConfigErrorDialog()
                                     initData()
@@ -398,7 +378,6 @@ class HomeActivity : ComposeActivity() {
 
                             override fun cancel() {
                                 dataInitOk = true
-                                jarInitOk = true
                                 handler.post {
                                     dismissConfigErrorDialog()
                                     initData()
@@ -410,6 +389,33 @@ class HomeActivity : ComposeActivity() {
                 }
             }
         }, this)
+    }
+
+    /** 主 JAR 后台加载：与首页内容并行，失败只提示，不阻塞首屏 */
+    private fun maybeLoadJar() {
+        if (jarInitOk || jarLoading) return
+        val spider: String? = ApiConfig.get().spider
+        if (spider.isNullOrEmpty()) {
+            jarInitOk = true
+            return
+        }
+        jarLoading = true
+        ApiConfig.get().loadJar(useCacheConfig, spider, object : ApiConfig.LoadConfigCallback {
+            override fun success() {
+                jarLoading = false
+                jarInitOk = true
+            }
+
+            override fun notice(msg: String) {
+                handler.post { toast(msg) }
+            }
+
+            override fun error(msg: String) {
+                jarLoading = false
+                jarInitOk = true
+                handler.post { toast("$msg jar load err") }
+            }
+        })
     }
 
     private fun loadHomeSort(keepCurrentContent: Boolean) {
@@ -556,6 +562,20 @@ class HomeActivity : ComposeActivity() {
         sortRecIndex = index
         selectedTab = index
         newTabs.getOrNull(index)?.let { loadTab(it) }
+        schedulePrefetchNextTab()
+    }
+
+    /** 首页内容出来后延迟预取下一个分类，避开当前分类的请求 */
+    private fun schedulePrefetchNextTab() {
+        handler.removeCallbacks(prefetchTabRunnable)
+        handler.postDelayed(prefetchTabRunnable, 1500L)
+    }
+
+    private fun prefetchNextTab() {
+        if (isActivityUnavailable()) return
+        val next = tabs.getOrNull(selectedTab + 1) ?: return
+        if (next.isUser) return
+        sourceViewModel.prefetchList(ApiConfig.get().homeSourceBean.key, next.sortData)
     }
 
     private fun loadTab(tab: HomeTab) {
@@ -578,6 +598,7 @@ class HomeActivity : ComposeActivity() {
         } else {
             loadGrid(tab, true)
         }
+        schedulePrefetchNextTab()
     }
 
     private fun currentGridTab(): HomeTab? = tabs.getOrNull(selectedTab)?.takeIf { !it.isUser }
@@ -612,6 +633,7 @@ class HomeActivity : ComposeActivity() {
             pendingCacheShown = true
             state.videos = list
             state.maxPage = absXml.movie?.pagecount ?: 0
+            DetailPrefetcher.prefetchCovers(list)
             return
         }
         val cacheShown = pendingCacheShown
@@ -624,6 +646,8 @@ class HomeActivity : ComposeActivity() {
             state.page = page + 1
             state.maxPage = absXml?.movie?.pagecount ?: 0
             state.noMore = state.maxPage > 0 && state.page > state.maxPage
+            // 首屏封面批量预取，滚动时不用等网络
+            if (reset) DetailPrefetcher.prefetchCovers(list)
         } else {
             // 请求失败 / 空结果：已经用缓存上过屏时保留缓存内容，避免整页闪空
             if (reset && !cacheShown) state.videos = emptyList()
@@ -983,13 +1007,14 @@ class HomeActivity : ComposeActivity() {
         if (isActivityUnavailable()) return
         val sites = ApiConfig.get().switchSourceBeanList
         if (sites.isEmpty()) return
-        // 弹窗打开时预热候选站点域名（限量），选中后首屏更快
+        // 弹窗打开时预热候选站点域名，并后台预取它们的首页内容（限量），选中即出
         val current = ApiConfig.get().homeSourceBean
-        Preconnect.warm(sites.asSequence()
+        val candidates = sites.asSequence()
             .filter { it !== current }
-            .map { it.api }
-            .take(3)
-            .toList())
+            .take(2)
+            .toList()
+        Preconnect.warm(candidates.map { it.api })
+        candidates.forEach { sourceViewModel.prefetchSort(it.key) }
         var select = sites.indexOf(ApiConfig.get().homeSourceBean)
         if (select < 0 || select >= sites.size) select = 0
         if (siteSwitchDialog == null) {
@@ -1020,6 +1045,7 @@ class HomeActivity : ComposeActivity() {
             return
         }
         if (isActivityUnavailable()) return
+        handler.removeCallbacks(prefetchTabRunnable)
         previousHomeSource = null
         previousHomeName = null
         ApiConfig.get().setSourceBean(value)

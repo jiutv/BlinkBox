@@ -55,8 +55,10 @@ import java.util.ArrayList
 import java.util.HashMap
 import java.util.HashSet
 import java.util.LinkedHashMap
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -93,6 +95,8 @@ class ApiConfig private constructor() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val configLoadExecutor: ExecutorService = Executors.newSingleThreadExecutor()
     private val jarLoadExecutor: ExecutorService = Executors.newSingleThreadExecutor()
+    /** 主 JAR 就绪信号：首页内容与 JAR 并行加载时用来等待 */
+    private val mainJarReady = CountDownLatch(1)
     /** 首页就绪后预热站点 spider，避免首次搜索 / 换源时再等 JAR 下载与初始化 */
     private val warmExecutor: ExecutorService = Executors.newSingleThreadExecutor { r ->
         Thread(r, "blink-spider-warm").apply { isDaemon = true }
@@ -392,7 +396,36 @@ class ApiConfig private constructor() {
 
     fun loadJar(useCache: Boolean, spider: String, callback: LoadConfigCallback) {
         // JAR 的缓存 MD5 校验 / 下载 / DexClassLoader 初始化都很重，统一放到后台线程，别卡住首页
-        jarLoadExecutor.execute { loadJar(useCache, spider, callback, 0) }
+        jarLoadExecutor.execute {
+            loadJar(useCache, spider, object : LoadConfigCallback {
+                override fun success() {
+                    mainJarReady.countDown()
+                    callback.success()
+                }
+
+                override fun notice(msg: String) {
+                    callback.notice(msg)
+                }
+
+                override fun error(msg: String) {
+                    mainJarReady.countDown()
+                    callback.error(msg)
+                }
+            }, 0)
+        }
+    }
+
+    /**
+     * 等待主 JAR 就绪：首页内容与 JAR 并行加载时，spider 调用先等它就绪再发起，避免拿到空 Spider。
+     * 未配置 JAR 时直接返回。
+     */
+    fun awaitMainJar(timeoutMs: Long) {
+        if (spider.isNullOrEmpty()) return
+        try {
+            mainJarReady.await(timeoutMs, TimeUnit.MILLISECONDS)
+        } catch (ignored: InterruptedException) {
+            Thread.currentThread().interrupt()
+        }
     }
 
     private interface JarLoadCallback {

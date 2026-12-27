@@ -460,16 +460,25 @@ class SourceViewModel : ViewModel() {
         }
     }
 
-    /** 真正请求站点首页内容；hasCache 表示已经先给出磁盘缓存，失败时不清空已有内容 */
-    private fun requestSortNetwork(key: String, bean: SourceBean, hasCache: Boolean) {
-        fun fail() {
-            if (!hasCache) postSortResult(key, null)
+    /** 真正请求站点首页内容；hasCache 表示已经先给出磁盘缓存，失败时不清空已有内容；silent 用于站点预取，不上屏 */
+    private fun requestSortNetwork(key: String, bean: SourceBean, hasCache: Boolean, silent: Boolean = false) {
+        fun emit(data: AbsSortXml?) {
+            if (!silent) postSortResult(key, data)
         }
+
+        fun fail() {
+            if (!hasCache && !silent) postSortResult(key, null)
+        }
+
+        // 已有缓存时缩短等待：站点慢就继续用缓存展示
+        val sortTimeout = if (hasCache || silent) 15L else 30L
 
         val type = bean.type
         if (type == 3) {
             val waitResponse = Runnable {
-                val homeJson = callWithTimeout("getSort:" + bean.key, 30L, Callable<String?> {
+                // 首页内容与 JAR 并行加载时，先等主 JAR 就绪，避免拿到空 Spider 直接失败
+                ApiConfig.get().awaitMainJar(sortTimeout * 1000L)
+                val homeJson = callWithTimeout("getSort:" + bean.key, sortTimeout, Callable<String?> {
                     val sp = ApiConfig.get().getCSP(bean)
                     sp.homeContent(true)
                 })
@@ -482,19 +491,19 @@ class SourceViewModel : ViewModel() {
                         val videoList = absXml?.movie?.videoList
                         if (absXml != null && videoList != null && videoList.isNotEmpty()) {
                             resultSortXml.videoList = videoList
-                            postSortResult(key, resultSortXml)
+                            emit(resultSortXml)
                             cacheSort(key, resultSortXml)
                         } else {
                             getHomeRecList(bean, null, object : HomeRecCallback {
                                 override fun done(videos: List<Movie.Video>?) {
                                     resultSortXml.videoList = videos
-                                    postSortResult(key, resultSortXml)
+                                    emit(resultSortXml)
                                     cacheSort(key, resultSortXml)
                                 }
                             })
                         }
                     } else {
-                        postSortResult(key, sortDataXml)
+                        emit(sortDataXml)
                         cacheSort(key, sortDataXml)
                     }
                 } else {
@@ -539,12 +548,12 @@ class SourceViewModel : ViewModel() {
                                 getHomeRecList(bean, ids, object : HomeRecCallback {
                                     override fun done(videos: List<Movie.Video>?) {
                                         resultSortXml.videoList = videos
-                                        postSortResult(key, resultSortXml)
+                                        emit(resultSortXml)
                                         cacheSort(key, resultSortXml)
                                     }
                                 })
                             } else {
-                                postSortResult(key, data)
+                                emit(data)
                                 cacheSort(key, data)
                             }
                         }
@@ -589,19 +598,19 @@ class SourceViewModel : ViewModel() {
                                     val videoList = movie?.videoList
                                     if (absXml != null && movie != null && videoList != null && videoList.isNotEmpty()) {
                                         resultSortXml.videoList = videoList
-                                        postSortResult(key, resultSortXml)
+                                        emit(resultSortXml)
                                         cacheSort(key, resultSortXml)
                                     } else {
                                         getHomeRecList(bean, null, object : HomeRecCallback {
                                             override fun done(videos: List<Movie.Video>?) {
                                                 resultSortXml.videoList = videos
-                                                postSortResult(key, resultSortXml)
+                                                emit(resultSortXml)
                                                 cacheSort(key, resultSortXml)
                                             }
                                         })
                                     }
                                 } else {
-                                    postSortResult(key, data)
+                                    emit(data)
                                     cacheSort(key, data)
                                 }
                             }
@@ -639,11 +648,11 @@ class SourceViewModel : ViewModel() {
                                 val videoList = movie?.videoList
                                 if (absXml != null && movie != null && videoList != null && videoList.isNotEmpty()) {
                                     resultSortXml.videoList = videoList
-                                    postSortResult(key, resultSortXml)
+                                    emit(resultSortXml)
                                     cacheSort(key, resultSortXml)
                                 }
                             } else {
-                                postSortResult(key, data)
+                                emit(data)
                                 cacheSort(key, data)
                             }
                         }
@@ -658,6 +667,21 @@ class SourceViewModel : ViewModel() {
         }
     }
 
+    /** 站点切换弹窗打开时预取目标站点首页内容：选中后直接命中内存缓存，立即出内容 */
+    fun prefetchSort(sourceKey: String?) {
+        if (sourceKey.isNullOrEmpty()) return
+        val bean: SourceBean? = ApiConfig.get().getSource(sourceKey)
+        if (bean == null) return
+        if (bean.name.length <= 3 && bean.name.endsWith("搜")) return
+        val cached = try {
+            sortCache[sourceKey]
+        } catch (_: Throwable) {
+            null
+        }
+        if (cached != null) return
+        requestSortNetwork(sourceKey, bean, false, true)
+    }
+
     // categoryContent（兼容旧调用：隐式使用首页源）
     fun getList(sortData: MovieSort.SortData?, page: Int) {
         val home: SourceBean? = ApiConfig.get().getHomeSourceBean()
@@ -665,7 +689,7 @@ class SourceViewModel : ViewModel() {
     }
 
     /** 指定 sourceKey 拉取分类列表，供跨源场景（如短剧模块）使用。 */
-    fun getList(sourceKey: String?, sortData: MovieSort.SortData?, page: Int) {
+    fun getList(sourceKey: String?, sortData: MovieSort.SortData?, page: Int, silent: Boolean = false) {
         if (sortData == null) {
             LOG.i("echo-getList-sortData-null")
             listResult.postValue(null)
@@ -681,10 +705,10 @@ class SourceViewModel : ViewModel() {
         val bean = sourceBean
         val beanKey = bean.key
         val type = bean.type
-        val requestId = listRequestSeq.incrementAndGet()
+        val requestId = if (silent) -1 else listRequestSeq.incrementAndGet()
         val cacheKey = if (page == 1) listCacheKey(bean, sortDataValue) else null
         val netPosted = AtomicBoolean(false)
-        if (cacheKey != null) {
+        if (cacheKey != null && !silent) {
             // 第一页先用磁盘缓存上屏，网络结果回来再静默替换
             cacheIoPool.execute {
                 val cachedBody = SourceDiskCache.loadList(cacheKey) ?: return@execute
@@ -702,7 +726,8 @@ class SourceViewModel : ViewModel() {
         }
         if (type == 3) {
             listThreadPool.execute(Runnable {
-                val jsonStr = callWithTimeout("getList:" + beanKey, bean.getPlayTimeoutSeconds().toLong(), Callable<String?> {
+                val timeout = if (silent) 10L else bean.getPlayTimeoutSeconds().toLong()
+                val jsonStr = callWithTimeout("getList:" + beanKey, timeout, Callable<String?> {
                     val sp = ApiConfig.get().getCSP(bean)
                     syncDoubanHistory(bean, sortDataValue.id, page)
                     sp.categoryContent(sortDataValue.id, page.toString(), true, sortDataValue.filterSelect)
@@ -710,10 +735,10 @@ class SourceViewModel : ViewModel() {
                 if (jsonStr != null) {
                     netPosted.set(true)
                     cacheListBody(cacheKey, jsonStr)
-                    json(listResult, jsonStr, beanKey)
+                    if (!silent) json(listResult, jsonStr, beanKey)
                 } else {
                     netPosted.set(true)
-                    listResult.postValue(null)
+                    if (!silent) listResult.postValue(null)
                 }
             })
         } else if (type == 0 || type == 1) {
@@ -745,6 +770,7 @@ class SourceViewModel : ViewModel() {
                         val body = response.body() ?: return
                         netPosted.set(true)
                         cacheListBody(cacheKey, body)
+                        if (silent) return
                         // 解析放到后台线程，避免 XML / JSON 解析阻塞主线程
                         spCallPool.execute {
                             if (type == 0) {
@@ -758,7 +784,7 @@ class SourceViewModel : ViewModel() {
                     override fun onError(response: Response<String>) {
                         super.onError(response)
                         netPosted.set(true)
-                        listResult.postValue(null)
+                        if (!silent) listResult.postValue(null)
                     }
                 })
         } else if (type == 4) {
@@ -801,19 +827,20 @@ class SourceViewModel : ViewModel() {
                         val jsonBody = response.body() ?: return
                         netPosted.set(true)
                         cacheListBody(cacheKey, jsonBody)
+                        if (silent) return
                         spCallPool.execute { json(listResult, jsonBody, beanKey) }
                     }
 
                     override fun onError(response: Response<String>) {
                         super.onError(response)
                         netPosted.set(true)
-                        listResult.postValue(null)
+                        if (!silent) listResult.postValue(null)
                     }
                 })
             })
         } else {
             netPosted.set(true)
-            listResult.postValue(null)
+            if (!silent) listResult.postValue(null)
         }
     }
 
@@ -833,6 +860,17 @@ class SourceViewModel : ViewModel() {
     private fun cacheListBody(cacheKey: String?, raw: String?) {
         if (cacheKey.isNullOrEmpty() || raw.isNullOrEmpty()) return
         cacheIoPool.execute { SourceDiskCache.saveList(cacheKey, raw) }
+    }
+
+    /** 预取下一个分类的第一页写入磁盘缓存（不上屏），切到该分类时直接命中缓存 */
+    fun prefetchList(sourceKey: String?, sortData: MovieSort.SortData?) {
+        if (sortData == null) return
+        val bean: SourceBean? = ApiConfig.get().getSource(sourceKey) ?: return
+        val cacheKey = listCacheKey(bean, sortData) ?: return
+        cacheIoPool.execute {
+            if (SourceDiskCache.hasFreshList(cacheKey)) return@execute
+            getList(sourceKey, sortData, 1, true)
+        }
     }
 
     /** Loads a folder/category for a specific source (used by inline search folders). */

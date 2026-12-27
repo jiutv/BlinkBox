@@ -80,6 +80,9 @@ object SourceDiskCache {
         write(fileOf(KEY_LIST, key), JsonPrimitive(raw))
     }
 
+    /** 分类列表首页是否已有未过期的缓存（预取前判断，命中就不再请求） */
+    fun hasFreshList(key: String): Boolean = read(fileOf(KEY_LIST, key), LIST_TTL_MS) != null
+
     fun clear() {
         try {
             FileUtils.cleanDirectory(dir())
