@@ -572,7 +572,7 @@ class ConfigManagerActivity : ComposeActivity() {
         val next = options[(index + 1) % options.size]
         ConfigUpdateManager.setAutoUpdateHours(next)
         refreshHealthState()
-        toast(if (next == 0) "已关闭配置自动更新" else "配置每 $next 小时自动检查更新")
+        toast(if (next == 0) "已关闭配置自动更新" else "配置每 $next 小时自动检查并更新当前源")
     }
 
     private fun checkUpdatesManually() {
@@ -587,7 +587,7 @@ class ConfigManagerActivity : ComposeActivity() {
             if (pending.isEmpty()) {
                 toast("所有配置均为最新")
             } else {
-                toast("发现 ${pending.size} 个配置有更新")
+                toast("发现 ${pending.size} 个配置有更新，返回首页会自动应用当前源")
             }
         }
     }
@@ -1153,9 +1153,9 @@ class ConfigManagerActivity : ComposeActivity() {
             ) {
                 Text(
                     text = if (autoHours <= 0) {
-                        "订阅自动检查：已关闭（点击切换）"
+                        "订阅自动更新：已关闭（点击切换）"
                     } else {
-                        "订阅自动检查：每 $autoHours 小时（点击切换）"
+                        "订阅自动更新：每 $autoHours 小时（点击切换）"
                     },
                     color = BlinkColors.TextTertiary,
                     fontSize = 10.sp,

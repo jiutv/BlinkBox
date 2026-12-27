@@ -32,6 +32,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
 import androidx.recyclerview.widget.DiffUtil
 import com.github.tvbox.osc.R
@@ -76,6 +77,7 @@ import com.github.tvbox.osc.util.AppManager
 import com.github.tvbox.osc.util.AppUpdate
 import com.github.tvbox.osc.util.ClipboardHelper
 import com.github.tvbox.osc.util.ConfigUpdateManager
+import com.github.tvbox.osc.util.ConfigUpdateManager.PendingUpdate
 import com.github.tvbox.osc.util.CrashHandler
 import com.github.tvbox.osc.util.DefaultConfig
 import com.github.tvbox.osc.util.HawkConfig
@@ -120,6 +122,8 @@ class HomeActivity : ComposeActivity() {
     private val homeLoadTimeoutRunnable = Runnable { onHomeLoadTimeout() }
     private val spiderWarmRunnable = Runnable { ApiConfig.get().warmSearchSpiders() }
     private var useCacheConfig = false
+    /** 自动更新去重：同一份内容只尝试应用一次，避免反复请求和弹提示（下次启动会重新尝试） */
+    private val autoUpdateAttempts = HashSet<String>()
     private var coldStart = false
     private var dataInitOk = false
     private var jarInitOk = false
@@ -164,19 +168,55 @@ class HomeActivity : ComposeActivity() {
         handler.postDelayed({ checkConfigUpdates() }, 6000L)
     }
 
-    /** 订阅配置定时自动更新：后台检查到期后提示「有新源」 */
+    /** 订阅配置定时更新：到期后台检查，当前源有新版本时自动应用并刷新首页 */
     private fun checkConfigUpdates() {
         if (isFinishing || isDestroyed) return
         ConfigUpdateManager.autoCheckIfDue { pending ->
             if (isFinishing || isDestroyed || pending.isEmpty()) return@autoCheckIfDue
-            val first = pending.first()
-            val addedTotal = pending.sumOf { it.addedCount }
-            val message = if (pending.size == 1) {
-                "发现新源：${first.describe()}，请到配置管理更新"
-            } else {
-                "发现 ${pending.size} 个配置有更新（新增 $addedTotal 个源），请到配置管理更新"
+            val current: String = Hawk.get(HawkConfig.API_URL, "")
+            pending.firstOrNull { it.apiUrl == current }?.let { autoApplyConfigUpdate(it) }
+            val others = pending.filterNot { it.apiUrl == current }
+            if (others.isNotEmpty()) {
+                val addedTotal = others.sumOf { it.addedCount }
+                Toast.makeText(
+                    this,
+                    "${others.size} 个其它配置有新源（新增 $addedTotal 个），可在配置管理查看",
+                    Toast.LENGTH_LONG
+                ).show()
             }
-            Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+        }
+        // 配置管理页可能已经检查过并写入了 pending，这里补一次当前源的自动应用
+        if (ConfigUpdateManager.autoUpdateHours() > 0) {
+            val current: String = Hawk.get(HawkConfig.API_URL, "")
+            if (current.isNotEmpty()) {
+                ConfigUpdateManager.pendingFor(current)?.let { autoApplyConfigUpdate(it) }
+            }
+        }
+    }
+
+    /** 当前源有新版本时直接应用，不再让用户去配置管理手动点“立即更新” */
+    private fun autoApplyConfigUpdate(pending: PendingUpdate) {
+        val key = pending.apiUrl + "|" + pending.newHash
+        if (!autoUpdateAttempts.add(key)) return
+        val currentVod: String = Hawk.get(HawkConfig.API_URL, "")
+        val currentLive: String = Hawk.get(HawkConfig.LIVE_API_URL, "")
+        val affectsVod = pending.apiUrl == currentVod
+        ConfigUpdateManager.applyUpdate(pending.apiUrl) { ok, message ->
+            if (isFinishing || isDestroyed) return@applyUpdate
+            if (!ok) {
+                toast("数据源自动更新失败：$message")
+                return@applyUpdate
+            }
+            when {
+                affectsVod && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) -> {
+                    toast("数据源已自动更新，正在刷新")
+                    handler.post { refreshHome(true) }
+                }
+                // 在播放页 / 其它页面时只写入缓存，下次进入首页或启动时生效，避免打断播放
+                affectsVod -> Unit
+                pending.apiUrl == currentLive -> toast("直播源已自动更新，进入直播后生效")
+                else -> toast("$message（切换该配置后生效）")
+            }
         }
     }
 
