@@ -560,39 +560,29 @@ class ApiConfig private constructor() {
         val md5 = if (urls.size > 1) urls[1].trim() else ""
         val cache = File(App.getInstance().filesDir.absolutePath + "/csp/" + MD5.string2MD5(jarUrl) + ".jar")
 
-        if (md5.isNotEmpty() || useCache) {
-            if (cache.exists() && (useCache || MD5.getFileMd5(cache).equals(md5, ignoreCase = true))) {
-                loadJarAsync(cache, object : JarLoadCallback {
-                    override fun complete(success: Boolean) {
-                        if (success) {
-                            callback.success()
-                        } else if (retryCount < LOAD_JAR_MAX_RETRY) {
-                            // 缓存损坏时按 md5 重新下载，而不是直接放弃
-                            loadJar(false, spider, callback, retryCount + 1)
-                        } else {
-                            callback.error("md5缓存失效")
-                        }
+        // 配置里带 md5 时始终校验缓存：缓存优先启动也要能发现远端 jar 被替换
+        val cacheValid = when {
+            md5.isNotEmpty() -> cache.exists() && MD5.getFileMd5(cache).equals(md5, ignoreCase = true)
+            useCache -> cache.exists()
+            jarCache.toBoolean() -> cache.exists() && !FileUtils.isWeekAgo(cache)
+            else -> false
+        }
+        if (cacheValid) {
+            LOG.i("echo-load jar cache:$jarUrl")
+            loadJarAsync(cache, object : JarLoadCallback {
+                override fun complete(success: Boolean) {
+                    if (success) {
+                        callback.success()
+                    } else if (retryCount < LOAD_JAR_MAX_RETRY) {
+                        // 缓存损坏 / md5 不匹配时清掉缓存重新下载，而不是直接放弃
+                        if (cache.exists()) cache.delete()
+                        loadJar(false, spider, callback, retryCount + 1)
+                    } else {
+                        callback.error(if (md5.isNotEmpty()) "md5缓存失效" else "JAR加载失败")
                     }
-                })
-                return
-            }
-        } else {
-            if (jarCache.toBoolean() && cache.exists() && !FileUtils.isWeekAgo(cache)) {
-                LOG.i("echo-load jar jarCache:$jarUrl")
-                loadJarAsync(cache, object : JarLoadCallback {
-                    override fun complete(success: Boolean) {
-                        if (success) {
-                            callback.success()
-                        } else if (retryCount < LOAD_JAR_MAX_RETRY) {
-                            if (cache.exists()) cache.delete()
-                            loadJar(false, spider, callback, retryCount + 1)
-                        } else {
-                            callback.error("JAR加载失败")
-                        }
-                    }
-                })
-                return
-            }
+                }
+            })
+            return
         }
 
         val isJarInImg = jarUrl.startsWith("img+")
@@ -762,6 +752,7 @@ class ApiConfig private constructor() {
         spider = DefaultConfig.safeJsonString(infoJson, "spider", "")
         // 站点 jar 与主 spider 是同一个文件时不再单独下发，避免同一个 JAR 被下载 / 初始化两次
         val mainJarUrl = spider?.split(";md5;")?.firstOrNull()?.trim().orEmpty()
+        val mainJarMd5 = spider?.split(";md5;")?.getOrNull(1)?.trim().orEmpty()
         jarCache = DefaultConfig.safeJsonString(infoJson, "jarCache", "true")
         danmaku = DefaultConfig.safeJsonString(infoJson, "danmaku", "")
         // wallpaper
@@ -791,9 +782,11 @@ class ApiConfig private constructor() {
             sb.playerUrl = DefaultConfig.safeJsonString(obj, "playUrl", "")
             sb.ext = DefaultConfig.safeJsonString(obj, "ext", "")
             sb.jar = DefaultConfig.safeJsonString(obj, "jar", "")
+            val siteJarMd5 = sb.jar.split(";md5;").getOrNull(1)?.trim().orEmpty()
             if (sb.jar.isNotEmpty() && mainJarUrl.isNotEmpty() &&
-                sb.jar.split(";md5;").firstOrNull()?.trim() == mainJarUrl) {
-                // 主 spider 已经加载过这个 JAR，站点直接用主 loader
+                sb.jar.split(";md5;").firstOrNull()?.trim() == mainJarUrl &&
+                (siteJarMd5.isEmpty() || siteJarMd5 == mainJarMd5)) {
+                // 主 spider 已经加载过这个 JAR，站点直接用主 loader（md5 不一致说明是更新的包，不能复用）
                 sb.jar = ""
             }
             sb.playerType = DefaultConfig.safeJsonInt(obj, "playerType", -1)
@@ -1822,5 +1815,13 @@ class ApiConfig private constructor() {
         currentLivePyKey = ""
         currentLiveSpider = ""
         clearLoader()
+    }
+
+    /** 清空配置 JSON 缓存（filesDir 下以 url 的 md5 命名的文件），下次启动强制重新拉取远端配置 */
+    fun clearConfigJsonCache() {
+        val files = App.getInstance().filesDir?.listFiles() ?: return
+        for (file in files) {
+            if (file.isFile && file.name.matches(Regex("^[0-9a-fA-F]{32}$"))) file.delete()
+        }
     }
 }

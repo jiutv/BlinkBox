@@ -124,6 +124,8 @@ class HomeActivity : ComposeActivity() {
     private var useCacheConfig = false
     /** 自动更新去重：同一份内容只尝试应用一次，避免反复请求和弹提示（下次启动会重新尝试） */
     private val autoUpdateAttempts = HashSet<String>()
+    /** 本次启动是否已经做过「当前源」快速比对 */
+    private var launchConfigChecked = false
     private var coldStart = false
     private var dataInitOk = false
     private var jarInitOk = false
@@ -171,6 +173,12 @@ class HomeActivity : ComposeActivity() {
     /** 订阅配置定时更新：到期后台检查，当前源有新版本时自动应用并刷新首页 */
     private fun checkConfigUpdates() {
         if (isFinishing || isDestroyed) return
+        if (!launchConfigChecked) {
+            launchConfigChecked = true
+            // 每次启动先快速比对当前源：改完远端配置 / JAR，下次启动即生效，不用等订阅间隔
+            ConfigUpdateManager.checkActiveOnLaunch { onActiveConfigUpdated() }
+            return
+        }
         ConfigUpdateManager.autoCheckIfDue { pending ->
             if (isFinishing || isDestroyed || pending.isEmpty()) return@autoCheckIfDue
             val current: String = Hawk.get(HawkConfig.API_URL, "")
@@ -192,6 +200,14 @@ class HomeActivity : ComposeActivity() {
                 ConfigUpdateManager.pendingFor(current)?.let { autoApplyConfigUpdate(it) }
             }
         }
+    }
+
+    /** 启动时比对发现当前源已更新：首页前台就立即刷新，否则缓存生效到下次启动 */
+    private fun onActiveConfigUpdated() {
+        if (isFinishing || isDestroyed) return
+        if (!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return
+        toast("数据源已更新，正在刷新")
+        handler.post { refreshHome(true) }
     }
 
     /** 当前源有新版本时直接应用，不再让用户去配置管理手动点“立即更新” */

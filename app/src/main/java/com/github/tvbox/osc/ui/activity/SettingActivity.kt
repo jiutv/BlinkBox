@@ -2333,6 +2333,8 @@ class SettingActivity : ComposeActivity() {
         Thread {
             try {
                 ApiConfig.get().clearSpiderCache()
+                // 连配置 JSON 一起清掉，否则缓存优先启动仍会读旧配置，清完看不到远端最新内容
+                ApiConfig.get().clearConfigJsonCache()
                 if (cacheDir.exists()) FileUtils.cleanDirectory(cacheDir)
                 FileUtils.clearSpiderCacheFiles()
             } catch (e: Exception) {

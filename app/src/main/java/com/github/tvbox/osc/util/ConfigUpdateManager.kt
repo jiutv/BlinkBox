@@ -206,6 +206,54 @@ object ConfigUpdateManager {
         }.apply { isDaemon = true }.start()
     }
 
+    /**
+     * 启动时只比对当前使用的源（单个请求）：内容有变化就写入缓存并回调。
+     * 这样改完远端配置 / JAR 后，下次启动就能生效，不用等订阅间隔。
+     */
+    fun checkActiveOnLaunch(onApplied: (() -> Unit)? = null) {
+        if (autoUpdateHours() <= 0) return
+        val apiUrl: String = Hawk.get(HawkConfig.API_URL, "")
+        if (apiUrl.isBlank() || !apiUrl.startsWith("http")) return
+        lastAttemptAt = System.currentTimeMillis()
+        if (!checking.compareAndSet(false, true)) return
+        Thread {
+            try {
+                val fetch = ConfigHealthChecker.fetchConfig(apiUrl)
+                if (fetch.error.isNotEmpty() || fetch.content.isEmpty()) return@Thread
+                val hash = MD5.encode(fetch.content)
+                val cache = File(App.getInstance().filesDir.absolutePath + "/" + MD5.encode(apiUrl))
+                val cached = try {
+                    if (cache.exists()) cache.readText() else ""
+                } catch (_: Throwable) {
+                    ""
+                }
+                val applied = cached != fetch.content
+                if (applied) {
+                    FileUtils.saveCache(cache, fetch.content)
+                    val pendingMap = loadPending()
+                    pendingMap.remove(apiUrl)
+                    savePending(pendingMap)
+                    ConfigHealthStore.clear(apiUrl)
+                } else {
+                    // 缓存已是最新，顺手清掉历史遗留的待更新标记
+                    val pendingMap = loadPending()
+                    if (pendingMap[apiUrl]?.newHash == hash) {
+                        pendingMap.remove(apiUrl)
+                        savePending(pendingMap)
+                    }
+                }
+                val baseline = loadBaseline()
+                baseline[apiUrl] = Baseline(hash, fetch.siteKeys, fetch.siteNames, System.currentTimeMillis())
+                saveBaseline(baseline)
+                Hawk.put(KEY_LAST_CHECK, System.currentTimeMillis())
+                if (applied) mainHandler.post { onApplied?.invoke() }
+            } catch (_: Throwable) {
+            } finally {
+                checking.set(false)
+            }
+        }.apply { isDaemon = true }.start()
+    }
+
     private fun checkAllSync() {
         val urls = allUrls()
         if (urls.isEmpty()) return
