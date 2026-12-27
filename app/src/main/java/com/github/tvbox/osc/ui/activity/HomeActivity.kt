@@ -116,6 +116,7 @@ class HomeActivity : ComposeActivity() {
 
     private val handler = Handler(Looper.getMainLooper())
     private var useCacheConfig = false
+    private var coldStart = false
     private var dataInitOk = false
     private var jarInitOk = false
     private var homeSortLoading = false
@@ -142,7 +143,11 @@ class HomeActivity : ComposeActivity() {
         observe()
         sourceName = getString(R.string.app_name)
         super.init()
-        useCacheConfig = intent?.extras?.getBoolean("useCache", false) ?: false
+        val cacheFromIntent = intent?.extras?.getBoolean("useCache", false) ?: false
+        coldStart = !cacheFromIntent
+        useCacheConfig = cacheFromIntent
+        // 冷启动优先用本地缓存配置（12h 内），先出分类再加载站点内容，不再每次都在等配置请求
+        if (!useCacheConfig) useCacheConfig = ApiConfig.get().hasUsableCachedConfig()
         showPendingCrashIfAny()
         checkUpdateSilently()
         initData()
@@ -151,7 +156,8 @@ class HomeActivity : ComposeActivity() {
     override fun onResume() {
         super.onResume()
         handler.postDelayed({ checkClipboard() }, 350L)
-        handler.postDelayed({ checkConfigUpdates() }, 1800L)
+        // 配置健康检查会并发拉取多个配置，放到首页内容出来之后再跑，避免抢带宽拖慢首页
+        handler.postDelayed({ checkConfigUpdates() }, 6000L)
     }
 
     /** 订阅配置定时自动更新：后台检查到期后提示「有新源」 */
@@ -254,7 +260,7 @@ class HomeActivity : ComposeActivity() {
     private fun initData() {
         if (dataInitOk && jarInitOk) {
             loadHomeSort(false)
-            if (!useCacheConfig && Hawk.get(HawkConfig.DEFAULT_LOAD_LIVE, false)) {
+            if (coldStart && Hawk.get(HawkConfig.DEFAULT_LOAD_LIVE, false)) {
                 jumpActivity(LivePlayActivity::class.java)
             }
             return
@@ -346,8 +352,9 @@ class HomeActivity : ComposeActivity() {
     private fun loadHomeSort(keepCurrentContent: Boolean) {
         val home = ApiConfig.get().homeSourceBean
         homeSortLoading = keepCurrentContent
-        if (keepCurrentContent && home?.name?.isNotEmpty() == true) {
-            previousHomeName = sourceName
+        if (home?.name?.isNotEmpty() == true) {
+            // 配置解析完就能拿到站点名，先在顶栏显示出来，不用等站点内容请求回来
+            if (keepCurrentContent) previousHomeName = sourceName
             sourceName = home.name
         }
         if (home == null) {
@@ -485,6 +492,9 @@ class HomeActivity : ComposeActivity() {
 
     private fun onListResult(absXml: AbsXml?) {
         val state = pendingGrid ?: return
+        // 切换站点后，上一个站点的列表响应才回来：直接丢弃，别写进新站点的列表
+        val homeKey = ApiConfig.get().homeSourceBean.key
+        if (absXml?.sourceKey != null && absXml.sourceKey != homeKey) return
         val reset = pendingReset
         val page = pendingPage
         pendingGrid = null
@@ -865,9 +875,7 @@ class HomeActivity : ComposeActivity() {
         siteSwitchDialog?.setAdapter(object : SelectDialogAdapter.SelectDialogInterface<SourceBean> {
             override fun click(value: SourceBean, pos: Int) {
                 dismissSiteSwitchDialog()
-                previousHomeSource = ApiConfig.get().homeSourceBean
-                ApiConfig.get().setSourceBean(value)
-                refreshHome(false)
+                switchHomeSource(value)
             }
 
             override fun getDisplay(value: SourceBean): String = value.name
@@ -877,6 +885,28 @@ class HomeActivity : ComposeActivity() {
             override fun areContentsTheSame(oldItem: SourceBean, newItem: SourceBean): Boolean = oldItem.key == newItem.key
         }, sites, select)
         siteSwitchDialog?.takeIf { !it.isShowing }?.show()
+    }
+
+    /** 切换首页站点：先清掉上一个站点的分类 / 内容，立刻显示骨架屏，再请求新站点 */
+    private fun switchHomeSource(value: SourceBean) {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            handler.post { switchHomeSource(value) }
+            return
+        }
+        if (isActivityUnavailable()) return
+        previousHomeSource = null
+        previousHomeName = null
+        ApiConfig.get().setSourceBean(value)
+        tabs = emptyList()
+        hotVideos = emptyList()
+        sortRecVideos = emptyList()
+        pendingGrid = null
+        selectedTab = 0
+        sortRecIndex = 0
+        loadingHome = true
+        loadError = null
+        sourceName = value.name
+        loadHomeSort(false)
     }
 
     private fun isActivityUnavailable(): Boolean = isFinishing || isDestroyed

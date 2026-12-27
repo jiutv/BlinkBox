@@ -225,18 +225,34 @@ class ApiConfig private constructor() {
         return configUrl
     }
 
+    /** 配置缓存有效期：12 小时内直接使用本地缓存，避免每次冷启动都等配置请求落地 */
+    private val configCacheTtlMs = 12 * 60 * 60 * 1000L
+
+    /** 当前配置是否有可立即使用的本地缓存（仅远端配置，本地/订阅文件仍走实时读取） */
+    fun hasUsableCachedConfig(): Boolean {
+        val apiUrl: String = Hawk.get(HawkConfig.API_URL, "")
+        if (!apiUrl.startsWith("http")) return false
+        val cache = File(App.getInstance().filesDir.absolutePath + "/" + MD5.encode(apiUrl))
+        return cache.exists() && System.currentTimeMillis() - cache.lastModified() < configCacheTtlMs
+    }
+
     fun loadConfig(useCache: Boolean, callback: LoadConfigCallback, activity: Activity?) {
         val apiUrl: String = Hawk.get(HawkConfig.API_URL, "")
         if (apiUrl.isEmpty()) {
             callback.error("-1")
             return
         }
+        // 读取缓存 + 解析配置都是重活（大 JSON / 内置直播源初始化），统一放到后台线程，避免卡首页
+        configLoadExecutor.execute { loadConfigInternal(apiUrl, useCache, callback) }
+    }
+
+    private fun loadConfigInternal(apiUrl: String, useCache: Boolean, callback: LoadConfigCallback) {
         val cache = File(App.getInstance().filesDir.absolutePath + "/" + MD5.encode(apiUrl))
         if (useCache && cache.exists()) {
             try {
                 val json = readConfigFile(cache)
                 if (switchApiCollectionIfNeeded(apiUrl, json)) {
-                    loadConfig(false, callback, activity)
+                    loadConfigInternal(apiUrl, false, callback)
                     return
                 }
                 clearApiLinesIfUnmatched(apiUrl)
@@ -254,7 +270,7 @@ class ApiConfig private constructor() {
                 try {
                     if (switchApiCollectionIfNeeded(apiUrl, json)) {
                         FileUtils.saveCache(cache, json)
-                        loadConfig(false, callback, activity)
+                        loadConfigInternal(apiUrl, false, callback)
                         return
                     }
                     clearApiLinesIfUnmatched(apiUrl)
@@ -272,7 +288,7 @@ class ApiConfig private constructor() {
                     try {
                         val json = readConfigFile(cache)
                         if (switchApiCollectionIfNeeded(apiUrl, json)) {
-                            loadConfig(false, callback, activity)
+                            loadConfigInternal(apiUrl, false, callback)
                             return
                         }
                         clearApiLinesIfUnmatched(apiUrl)
@@ -298,10 +314,14 @@ class ApiConfig private constructor() {
             return
         }
         val liveApiUrl = apiUrl
+        LOG.i("echo-load live config " + liveApiUrl)
+        configLoadExecutor.execute { loadLiveConfigInternal(liveApiUrl, useCache, callback) }
+    }
+
+    private fun loadLiveConfigInternal(liveApiUrl: String, useCache: Boolean, callback: LoadConfigCallback) {
         val liveApiConfigUrl = configUrl(liveApiUrl)
         val liveConfigKey = tempKey
         val live_cache = File(App.getInstance().filesDir.absolutePath + "/" + MD5.encode(liveApiUrl))
-        LOG.i("echo-load live config " + liveApiUrl)
         if (useCache && live_cache.exists()) {
             try {
                 parseLiveConfigContent(liveApiUrl, live_cache)
@@ -360,7 +380,8 @@ class ApiConfig private constructor() {
     }
 
     fun loadJar(useCache: Boolean, spider: String, callback: LoadConfigCallback) {
-        loadJar(useCache, spider, callback, 0)
+        // JAR 的缓存 MD5 校验 / 下载 / DexClassLoader 初始化都很重，统一放到后台线程，别卡住首页
+        jarLoadExecutor.execute { loadJar(useCache, spider, callback, 0) }
     }
 
     private interface JarLoadCallback {
@@ -411,12 +432,11 @@ class ApiConfig private constructor() {
             }
             val finalResult = result
             val finalError = error
-            mainHandler.post {
-                if (TextUtils.isEmpty(finalError)) {
-                    callback.success(finalResult)
-                } else {
-                    callback.error(finalError)
-                }
+            // 回调在配置线程触发：调用方（首页 / 直播）都会自行切回主线程，解析也继续留在后台
+            if (TextUtils.isEmpty(finalError)) {
+                callback.success(finalResult)
+            } else {
+                callback.error(finalError)
             }
         }
     }
@@ -531,44 +551,36 @@ class ApiConfig private constructor() {
 
         if (md5.isNotEmpty() || useCache) {
             if (cache.exists() && (useCache || MD5.getFileMd5(cache).equals(md5, ignoreCase = true))) {
-                if (cache.exists()) {
-                    loadJarAsync(cache, object : JarLoadCallback {
-                        override fun complete(success: Boolean) {
-                            if (success) {
-                                callback.success()
-                            } else {
-                                callback.error("md5缓存失效")
-                            }
+                loadJarAsync(cache, object : JarLoadCallback {
+                    override fun complete(success: Boolean) {
+                        if (success) {
+                            callback.success()
+                        } else if (retryCount < LOAD_JAR_MAX_RETRY) {
+                            // 缓存损坏时按 md5 重新下载，而不是直接放弃
+                            loadJar(false, spider, callback, retryCount + 1)
+                        } else {
+                            callback.error("md5缓存失效")
                         }
-                    })
-                    return
-                }
-                if (jarLoader.load(cache.absolutePath)) {
-                    callback.success()
-                } else {
-                    callback.error("md5缓存失效")
-                }
+                    }
+                })
                 return
             }
         } else {
             if (jarCache.toBoolean() && cache.exists() && !FileUtils.isWeekAgo(cache)) {
                 LOG.i("echo-load jar jarCache:$jarUrl")
-                if (cache.exists()) {
-                    loadJarAsync(cache, object : JarLoadCallback {
-                        override fun complete(success: Boolean) {
-                            if (success) {
-                                callback.success()
-                            } else {
-                                loadJar(false, spider, callback, retryCount)
-                            }
+                loadJarAsync(cache, object : JarLoadCallback {
+                    override fun complete(success: Boolean) {
+                        if (success) {
+                            callback.success()
+                        } else if (retryCount < LOAD_JAR_MAX_RETRY) {
+                            if (cache.exists()) cache.delete()
+                            loadJar(false, spider, callback, retryCount + 1)
+                        } else {
+                            callback.error("JAR加载失败")
                         }
-                    })
-                    return
-                }
-                if (jarLoader.load(cache.absolutePath)) {
-                    callback.success()
-                    return
-                }
+                    }
+                })
+                return
             }
         }
 
@@ -736,6 +748,8 @@ class ApiConfig private constructor() {
         val infoJson: JsonObject = gson.fromJson(jsonStr, JsonObject::class.java)
         // spider
         spider = DefaultConfig.safeJsonString(infoJson, "spider", "")
+        // 站点 jar 与主 spider 是同一个文件时不再单独下发，避免同一个 JAR 被下载 / 初始化两次
+        val mainJarUrl = spider?.split(";md5;")?.firstOrNull()?.trim().orEmpty()
         jarCache = DefaultConfig.safeJsonString(infoJson, "jarCache", "true")
         danmaku = DefaultConfig.safeJsonString(infoJson, "danmaku", "")
         // wallpaper
@@ -765,6 +779,11 @@ class ApiConfig private constructor() {
             sb.playerUrl = DefaultConfig.safeJsonString(obj, "playUrl", "")
             sb.ext = DefaultConfig.safeJsonString(obj, "ext", "")
             sb.jar = DefaultConfig.safeJsonString(obj, "jar", "")
+            if (sb.jar.isNotEmpty() && mainJarUrl.isNotEmpty() &&
+                sb.jar.split(";md5;").firstOrNull()?.trim() == mainJarUrl) {
+                // 主 spider 已经加载过这个 JAR，站点直接用主 loader
+                sb.jar = ""
+            }
             sb.playerType = DefaultConfig.safeJsonInt(obj, "playerType", -1)
             sb.categories = DefaultConfig.safeJsonStringList(obj, "categories")
             sb.timeout = DefaultConfig.safeJsonInt(obj, "timeout", 0)
