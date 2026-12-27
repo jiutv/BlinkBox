@@ -48,7 +48,7 @@ object Preconnect {
         val hosts = LinkedHashSet<String>()
         for (url in urls) {
             val httpUrl = parse(url) ?: continue
-            val host = httpUrl.host
+            val host = httpUrl.host()
             if (host.isEmpty() || isLocal(host)) continue
             if (hosts.contains(host)) continue
             hosts.add(host)
@@ -56,7 +56,7 @@ object Preconnect {
             if (hosts.size >= MAX_HOSTS) break
         }
         for (url in urls2) {
-            val host = parse(url)?.host ?: continue
+            val host = parse(url)?.host() ?: continue
             if (!warmed.add(host)) continue
             pool.execute { request(client, url) }
         }
