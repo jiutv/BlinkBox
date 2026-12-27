@@ -1,5 +1,6 @@
 package com.github.tvbox.osc.ui.component
 
+import android.os.SystemClock
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -156,6 +157,8 @@ fun MusicPlayerOverlay(
     val latestMeta by rememberUpdatedState(metaProvider)
     var meta by remember { mutableStateOf(metaFrom(metaProvider)) }
     var position by remember { mutableStateOf(0L) }
+    // 上次采样进度时的时间戳，用于在两次轮询之间补上已经流逝的时间，避免歌词高亮滞后
+    var positionSampledAt by remember { mutableStateOf(0L) }
     var duration by remember { mutableStateOf(0L) }
     var playing by remember { mutableStateOf(false) }
     var dragging by remember { mutableStateOf(false) }
@@ -174,6 +177,7 @@ fun MusicPlayerOverlay(
         dragging = false
         dragValue = 0f
         position = 0L
+        positionSampledAt = 0L
         duration = 0L
     }
 
@@ -184,10 +188,13 @@ fun MusicPlayerOverlay(
             val vv = videoViewProvider()
             if (vv != null) {
                 duration = vv.duration.coerceAtLeast(0L)
-                if (!dragging) position = vv.currentPosition.coerceAtLeast(0L)
+                if (!dragging) {
+                    position = vv.currentPosition.coerceAtLeast(0L)
+                    if (vv.isPlaying) positionSampledAt = SystemClock.elapsedRealtime()
+                }
                 playing = vv.isPlaying
             }
-            delay(400L)
+            delay(200L)
         }
     }
 
@@ -203,7 +210,13 @@ fun MusicPlayerOverlay(
     }
     LaunchedEffect(meta.index, meta.title, meta.subtitle) {
         lyricsLoading = true
-        lyrics = LyricsRepository.fetch(meta.title, meta.subtitle)
+        // 等播放器给出真实时长（最多 1.5s），匹配歌词时用它排除翻唱 / 现场版
+        var waited = 0L
+        while (duration <= 0L && waited < 1500L) {
+            delay(100L)
+            waited += 100L
+        }
+        lyrics = LyricsRepository.fetch(meta.title, meta.subtitle, duration)
         lyricsLoading = false
     }
 
@@ -214,12 +227,18 @@ fun MusicPlayerOverlay(
     } else {
         0f
     }
-    val displayed = if (dragging && duration > 0L) {
-        (dragValue * duration).toLong()
+    // 两次 200ms 采样之间按真实流逝时间补齐，歌词高亮不会落后半拍
+    val smoothPosition = if (playing && !dragging && positionSampledAt > 0L) {
+        position + (SystemClock.elapsedRealtime() - positionSampledAt)
     } else {
         position
     }
-    val activeLyric = lyrics.indexOfLast { it.timeMs <= displayed + 250L }
+    val displayed = if (dragging && duration > 0L) {
+        (dragValue * duration).toLong()
+    } else {
+        smoothPosition
+    }
+    val activeLyric = lyrics.indexOfLast { it.timeMs <= displayed + 60L }
     val accent = theme.accent
     val accentGradient = theme.accentGradient.ifEmpty { listOf(accent, BlinkColors.BrandSecondary) }
 

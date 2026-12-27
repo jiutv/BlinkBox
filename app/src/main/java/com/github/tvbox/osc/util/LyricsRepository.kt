@@ -18,17 +18,21 @@ data class LyricsLine(val timeMs: Long, val text: String)
 object LyricsRepository {
     private val cache = ConcurrentHashMap<String, List<LyricsLine>>()
 
-    suspend fun fetch(title: String, artist: String): List<LyricsLine> = withContext(Dispatchers.IO) {
+    suspend fun fetch(title: String, artist: String, durationMs: Long = 0L): List<LyricsLine> = withContext(Dispatchers.IO) {
         val cleanTitle = cleanName(title)
         if (cleanTitle.isEmpty()) return@withContext emptyList()
         val cleanArtist = cleanName(artist).takeIf { !it.startsWith("音乐") && !it.startsWith("Bli") }.orEmpty()
+        val beforeDash = cleanTitle.substringBefore(" - ").trim()
+        val afterDash = cleanTitle.substringAfter(" - ", "").trim()
+        // 先查完整曲名，再查去歌手前缀 / 带歌手的变体：避免第一轮带上专辑名之类的脏词命中错误版本
         val queries = buildList {
-            if (cleanArtist.isNotBlank()) add("$cleanTitle $cleanArtist")
             add(cleanTitle)
-            val withoutDash = cleanTitle.substringBefore(" - ")
-            if (withoutDash.isNotBlank() && withoutDash != cleanTitle) add(withoutDash)
-            val afterDash = cleanTitle.substringAfter(" - ", "")
-            if (afterDash.isNotBlank() && afterDash != cleanTitle) add("$afterDash $cleanArtist".trim())
+            if (afterDash.isNotBlank() && afterDash != cleanTitle) add(afterDash)
+            if (cleanArtist.isNotBlank()) add("$cleanTitle $cleanArtist")
+            if (afterDash.isNotBlank() && cleanArtist.isNotBlank()) add("$afterDash $cleanArtist")
+            if (afterDash.isNotBlank() && beforeDash.isNotBlank() && beforeDash != cleanTitle) {
+                add("$afterDash $beforeDash")
+            }
         }.distinct()
         for (query in queries) {
             val cached = cache[query]
@@ -36,7 +40,7 @@ object LyricsRepository {
                 if (cached.isNotEmpty()) return@withContext cached
                 continue
             }
-            val result = searchAllSources(query)
+            val result = searchAllSources(query, cleanTitle, cleanArtist, durationMs)
             cache[query] = result
             if (result.isNotEmpty()) return@withContext result
         }
@@ -56,27 +60,105 @@ object LyricsRepository {
         return value.trim()
     }
 
+    /**
+     * 候选打分：曲名精确 > 包含 > 歌手命中 > 时长接近。
+     * 用来在同名翻唱 / 现场版 / DJ 版里挑出最可能是当前音轨的那条歌词。
+     */
+    private fun scoreCandidate(
+        targetTitle: String,
+        targetArtist: String,
+        durationMs: Long,
+        name: String,
+        artist: String,
+        candidateDurationMs: Long
+    ): Int {
+        val target = normalizeForMatch(targetTitle)
+        val candidate = normalizeForMatch(name)
+        if (candidate.isEmpty()) return Int.MIN_VALUE
+        var score = 0
+        if (target.isNotEmpty()) {
+            score += when {
+                target == candidate -> 4
+                target.contains(candidate) || candidate.contains(target) -> 2
+                else -> 0
+            }
+        }
+        val targetSinger = normalizeForMatch(targetArtist)
+        val candidateSinger = normalizeForMatch(artist)
+        if (targetSinger.isNotEmpty() && candidateSinger.isNotEmpty() &&
+            (targetSinger.contains(candidateSinger) || candidateSinger.contains(targetSinger))
+        ) {
+            score += 3
+        }
+        if (durationMs > 0L && candidateDurationMs > 0L) {
+            val diff = kotlin.math.abs(durationMs - candidateDurationMs)
+            score += when {
+                diff <= 3_000L -> 2
+                diff <= 8_000L -> 1
+                else -> 0
+            }
+        }
+        return score
+    }
+
+    private fun normalizeForMatch(raw: String): String {
+        return raw.lowercase().filter { it.isLetterOrDigit() }
+    }
+
+    private fun joinArtists(array: JSONArray?): String {
+        if (array == null) return ""
+        val names = ArrayList<String>()
+        for (i in 0 until array.length()) {
+            val item = array.optJSONObject(i) ?: continue
+            val name = item.optString("name")
+            if (name.isNotBlank()) names.add(name)
+        }
+        return names.joinToString("/")
+    }
+
+    private data class Candidate(val score: Int, val id: String, val durationMs: Long, val keyword: String = "")
+
     /** 依次尝试网易云 → QQ 音乐 → 酷狗 */
-    private fun searchAllSources(query: String): List<LyricsLine> {
-        searchNetEase(query).takeIf { it.isNotEmpty() }?.let { return it }
-        searchQQ(query).takeIf { it.isNotEmpty() }?.let { return it }
-        searchKuGou(query).takeIf { it.isNotEmpty() }?.let { return it }
+    private fun searchAllSources(
+        query: String,
+        targetTitle: String,
+        targetArtist: String,
+        durationMs: Long
+    ): List<LyricsLine> {
+        searchNetEase(query, targetTitle, targetArtist, durationMs).takeIf { it.isNotEmpty() }?.let { return it }
+        searchQQ(query, targetTitle, targetArtist, durationMs).takeIf { it.isNotEmpty() }?.let { return it }
+        searchKuGou(query, targetTitle, targetArtist, durationMs).takeIf { it.isNotEmpty() }?.let { return it }
         return emptyList()
     }
 
-    private fun searchNetEase(query: String): List<LyricsLine> {
+    private fun searchNetEase(
+        query: String,
+        targetTitle: String,
+        targetArtist: String,
+        durationMs: Long
+    ): List<LyricsLine> {
         return try {
             val encoded = URLEncoder.encode(query, "UTF-8")
             val searchUrl =
-                "https://music.163.com/api/search/get/web?csrf_token=&s=$encoded&type=1&offset=0&total=true&limit=5"
+                "https://music.163.com/api/search/get/web?csrf_token=&s=$encoded&type=1&offset=0&total=true&limit=8"
             val searchBody = httpGet(searchUrl) ?: return emptyList()
             val songs = JSONObject(searchBody).optJSONObject("result")?.optJSONArray("songs")
                 ?: return emptyList()
+            val candidates = ArrayList<Candidate>()
             for (i in 0 until songs.length()) {
                 val song = songs.optJSONObject(i) ?: continue
                 val id = song.optLong("id")
                 if (id <= 0L) continue
-                val lyricUrl = "https://music.163.com/api/song/lyric?id=$id&lv=-1&kv=-1&tv=-1"
+                val artists = joinArtists(song.optJSONArray("artists") ?: song.optJSONArray("ar"))
+                val score = scoreCandidate(
+                    targetTitle, targetArtist, durationMs,
+                    song.optString("name"), artists, song.optLong("duration", 0L)
+                )
+                if (score == Int.MIN_VALUE) continue
+                candidates.add(Candidate(score, id.toString(), 0L))
+            }
+            for (candidate in candidates.sortedByDescending { it.score }.take(3)) {
+                val lyricUrl = "https://music.163.com/api/song/lyric?id=${candidate.id}&lv=-1&kv=-1&tv=-1"
                 val lyricBody = httpGet(lyricUrl) ?: continue
                 val lrc = JSONObject(lyricBody).optJSONObject("lrc")?.optString("lyric").orEmpty()
                 val parsed = parseLrc(lrc)
@@ -89,23 +171,39 @@ object LyricsRepository {
     }
 
     /** QQ 音乐：搜索取 songmid，再拉取歌词接口 */
-    private fun searchQQ(query: String): List<LyricsLine> {
+    private fun searchQQ(
+        query: String,
+        targetTitle: String,
+        targetArtist: String,
+        durationMs: Long
+    ): List<LyricsLine> {
         return try {
             val encoded = URLEncoder.encode(query, "UTF-8")
             val searchUrl =
-                "https://c.y.qq.com/soso/fcgi-bin/client_search_cp?w=$encoded&format=json&p=1&n=5&cr=1&new_json=1"
+                "https://c.y.qq.com/soso/fcgi-bin/client_search_cp?w=$encoded&format=json&p=1&n=8&cr=1&new_json=1"
             val searchBody = httpGet(searchUrl, referer = "https://y.qq.com/") ?: return emptyList()
             val list = JSONObject(stripJsonp(searchBody))
                 .optJSONObject("data")
                 ?.optJSONObject("song")
                 ?.optJSONArray("list")
                 ?: return emptyList()
+            val candidates = ArrayList<Candidate>()
             for (i in 0 until list.length()) {
                 val song = list.optJSONObject(i) ?: continue
                 val mid = song.optString("mid").ifEmpty { song.optString("songmid") }
                 if (mid.isEmpty()) continue
+                val name = song.optString("name")
+                    .ifEmpty { song.optString("songname") }
+                    .ifEmpty { song.optString("title") }
+                val singers = joinArtists(song.optJSONArray("singer"))
+                val interval = song.optLong("interval", 0L) * 1000L
+                val score = scoreCandidate(targetTitle, targetArtist, durationMs, name, singers, interval)
+                if (score == Int.MIN_VALUE) continue
+                candidates.add(Candidate(score, mid, interval))
+            }
+            for (candidate in candidates.sortedByDescending { it.score }.take(3)) {
                 val lyricUrl =
-                    "https://c.y.qq.com/lyric/fcgi-bin/fcg_query_lyric_new.fcg?songmid=$mid&format=json&nobase64=1&g_tk=5381"
+                    "https://c.y.qq.com/lyric/fcgi-bin/fcg_query_lyric_new.fcg?songmid=${candidate.id}&format=json&nobase64=1&g_tk=5381"
                 val lyricBody = httpGet(lyricUrl, referer = "https://y.qq.com/portal/player.html") ?: continue
                 val lrc = unescapeHtml(JSONObject(stripJsonp(lyricBody)).optString("lyric"))
                 val parsed = parseLrc(lrc)
@@ -118,26 +216,42 @@ object LyricsRepository {
     }
 
     /** 酷狗音乐：搜索取 hash，再查歌词候选并下载 lrc（base64） */
-    private fun searchKuGou(query: String): List<LyricsLine> {
+    private fun searchKuGou(
+        query: String,
+        targetTitle: String,
+        targetArtist: String,
+        durationMs: Long
+    ): List<LyricsLine> {
         return try {
             val encoded = URLEncoder.encode(query, "UTF-8")
             val searchUrl =
-                "https://mobilecdn.kugou.com/api/v3/search/song?format=json&keyword=$encoded&page=1&pagesize=5&showtype=1"
+                "https://mobilecdn.kugou.com/api/v3/search/song?format=json&keyword=$encoded&page=1&pagesize=8&showtype=1"
             val searchBody = httpGet(searchUrl, referer = "https://m.kugou.com/") ?: return emptyList()
             val info = JSONObject(searchBody).optJSONObject("data")?.optJSONArray("info")
                 ?: return emptyList()
+            val candidates = ArrayList<Candidate>()
             for (i in 0 until info.length()) {
                 val song = info.optJSONObject(i) ?: continue
                 val hash = song.optString("hash")
-                val duration = song.optLong("duration", 0L) * 1000L
+                if (hash.isEmpty()) continue
+                val songDuration = song.optLong("duration", 0L) * 1000L
                 val keyword = song.optString("filename").ifEmpty { query }
+                val name = song.optString("songname").ifEmpty { keyword }
+                val singer = song.optString("singername")
+                val score = scoreCandidate(targetTitle, targetArtist, durationMs, name, singer, songDuration)
+                if (score == Int.MIN_VALUE) continue
+                candidates.add(Candidate(score, hash, songDuration, keyword))
+            }
+            for (candidate in candidates.sortedByDescending { it.score }.take(3)) {
+                val keyword = candidate.keyword.ifEmpty { query }
                 val candidateUrl = "https://krcs.kugou.com/search?ver=1&man=yes&client=mobi" +
-                    "&keyword=${URLEncoder.encode(keyword, "UTF-8")}&duration=$duration&hash=$hash"
+                    "&keyword=${URLEncoder.encode(keyword, "UTF-8")}" +
+                    "&duration=${candidate.durationMs}&hash=${candidate.id}"
                 val candidateBody = httpGet(candidateUrl, referer = "https://m.kugou.com/") ?: continue
-                val candidate = JSONObject(candidateBody).optJSONArray("candidates")?.optJSONObject(0)
+                val lyricCandidate = JSONObject(candidateBody).optJSONArray("candidates")?.optJSONObject(0)
                     ?: continue
-                val id = candidate.optString("id")
-                val accessKey = candidate.optString("accesskey")
+                val id = lyricCandidate.optString("id")
+                val accessKey = lyricCandidate.optString("accesskey")
                 if (id.isEmpty() || accessKey.isEmpty()) continue
                 val downloadUrl =
                     "https://lyrics.kugou.com/download?ver=1&client=pc&id=$id&accesskey=$accessKey&fmt=lrc&charset=utf8"
@@ -230,8 +344,14 @@ object LyricsRepository {
     fun parseLrc(lrc: String): List<LyricsLine> {
         if (lrc.isBlank()) return emptyList()
         val timeTag = Regex("\\[(\\d{1,2}):(\\d{1,2})(?:[.:](\\d{1,3}))?]")
+        // 部分歌词带整体偏移标签（[offset:±ms]），不处理会让整首歌词固定错位
+        val offsetTag = Regex("\\[offset:\\s*([+-]?\\d+)\\s*]", RegexOption.IGNORE_CASE)
+        var offsetMs = 0L
         val map = LinkedHashMap<Long, String>()
         lrc.lineSequence().forEach { rawLine ->
+            offsetTag.find(rawLine)?.let { match ->
+                offsetMs = match.groupValues[1].toLongOrNull() ?: 0L
+            }
             val matches = timeTag.findAll(rawLine).toList()
             if (matches.isEmpty()) return@forEach
             val text = rawLine.substring(matches.last().range.last + 1).trim()
@@ -250,6 +370,9 @@ object LyricsRepository {
                 map[timeMs] = text
             }
         }
-        return map.entries.sortedBy { it.key }.map { LyricsLine(it.key, it.value) }
+        if (map.isEmpty()) return emptyList()
+        return map.entries
+            .sortedBy { it.key }
+            .map { LyricsLine((it.key + offsetMs).coerceAtLeast(0L), it.value) }
     }
 }
