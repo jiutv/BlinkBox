@@ -2,10 +2,12 @@ package com.github.tvbox.osc.player.danmu
 
 import android.graphics.Color
 import android.text.TextUtils
+import android.util.LruCache
 import com.github.tvbox.osc.bean.Danmu
 import com.github.tvbox.osc.util.DanmuHelper
 import com.github.tvbox.osc.util.FileUtils
 import com.github.tvbox.osc.util.LOG
+import com.github.tvbox.osc.util.MD5
 import com.github.tvbox.osc.util.OkGoHelper
 import com.github.tvbox.osc.util.SSL.SSLSocketFactoryCompat
 import master.flame.danmaku.danmaku.model.AlphaValue
@@ -24,6 +26,7 @@ import org.json.JSONArray
 import org.json.JSONException
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import java.net.SocketTimeoutException
@@ -70,69 +73,81 @@ open class Parser @JvmOverloads constructor(
         val source = input!!.trim()
         if (source.startsWith("file")) return FileUtils.read(source)
         if (source.startsWith("http")) {
-            try {
-                if (isCancelled()) return ""
-                val response = executeHttp(source)
-                if (isCancelled()) {
-                    response.close()
-                    return ""
-                }
-                val content = readBody(response)
-                LOG.i(
-                    "echo-danmu http code: " + response.code()
-                        + ", encoding: " + response.header("Content-Encoding", "")
-                        + ", length: " + content.length
-                )
-                return content
-            } catch (e: SocketTimeoutException) {
-                if (isLocalProxy(source)) {
-                    try {
-                        LOG.e("echo-danmu load timeout, retry local proxy")
-                        if (isCancelled()) return ""
-                        val response = executeHttp(source)
-                        if (isCancelled()) {
-                            response.close()
-                            return ""
-                        }
-                        val content = readBody(response)
-                        LOG.i(
-                            "echo-danmu retry http code: " + response.code()
-                                + ", encoding: " + response.header("Content-Encoding", "")
-                                + ", length: " + content.length
-                        )
-                        return content
-                    } catch (retryError: Throwable) {
-                        LOG.e("echo-danmu retry error: " + retryError.message)
-                    }
-                }
-                LOG.e("echo-danmu load error: timeout")
-                return ""
-            } catch (th: Throwable) {
-                if (source.startsWith("https") && isSslError(th)) {
-                    try {
-                        LOG.i("echo-danmu ssl verify failed, retry unsafe ssl")
-                        if (isCancelled()) return ""
-                        val response = executeUnsafeHttp(source)
-                        if (isCancelled()) {
-                            response.close()
-                            return ""
-                        }
-                        val content = readBody(response)
-                        LOG.i(
-                            "echo-danmu unsafe ssl http code: " + response.code()
-                                + ", encoding: " + response.header("Content-Encoding", "")
-                                + ", length: " + content.length
-                        )
-                        return content
-                    } catch (retryError: Throwable) {
-                        LOG.e("echo-danmu unsafe ssl retry error: " + retryError.message)
-                    }
-                }
-                LOG.e("echo-danmu load error: " + th.message)
-                return ""
+            // 同一地址（同一集）拖动进度、重开弹幕时直接复用已下载内容，避免反复请求
+            val cached = readCache(source)
+            if (cached != null) {
+                LOG.i("echo-danmu cache hit, length: " + cached.length)
+                return cached
             }
+            val content = downloadHttp(source)
+            if (content.isNotEmpty()) saveCache(source, content)
+            return content
         }
         return source
+    }
+
+    private fun downloadHttp(source: String): String {
+        try {
+            if (isCancelled()) return ""
+            val response = executeHttp(source)
+            if (isCancelled()) {
+                response.close()
+                return ""
+            }
+            val content = readBody(response)
+            LOG.i(
+                "echo-danmu http code: " + response.code()
+                    + ", encoding: " + response.header("Content-Encoding", "")
+                    + ", length: " + content.length
+            )
+            return content
+        } catch (e: SocketTimeoutException) {
+            if (isLocalProxy(source)) {
+                try {
+                    LOG.e("echo-danmu load timeout, retry local proxy")
+                    if (isCancelled()) return ""
+                    val response = executeHttp(source)
+                    if (isCancelled()) {
+                        response.close()
+                        return ""
+                    }
+                    val content = readBody(response)
+                    LOG.i(
+                        "echo-danmu retry http code: " + response.code()
+                            + ", encoding: " + response.header("Content-Encoding", "")
+                            + ", length: " + content.length
+                    )
+                    return content
+                } catch (retryError: Throwable) {
+                    LOG.e("echo-danmu retry error: " + retryError.message)
+                }
+            }
+            LOG.e("echo-danmu load error: timeout")
+            return ""
+        } catch (th: Throwable) {
+            if (source.startsWith("https") && isSslError(th)) {
+                try {
+                    LOG.i("echo-danmu ssl verify failed, retry unsafe ssl")
+                    if (isCancelled()) return ""
+                    val response = executeUnsafeHttp(source)
+                    if (isCancelled()) {
+                        response.close()
+                        return ""
+                    }
+                    val content = readBody(response)
+                    LOG.i(
+                        "echo-danmu unsafe ssl http code: " + response.code()
+                            + ", encoding: " + response.header("Content-Encoding", "")
+                            + ", length: " + content.length
+                    )
+                    return content
+                } catch (retryError: Throwable) {
+                    LOG.e("echo-danmu unsafe ssl retry error: " + retryError.message)
+                }
+            }
+            LOG.e("echo-danmu load error: " + th.message)
+            return ""
+        }
     }
 
     private fun isCancelled(): Boolean {
@@ -161,57 +176,6 @@ open class Parser @JvmOverloads constructor(
     private fun isLocalProxy(source: String): Boolean {
         return source.startsWith("http://127.0.0.1:")
             || source.startsWith("http://localhost:")
-    }
-
-    private fun readBody(response: okhttp3.Response): String {
-        val body = response.body() ?: return ""
-        var bytes = body.bytes()
-        if (looksXml(bytes)) return String(bytes, Charsets.UTF_8)
-        val encoding = response.header("Content-Encoding", "")
-        if ("gzip".equals(encoding, ignoreCase = true)) {
-            bytes = readAll(GZIPInputStream(ByteArrayInputStream(bytes)))
-        } else if ("deflate".equals(encoding, ignoreCase = true)) {
-            bytes = inflate(bytes)
-        }
-        return String(bytes, Charsets.UTF_8)
-    }
-
-    private fun looksXml(bytes: ByteArray?): Boolean {
-        if (bytes == null) return false
-        for (value in bytes) {
-            val ch = (value.toInt() and 0xff).toChar()
-            if (Character.isWhitespace(ch)) continue
-            return ch == '<'
-        }
-        return false
-    }
-
-    private fun inflate(bytes: ByteArray): ByteArray {
-        return try {
-            readAll(InflaterInputStream(ByteArrayInputStream(bytes)))
-        } catch (e: IOException) {
-            val inflater = Inflater(true)
-            try {
-                readAll(InflaterInputStream(ByteArrayInputStream(bytes), inflater))
-            } finally {
-                inflater.end()
-            }
-        }
-    }
-
-    private fun readAll(input: InputStream): ByteArray {
-        try {
-            val output = ByteArrayOutputStream()
-            val buffer = ByteArray(4096)
-            while (true) {
-                val read = input.read(buffer)
-                if (read == -1) break
-                output.write(buffer, 0, read)
-            }
-            return output.toByteArray()
-        } finally {
-            input.close()
-        }
     }
 
     protected override fun parse(): Danmakus {
@@ -400,6 +364,139 @@ open class Parser @JvmOverloads constructor(
         private const val HTTP_TIMEOUT_MS = 20 * 1000L
         private const val INITIAL_BATCH_SIZE = 500
         private const val APPEND_BATCH_SIZE = 1000
+
+        private const val CACHE_DIR_NAME = "danmucache"
+        private const val CACHE_TTL_MS = 12 * 60 * 60 * 1000L
+        private const val CACHE_MAX_FILES = 16
+        /** 内存缓存按字符数计（约 8MB），可同时容纳若干集弹幕 */
+        private const val CACHE_MAX_CHARS = 4 * 1024 * 1024
+
+        private val CACHE = object : LruCache<String, String>(CACHE_MAX_CHARS) {
+            override fun sizeOf(key: String, value: String): Int = value.length
+        }
+
+        /** 起播前先把弹幕内容下载进缓存，等视频可播时直接解析，省掉一次网络等待 */
+        @JvmStatic
+        fun prefetch(input: String?) {
+            val source = if (input == null) "" else input.trim()
+            if (source.isEmpty() || !source.startsWith("http")) return
+            if (readCache(source) != null) return
+            try {
+                val request = Request.Builder().url(source).get().build()
+                HTTP_CLIENT.newCall(request).execute().use { response ->
+                    val content = readBody(response)
+                    if (content.isNotEmpty()) {
+                        LOG.i("echo-danmu prefetch length: " + content.length)
+                        saveCache(source, content)
+                    }
+                }
+            } catch (ignored: Throwable) {
+            }
+        }
+
+        private fun readCache(url: String): String? {
+            val cached = CACHE.get(url)
+            if (!cached.isNullOrEmpty()) return cached
+            return try {
+                val file = cacheFile(url) ?: return null
+                if (!file.exists()) return null
+                if (System.currentTimeMillis() - file.lastModified() > CACHE_TTL_MS) {
+                    file.delete()
+                    return null
+                }
+                val content = file.readText()
+                if (content.isEmpty()) {
+                    file.delete()
+                    return null
+                }
+                CACHE.put(url, content)
+                content
+            } catch (ignored: Throwable) {
+                null
+            }
+        }
+
+        private fun saveCache(url: String, content: String) {
+            CACHE.put(url, content)
+            try {
+                val dir = cacheDir()
+                if (!dir.exists() && !dir.mkdirs()) return
+                val file = cacheFile(url) ?: return
+                val tmp = File(dir, file.name + ".tmp")
+                tmp.writeText(content)
+                file.delete()
+                if (!tmp.renameTo(file)) tmp.delete()
+                trimCache(dir)
+            } catch (ignored: Throwable) {
+            }
+        }
+
+        private fun cacheDir(): File = File(FileUtils.getCachePath() + "/" + CACHE_DIR_NAME)
+
+        private fun cacheFile(url: String): File? {
+            val name = MD5.string2MD5(url) ?: return null
+            return File(cacheDir(), name)
+        }
+
+        private fun trimCache(dir: File) {
+            val files = dir.listFiles() ?: return
+            if (files.size <= CACHE_MAX_FILES) return
+            val sorted = files.sortedBy { it.lastModified() }
+            for (index in 0 until sorted.size - CACHE_MAX_FILES) {
+                sorted[index].delete()
+            }
+        }
+
+        private fun readBody(response: okhttp3.Response): String {
+            val body = response.body() ?: return ""
+            var bytes = body.bytes()
+            if (looksXml(bytes)) return String(bytes, Charsets.UTF_8)
+            val encoding = response.header("Content-Encoding", "")
+            if ("gzip".equals(encoding, ignoreCase = true)) {
+                bytes = readAll(GZIPInputStream(ByteArrayInputStream(bytes)))
+            } else if ("deflate".equals(encoding, ignoreCase = true)) {
+                bytes = inflate(bytes)
+            }
+            return String(bytes, Charsets.UTF_8)
+        }
+
+        private fun looksXml(bytes: ByteArray?): Boolean {
+            if (bytes == null) return false
+            for (value in bytes) {
+                val ch = (value.toInt() and 0xff).toChar()
+                if (Character.isWhitespace(ch)) continue
+                return ch == '<'
+            }
+            return false
+        }
+
+        private fun inflate(bytes: ByteArray): ByteArray {
+            return try {
+                readAll(InflaterInputStream(ByteArrayInputStream(bytes)))
+            } catch (e: IOException) {
+                val inflater = Inflater(true)
+                try {
+                    readAll(InflaterInputStream(ByteArrayInputStream(bytes), inflater))
+                } finally {
+                    inflater.end()
+                }
+            }
+        }
+
+        private fun readAll(input: InputStream): ByteArray {
+            try {
+                val output = ByteArrayOutputStream()
+                val buffer = ByteArray(4096)
+                while (true) {
+                    val read = input.read(buffer)
+                    if (read == -1) break
+                    output.write(buffer, 0, read)
+                }
+                return output.toByteArray()
+            } finally {
+                input.close()
+            }
+        }
 
         private val TRUST_ALL_CERT: X509TrustManager = object : X509TrustManager {
             @Throws(CertificateException::class)

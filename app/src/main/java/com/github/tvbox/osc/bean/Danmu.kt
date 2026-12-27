@@ -40,11 +40,7 @@ class Danmu {
             if (TextUtils.isEmpty(xml)) return danmu
             val content = xml ?: return danmu
             val position = Math.max(0L, startPosition)
-            if (position > 0) {
-                parseByTag(danmu, content, position, cancelChecker)
-                if (isCancelled(cancelChecker)) return danmu
-                if (danmu.dataList.isNotEmpty()) return danmu
-            }
+            // 优先用 XmlPull 解析：即使带起播位置过滤也比整段正则快很多，拖动进度时更明显
             val fixedXml = escapeIllegalEntities(content)
             if (parseByXmlPull(danmu, fixedXml, position, cancelChecker)) return danmu
             if (isCancelled(cancelChecker)) return danmu

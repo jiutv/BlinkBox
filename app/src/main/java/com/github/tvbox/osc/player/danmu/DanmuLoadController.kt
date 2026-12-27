@@ -36,6 +36,10 @@ open class DanmuLoadController(
     private var pendingPrepare = false
     private var temporarilyClosed = false
     private var loadCallback: LoadCallback? = null
+    /** 当前已装载的解析器与其起始位置，用于进度前跳时直接 seekTo，避免整段重载 */
+    private var preparedParser: Parser? = null
+    private var preparedSeq = -1
+    private var preparedBasePosition = 0L
     @Volatile
     private var seekGeneration = 0
     @Volatile
@@ -101,6 +105,8 @@ open class DanmuLoadController(
         danmuView?.visibility = View.VISIBLE
         if (!isVideoReady()) {
             pendingPrepare = true
+            // 视频还没就绪，先把弹幕内容下载到缓存，起播后解析命中缓存不再等网络
+            prefetch(danmuText)
             return
         }
         prepare(danmuText)
@@ -187,12 +193,7 @@ open class DanmuLoadController(
                 + ", episode: " + safeLog(danmuEpisode)
                 + ", source: " + getSourceSummary(danmu)
         )
-        val currentExecutor = executor
-        val exec = if (currentExecutor == null || currentExecutor.isShutdown) {
-            Executors.newSingleThreadExecutor().also { executor = it }
-        } else {
-            currentExecutor
-        }
+        val exec = obtainExecutor()
         val vv = videoView
         val initialPosition: Long
         if (pendingSeekPosition >= 0) {
@@ -210,11 +211,12 @@ open class DanmuLoadController(
             val danmuCount = currentParser.getDanmuCount()
             LOG.i("echo-danmu parsed count: $danmuCount")
             val view = danmuView ?: return@execute
-            val preparedParser = currentParser
             view.post {
                 if (seq != loadSeq.get()) return@post
                 try {
                     view.release()
+                    preparedParser = null
+                    preparedSeq = -1
                     videoView?.setDanmuView(view)
                     if (danmuCount <= 0) {
                         LOG.e("echo-danmu empty after parse")
@@ -222,13 +224,16 @@ open class DanmuLoadController(
                         notifyLoadFailed(seq)
                         return@post
                     }
-                    view.prepare(preparedParser, danmakuContext)
+                    view.prepare(currentParser, danmakuContext)
+                    preparedParser = currentParser
+                    preparedSeq = seq
+                    preparedBasePosition = initialPosition
                     clearLoadCallback(seq)
                     view.visibility = if (DanmuHelper.isOpen()) View.VISIBLE else View.GONE
                     startIfReady(seq)
                     view.postDelayed({ startIfReady(seq) }, 300L)
                     view.postDelayed({ startIfReady(seq) }, 1000L)
-                    appendRemaining(preparedParser, seq, currentSeekGeneration)
+                    appendRemaining(currentParser, seq, currentSeekGeneration)
                 } catch (th: Throwable) {
                     LOG.e("echo-danmu prepare error: " + th.message)
                     view.visibility = View.GONE
@@ -236,6 +241,21 @@ open class DanmuLoadController(
                 }
             }
         }
+    }
+
+    private fun obtainExecutor(): ExecutorService {
+        val current = executor
+        if (current == null || current.isShutdown) {
+            return Executors.newSingleThreadExecutor().also { executor = it }
+        }
+        return current
+    }
+
+    private fun prefetch(danmu: String) {
+        if (TextUtils.isEmpty(danmu) || !DanmuHelper.isOpen()) return
+        val exec = obtainExecutor()
+        if (exec.isShutdown) return
+        exec.execute { Parser.prefetch(danmu) }
     }
 
     private fun appendRemaining(parser: Parser, seq: Int, generation: Int) {
@@ -271,13 +291,31 @@ open class DanmuLoadController(
     private fun onDanmuSeek(position: Long) {
         val targetPosition = Math.max(0L, position)
         pendingSeekPosition = targetPosition
+        // 弹幕已全部装载且是向前拖动时，原地 seekTo 即可，省掉重新解析与重建弹幕层
+        if (canSeekInPlace(targetPosition)) {
+            danmuView?.seekTo(targetPosition)
+            return
+        }
         seekGeneration++
         loadSeq.incrementAndGet()
         startedSeq = -1
+        preparedParser = null
+        preparedSeq = -1
         if (DanmuHelper.isOpen() && !TextUtils.isEmpty(danmuText)) {
             pendingPrepare = true
             danmuView?.visibility = View.GONE
         }
+    }
+
+    private fun canSeekInPlace(position: Long): Boolean {
+        if (!DanmuHelper.isOpen() || temporarilyClosed || pendingPrepare) return false
+        if (TextUtils.isEmpty(danmuText)) return false
+        val view = danmuView ?: return false
+        val parser = preparedParser ?: return false
+        return preparedSeq == loadSeq.get()
+            && view.isPrepared()
+            && position >= preparedBasePosition
+            && !parser.hasMoreDanmaku()
     }
 
     private fun clearLoadCallback(seq: Int) {
@@ -321,6 +359,8 @@ open class DanmuLoadController(
     }
 
     private fun releaseView() {
+        preparedParser = null
+        preparedSeq = -1
         val view = danmuView ?: return
         try {
             view.release()
