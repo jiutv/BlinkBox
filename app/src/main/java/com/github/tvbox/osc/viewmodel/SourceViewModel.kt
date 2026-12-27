@@ -865,7 +865,7 @@ class SourceViewModel : ViewModel() {
     /** 预取下一个分类的第一页写入磁盘缓存（不上屏），切到该分类时直接命中缓存 */
     fun prefetchList(sourceKey: String?, sortData: MovieSort.SortData?) {
         if (sortData == null) return
-        val bean: SourceBean? = ApiConfig.get().getSource(sourceKey) ?: return
+        val bean = ApiConfig.get().getSource(sourceKey) ?: return
         val cacheKey = listCacheKey(bean, sortData) ?: return
         cacheIoPool.execute {
             if (SourceDiskCache.hasFreshList(cacheKey)) return@execute
