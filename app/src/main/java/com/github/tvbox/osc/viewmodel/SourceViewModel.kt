@@ -25,6 +25,7 @@ import com.github.tvbox.osc.util.FileUtils
 import com.github.tvbox.osc.util.HawkConfig
 import com.github.tvbox.osc.util.LOG
 import com.github.tvbox.osc.util.MD5
+import com.github.tvbox.osc.util.SourceDiskCache
 import com.github.tvbox.osc.util.thunder.Thunder
 import com.google.gson.Gson
 import com.google.gson.JsonElement
@@ -59,6 +60,7 @@ import java.util.concurrent.Future
 import java.util.concurrent.FutureTask
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
@@ -78,12 +80,17 @@ class SourceViewModel : ViewModel() {
     var playResult: MutableLiveData<JSONObject?> = MutableLiveData()
     var gson: Gson = Gson()
     private val mainHandler = Handler(Looper.getMainLooper())
+    /** 列表请求序号：只有最后一次请求的磁盘缓存才允许上屏，避免快速切分类时串内容 */
+    private val listRequestSeq = AtomicInteger()
     private val playRequestSeq = AtomicInteger()
 
     companion object {
         private const val PUSH_AGENT = "push_agent"
         private const val PUSH_FALLBACK = "push_fallback"
         private const val PUSH_HEADERS_MARKER = "@Headers="
+
+        /** 列表结果来自磁盘缓存的标记，UI 据此先渲染再等待网络刷新 */
+        const val LIST_CACHE_MARK = "@cache"
 
         @JvmField
         val spThreadPool: ExecutorService = Executors.newFixedThreadPool(4) { r ->
@@ -107,6 +114,10 @@ class SourceViewModel : ViewModel() {
         /** Spider 调用统一超时执行池：复用线程，避免每次请求新建 SingleThreadExecutor */
         private val spCallPool: ExecutorService = Executors.newCachedThreadPool { r ->
             Thread(r, "blink-spider-call").apply { isDaemon = true }
+        }
+        /** 首屏磁盘缓存读写（串行），不占用网络与解析线程 */
+        private val cacheIoPool: ExecutorService = Executors.newSingleThreadExecutor { r ->
+            Thread(r, "blink-cache").apply { isDaemon = true }
         }
 
         // homeContent缓存，最多存储5个sourceKey的AbsSortXml对象
@@ -251,12 +262,18 @@ class SourceViewModel : ViewModel() {
             }
             if (!shouldBypassSortCache(sourceKey, sourceBean) && !hasActionSort(sortXml)) {
                 sortCache[sourceKey] = sortXml
+                // 落盘：冷启动 / 切站点时先用本地内容渲染
+                val data = sortXml
+                if (data != null) {
+                    cacheIoPool.execute { SourceDiskCache.saveSort(sourceKey, data) }
+                }
             }
         }
 
         @JvmStatic
         fun clearSortCache(sourceKey: String) {
             sortCache.remove(sourceKey)
+            cacheIoPool.execute { SourceDiskCache.removeSort(sourceKey) }
         }
 
         private val xstreamLocal = ThreadLocal<XStream>()
@@ -281,6 +298,7 @@ class SourceViewModel : ViewModel() {
                 detailRawCache.clear()
                 detailFutures.clear()
             }
+            cacheIoPool.execute { SourceDiskCache.clear() }
         }
 
         private fun attachSortSource(sourceKey: String, sortXml: AbsSortXml?): AbsSortXml? {
@@ -421,6 +439,33 @@ class SourceViewModel : ViewModel() {
             }
         }
 
+        // 内存缓存未命中：先用磁盘缓存出内容，再静默拉网络刷新
+        if (shouldBypassSortCache(key, bean)) {
+            requestSortNetwork(key, bean, false)
+            return
+        }
+        cacheIoPool.execute {
+            val cachedSort = SourceDiskCache.loadSort(key)
+            var usable = false
+            if (cachedSort != null && !cachedSort.classes?.sortList.isNullOrEmpty()) {
+                val homeRec: Int = Hawk.get(HawkConfig.HOME_REC, HawkConfig.DEFAULT_HOME_REC)
+                val videos = cachedSort.videoList
+                if (homeRec != 1 || (videos != null && videos.isNotEmpty())) {
+                    usable = true
+                    cachedSort.fromCache = true
+                    postSortResult(key, cachedSort)
+                }
+            }
+            requestSortNetwork(key, bean, usable)
+        }
+    }
+
+    /** 真正请求站点首页内容；hasCache 表示已经先给出磁盘缓存，失败时不清空已有内容 */
+    private fun requestSortNetwork(key: String, bean: SourceBean, hasCache: Boolean) {
+        fun fail() {
+            if (!hasCache) postSortResult(key, null)
+        }
+
         val type = bean.type
         if (type == 3) {
             val waitResponse = Runnable {
@@ -453,7 +498,7 @@ class SourceViewModel : ViewModel() {
                         cacheSort(key, sortDataXml)
                     }
                 } else {
-                    postSortResult(key, null)
+                    fail()
                 }
             }
             httpPrepareThreadPool.execute(waitResponse)
@@ -472,7 +517,7 @@ class SourceViewModel : ViewModel() {
 
                     override fun onSuccess(response: Response<String>) {
                         val body = response.body() ?: run {
-                            postSortResult(key, null)
+                            fail()
                             return
                         }
                         // 首页分类 / 推荐解析放到后台，避免大 JSON / XML 阻塞主线程
@@ -507,7 +552,7 @@ class SourceViewModel : ViewModel() {
 
                     override fun onError(response: Response<String>) {
                         super.onError(response)
-                        postSortResult(key, null)
+                        fail()
                     }
                 })
         } else if (type == 4) {
@@ -561,13 +606,13 @@ class SourceViewModel : ViewModel() {
                                 }
                             }
                         } else {
-                            postSortResult(key, null)
+                            fail()
                         }
                     }
 
                     override fun onError(response: Response<String>) {
                         super.onError(response)
-                        postSortResult(key, null)
+                        fail()
                     }
                 })
             } else {
@@ -579,7 +624,7 @@ class SourceViewModel : ViewModel() {
                     }
                     RemoteTVBox.post(bean.api, params, object : okhttp3.Callback {
                         override fun onFailure(call: okhttp3.Call, e: IOException) {
-                            postSortResult(key, null)
+                            fail()
                         }
 
                         override fun onResponse(call: okhttp3.Call, response: okhttp3.Response) {
@@ -604,12 +649,12 @@ class SourceViewModel : ViewModel() {
                         }
                     })
                 } catch (ignored: Exception) {
-                    postSortResult(key, null)
+                    fail()
                 }
             }
             })
         } else {
-            postSortResult(key, null)
+            fail()
         }
     }
 
@@ -636,6 +681,25 @@ class SourceViewModel : ViewModel() {
         val bean = sourceBean
         val beanKey = bean.key
         val type = bean.type
+        val requestId = listRequestSeq.incrementAndGet()
+        val cacheKey = if (page == 1) listCacheKey(bean, sortDataValue) else null
+        val netPosted = AtomicBoolean(false)
+        if (cacheKey != null) {
+            // 第一页先用磁盘缓存上屏，网络结果回来再静默替换
+            cacheIoPool.execute {
+                val cachedBody = SourceDiskCache.loadList(cacheKey) ?: return@execute
+                if (listRequestSeq.get() != requestId || netPosted.get()) return@execute
+                spCallPool.execute(Runnable {
+                    if (listRequestSeq.get() == requestId && !netPosted.get()) {
+                        if (type == 0) {
+                            xml(listResult, cachedBody, beanKey, "", true)
+                        } else {
+                            json(listResult, cachedBody, beanKey, "", true)
+                        }
+                    }
+                })
+            }
+        }
         if (type == 3) {
             listThreadPool.execute(Runnable {
                 val jsonStr = callWithTimeout("getList:" + beanKey, bean.getPlayTimeoutSeconds().toLong(), Callable<String?> {
@@ -644,8 +708,11 @@ class SourceViewModel : ViewModel() {
                     sp.categoryContent(sortDataValue.id, page.toString(), true, sortDataValue.filterSelect)
                 })
                 if (jsonStr != null) {
+                    netPosted.set(true)
+                    cacheListBody(cacheKey, jsonStr)
                     json(listResult, jsonStr, beanKey)
                 } else {
+                    netPosted.set(true)
                     listResult.postValue(null)
                 }
             })
@@ -676,6 +743,8 @@ class SourceViewModel : ViewModel() {
 
                     override fun onSuccess(response: Response<String>) {
                         val body = response.body() ?: return
+                        netPosted.set(true)
+                        cacheListBody(cacheKey, body)
                         // 解析放到后台线程，避免 XML / JSON 解析阻塞主线程
                         spCallPool.execute {
                             if (type == 0) {
@@ -688,6 +757,7 @@ class SourceViewModel : ViewModel() {
 
                     override fun onError(response: Response<String>) {
                         super.onError(response)
+                        netPosted.set(true)
                         listResult.postValue(null)
                     }
                 })
@@ -729,22 +799,45 @@ class SourceViewModel : ViewModel() {
 
                     override fun onSuccess(response: Response<String>) {
                         val jsonBody = response.body() ?: return
+                        netPosted.set(true)
+                        cacheListBody(cacheKey, jsonBody)
                         spCallPool.execute { json(listResult, jsonBody, beanKey) }
                     }
 
                     override fun onError(response: Response<String>) {
                         super.onError(response)
+                        netPosted.set(true)
                         listResult.postValue(null)
                     }
                 })
             })
         } else {
+            netPosted.set(true)
             listResult.postValue(null)
         }
     }
 
+    /** 分类列表第一页的磁盘缓存键：站点 + 分类 + 筛选条件（翻页不缓存） */
+    private fun listCacheKey(bean: SourceBean, sortData: MovieSort.SortData): String? {
+        val tid = sortData.id
+        if (TextUtils.isEmpty(tid)) return null
+        if (shouldBypassSortCache(bean.key, bean)) return null
+        val filter = sortData.filterSelect
+        val filterSig = if (filter.isEmpty()) "" else filter.entries
+            .sortedBy { it.key }
+            .joinToString("&") { it.key + "=" + it.value }
+        return bean.key + "|" + tid + "|" + filterSig
+    }
+
+    /** 把分类列表原始响应写入磁盘缓存，供下次进入时先上屏 */
+    private fun cacheListBody(cacheKey: String?, raw: String?) {
+        if (cacheKey.isNullOrEmpty() || raw.isNullOrEmpty()) return
+        cacheIoPool.execute { SourceDiskCache.saveList(cacheKey, raw) }
+    }
+
     /** Loads a folder/category for a specific source (used by inline search folders). */
     fun getList(sourceKey: String?, id: String?) {
+        listRequestSeq.incrementAndGet()
         val sourceBean: SourceBean? = ApiConfig.get().getSource(sourceKey)
         if (sourceBean == null || TextUtils.isEmpty(id)) {
             listResult.postValue(null)
@@ -1991,14 +2084,15 @@ class SourceViewModel : ViewModel() {
     }
 
     private fun xml(result: MutableLiveData<AbsXml?>?, xml: String?, sourceKey: String): AbsXml? {
-        return xml(result, xml, sourceKey, "")
+        return xml(result, xml, sourceKey, "", false)
     }
 
     private fun xml(
         result: MutableLiveData<AbsXml?>?,
         xml: String?,
         sourceKey: String,
-        searchToken: String
+        searchToken: String,
+        cacheMark: Boolean = false
     ): AbsXml? {
         try {
             val parser = xstream()
@@ -2011,6 +2105,7 @@ class SourceViewModel : ViewModel() {
             }
             var data = parser.fromXML(content) as AbsXml
             absXml(data, sourceKey, searchToken)
+            if (cacheMark) data.msg = LIST_CACHE_MARK
             if (searchResult == result) {
                 EventBus.getDefault().post(RefreshEvent(RefreshEvent.TYPE_SEARCH_RESULT, data))
             } else if (quickSearchResult == result) {
@@ -2041,14 +2136,15 @@ class SourceViewModel : ViewModel() {
     }
 
     private fun json(result: MutableLiveData<AbsXml?>?, json: String?, sourceKey: String): AbsXml? {
-        return json(result, json, sourceKey, "")
+        return json(result, json, sourceKey, "", false)
     }
 
     private fun json(
         result: MutableLiveData<AbsXml?>?,
         json: String?,
         sourceKey: String,
-        searchToken: String
+        searchToken: String,
+        cacheMark: Boolean = false
     ): AbsXml? {
         try {
             // 测试数据
@@ -2059,6 +2155,7 @@ class SourceViewModel : ViewModel() {
             val absJson = gson.fromJson<AbsJson>(json, object : TypeToken<AbsJson>() {}.type)
             var data = absJson.toAbsXml()
             absXml(data, sourceKey, searchToken)
+            if (cacheMark) data.msg = LIST_CACHE_MARK
             if (searchResult == result) {
                 EventBus.getDefault().post(RefreshEvent(RefreshEvent.TYPE_SEARCH_RESULT, data))
             } else if (quickSearchResult == result) {

@@ -3,6 +3,7 @@ package com.github.tvbox.osc.util
 import android.os.Handler
 import android.os.Looper
 import com.github.tvbox.osc.base.App
+import com.github.tvbox.osc.viewmodel.SourceViewModel
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 import com.orhanobut.hawk.Hawk
@@ -353,6 +354,8 @@ object ConfigUpdateManager {
                 pendingMap.remove(apiUrl)
                 savePending(pendingMap)
                 ConfigHealthStore.clear(apiUrl)
+                // 配置已换新：清掉首页 / 列表的本地缓存，避免新配置下还显示旧站点内容
+                SourceViewModel.clearRuntimeCache()
                 mainHandler.post { callback(true, "已更新：${pending.describe()}") }
             } catch (th: Throwable) {
                 mainHandler.post { callback(false, "更新写入失败: ${th.message ?: th.javaClass.simpleName}") }

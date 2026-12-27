@@ -81,6 +81,7 @@ import com.github.tvbox.osc.util.ConfigUpdateManager.PendingUpdate
 import com.github.tvbox.osc.util.CrashHandler
 import com.github.tvbox.osc.util.DefaultConfig
 import com.github.tvbox.osc.util.HawkConfig
+import com.github.tvbox.osc.util.Preconnect
 import com.github.tvbox.osc.util.ScreenUtils
 import com.github.tvbox.osc.util.UA
 import com.github.tvbox.osc.util.WatchLaterStore
@@ -142,6 +143,8 @@ class HomeActivity : ComposeActivity() {
     private var pendingGrid: HomeGridState? = null
     private var pendingReset = false
     private var pendingPage = 1
+    /** 本次列表请求是否已经用磁盘缓存上过屏：网络失败时保留缓存内容不清空 */
+    private var pendingCacheShown = false
 
     private var configErrorDialog: TipDialog? = null
     private var siteSwitchDialog: SelectDialog<SourceBean>? = null
@@ -426,6 +429,8 @@ class HomeActivity : ComposeActivity() {
         loadingSourceKey = home.key
         if (!keepCurrentContent) loadingHome = true
         loadError = null
+        // 配置解析完就先握手：站点 api / JAR 域名提前完成 DNS 与连接，首屏更快
+        Preconnect.warmSource(home.api, home.jar)
         armHomeLoadWatchdog()
         sourceViewModel.getSort(loadingSourceKey)
     }
@@ -462,7 +467,10 @@ class HomeActivity : ComposeActivity() {
         }
         if (!homeSortLoading && loadingSourceKey == null) return
         if (absXml?.sourceKey != null && loadingSourceKey != null && loadingSourceKey != absXml.sourceKey) return
+        // 磁盘缓存结果先出内容，仍要等网络刷新替换，这里不结束加载态
+        val fromCache = absXml?.fromCache == true
         handler.removeCallbacks(homeLoadTimeoutRunnable)
+        if (fromCache) handler.postDelayed(homeLoadTimeoutRunnable, homeLoadTimeoutMs)
         loadingHome = false
         sortRecVideos = absXml?.videoList ?: emptyList()
         val homeKey = ApiConfig.get().homeSourceBean.key
@@ -494,8 +502,10 @@ class HomeActivity : ComposeActivity() {
         updateTabs(sortList)
         val home = ApiConfig.get().homeSourceBean
         if (home?.name?.isNotEmpty() == true) sourceName = home.name
-        homeSortLoading = false
-        loadingSourceKey = null
+        if (!fromCache) {
+            homeSortLoading = false
+            loadingSourceKey = null
+        }
         previousHomeName = null
         previousHomeSource = null
         scheduleSpiderWarm()
@@ -526,6 +536,14 @@ class HomeActivity : ComposeActivity() {
     private fun tabMemoryKey(): String = "home_tab_" + ApiConfig.get().homeSourceBean.key
 
     private fun updateTabs(sortList: List<MovieSort.SortData>) {
+        val old = tabs
+        val unchanged = old.size == sortList.size && old.indices.all {
+            old[it].sortData.id == sortList[it].id && old[it].title == sortList[it].name.orEmpty()
+        }
+        if (unchanged) {
+            // 缓存先出内容后的静默刷新：分类没变就复用已加载的列表，避免整页重新请求
+            return
+        }
         val newTabs = sortList.map { HomeTab(it) }
         tabs = newTabs
         val saved = Hawk.get(tabMemoryKey(), 0)
@@ -575,6 +593,7 @@ class HomeActivity : ComposeActivity() {
         pendingGrid = state
         pendingReset = reset
         pendingPage = page
+        pendingCacheShown = false
         sourceViewModel.getList(state.sortData, page)
     }
 
@@ -585,17 +604,28 @@ class HomeActivity : ComposeActivity() {
         if (absXml?.sourceKey != null && absXml.sourceKey != homeKey) return
         val reset = pendingReset
         val page = pendingPage
+        val list = absXml?.movie?.videoList
+        // 磁盘缓存先上屏：保留请求状态，等网络结果回来再替换，避免陈旧内容停住不更新
+        if (absXml != null && absXml.msg == SourceViewModel.LIST_CACHE_MARK) {
+            if (!reset || list.isNullOrEmpty() || state.loadedOnce) return
+            pendingCacheShown = true
+            state.videos = list
+            state.maxPage = absXml.movie?.pagecount ?: 0
+            return
+        }
+        val cacheShown = pendingCacheShown
+        pendingCacheShown = false
         pendingGrid = null
         state.loading = false
         state.loadedOnce = true
-        val list = absXml?.movie?.videoList
         if (!list.isNullOrEmpty()) {
             state.videos = if (reset) list else state.videos + list
             state.page = page + 1
             state.maxPage = absXml?.movie?.pagecount ?: 0
             state.noMore = state.maxPage > 0 && state.page > state.maxPage
         } else {
-            if (reset) state.videos = emptyList()
+            // 请求失败 / 空结果：已经用缓存上过屏时保留缓存内容，避免整页闪空
+            if (reset && !cacheShown) state.videos = emptyList()
             state.noMore = true
             if (!reset) toast("没有更多了")
         }
@@ -952,6 +982,13 @@ class HomeActivity : ComposeActivity() {
         if (isActivityUnavailable()) return
         val sites = ApiConfig.get().switchSourceBeanList
         if (sites.isEmpty()) return
+        // 弹窗打开时预热候选站点域名（限量），选中后首屏更快
+        val current = ApiConfig.get().homeSourceBean
+        Preconnect.warm(sites.asSequence()
+            .filter { it !== current }
+            .map { it.api }
+            .take(3)
+            .toList())
         var select = sites.indexOf(ApiConfig.get().homeSourceBean)
         if (select < 0 || select >= sites.size) select = 0
         if (siteSwitchDialog == null) {
