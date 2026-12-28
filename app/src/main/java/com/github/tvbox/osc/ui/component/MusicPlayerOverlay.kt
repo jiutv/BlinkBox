@@ -128,6 +128,8 @@ fun MusicPlayerOverlay(
     onQueuePlayNext: (Int) -> Unit = {},
     onQueueRemove: (Int) -> Unit = {},
     onQueueClear: () -> Unit = {},
+    /** 不喜欢：加入规则后自动跳过 */
+    onQueueDislike: (Int) -> Unit = {},
     /** 播放速度（音乐设置面板里切换，立即生效） */
     onSetPlaybackSpeed: (Float) -> Unit = {},
     onBack: () -> Unit,
@@ -750,6 +752,10 @@ fun MusicPlayerOverlay(
                                                     actionsOpen = false
                                                     onQueueRemove(index)
                                                 }
+                                                QueueActionChip("不喜欢", accent) {
+                                                    actionsOpen = false
+                                                    onQueueDislike(index)
+                                                }
                                             }
                                         }
                                         }
@@ -843,7 +849,8 @@ fun MusicPlayerOverlay(
                         item { SettingsRow("推荐歌单", R.drawable.ic_music_playlist) { openMusicFeature("playlist_rec") } }
                         item { SettingsRow("排行榜", R.drawable.ic_music_playlist) { openMusicFeature("playlist_rank") } }
                         item { SettingsRow("我的列表（收藏）", R.drawable.icon_collect) { openMusicFeature("fav") } }
-                        item { SettingsRow("最近播放", R.drawable.ic_music_note) { openMusicFeature("recent") } }
+                        item { SettingsRow("最近播放", R.drawable.icon_history) { openMusicFeature("recent") } }
+                        item { SettingsRow("不喜欢列表", R.drawable.icon_delete) { openMusicFeature("dislike") } }
                         item { SettingsRow("继续播放", R.drawable.icon_play) { openMusicFeature("queue") } }
                         item { SettingsRow("本地音乐", R.drawable.ic_music_note) { openMusicFeature("local") } }
                         item { SettingsRow("扫描本地音乐", R.drawable.icon_search) { openMusicFeature("local_scan") } }

@@ -121,6 +121,7 @@ import com.github.tvbox.osc.util.HawkConfig
 import com.github.tvbox.osc.util.ImgUtil
 import com.github.tvbox.osc.util.LOG
 import com.github.tvbox.osc.util.MD5
+import com.github.tvbox.osc.util.MusicDislikeStore
 import com.github.tvbox.osc.util.MusicSourceStore
 import com.github.tvbox.osc.util.MusicLibraryStore
 import com.github.tvbox.osc.util.MusicQueueStore
@@ -706,6 +707,7 @@ class PlayFragment : BaseLazyFragment() {
                         onQueuePlayNext = { index -> musicQueuePlayNext(index) },
                         onQueueRemove = { index -> musicQueueRemove(index) },
                         onQueueClear = { musicQueueClear() },
+                        onQueueDislike = { index -> musicQueueDislike(index) },
                         onSetPlaybackSpeed = { speed -> setSpeedFromPanel(speed) },
                         onBack = {
                             val custom = onPlayerBack
@@ -3471,6 +3473,27 @@ class PlayFragment : BaseLazyFragment() {
         Toast.makeText(mContext, "已清空播放列表", Toast.LENGTH_SHORT).show()
     }
 
+    /** 把队列里的某首歌加入不喜欢列表（歌名 + 列表名），当前歌曲会被立即跳过 */
+    fun musicQueueDislike(index: Int) {
+        val info = mVodInfo ?: return
+        val list = musicSeriesList() ?: return
+        val series = list.getOrNull(index) ?: return
+        val queueName = info.name.orEmpty()
+        val title = series.name.orEmpty().ifBlank { queueName }
+        if (title.isBlank()) return
+        MusicDislikeStore.add(title, queueName)
+        Toast.makeText(mContext, "已加入不喜欢：$title", Toast.LENGTH_SHORT).show()
+        if (index == info.playIndex) musicPlayNext(false)
+    }
+
+    /** 当前队列里某首歌是否命中不喜欢规则 */
+    private fun isMusicTrackDisliked(index: Int): Boolean {
+        val info = mVodInfo ?: return false
+        val list = musicSeriesList() ?: return false
+        val series = list.getOrNull(index) ?: return false
+        return MusicDislikeStore.isDisliked(series.name.orEmpty(), info.name.orEmpty())
+    }
+
     /** 记录最近播放：同一首歌只写一次，地址未解析也记录，播放时按 id 重新取流 */
     private fun recordRecentMusic() {
         val info = mVodInfo ?: return
@@ -3880,7 +3903,20 @@ class PlayFragment : BaseLazyFragment() {
             if (fromCompletion) MusicPlaybackService.stop(context, this)
             return
         }
+        // 命中了不喜欢规则就继续往后找，整整一轮都被跳过才停在当前歌
+        var guard = 0
+        while (guard < list.size && isMusicTrackDisliked(target)) {
+            target = nextMusicIndex(target, list.size)
+            guard++
+        }
+        if (guard >= list.size && isMusicTrackDisliked(target)) return
         selectMusicTrack(target)
+    }
+
+    /** 不喜欢跳过后计算下一个下标，顺序列表尾部按循环模式回绕 */
+    private fun nextMusicIndex(from: Int, size: Int): Int {
+        if (from + 1 < size) return from + 1
+        return if (musicRepeat != 0) 0 else from
     }
 
     private fun musicPlayPrevious() {

@@ -54,6 +54,7 @@ import com.github.tvbox.osc.ui.theme.BlinkDimens
 import com.github.tvbox.osc.ui.theme.LocalBlinkTypography
 import com.github.tvbox.osc.util.HawkConfig
 import com.github.tvbox.osc.util.LocalMusicScanner
+import com.github.tvbox.osc.util.MusicDislikeStore
 import com.github.tvbox.osc.util.MusicDownloader
 import com.github.tvbox.osc.util.MusicLibraryStore
 import com.github.tvbox.osc.util.MusicRecommendRepository
@@ -86,6 +87,7 @@ fun MusicFeaturePanel(
         "playlist_rank" -> "排行榜"
         "fav" -> "我的列表（收藏）"
         "recent" -> "最近播放"
+        "dislike" -> "不喜欢列表"
         "local" -> "本地音乐"
         "local_scan" -> "扫描本地音乐"
         "downloads" -> "下载管理"
@@ -154,6 +156,7 @@ fun MusicFeaturePanel(
             )
             "fav" -> FavoritesFeaturePanel(onPlaySongs = onPlaySongs, onClose = onClose)
             "recent" -> RecentFeaturePanel(onPlaySongs = onPlaySongs, onClose = onClose)
+            "dislike" -> DislikeFeaturePanel()
             "local" -> LocalFeaturePanel(autoScan = false, onPlaySongs = onPlaySongs, onClose = onClose)
             "local_scan" -> LocalFeaturePanel(autoScan = true, onPlaySongs = onPlaySongs, onClose = onClose)
             "downloads" -> DownloadsFeaturePanel(onPlaySongs = onPlaySongs)
@@ -1383,6 +1386,81 @@ private fun RecentFeaturePanel(
                             refresh++
                         }
                     )
+                }
+            }
+        }
+    }
+}
+
+// ===== 不喜欢列表 =====
+
+/** 不喜欢规则管理：歌名 / 歌手 / 歌名 + 歌手，命中后播放自动跳过 */
+@Composable
+private fun DislikeFeaturePanel() {
+    val typography = LocalBlinkTypography.current
+    val context = LocalContext.current
+    var refresh by remember { mutableStateOf(0) }
+    val rules = remember(refresh) { MusicDislikeStore.rules() }
+
+    fun toast(text: String) {
+        Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
+    }
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = BlinkDimens.PageHorizontal, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "共 ${rules.size} 条规则",
+                color = BlinkColors.TextTertiary,
+                style = typography.caption,
+                modifier = Modifier.weight(1f)
+            )
+            FeatureActionChip("清空") {
+                if (rules.isEmpty()) {
+                    toast("还没有规则")
+                } else {
+                    MusicDislikeStore.clear()
+                    refresh++
+                    toast("已清空不喜欢列表")
+                }
+            }
+        }
+        FeatureHint("命中的歌曲播放时会自动跳过；在播放列表里长按歌曲，点「不喜欢」即可加入")
+        if (rules.isEmpty()) {
+            FeatureHint("还没有不喜欢规则")
+        } else {
+            LazyColumn(modifier = Modifier.weight(1f)) {
+                itemsIndexed(rules) { _, rule ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = BlinkDimens.PageHorizontal, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = rule.text,
+                            color = BlinkColors.TextPrimary,
+                            style = typography.caption,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Text(
+                            text = "删除",
+                            color = BlinkColors.Error,
+                            style = typography.caption,
+                            modifier = Modifier
+                                .clickable {
+                                    MusicDislikeStore.remove(rule)
+                                    refresh++
+                                }
+                                .padding(8.dp)
+                        )
+                    }
                 }
             }
         }
