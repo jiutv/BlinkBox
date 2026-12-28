@@ -9,11 +9,13 @@ import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Rect
+import android.net.Uri
 import android.net.http.SslError
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.provider.Settings
 import android.text.TextUtils
 import android.view.KeyEvent
 import android.view.View
@@ -77,6 +79,7 @@ import com.github.tvbox.osc.bean.VodInfo
 import com.github.tvbox.osc.cache.CacheManager
 import com.github.tvbox.osc.dlna.CastVideo
 import com.github.tvbox.osc.event.RefreshEvent
+import com.github.tvbox.osc.player.DesktopLyricService
 import com.github.tvbox.osc.player.ExoPlayer
 import com.github.tvbox.osc.player.IjkMediaPlayer
 import com.github.tvbox.osc.player.MusicPlaybackService
@@ -120,6 +123,8 @@ import com.github.tvbox.osc.util.FileUtils
 import com.github.tvbox.osc.util.HawkConfig
 import com.github.tvbox.osc.util.ImgUtil
 import com.github.tvbox.osc.util.LOG
+import com.github.tvbox.osc.util.LyricsLine
+import com.github.tvbox.osc.util.LyricsRepository
 import com.github.tvbox.osc.util.MD5
 import com.github.tvbox.osc.util.MusicDislikeStore
 import com.github.tvbox.osc.util.MusicSourceStore
@@ -283,6 +288,12 @@ class PlayFragment : BaseLazyFragment() {
     private var lastQueuePersistAt = 0L
     /** 最近一次写入「最近播放」的歌曲标识，同一首歌不重复记录 */
     private var lastRecentSongKey: String? = null
+    /** 桌面歌词开关状态 */
+    private var desktopLyricOn by mutableStateOf(false)
+    /** 桌面歌词刷新任务与当前歌曲歌词缓存 */
+    private var desktopLyricJob: Job? = null
+    private var desktopLyricLines: List<LyricsLine> = emptyList()
+    private var desktopLyricKey: String? = null
 
     private var autoRetryCount = 0
     private var lastRetryTime = 0L
@@ -709,6 +720,8 @@ class PlayFragment : BaseLazyFragment() {
                         onQueueClear = { musicQueueClear() },
                         onQueueDislike = { index -> musicQueueDislike(index) },
                         onSetPlaybackSpeed = { speed -> setSpeedFromPanel(speed) },
+                        desktopLyricEnabled = desktopLyricOn,
+                        onToggleDesktopLyric = { toggleDesktopLyric() },
                         onBack = {
                             val custom = onPlayerBack
                             if (custom != null) {
@@ -3494,6 +3507,79 @@ class PlayFragment : BaseLazyFragment() {
         return MusicDislikeStore.isDisliked(series.name.orEmpty(), info.name.orEmpty())
     }
 
+    /** 切换桌面歌词：没授权时先引导去开悬浮窗权限 */
+    fun toggleDesktopLyric(): Boolean {
+        val ctx = context ?: return false
+        if (DesktopLyricService.isEnabled(ctx)) {
+            DesktopLyricService.setEnabled(ctx, false)
+            desktopLyricOn = false
+            stopDesktopLyricTicker()
+            Toast.makeText(mContext, "已关闭桌面歌词", Toast.LENGTH_SHORT).show()
+            return false
+        }
+        if (!DesktopLyricService.hasPermission(ctx)) {
+            Toast.makeText(mContext, "请先允许「显示在其他应用上层」权限", Toast.LENGTH_LONG).show()
+            try {
+                val intent = Intent(
+                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                    Uri.parse("package:" + ctx.packageName)
+                )
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                startActivity(intent)
+            } catch (ignored: Throwable) {
+            }
+            return false
+        }
+        DesktopLyricService.setEnabled(ctx, true)
+        desktopLyricOn = true
+        startDesktopLyricTicker()
+        Toast.makeText(mContext, "已开启桌面歌词，可拖动调整位置", Toast.LENGTH_SHORT).show()
+        return true
+    }
+
+    private fun startDesktopLyricTicker() {
+        if (desktopLyricJob?.isActive == true) return
+        desktopLyricJob = lifecycleScope.launch {
+            while (isActive) {
+                val ctx = context ?: break
+                if (!DesktopLyricService.isEnabled(ctx) || !audioPlayback) break
+                val lines = ensureDesktopLyricLines()
+                val pos = mVideoView?.currentPosition ?: 0L
+                val index = lines.indexOfLast { it.timeMs <= pos + 60L }
+                DesktopLyricService.update(if (index >= 0) lines[index].text else "♪")
+                delay(500L)
+            }
+        }
+    }
+
+    private fun stopDesktopLyricTicker() {
+        desktopLyricJob?.cancel()
+        desktopLyricJob = null
+    }
+
+    /** 切歌时重新拉取歌词，同一首歌复用缓存 */
+    private suspend fun ensureDesktopLyricLines(): List<LyricsLine> {
+        val info = mVodInfo ?: return emptyList()
+        val series = getCurrentSeries(info.playFlag, info.playIndex) ?: return emptyList()
+        val title = series.name.orEmpty().ifBlank { info.name.orEmpty() }
+        val artist = info.name.orEmpty()
+        if (title.isBlank()) return emptyList()
+        val key = title + "|" + artist
+        if (key == desktopLyricKey) return desktopLyricLines
+        desktopLyricKey = key
+        desktopLyricLines = emptyList()
+        val duration = mVideoView?.duration ?: 0L
+        val lines = try {
+            LyricsRepository.fetch(title, artist, duration)
+        } catch (th: Throwable) {
+            emptyList()
+        }
+        // 拉取期间又切歌了就不写回，避免串歌词
+        if (key != desktopLyricKey) return desktopLyricLines
+        desktopLyricLines = lines
+        return lines
+    }
+
     /** 记录最近播放：同一首歌只写一次，地址未解析也记录，播放时按 id 重新取流 */
     private fun recordRecentMusic() {
         val info = mVodInfo ?: return
@@ -3576,6 +3662,7 @@ class PlayFragment : BaseLazyFragment() {
             vvState != VideoView.STATE_ERROR && vvState != VideoView.STATE_IDLE) {
             persistMusicQueue(false)
             recordRecentMusic()
+            if (desktopLyricOn) startDesktopLyricTicker()
         }
         if (!MusicPlaybackService.isSupported(context)) return
         if (audioPlayback && TextUtils.isEmpty(playArtwork) && mVodInfo != null && !TextUtils.isEmpty(mVodInfo!!.pic)) {
@@ -3680,6 +3767,7 @@ class PlayFragment : BaseLazyFragment() {
         super.onResume()
         exitingPreview = false
         musicPageEnabled = Hawk.get(HawkConfig.MUSIC_PLAYER_PAGE, true)
+        desktopLyricOn = context?.let { DesktopLyricService.isEnabled(it) } ?: false
         pipPausePending?.let { mHandler.removeCallbacks(it) }
         pipPausePending = null
         val enabled = Hawk.get(HawkConfig.INTRO_OUTRO_SKIP, true)

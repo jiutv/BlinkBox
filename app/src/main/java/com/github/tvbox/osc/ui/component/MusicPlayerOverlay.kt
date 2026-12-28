@@ -132,6 +132,9 @@ fun MusicPlayerOverlay(
     onQueueDislike: (Int) -> Unit = {},
     /** 播放速度（音乐设置面板里切换，立即生效） */
     onSetPlaybackSpeed: (Float) -> Unit = {},
+    /** 桌面歌词开关 */
+    desktopLyricEnabled: Boolean = false,
+    onToggleDesktopLyric: () -> Unit = {},
     onBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -852,6 +855,12 @@ fun MusicPlayerOverlay(
                         item { SettingsRow("最近播放", R.drawable.icon_history) { openMusicFeature("recent") } }
                         item { SettingsRow("不喜欢列表", R.drawable.icon_delete) { openMusicFeature("dislike") } }
                         item { SettingsRow("备份与恢复", R.drawable.icon_clear) { openMusicFeature("backup") } }
+                        item {
+                            SettingsRow(
+                                if (desktopLyricEnabled) "桌面歌词 · 已开启" else "桌面歌词 · 已关闭",
+                                R.drawable.ic_music_note
+                            ) { onToggleDesktopLyric() }
+                        }
                         item { SettingsRow("继续播放", R.drawable.icon_play) { openMusicFeature("queue") } }
                         item { SettingsRow("本地音乐", R.drawable.ic_music_note) { openMusicFeature("local") } }
                         item { SettingsRow("扫描本地音乐", R.drawable.icon_search) { openMusicFeature("local_scan") } }
