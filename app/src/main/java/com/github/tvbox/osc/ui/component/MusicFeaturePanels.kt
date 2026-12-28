@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
@@ -471,7 +472,12 @@ private fun PlaylistFeaturePanel(
     var refresh by remember { mutableStateOf(0) }
     val playlists = remember(refresh) { MusicLibraryStore.playlists() }
     var recPlaylists by remember { mutableStateOf<List<MusicRecommendRepository.RecPlaylist>>(emptyList()) }
-    var topLists by remember { mutableStateOf<List<MusicRecommendRepository.RecPlaylist>>(emptyList()) }
+    // 排行榜：按站点取榜单，站点选中后各自加载并缓存
+    var boardSource by remember { mutableStateOf("wy") }
+    var boardsBySource by remember {
+        mutableStateOf<Map<String, List<MusicRecommendRepository.RecPlaylist>>>(emptyMap())
+    }
+    var boardLoading by remember { mutableStateOf("") }
     var recLoading by remember { mutableStateOf(false) }
     var recLoaded by remember { mutableStateOf(false) }
     var creating by remember { mutableStateOf(false) }
@@ -490,14 +496,26 @@ private fun PlaylistFeaturePanel(
         if (recLoaded || recLoading) return
         recLoading = true
         scope.launch {
-            val pair = withContext(Dispatchers.IO) {
-                MusicRecommendRepository.recommendPlaylists() to MusicRecommendRepository.toplists()
-            }
-            recPlaylists = pair.first
-            topLists = pair.second
+            val list = withContext(Dispatchers.IO) { MusicRecommendRepository.recommendPlaylists() }
+            recPlaylists = list
             recLoaded = true
             recLoading = false
         }
+    }
+
+    /** 加载指定站点的榜单（已加载过的不重复请求） */
+    fun loadBoards(source: String) {
+        if (boardsBySource.containsKey(source) || boardLoading == source) return
+        boardLoading = source
+        scope.launch {
+            val list = withContext(Dispatchers.IO) { MusicRecommendRepository.boards(source) }
+            boardsBySource = boardsBySource + (source to list)
+            if (boardLoading == source) boardLoading = ""
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        if (tab == 2) loadBoards(boardSource)
     }
 
     fun openRec(pl: MusicRecommendRepository.RecPlaylist) {
@@ -507,36 +525,55 @@ private fun PlaylistFeaturePanel(
         scope.launch {
             val songs = withContext(Dispatchers.IO) {
                 try {
-                    MusicRecommendRepository.cachedPlaylistSongs(pl.id)
+                    MusicRecommendRepository.boardSongs(pl.source, pl.id)
                 } catch (th: Throwable) {
                     emptyList()
                 }
             }
             recSongs = songs
             recSongsLoading = false
-            if (songs.isEmpty()) toast("歌单加载失败或为空")
+            if (songs.isEmpty()) toast("榜单加载失败或为空")
         }
     }
 
-    fun playRecSong(rec: MusicRecommendRepository.RecSong, queueName: String, cover: String) {
+    fun playRecSong(
+        rec: MusicRecommendRepository.RecSong,
+        source: String,
+        queueName: String,
+        cover: String
+    ) {
         if (resolving) return
         resolving = true
         scope.launch {
             val song = withContext(Dispatchers.IO) {
+                // 网易云的歌直接用歌曲 id 走 wy 源；其他站点的歌按「歌名 + 歌手」搜网易云再取流
+                val neteaseId = if (source == "wy") rec.id else 0L
                 val track = MusicJsEngine.Track(
-                    id = if (rec.id > 0L) rec.id.toString() else rec.name,
+                    id = if (neteaseId > 0L) neteaseId.toString() else rec.name,
                     name = rec.name,
                     artist = rec.artist,
                     album = rec.album,
                     pic = rec.pic,
                     durationMs = rec.durationMs,
-                    sourceName = "网易云",
-                    neteaseId = rec.id
+                    sourceName = MusicRecommendRepository.boardSourceName(source),
+                    neteaseId = neteaseId
                 )
-                var resolved = resolveTrackToSong(track)
+                var resolved = if (neteaseId > 0L) resolveTrackToSong(track) else null
                 if (resolved == null && MusicSourceStore.hasSource()) {
                     val matched = findTrackByName(rec.name, rec.artist)
                     if (matched != null) resolved = resolveTrackToSong(matched)
+                }
+                if (resolved == null) {
+                    // 还拿不到就用网易云搜索匹配到歌曲 id，再走外链兜底
+                    val hit = MusicRecommendRepository.searchSongs(
+                        listOf(rec.name, rec.artist).filter { it.isNotBlank() }.joinToString(" "),
+                        1, 5
+                    ).firstOrNull { it.id > 0L }
+                    if (hit != null) {
+                        resolved = resolveTrackToSong(
+                            track.copy(id = hit.id.toString(), neteaseId = hit.id, pic = track.pic.ifBlank { hit.pic })
+                        )
+                    }
                 }
                 resolved
             }
@@ -594,7 +631,7 @@ private fun PlaylistFeaturePanel(
                 Spacer(modifier = Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = if (isBoard) "网易云音乐" else "推荐歌单",
+                        text = if (isBoard) MusicRecommendRepository.boardSourceName(pl.source) else "推荐歌单",
                         color = BlinkColors.TextTertiary,
                         style = typography.caption
                     )
@@ -627,7 +664,7 @@ private fun PlaylistFeaturePanel(
                             rank = index + 1,
                             title = rec.name,
                             subtitle = rec.artist,
-                            onPlay = { playRecSong(rec, pl.name, pl.cover) }
+                            onPlay = { playRecSong(rec, pl.source, pl.name, pl.cover) }
                         )
                     }
                 }
@@ -718,7 +755,7 @@ private fun PlaylistFeaturePanel(
             }
             FeatureActionChip("排行榜", primary = tab == 2) {
                 tab = 2
-                loadRec()
+                loadBoards(boardSource)
             }
         }
         when (tab) {
@@ -787,18 +824,32 @@ private fun PlaylistFeaturePanel(
                 }
             }
             else -> {
-                if (recLoading) {
-                    FeatureHint("正在加载…")
-                    return@Column
-                }
                 if (tab == 2) {
-                    // 排行榜：对齐落雪逻辑，按站点分组，每个榜单独立成条
-                    if (topLists.isEmpty()) {
+                    // 排行榜：对齐落雪，一个站点一组榜单，切站点即切换该站点的全部榜单
+                    val sourceList = MusicRecommendRepository.boardSources
+                    val boards = boardsBySource[boardSource].orEmpty()
+                    LazyRow(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 4.dp),
+                        contentPadding = PaddingValues(horizontal = BlinkDimens.PageHorizontal),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        items(sourceList, key = { it.key }) { src ->
+                            FeatureActionChip(src.name, primary = boardSource == src.key) {
+                                boardSource = src.key
+                                loadBoards(src.key)
+                            }
+                        }
+                    }
+                    if (boardLoading == boardSource && boards.isEmpty()) {
+                        FeatureHint("正在加载${MusicRecommendRepository.boardSourceName(boardSource)}榜单…")
+                    } else if (boards.isEmpty()) {
                         FeatureHint("暂无榜单数据，请检查网络后重试")
                     } else {
                         LazyColumn(
                             modifier = Modifier.weight(1f),
-                            contentPadding = PaddingValues(horizontal = BlinkDimens.PageHorizontal, vertical = 4.dp)
+                            contentPadding = PaddingValues(horizontal = BlinkDimens.PageHorizontal, vertical = 2.dp)
                         ) {
                             item(key = "board_source_header") {
                                 Row(
@@ -815,23 +866,27 @@ private fun PlaylistFeaturePanel(
                                     )
                                     Spacer(modifier = Modifier.width(8.dp))
                                     Text(
-                                        text = "网易云音乐",
+                                        text = MusicRecommendRepository.boardSourceName(boardSource),
                                         color = BlinkColors.TextPrimary,
                                         style = typography.sub.copy(fontWeight = FontWeight.SemiBold)
                                     )
                                     Spacer(modifier = Modifier.width(8.dp))
                                     Text(
-                                        text = "${topLists.size} 个榜单",
+                                        text = "${boards.size} 个榜单",
                                         color = BlinkColors.TextTertiary,
                                         style = typography.caption
                                     )
                                 }
                             }
-                            items(topLists, key = { "board_${it.id}" }) { pl ->
+                            items(boards, key = { "${it.source}_${it.id}" }) { pl ->
                                 BoardRow(pl = pl, onClick = { openRec(pl) })
                             }
                         }
                     }
+                    return@Column
+                }
+                if (recLoading) {
+                    FeatureHint("正在加载推荐歌单…")
                     return@Column
                 }
                 val list = recPlaylists
