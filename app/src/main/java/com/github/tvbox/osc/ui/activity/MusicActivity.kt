@@ -48,6 +48,7 @@ import com.github.tvbox.osc.ui.theme.BlinkColors
 import com.github.tvbox.osc.ui.theme.BlinkDimens
 import com.github.tvbox.osc.ui.theme.LocalBlinkTypography
 import com.github.tvbox.osc.player.music.MusicJsEngine
+import com.github.tvbox.osc.util.LocalMusicScanner
 import com.github.tvbox.osc.util.MusicLibraryStore
 import com.github.tvbox.osc.util.MusicQueueStore
 import com.github.tvbox.osc.util.MusicSourceStore
