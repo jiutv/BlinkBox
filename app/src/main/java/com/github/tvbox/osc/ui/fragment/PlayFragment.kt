@@ -638,7 +638,7 @@ class PlayFragment : BaseLazyFragment() {
                 // 0 无；1 短剧历史；2 短剧收藏（播放器内底部抽屉）
                 var librarySheet by remember { mutableStateOf(0) }
                 Box(modifier = Modifier.fillMaxSize()) {
-                if (audioPlayback && (musicPageEnabled || forceMusicPage)) {
+                if (((audioPlayback && musicPageEnabled) || forceMusicPage)) {
                     LaunchedEffect(Unit) {
                         if (!musicFullscreenRequested) {
                             musicFullscreenRequested = true
@@ -3550,7 +3550,7 @@ class PlayFragment : BaseLazyFragment() {
             triggerSleepTimer()
             return
         }
-        if (audioPlayback && (musicPageEnabled || forceMusicPage)) {
+        if (((audioPlayback && musicPageEnabled) || forceMusicPage)) {
             musicPlayNext(fromCompletion = isProgress)
             return
         }
@@ -3577,7 +3577,7 @@ class PlayFragment : BaseLazyFragment() {
     }
 
     fun playPrevious() {
-        if (audioPlayback && (musicPageEnabled || forceMusicPage)) {
+        if (((audioPlayback && musicPageEnabled) || forceMusicPage)) {
             musicPlayPrevious()
             return
         }
@@ -4028,7 +4028,7 @@ class PlayFragment : BaseLazyFragment() {
         reusePlayerOnSwitch = false
         releasePlayerOnSwitch = false
         // 音乐页切歌：保持音乐界面与 audioPlayback 状态，避免切歌瞬间退回黑屏加载页
-        val keepMusicOverlay = audioPlayback && (musicPageEnabled || forceMusicPage)
+        val keepMusicOverlay = ((audioPlayback && musicPageEnabled) || forceMusicPage)
         switchingPlayback = true
         if (!keepMusicOverlay) audioPlayback = false
         playArtwork = ""
