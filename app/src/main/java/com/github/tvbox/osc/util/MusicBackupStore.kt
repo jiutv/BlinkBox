@@ -58,7 +58,12 @@ object MusicBackupStore {
                 val name = obj.optString("name").trim()
                 if (name.isEmpty()) continue
                 val existing = MusicLibraryStore.playlists().firstOrNull { it.name == name }
-                val playlist = existing ?: MusicLibraryStore.createPlaylist(name) ?: continue
+                val playlist = if (existing != null) {
+                    existing
+                } else {
+                    MusicLibraryStore.createPlaylist(name)
+                }
+                if (playlist == null) continue
                 if (existing == null) playlistCount++
                 MusicLibraryStore.decodeSongs(obj.optJSONArray("songs")).forEach { song ->
                     if (MusicLibraryStore.addToPlaylist(playlist.id, song)) playlistSongCount++
