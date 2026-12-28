@@ -11,7 +11,10 @@ import com.github.tvbox.osc.R
 import com.github.tvbox.osc.base.App
 import com.github.tvbox.osc.base.BaseActivity
 import com.github.tvbox.osc.player.PlayerOrientation
+import com.github.tvbox.osc.ui.component.MusicMeta
+import com.github.tvbox.osc.ui.component.MusicPlayerOverlay
 import com.github.tvbox.osc.ui.fragment.PlayFragment
+import com.github.tvbox.osc.ui.theme.TvBoxTheme
 import com.github.tvbox.osc.util.MusicLibraryStore
 import com.github.tvbox.osc.util.MusicQueueStore
 
@@ -51,8 +54,8 @@ class MusicPlayActivity : BaseActivity() {
             ?: run {
                 val favs = MusicLibraryStore.favorites().filter { it.url.isNotBlank() }
                 if (favs.isEmpty()) {
-                    startActivity(Intent(this, MusicActivity::class.java))
-                    finish()
+                    // 没有任何可播歌曲时也展示播放器界面，通过右上角设置面板搜索或导入音源
+                    showEmptyPlayer()
                     return
                 }
                 MusicQueueStore.snapshotFor(
@@ -74,6 +77,59 @@ class MusicPlayActivity : BaseActivity() {
         fragment.setForceMusicOverlay(true)
         fragment.applyMusicQueueOptions(snapshot.repeatMode, snapshot.shuffle)
         fragment.setData(Bundle().apply { putString("sourceKey", info.sourceKey) })
+    }
+
+    /** 无歌曲时展示空白播放器界面（仅 UI，播放器回调为空操作；设置面板里选歌后再起播） */
+    private fun showEmptyPlayer() {
+        val container = findViewById<ViewGroup>(R.id.music_player_container) ?: return
+        val composeView = androidx.compose.ui.platform.ComposeView(this)
+        container.removeAllViews()
+        container.addView(
+            composeView,
+            ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        )
+        composeView.setContent {
+            TvBoxTheme {
+                MusicPlayerOverlay(
+                    videoViewProvider = { null },
+                    metaProvider = {
+                        MusicMeta(
+                            title = "未在播放",
+                            subtitle = "点右上角设置搜索或选择歌曲",
+                            artwork = null,
+                            tracks = emptyList(),
+                            index = 0
+                        )
+                    },
+                    repeatMode = 1,
+                    shuffle = false,
+                    onCycleRepeat = {},
+                    onToggleShuffle = {},
+                    onTogglePlay = {},
+                    onSeek = {},
+                    onPrevious = {},
+                    onNext = {},
+                    onSelectTrack = {},
+                    onPlayLibrary = { songs, index, queueName ->
+                        val playable = songs.filter { it.url.isNotBlank() }
+                        if (playable.isNotEmpty()) {
+                            val target = songs.getOrNull(index)
+                            val start = playable.indexOfFirst { it.id == target?.id }.takeIf { it >= 0 } ?: 0
+                            val snapshot = MusicQueueStore.snapshotFor(
+                                vodId = "music_player",
+                                queueName = queueName.ifBlank { "音乐" },
+                                artwork = playable.firstOrNull()?.artwork.orEmpty(),
+                                songs = playable,
+                                startIndex = start
+                            )
+                            startActivity(createIntent(this@MusicPlayActivity, snapshot))
+                            finish()
+                        }
+                    },
+                    onBack = { finish() }
+                )
+            }
+        }
     }
 
     private fun ensurePlayFragment(): PlayFragment? {

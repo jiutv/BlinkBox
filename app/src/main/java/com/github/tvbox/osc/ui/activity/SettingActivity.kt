@@ -852,7 +852,7 @@ class SettingActivity : ComposeActivity() {
                         onPlayer = { subPage = PAGE_PLAYER },
                         onNetwork = { subPage = PAGE_NETWORK },
                         onData = { subPage = PAGE_DATA },
-                        onMusic = { guard { startActivity(Intent(this@SettingActivity, MusicActivity::class.java)) } },
+                        onMusic = { guard { startActivity(Intent(this@SettingActivity, MusicPlayActivity::class.java)) } },
                         onConfig = { guard { jumpActivity(ConfigManagerActivity::class.java) } },
                         onAbout = { subPage = PAGE_ABOUT },
                         onDebug = { subPage = PAGE_DEBUG }

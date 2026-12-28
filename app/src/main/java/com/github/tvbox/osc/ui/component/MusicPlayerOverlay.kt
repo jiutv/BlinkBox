@@ -1,7 +1,5 @@
 package com.github.tvbox.osc.ui.component
 
-import android.app.Activity
-import android.content.Intent
 import android.os.SystemClock
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
@@ -72,7 +70,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.github.tvbox.osc.R
-import com.github.tvbox.osc.ui.activity.MusicActivity
 import com.github.tvbox.osc.ui.theme.BlinkColors
 import com.github.tvbox.osc.ui.theme.LocalBlinkTheme
 import com.github.tvbox.osc.ui.theme.LocalBlinkTypography
@@ -177,18 +174,19 @@ fun MusicPlayerOverlay(
     var playlistOpen by remember { mutableStateOf(false) }
     // 右上角设置面板：搜索 / 歌单 / 收藏 / 本地 / 下载 / 同步 / JS 音源等功能入口
     var settingsOpen by remember { mutableStateOf(false) }
-    val hostContext = LocalContext.current
-    val openMusicFeature: (String?, Int, String?) -> Unit = { tab, dialog, action ->
-        settingsOpen = false
-        val intent = Intent(hostContext, MusicActivity::class.java)
-        if (!tab.isNullOrBlank()) intent.putExtra("music_tab", tab)
-        if (dialog > 0) intent.putExtra("music_dialog", dialog)
-        if (!action.isNullOrBlank()) intent.putExtra("music_action", action)
-        if (hostContext !is Activity) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        hostContext.startActivity(intent)
-    }
+    // 播放器内嵌功能面板：search / playlist / fav / local / downloads / sync / sources
+    var featurePanel by remember { mutableStateOf("") }
     // 抽屉页签：0 当前队列 / 1 我的歌单 / 2 收藏歌曲
     var drawerTab by remember { mutableStateOf(0) }
+    val openMusicFeature: (String) -> Unit = { key ->
+        settingsOpen = false
+        if (key == "queue") {
+            drawerTab = 0
+            playlistOpen = true
+        } else {
+            featurePanel = key
+        }
+    }
     var selectedPlaylistId by remember { mutableStateOf<String?>(null) }
     var newPlaylistName by remember { mutableStateOf("") }
     var libraryVersion by remember { mutableStateOf(0) }
@@ -796,17 +794,43 @@ fun MusicPlayerOverlay(
                             .weight(1f),
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        item { SettingsRow("搜索", R.drawable.icon_search) { openMusicFeature(null, 3, null) } }
-                        item { SettingsRow("歌单", R.drawable.ic_music_playlist) { openMusicFeature("playlist", 0, null) } }
-                        item { SettingsRow("我的列表（收藏）", R.drawable.icon_collect) { openMusicFeature("fav", 0, null) } }
-                        item { SettingsRow("继续播放", R.drawable.icon_play) { openMusicFeature("queue", 0, null) } }
-                        item { SettingsRow("本地音乐", R.drawable.ic_music_note) { openMusicFeature("local", 0, null) } }
-                        item { SettingsRow("扫描本地音乐", R.drawable.icon_search) { openMusicFeature("local", 0, "scan") } }
-                        item { SettingsRow("下载管理", R.drawable.icon_collect) { openMusicFeature(null, 5, null) } }
-                        item { SettingsRow("多端同步", R.drawable.icon_setting) { openMusicFeature(null, 0, "sync") } }
-                        item { SettingsRow("JS 音源管理", R.drawable.icon_setting) { openMusicFeature(null, 4, null) } }
+                        item { SettingsRow("搜索", R.drawable.icon_search) { openMusicFeature("search") } }
+                        item { SettingsRow("歌单", R.drawable.ic_music_playlist) { openMusicFeature("playlist") } }
+                        item { SettingsRow("我的列表（收藏）", R.drawable.icon_collect) { openMusicFeature("fav") } }
+                        item { SettingsRow("继续播放", R.drawable.icon_play) { openMusicFeature("queue") } }
+                        item { SettingsRow("本地音乐", R.drawable.ic_music_note) { openMusicFeature("local") } }
+                        item { SettingsRow("扫描本地音乐", R.drawable.icon_search) { openMusicFeature("local_scan") } }
+                        item { SettingsRow("下载管理", R.drawable.icon_collect) { openMusicFeature("downloads") } }
+                        item { SettingsRow("多端同步", R.drawable.icon_setting) { openMusicFeature("sync") } }
+                        item { SettingsRow("JS 音源管理", R.drawable.icon_setting) { openMusicFeature("sources") } }
                     }
                 }
+            }
+        }
+        // 播放器内嵌功能面板：搜索 / 歌单 / 收藏 / 本地 / 下载 / 同步 / JS 音源
+        if (featurePanel.isNotEmpty()) {
+            val currentTrack = meta.tracks.getOrNull(meta.index)
+            val currentSong = if (currentTrack == null) null else MusicLibraryStore.Song(
+                id = MusicLibraryStore.songId(currentTrack.sourceKey, currentTrack.title, currentTrack.subtitle, currentTrack.url),
+                title = currentTrack.title,
+                artist = currentTrack.subtitle,
+                url = currentTrack.url,
+                artwork = currentTrack.artwork,
+                sourceKey = currentTrack.sourceKey
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(BlinkColors.Background)
+                    .padding(start = insetLeft, top = insetTop, end = insetRight, bottom = insetBottom)
+            ) {
+                MusicFeaturePanel(
+                    feature = featurePanel,
+                    currentSong = currentSong,
+                    onPlaySongs = { songs, index, name -> onPlayLibrary(songs, index, name) },
+                    onSwitchFeature = { featurePanel = it },
+                    onClose = { featurePanel = "" }
+                )
             }
         }
     }
