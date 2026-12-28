@@ -614,13 +614,13 @@ class MusicJsEngine(private val scriptContent: String) {
                         response.use { resp ->
                             val body = resp.body()?.string() ?: ""
                             val hdrs = JSONObject()
-                            val names = resp.headers.names()
+                            val names = resp.headers().names()
                             for (name in names) {
-                                hdrs.put(name, resp.headers.get(name) ?: "")
+                                hdrs.put(name, resp.headers().get(name) ?: "")
                             }
                             val json = JSONObject()
-                                .put("statusCode", resp.code)
-                                .put("statusMessage", resp.message)
+                                .put("statusCode", resp.code())
+                                .put("statusMessage", resp.message())
                                 .put("headers", hdrs)
                                 .put("body", body)
                             deliverLxRequest(id, null, json.toString())

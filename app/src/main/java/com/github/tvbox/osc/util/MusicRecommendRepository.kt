@@ -229,9 +229,9 @@ object MusicRecommendRepository {
                 .get()
                 .build()
             OkGoHelper.getDefaultClient()?.newCall(request)?.execute()?.use { response ->
-                val finalUrl = response.request.url.toString()
+                val finalUrl = response.request().url().toString()
                 val type = response.header("Content-Type") ?: ""
-                val audio = finalUrl != request.url.toString() || type.startsWith("audio", ignoreCase = true)
+                val audio = finalUrl != request.url().toString() || type.startsWith("audio", ignoreCase = true)
                 if (response.isSuccessful && audio && !type.contains("json", ignoreCase = true)) finalUrl else ""
             } ?: ""
         } catch (th: Throwable) {
