@@ -806,12 +806,12 @@ fun MusicPlayerOverlay(
                 }
             }
         }
-        // 播放列表入口固定在右下角，和顶部操作区分开
+        // 播放列表入口固定在右下角，抬高到控制条上方，避免和「下一首」重叠
         if (!settingsOpen && !playlistOpen && featurePanel.isEmpty()) {
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
-                    .padding(end = insetRight + 18.dp, bottom = insetBottom + 18.dp)
+                    .padding(end = insetRight + 18.dp, bottom = insetBottom + 96.dp)
                     .size(46.dp)
                     .clip(CircleShape)
                     .background(BlinkColors.Glass)
@@ -820,10 +820,10 @@ fun MusicPlayerOverlay(
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
-                    painter = painterResource(id = R.drawable.ic_music_playlist),
+                    painter = painterResource(id = R.drawable.ic_music_queue),
                     contentDescription = "播放列表",
                     tint = BlinkColors.TextPrimary,
-                    modifier = Modifier.size(20.dp)
+                    modifier = Modifier.size(22.dp)
                 )
             }
         }
