@@ -52,6 +52,7 @@ import com.github.tvbox.osc.player.music.MusicJsEngine
 import com.github.tvbox.osc.ui.theme.BlinkColors
 import com.github.tvbox.osc.ui.theme.BlinkDimens
 import com.github.tvbox.osc.ui.theme.LocalBlinkTypography
+import com.github.tvbox.osc.util.HawkConfig
 import com.github.tvbox.osc.util.LocalMusicScanner
 import com.github.tvbox.osc.util.MusicDownloader
 import com.github.tvbox.osc.util.MusicLibraryStore
@@ -73,7 +74,8 @@ fun MusicFeaturePanel(
     currentSong: MusicLibraryStore.Song?,
     onPlaySongs: (List<MusicLibraryStore.Song>, Int, String) -> Unit,
     onSwitchFeature: (String) -> Unit,
-    onClose: () -> Unit
+    onClose: () -> Unit,
+    onSetPlaybackSpeed: (Float) -> Unit = {}
 ) {
     val typography = LocalBlinkTypography.current
     BackHandler(onBack = onClose)
@@ -83,6 +85,7 @@ fun MusicFeaturePanel(
         "playlist_rec" -> "推荐歌单"
         "playlist_rank" -> "排行榜"
         "fav" -> "我的列表（收藏）"
+        "recent" -> "最近播放"
         "local" -> "本地音乐"
         "local_scan" -> "扫描本地音乐"
         "downloads" -> "下载管理"
@@ -150,10 +153,11 @@ fun MusicFeaturePanel(
                 initialTab = 2
             )
             "fav" -> FavoritesFeaturePanel(onPlaySongs = onPlaySongs, onClose = onClose)
+            "recent" -> RecentFeaturePanel(onPlaySongs = onPlaySongs, onClose = onClose)
             "local" -> LocalFeaturePanel(autoScan = false, onPlaySongs = onPlaySongs, onClose = onClose)
             "local_scan" -> LocalFeaturePanel(autoScan = true, onPlaySongs = onPlaySongs, onClose = onClose)
             "downloads" -> DownloadsFeaturePanel(onPlaySongs = onPlaySongs)
-            "playback" -> PlaybackSettingsPanel()
+            "playback" -> PlaybackSettingsPanel(onSetSpeed = onSetPlaybackSpeed)
             "sync" -> SyncFeaturePanel()
             "sources" -> SourcesFeaturePanel()
             else -> FeatureHint("暂无内容")
@@ -1315,6 +1319,76 @@ private fun FavoritesFeaturePanel(
     }
 }
 
+// ===== 最近播放 =====
+
+/** 最近播放：按播放时间倒序，最多 100 首，播放过的歌自动记录（参考落雪的已播放列表） */
+@Composable
+private fun RecentFeaturePanel(
+    onPlaySongs: (List<MusicLibraryStore.Song>, Int, String) -> Unit,
+    onClose: () -> Unit
+) {
+    val typography = LocalBlinkTypography.current
+    val context = LocalContext.current
+    var refresh by remember { mutableStateOf(0) }
+    val recentSongs = remember(refresh) { MusicLibraryStore.recent() }
+
+    fun toast(text: String) {
+        Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
+    }
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = BlinkDimens.PageHorizontal, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "最近播放 ${recentSongs.size} 首",
+                color = BlinkColors.TextTertiary,
+                style = typography.caption,
+                modifier = Modifier.weight(1f)
+            )
+            FeatureActionChip("播放全部", primary = true) {
+                if (recentSongs.isEmpty()) toast("还没有播放记录") else {
+                    onPlaySongs(recentSongs, 0, "最近播放")
+                    onClose()
+                }
+            }
+            Spacer(modifier = Modifier.width(8.dp))
+            FeatureActionChip("清空") {
+                if (recentSongs.isEmpty()) {
+                    toast("还没有播放记录")
+                } else {
+                    MusicLibraryStore.clearRecent()
+                    refresh++
+                    toast("已清空最近播放")
+                }
+            }
+        }
+        if (recentSongs.isEmpty()) {
+            FeatureHint("播放过的歌曲会自动记录在这里，最多保留 100 首")
+        } else {
+            LazyColumn(modifier = Modifier.weight(1f)) {
+                itemsIndexed(recentSongs) { index, song ->
+                    FeatureSongRow(
+                        title = song.displayTitle,
+                        subtitle = song.artist,
+                        onPlay = {
+                            onPlaySongs(recentSongs, index, "最近播放")
+                            onClose()
+                        },
+                        onRemove = {
+                            MusicLibraryStore.removeRecent(song.id)
+                            refresh++
+                        }
+                    )
+                }
+            }
+        }
+    }
+}
+
 // ===== 本地音乐 =====
 
 @Composable
@@ -1565,12 +1639,13 @@ private fun SyncFeaturePanel() {
 
 // ===== 播放设置 =====
 
-/** 播放设置：音质档位与播放行为，参考落雪设置页的「播放」分组 */
+/** 播放设置：音质档位、播放速度与播放行为，参考落雪设置页的「播放」分组 */
 @Composable
-private fun PlaybackSettingsPanel() {
+private fun PlaybackSettingsPanel(onSetSpeed: (Float) -> Unit = {}) {
     val typography = LocalBlinkTypography.current
     var quality by remember { mutableStateOf(MusicSourceStore.quality()) }
     var autoSkip by remember { mutableStateOf(MusicSourceStore.autoSkipBadSong()) }
+    var speed by remember { mutableStateOf(HawkConfig.playSpeed()) }
     val qualityOptions = listOf("128k", "320k", "flac", "flac24bit")
     val qualityLabels = mapOf(
         "128k" to "标准 128k",
@@ -1618,6 +1693,41 @@ private fun PlaybackSettingsPanel() {
             extraText = if (autoSkip) "开" else "关"
         )
         FeatureHint("音质取决于 JS 音源支持的档位，不支持的会自动降级；歌单 / 榜单取流同样遵循该设置")
+        Spacer(modifier = Modifier.height(14.dp))
+        Text(
+            text = "播放速度",
+            color = BlinkColors.TextSecondary,
+            style = typography.sub.copy(fontWeight = FontWeight.SemiBold)
+        )
+        Spacer(modifier = Modifier.height(6.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(0.75f, 1.0f, 1.25f, 1.5f, 2.0f).forEach { option ->
+                val selected = Math.abs(speed - option) < 0.01f
+                val label = if (option == 1.0f) "1.0x" else "${option}x"
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(if (selected) BlinkColors.Brand else BlinkColors.GhostFill)
+                        .border(
+                            1.dp,
+                            if (selected) Color.Transparent else BlinkColors.Stroke,
+                            RoundedCornerShape(12.dp)
+                        )
+                        .clickable {
+                            speed = option
+                            onSetSpeed(option)
+                        }
+                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                ) {
+                    Text(
+                        text = label,
+                        color = if (selected) BlinkColors.OnBrand else BlinkColors.TextSecondary,
+                        style = typography.caption.copy(fontWeight = FontWeight.Medium)
+                    )
+                }
+            }
+        }
+        FeatureHint("播放速度会记住，下一首歌 / 下次启动沿用；听书类长音频适合 1.25x ~ 1.5x")
     }
 }
 

@@ -280,6 +280,8 @@ class PlayFragment : BaseLazyFragment() {
     /** 整条队列都解析不出地址时连续跳过的次数，超过队列长度就停下 */
     private var musicResolveFailStreak = 0
     private var lastQueuePersistAt = 0L
+    /** 最近一次写入「最近播放」的歌曲标识，同一首歌不重复记录 */
+    private var lastRecentSongKey: String? = null
 
     private var autoRetryCount = 0
     private var lastRetryTime = 0L
@@ -701,6 +703,10 @@ class PlayFragment : BaseLazyFragment() {
                         onPlayLibrary = { songs, index, queueName ->
                             playLibrarySongs(songs, index, queueName)
                         },
+                        onQueuePlayNext = { index -> musicQueuePlayNext(index) },
+                        onQueueRemove = { index -> musicQueueRemove(index) },
+                        onQueueClear = { musicQueueClear() },
+                        onSetPlaybackSpeed = { speed -> setSpeedFromPanel(speed) },
                         onBack = {
                             val custom = onPlayerBack
                             if (custom != null) {
@@ -3387,6 +3393,111 @@ class PlayFragment : BaseLazyFragment() {
         Toast.makeText(mContext, "正在播放「$queueName」", Toast.LENGTH_SHORT).show()
     }
 
+    /** 队列编辑后同步线路列表与外部歌曲队列，并把播放位置修正到同一首歌 */
+    private fun applyMusicQueueEdit(
+        series: MutableList<VodInfo.VodSeries>,
+        songs: MutableList<MusicLibraryStore.Song>?,
+        playIndex: Int
+    ) {
+        val info = mVodInfo ?: return
+        info.seriesMap?.put(info.playFlag, series)
+        musicQueueOverride = songs
+        info.playIndex = playIndex.coerceIn(0, (series.size - 1).coerceAtLeast(0))
+        persistMusicQueue(true)
+    }
+
+    /** 下一首播放：把队列里的某首歌挪到当前歌曲之后（参考落雪播放列表的「下一首播放」） */
+    fun musicQueuePlayNext(index: Int) {
+        val info = mVodInfo ?: return
+        val list = musicSeriesList() ?: return
+        if (index !in list.indices) return
+        val current = info.playIndex.coerceIn(0, list.lastIndex)
+        if (index == current) {
+            Toast.makeText(mContext, "这首歌正在播放", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val series = list.toMutableList()
+        val songs = musicQueueOverride?.toMutableList()
+        val seriesItem = series.removeAt(index)
+        var songItem: MusicLibraryStore.Song? = null
+        if (songs != null && index < songs.size) songItem = songs.removeAt(index)
+        // 移除后当前歌曲的新下标，插入点紧随其后
+        val currentAfter = if (index < current) current - 1 else current
+        val insertAt = (currentAfter + 1).coerceAtMost(series.size)
+        series.add(insertAt, seriesItem)
+        if (songs != null && songItem != null) {
+            songs.add(insertAt.coerceAtMost(songs.size), songItem)
+        }
+        applyMusicQueueEdit(series, songs, currentAfter)
+        Toast.makeText(mContext, "已设为下一首播放", Toast.LENGTH_SHORT).show()
+    }
+
+    /** 从播放队列中移除某首歌，当前播放的歌曲不允许移除 */
+    fun musicQueueRemove(index: Int) {
+        val info = mVodInfo ?: return
+        val list = musicSeriesList() ?: return
+        if (index !in list.indices || list.size <= 1) return
+        val current = info.playIndex.coerceIn(0, list.lastIndex)
+        if (index == current) {
+            Toast.makeText(mContext, "当前播放的歌曲不能移除", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val series = list.toMutableList()
+        val songs = musicQueueOverride?.toMutableList()
+        series.removeAt(index)
+        if (songs != null && index < songs.size) songs.removeAt(index)
+        applyMusicQueueEdit(series, songs, if (index < current) current - 1 else current)
+        Toast.makeText(mContext, "已从播放列表移除", Toast.LENGTH_SHORT).show()
+    }
+
+    /** 清空播放队列，只保留当前正在播放的歌曲 */
+    fun musicQueueClear() {
+        val info = mVodInfo ?: return
+        val list = musicSeriesList() ?: return
+        if (list.size <= 1) {
+            Toast.makeText(mContext, "列表里只有当前这一首", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val current = info.playIndex.coerceIn(0, list.lastIndex)
+        val keepSeries = list[current]
+        val keepSong = musicQueueOverride?.getOrNull(current)
+        val series = mutableListOf(keepSeries)
+        val songs = if (musicQueueOverride == null) {
+            null
+        } else {
+            mutableListOf<MusicLibraryStore.Song>().apply { if (keepSong != null) add(keepSong) }
+        }
+        applyMusicQueueEdit(series, songs, 0)
+        Toast.makeText(mContext, "已清空播放列表", Toast.LENGTH_SHORT).show()
+    }
+
+    /** 记录最近播放：同一首歌只写一次，地址未解析也记录，播放时按 id 重新取流 */
+    private fun recordRecentMusic() {
+        val info = mVodInfo ?: return
+        val series = getCurrentSeries(info.playFlag, info.playIndex) ?: return
+        val queueName = info.name.orEmpty()
+        val title = series.name.orEmpty().ifBlank { queueName }
+        if (title.isBlank()) return
+        val override = musicQueueOverride?.getOrNull(info.playIndex)
+        val songSource = override?.sourceKey?.takeIf { it.isNotBlank() } ?: sourceKey.orEmpty()
+        val key = MusicLibraryStore.songId(songSource, title, queueName, "")
+        if (key == lastRecentSongKey) return
+        lastRecentSongKey = key
+        MusicLibraryStore.addRecent(
+            MusicLibraryStore.Song(
+                id = key,
+                title = title,
+                artist = queueName,
+                url = override?.url?.takeIf { it.isNotBlank() } ?: series.url,
+                artwork = override?.artwork?.takeIf { it.isNotBlank() } ?: info.pic.orEmpty(),
+                sourceKey = songSource,
+                addedAt = System.currentTimeMillis(),
+                neteaseId = override?.neteaseId ?: 0L,
+                songmid = override?.songmid.orEmpty()
+            )
+        )
+    }
+
     /**
      * 队列预解析：在线榜单整榜入队时只有当前首有地址，这里按顺序把后面的歌逐首解析补上，
      * 保证顺序播放时切歌不用等（落雪就是按需取流，这里提前一点）。
@@ -3441,6 +3552,7 @@ class PlayFragment : BaseLazyFragment() {
         if (audioPlayback && mVodInfo != null && mVideoView != null &&
             vvState != VideoView.STATE_ERROR && vvState != VideoView.STATE_IDLE) {
             persistMusicQueue(false)
+            recordRecentMusic()
         }
         if (!MusicPlaybackService.isSupported(context)) return
         if (audioPlayback && TextUtils.isEmpty(playArtwork) && mVodInfo != null && !TextUtils.isEmpty(mVodInfo!!.pic)) {

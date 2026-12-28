@@ -8,9 +8,11 @@ import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.drag
@@ -106,6 +108,7 @@ data class MusicMeta(
  * 音乐播放页：液态玻璃风格，横屏左封面右控制、竖屏上下布局，带播放列表抽屉。
  * 仅音频流（音乐站点）播放时替换视频控制层。
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun MusicPlayerOverlay(
     videoViewProvider: () -> VideoView<*>?,
@@ -121,6 +124,12 @@ fun MusicPlayerOverlay(
     onSelectTrack: (Int) -> Unit,
     /** 播放收藏 / 歌单队列 */
     onPlayLibrary: (List<MusicLibraryStore.Song>, Int, String) -> Unit = { _, _, _ -> },
+    /** 队列操作：下一首播放 / 从队列移除 / 清空队列（参考落雪播放列表） */
+    onQueuePlayNext: (Int) -> Unit = {},
+    onQueueRemove: (Int) -> Unit = {},
+    onQueueClear: () -> Unit = {},
+    /** 播放速度（音乐设置面板里切换，立即生效） */
+    onSetPlaybackSpeed: (Float) -> Unit = {},
     onBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -559,9 +568,9 @@ fun MusicPlayerOverlay(
                                         MusicLibraryStore.isFavorite(trackSong(meta, track).id)
                                     }
                                     if (favCount > 0) {
-                                        "共 ${meta.tracks.size} 首 · 收藏 $favCount 首"
+                                        "共 ${meta.tracks.size} 首 · 收藏 $favCount 首 · 长按管理"
                                     } else {
-                                        "共 ${meta.tracks.size} 首"
+                                        "共 ${meta.tracks.size} 首 · 长按管理"
                                     }
                                 }
                             }
@@ -603,6 +612,18 @@ fun MusicPlayerOverlay(
                             drawerTab = 2
                             selectedPlaylistId = null
                         })
+                        if (drawerTab == 0) {
+                            Spacer(modifier = Modifier.weight(1f))
+                            Text(
+                                text = "清空",
+                                color = BlinkColors.TextTertiary,
+                                style = typography.caption,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable { onQueueClear() }
+                                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                        }
                     }
                     Spacer(modifier = Modifier.height(8.dp))
                     when (drawerTab) {
@@ -654,6 +675,10 @@ fun MusicPlayerOverlay(
                                 ) {
                                     itemsIndexed(meta.tracks) { index, track ->
                                         val selected = index == meta.index
+                                        var actionsOpen by remember(index, track.title, track.url) {
+                                            mutableStateOf(false)
+                                        }
+                                        Column(modifier = Modifier.fillMaxWidth()) {
                                         Row(
                                             modifier = Modifier
                                                 .fillMaxWidth()
@@ -662,10 +687,13 @@ fun MusicPlayerOverlay(
                                                     if (selected) accent.copy(alpha = 0.16f)
                                                     else BlinkColors.GhostFill
                                                 )
-                                                .clickable {
-                                                    playlistOpen = false
-                                                    if (index != meta.index) onSelectTrack(index)
-                                                }
+                                                .combinedClickable(
+                                                    onClick = {
+                                                        playlistOpen = false
+                                                        if (index != meta.index) onSelectTrack(index)
+                                                    },
+                                                    onLongClick = { actionsOpen = !actionsOpen }
+                                                )
                                                 .padding(horizontal = 12.dp, vertical = 10.dp),
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
@@ -706,6 +734,24 @@ fun MusicPlayerOverlay(
                                                     modifier = Modifier.size(14.dp)
                                                 )
                                             }
+                                        }
+                                        if (actionsOpen) {
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(start = 40.dp, top = 4.dp),
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                QueueActionChip("下一首播放", accent) {
+                                                    actionsOpen = false
+                                                    onQueuePlayNext(index)
+                                                }
+                                                QueueActionChip("移出队列", accent) {
+                                                    actionsOpen = false
+                                                    onQueueRemove(index)
+                                                }
+                                            }
+                                        }
                                         }
                                     }
                                 }
@@ -797,6 +843,7 @@ fun MusicPlayerOverlay(
                         item { SettingsRow("推荐歌单", R.drawable.ic_music_playlist) { openMusicFeature("playlist_rec") } }
                         item { SettingsRow("排行榜", R.drawable.ic_music_playlist) { openMusicFeature("playlist_rank") } }
                         item { SettingsRow("我的列表（收藏）", R.drawable.icon_collect) { openMusicFeature("fav") } }
+                        item { SettingsRow("最近播放", R.drawable.ic_music_note) { openMusicFeature("recent") } }
                         item { SettingsRow("继续播放", R.drawable.icon_play) { openMusicFeature("queue") } }
                         item { SettingsRow("本地音乐", R.drawable.ic_music_note) { openMusicFeature("local") } }
                         item { SettingsRow("扫描本地音乐", R.drawable.icon_search) { openMusicFeature("local_scan") } }
@@ -830,10 +877,28 @@ fun MusicPlayerOverlay(
                     currentSong = currentSong,
                     onPlaySongs = { songs, index, name -> onPlayLibrary(songs, index, name) },
                     onSwitchFeature = { featurePanel = it },
+                    onSetPlaybackSpeed = onSetPlaybackSpeed,
                     onClose = { featurePanel = "" }
                 )
             }
         }
+    }
+}
+
+/** 队列操作小按钮：长按歌曲后出现的「下一首播放 / 移出队列」 */
+@Composable
+private fun QueueActionChip(label: String, accent: Color, onClick: () -> Unit) {
+    val typography = LocalBlinkTypography.current
+    val shape = RoundedCornerShape(10.dp)
+    Box(
+        modifier = Modifier
+            .clip(shape)
+            .background(accent.copy(alpha = 0.14f))
+            .border(1.dp, accent.copy(alpha = 0.35f), shape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 5.dp)
+    ) {
+        Text(text = label, color = accent, style = typography.caption)
     }
 }
 

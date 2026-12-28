@@ -13,6 +13,8 @@ import org.json.JSONObject
 object MusicLibraryStore {
 
     private const val KEY = "music_library_v1"
+    private const val KEY_RECENT = "music_recent_played_v1"
+    private const val MAX_RECENT = 100
     private const val MIGRATED_KEY = "music_library_migrated_v1"
     private const val OLD_PREFS = "blink_music"
     private const val OLD_FAVORITES = "favorites"
@@ -159,6 +161,47 @@ object MusicLibraryStore {
     @Synchronized
     fun playlistContains(playlistId: String, songId: String): Boolean {
         return playlist(playlistId)?.songs?.any { it.id == songId } == true
+    }
+
+    // ===== 最近播放 =====
+
+    /** 最近播放：按播放时间倒序，同一首歌只保留一条，最多 100 首 */
+    @Synchronized
+    fun recent(): List<Song> {
+        return try {
+            val raw: String = Hawk.get(KEY_RECENT, "")
+            if (raw.isEmpty()) emptyList() else decodeSongs(JSONArray(raw))
+        } catch (ignored: Throwable) {
+            emptyList()
+        }
+    }
+
+    @Synchronized
+    fun addRecent(song: Song) {
+        val title = song.title.trim()
+        if (title.isEmpty()) return
+        try {
+            val list = recent().toMutableList()
+            list.removeAll { it.id == song.id }
+            list.add(0, song.copy(title = title, addedAt = System.currentTimeMillis()))
+            while (list.size > MAX_RECENT) list.removeAt(list.size - 1)
+            Hawk.put(KEY_RECENT, encodeSongs(list).toString())
+        } catch (ignored: Throwable) {
+        }
+    }
+
+    @Synchronized
+    fun removeRecent(songId: String) {
+        try {
+            val list = recent().filterNot { it.id == songId }
+            Hawk.put(KEY_RECENT, encodeSongs(list).toString())
+        } catch (ignored: Throwable) {
+        }
+    }
+
+    @Synchronized
+    fun clearRecent() {
+        Hawk.put(KEY_RECENT, "")
     }
 
     // ===== 序列化工具（播放队列快照复用） =====
