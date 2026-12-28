@@ -114,7 +114,9 @@ object MusicQueueStore {
     fun decode(raw: String): Snapshot? {
         return try {
             val root = JSONObject(raw)
-            val songs = MusicLibraryStore.decodeSongs(root.optJSONArray("songs")).filter { it.url.isNotBlank() }
+            // 在线榜单队列里允许存在待解析的空地址歌曲，这里只丢掉完全空的条目
+            val songs = MusicLibraryStore.decodeSongs(root.optJSONArray("songs"))
+                .filter { it.title.isNotBlank() || it.url.isNotBlank() }
             if (songs.isEmpty()) return null
             val index = root.optInt("index", 0).coerceIn(0, songs.lastIndex)
             Snapshot(

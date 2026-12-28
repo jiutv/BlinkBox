@@ -123,6 +123,7 @@ import com.github.tvbox.osc.util.LOG
 import com.github.tvbox.osc.util.MD5
 import com.github.tvbox.osc.util.MusicLibraryStore
 import com.github.tvbox.osc.util.MusicQueueStore
+import com.github.tvbox.osc.util.MusicStreamResolver
 import com.github.tvbox.osc.util.PlayerHelper
 import com.github.tvbox.osc.util.PlayProgressStore
 import com.github.tvbox.osc.util.SubtitleHelper
@@ -170,6 +171,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayInputStream
@@ -268,6 +270,8 @@ class PlayFragment : BaseLazyFragment() {
     private var sourceBean: SourceBean? = null
     /** 外部音乐队列（收藏/歌单/队列恢复）：每首歌自带来源与地址 */
     private var musicQueueOverride: List<MusicLibraryStore.Song>? = null
+    /** 在线榜单队列的后台解析任务 */
+    private var musicPrefetchJob: Job? = null
     /** 独立音乐播放页：强制显示音乐覆盖层，不受「音乐播放页」设置开关影响 */
     private var forceMusicPage by mutableStateOf(false)
     private var lastQueuePersistAt = 0L
@@ -3346,32 +3350,75 @@ class PlayFragment : BaseLazyFragment() {
         )
     }
 
-    /** 播放器内直接切换到收藏 / 歌单队列 */
+    /** 播放器内直接切换到收藏 / 歌单 / 在线榜单队列（允许列表里存在待解析的空地址） */
     private fun playLibrarySongs(songs: List<MusicLibraryStore.Song>, index: Int, queueName: String) {
-        val playable = songs.filter { it.url.isNotBlank() }
-        if (playable.isEmpty()) {
+        if (songs.isEmpty()) {
             Toast.makeText(mContext, "该列表暂无可播放歌曲", Toast.LENGTH_SHORT).show()
             return
         }
-        val target = songs.getOrNull(index)
-        val start = playable.indexOfFirst { it.id == target?.id }.takeIf { it >= 0 } ?: 0
-        val artwork = playable.firstOrNull()?.artwork.orEmpty().ifEmpty { mVodInfo?.pic.orEmpty() }
+        val start = index.coerceIn(0, songs.lastIndex)
+        val artwork = songs.firstOrNull()?.artwork.orEmpty().ifEmpty { mVodInfo?.pic.orEmpty() }
         val snapshot = MusicQueueStore.snapshotFor(
-            vodId = "music_lib_" + queueName.hashCode().toString(16) + "_" + playable.size,
+            vodId = "music_lib_" + queueName.hashCode().toString(16) + "_" + songs.size,
             queueName = queueName,
             artwork = artwork,
-            songs = playable,
+            songs = songs,
             startIndex = start,
             repeatMode = musicRepeat,
             shuffle = musicShuffle
         )
         val info = MusicQueueStore.buildVodInfo(snapshot)
-        musicQueueOverride = playable
+        musicQueueOverride = songs
         App.getInstance().setVodInfo(info)
         triedLineFlags.clear()
         reusePlayerOnSwitch = true
         applySetData(Bundle().apply { putString("sourceKey", info.sourceKey) }, info)
         Toast.makeText(mContext, "正在播放「$queueName」", Toast.LENGTH_SHORT).show()
+    }
+
+    /**
+     * 队列预解析：在线榜单整榜入队时只有当前首有地址，这里按顺序把后面的歌逐首解析补上，
+     * 保证顺序播放时切歌不用等（落雪就是按需取流，这里提前一点）。
+     */
+    private fun prefetchMusicQueue(fromIndex: Int) {
+        val queue = musicQueueOverride ?: return
+        musicPrefetchJob?.cancel()
+        musicPrefetchJob = lifecycleScope.launch(Dispatchers.IO) {
+            val order = ArrayList<Int>(queue.size)
+            for (i in (fromIndex + 1) until queue.size) order.add(i)
+            for (i in 0 until fromIndex) order.add(i)
+            for (i in order) {
+                if (!isActive) return@launch
+                val song = musicQueueOverride?.getOrNull(i) ?: continue
+                if (song.url.isNotBlank()) continue
+                val resolved = MusicStreamResolver.resolveByName(song.title, song.artist) ?: continue
+                val current = musicQueueOverride ?: return@launch
+                if (current.getOrNull(i)?.url?.isNotBlank() == true) continue
+                val updated = current.toMutableList()
+                updated[i] = resolved.copy(
+                    id = song.id,
+                    artist = song.artist.ifBlank { resolved.artist },
+                    artwork = song.artwork.ifBlank { resolved.artwork }
+                )
+                musicQueueOverride = updated
+            }
+        }
+    }
+
+    /** 预解析没跟上时兜底：同步解析当前曲并回写队列，失败返回空串 */
+    private fun resolveQueueSongIfNeeded(index: Int): String {
+        val queue = musicQueueOverride ?: return ""
+        val song = queue.getOrNull(index) ?: return ""
+        if (song.url.isNotBlank()) return song.url
+        val resolved = MusicStreamResolver.resolveByName(song.title, song.artist) ?: return ""
+        val updated = queue.toMutableList()
+        updated[index] = resolved.copy(
+            id = song.id,
+            artist = song.artist.ifBlank { resolved.artist },
+            artwork = song.artwork.ifBlank { resolved.artwork }
+        )
+        musicQueueOverride = updated
+        return resolved.url
     }
 
     private fun updateMusicSession() {
@@ -4036,7 +4083,16 @@ class PlayFragment : BaseLazyFragment() {
         val vs = mVodInfo!!.seriesMap!!.get(mVodInfo!!.playFlag)!!.get(mVodInfo!!.playIndex)
         // 外部音乐队列（收藏/歌单/恢复队列）按当前曲目覆盖播放源与地址
         val externalSong = musicQueueOverride?.getOrNull(mVodInfo!!.playIndex)
-        val playRawUrl = externalSong?.url?.takeIf { it.isNotEmpty() } ?: vs.url
+        var playRawUrl = externalSong?.url?.takeIf { it.isNotEmpty() } ?: vs.url
+        // 在线榜单队列里还没解析的歌曲：播放前兜底解析一次
+        if (playRawUrl.isBlank() && musicQueueOverride != null) {
+            val lazyUrl = resolveQueueSongIfNeeded(mVodInfo!!.playIndex)
+            if (lazyUrl.isNotBlank()) {
+                playRawUrl = lazyUrl
+                vs.url = lazyUrl
+            }
+        }
+        if (musicQueueOverride != null) prefetchMusicQueue(mVodInfo!!.playIndex)
         val playSourceKey = resolveMusicPlaySourceKey(externalSong, playRawUrl)
         val hgSeq = ++hgPlaySeq
         hgPrefetchJob?.cancel()

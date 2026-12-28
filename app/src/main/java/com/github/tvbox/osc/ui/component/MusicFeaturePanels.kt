@@ -57,6 +57,7 @@ import com.github.tvbox.osc.util.MusicDownloader
 import com.github.tvbox.osc.util.MusicLibraryStore
 import com.github.tvbox.osc.util.MusicRecommendRepository
 import com.github.tvbox.osc.util.MusicSourceStore
+import com.github.tvbox.osc.util.MusicStreamResolver
 import com.github.tvbox.osc.util.MusicSyncClient
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -318,7 +319,7 @@ private fun SearchFeaturePanel(
         if (searching) return
         searching = true
         scope.launch {
-            val song = withContext(Dispatchers.IO) { resolveTrackToSong(track) }
+            val song = withContext(Dispatchers.IO) { MusicStreamResolver.resolveTrack(track) }
             searching = false
             if (song == null) {
                 toast("取播放地址失败")
@@ -333,7 +334,7 @@ private fun SearchFeaturePanel(
         if (searching) return
         searching = true
         scope.launch {
-            val song = withContext(Dispatchers.IO) { resolveTrackToSong(track) }
+            val song = withContext(Dispatchers.IO) { MusicStreamResolver.resolveTrack(track) }
             searching = false
             if (song == null) {
                 toast("取播放地址失败，无法收藏")
@@ -536,53 +537,75 @@ private fun PlaylistFeaturePanel(
         }
     }
 
-    fun playRecSong(
+    /** 网易云的歌用歌曲 id 走 wy 源；其他站点按「歌名 + 歌手」搜网易云匹配后取流 */
+    fun resolveBoardSong(
         rec: MusicRecommendRepository.RecSong,
+        source: String
+    ): MusicLibraryStore.Song? {
+        val neteaseId = if (source == "wy") rec.id else 0L
+        val track = MusicJsEngine.Track(
+            id = if (neteaseId > 0L) neteaseId.toString() else rec.name,
+            name = rec.name,
+            artist = rec.artist,
+            album = rec.album,
+            pic = rec.pic,
+            durationMs = rec.durationMs,
+            sourceName = MusicRecommendRepository.boardSourceName(source),
+            neteaseId = neteaseId
+        )
+        var resolved = if (neteaseId > 0L) MusicStreamResolver.resolveTrack(track) else null
+        if (resolved == null && MusicSourceStore.hasSource()) {
+            val matched = MusicStreamResolver.findTrackByName(rec.name, rec.artist)
+            if (matched != null) resolved = MusicStreamResolver.resolveTrack(matched)
+        }
+        if (resolved == null) {
+            val hit = MusicRecommendRepository.searchSongs(
+                listOf(rec.name, rec.artist).filter { it.isNotBlank() }.joinToString(" "),
+                1, 5
+            ).firstOrNull { it.id > 0L }
+            if (hit != null) {
+                resolved = MusicStreamResolver.resolveTrack(
+                    track.copy(id = hit.id.toString(), neteaseId = hit.id, pic = track.pic.ifBlank { hit.pic })
+                )
+            }
+        }
+        return resolved
+    }
+
+    /**
+     * 播放榜单 / 歌单：整张列表入队（像落雪那样顺着往下播），
+     * 只先解析点击的那一首，其余留空由播放器边播边解析。
+     */
+    fun playQueue(
+        allSongs: List<MusicRecommendRepository.RecSong>,
+        startIndex: Int,
         source: String,
-        queueName: String,
-        cover: String
+        queueName: String
     ) {
         if (resolving) return
+        val index = startIndex.coerceIn(0, (allSongs.size - 1).coerceAtLeast(0))
+        val target = allSongs.getOrNull(index) ?: return
         resolving = true
         scope.launch {
-            val song = withContext(Dispatchers.IO) {
-                // 网易云的歌直接用歌曲 id 走 wy 源；其他站点的歌按「歌名 + 歌手」搜网易云再取流
-                val neteaseId = if (source == "wy") rec.id else 0L
-                val track = MusicJsEngine.Track(
-                    id = if (neteaseId > 0L) neteaseId.toString() else rec.name,
-                    name = rec.name,
-                    artist = rec.artist,
-                    album = rec.album,
-                    pic = rec.pic,
-                    durationMs = rec.durationMs,
-                    sourceName = MusicRecommendRepository.boardSourceName(source),
-                    neteaseId = neteaseId
-                )
-                var resolved = if (neteaseId > 0L) resolveTrackToSong(track) else null
-                if (resolved == null && MusicSourceStore.hasSource()) {
-                    val matched = findTrackByName(rec.name, rec.artist)
-                    if (matched != null) resolved = resolveTrackToSong(matched)
-                }
-                if (resolved == null) {
-                    // 还拿不到就用网易云搜索匹配到歌曲 id，再走外链兜底
-                    val hit = MusicRecommendRepository.searchSongs(
-                        listOf(rec.name, rec.artist).filter { it.isNotBlank() }.joinToString(" "),
-                        1, 5
-                    ).firstOrNull { it.id > 0L }
-                    if (hit != null) {
-                        resolved = resolveTrackToSong(
-                            track.copy(id = hit.id.toString(), neteaseId = hit.id, pic = track.pic.ifBlank { hit.pic })
-                        )
-                    }
-                }
-                resolved
-            }
+            val first = withContext(Dispatchers.IO) { resolveBoardSong(target, source) }
             resolving = false
-            if (song == null) {
+            if (first == null) {
                 toast("取流失败：请更换可用的 JS 音源后重试")
                 return@launch
             }
-            onPlaySongs(listOf(song), 0, queueName.ifBlank { rec.name })
+            val queue = allSongs.mapIndexed { i, rec ->
+                if (i == index) {
+                    first.copy(artwork = rec.pic.ifBlank { first.artwork })
+                } else {
+                    MusicStreamResolver.placeholder(
+                        source = source,
+                        name = rec.name,
+                        artist = rec.artist,
+                        artwork = rec.pic
+                    )
+                }
+            }
+            onPlaySongs(queue, index, queueName.ifBlank { target.name })
             onClose()
         }
     }
@@ -653,6 +676,23 @@ private fun PlaylistFeaturePanel(
                     }
                 }
             }
+            // 播放全部：整榜入队顺序播放；点单曲则从该首开始顺延
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = BlinkDimens.PageHorizontal, vertical = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                FeatureActionChip(if (resolving) "解析中…" else "播放全部", primary = true) {
+                    if (recSongs.isNotEmpty()) playQueue(recSongs, 0, pl.source, pl.name)
+                }
+                Text(
+                    text = "${recSongs.size} 首 · 顺序播放",
+                    color = BlinkColors.TextTertiary,
+                    style = typography.caption
+                )
+            }
             if (recSongsLoading) {
                 FeatureHint("正在加载歌曲…")
             } else if (recSongs.isEmpty()) {
@@ -664,7 +704,7 @@ private fun PlaylistFeaturePanel(
                             rank = index + 1,
                             title = rec.name,
                             subtitle = rec.artist,
-                            onPlay = { playRecSong(rec, pl.source, pl.name, pl.cover) }
+                            onPlay = { playQueue(recSongs, index, pl.source, pl.name) }
                         )
                     }
                 }
@@ -1546,102 +1586,4 @@ private fun SourcesFeaturePanel() {
             FeatureActionChip("粘贴导入", primary = true) { importPasted() }
         }
     }
-}
-
-// ===== 取流工具 =====
-
-/** 按音源回退取播放地址：优先用结果标注的音源，失败则依次尝试其他音源；最后用网易云外链兜底 */
-private fun resolveTrackToSong(track: MusicJsEngine.Track): MusicLibraryStore.Song? {
-    val qualities = MusicSourceStore.qualityFallback()
-    val sources = MusicSourceStore.sources()
-    val ordered = sources.sortedByDescending { it.name == track.sourceName }
-    for (source in ordered) {
-        var engine: MusicJsEngine? = null
-        try {
-            engine = MusicJsEngine(source.code)
-            val url = engine.songUrl(track, qualities)
-            if (url.isNotEmpty()) {
-                return MusicLibraryStore.Song(
-                    id = MusicLibraryStore.songId("lx", track.name, track.artist, url),
-                    title = track.name,
-                    artist = track.artist,
-                    url = url,
-                    artwork = track.pic,
-                    sourceKey = "lx"
-                )
-            }
-        } catch (th: Throwable) {
-            // 单源失败继续下一个
-        } finally {
-            engine?.destroy()
-        }
-    }
-    if (track.neteaseId > 0L) {
-        val fallback = MusicRecommendRepository.outerUrl(track.neteaseId)
-        if (fallback.isNotEmpty()) {
-            return MusicLibraryStore.Song(
-                id = MusicLibraryStore.songId("wy", track.name, track.artist, fallback),
-                title = track.name,
-                artist = track.artist,
-                url = fallback,
-                artwork = track.pic,
-                sourceKey = "wy"
-            )
-        }
-    }
-    return null
-}
-
-/** 在已导入的 JS 音源里按「歌名 + 歌手」找最匹配的一首 */
-private fun findTrackByName(name: String, artist: String): MusicJsEngine.Track? {
-    val targetName = normalizeName(name)
-    val targetArtist = normalizeName(artist)
-    val firstArtist = artist.split("/", "、", ",", "&", "，")
-        .map { it.trim() }
-        .firstOrNull { it.isNotEmpty() } ?: ""
-    val queries = listOf(name, "$name $firstArtist".trim(), "$name $artist".trim())
-        .filter { it.isNotBlank() }
-        .distinct()
-    var best: MusicJsEngine.Track? = null
-    var bestScore = 0
-    for (source in MusicSourceStore.sources()) {
-        var engine: MusicJsEngine? = null
-        try {
-            engine = MusicJsEngine(source.code)
-            for (q in queries) {
-                val found = engine.search(q, 1, 10)
-                for (track in found) {
-                    val tName = normalizeName(track.name)
-                    val tArtist = normalizeName(track.artist)
-                    var score = 0
-                    if (tName.isNotEmpty() && tName == targetName) {
-                        score += 4
-                    } else if (tName.isNotEmpty() && targetName.isNotEmpty() &&
-                        (tName.contains(targetName) || targetName.contains(tName))
-                    ) {
-                        score += 2
-                    }
-                    if (targetArtist.isNotEmpty() && tArtist.isNotEmpty() &&
-                        (tArtist.contains(targetArtist) || targetArtist.contains(tArtist))
-                    ) {
-                        score += 2
-                    }
-                    if (score > bestScore) {
-                        bestScore = score
-                        best = track.copy(sourceName = source.name)
-                    }
-                    if (bestScore >= 6) return best
-                }
-                if (bestScore >= 4) return best
-            }
-        } catch (th: Throwable) {
-        } finally {
-            engine?.destroy()
-        }
-    }
-    return best
-}
-
-private fun normalizeName(raw: String): String {
-    return raw.lowercase().replace(Regex("[\\s\\-_/()（）·.,，、'\"!！?？]"), "")
 }

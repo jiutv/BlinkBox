@@ -111,16 +111,13 @@ class MusicPlayActivity : BaseActivity() {
                     onNext = {},
                     onSelectTrack = {},
                     onPlayLibrary = { songs, index, queueName ->
-                        val playable = songs.filter { it.url.isNotBlank() }
-                        if (playable.isNotEmpty()) {
-                            val target = songs.getOrNull(index)
-                            val start = playable.indexOfFirst { it.id == target?.id }.takeIf { it >= 0 } ?: 0
+                        if (songs.isNotEmpty()) {
                             val snapshot = MusicQueueStore.snapshotFor(
                                 vodId = "music_player",
                                 queueName = queueName.ifBlank { "音乐" },
-                                artwork = playable.firstOrNull()?.artwork.orEmpty(),
-                                songs = playable,
-                                startIndex = start
+                                artwork = songs.firstOrNull()?.artwork.orEmpty(),
+                                songs = songs,
+                                startIndex = index.coerceIn(0, songs.lastIndex)
                             )
                             startActivity(createIntent(this@MusicPlayActivity, snapshot))
                             finish()
