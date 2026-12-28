@@ -134,6 +134,5 @@ jobs:
           body_path: dist/RELEASE.md
           files: dist/*.apk
           fail_on_unmatched_files: true
-          # 大文件(60M APK)上传易超时；放宽超时并对已存在 asset 容错
-          upload_timeout: 120m
+        # 大文件(60M APK)上传偶发超时/抖动时不拖累编译打包结果
         continue-on-error: true
