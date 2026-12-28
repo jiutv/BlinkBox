@@ -86,6 +86,7 @@ fun MusicFeaturePanel(
         "local" -> "本地音乐"
         "local_scan" -> "扫描本地音乐"
         "downloads" -> "下载管理"
+        "playback" -> "播放设置"
         "sync" -> "多端同步"
         "sources" -> "JS 音源管理"
         else -> "音乐"
@@ -152,6 +153,7 @@ fun MusicFeaturePanel(
             "local" -> LocalFeaturePanel(autoScan = false, onPlaySongs = onPlaySongs, onClose = onClose)
             "local_scan" -> LocalFeaturePanel(autoScan = true, onPlaySongs = onPlaySongs, onClose = onClose)
             "downloads" -> DownloadsFeaturePanel(onPlaySongs = onPlaySongs)
+            "playback" -> PlaybackSettingsPanel()
             "sync" -> SyncFeaturePanel()
             "sources" -> SourcesFeaturePanel()
             else -> FeatureHint("暂无内容")
@@ -275,9 +277,7 @@ private fun SearchFeaturePanel(
     var results by remember { mutableStateOf<List<MusicJsEngine.Track>>(emptyList()) }
     var history by remember { mutableStateOf(MusicSourceStore.searchHistory()) }
     var page by remember { mutableStateOf(1) }
-    var quality by remember { mutableStateOf(MusicSourceStore.quality()) }
     val hasSource = MusicSourceStore.hasSource()
-    val qualityOptions = listOf("128k", "320k", "flac")
 
     fun toast(text: String) {
         Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
@@ -397,21 +397,17 @@ private fun SearchFeaturePanel(
                 .padding(horizontal = BlinkDimens.PageHorizontal, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(text = "音质", color = BlinkColors.TextTertiary, style = typography.caption)
-            qualityOptions.forEach { option ->
-                val selected = quality == option
-                Text(
-                    text = option,
-                    color = if (selected) BlinkColors.TextPrimary else BlinkColors.TextSecondary,
-                    style = typography.caption.copy(fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal),
-                    modifier = Modifier
-                        .padding(horizontal = 10.dp, vertical = 6.dp)
-                        .clickable {
-                            quality = option
-                            MusicSourceStore.setQuality(option)
-                        }
-                )
-            }
+            Text(
+                text = "音质 ${MusicSourceStore.quality()}",
+                color = BlinkColors.TextTertiary,
+                style = typography.caption
+            )
+            Spacer(modifier = Modifier.weight(1f))
+            Text(
+                text = "在「播放设置」里调整",
+                color = BlinkColors.TextTertiary.copy(alpha = 0.7f),
+                style = typography.caption
+            )
         }
         if (!searching && results.isEmpty() && history.isNotEmpty()) {
             Row(
@@ -491,7 +487,8 @@ private fun PlaylistFeaturePanel(
     val typography = LocalBlinkTypography.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var tab by remember { mutableStateOf(initialTab) }
+    // 入口已按功能拆分，面板内不再显示切换页签，tab 固定为进入时的页签
+    val tab = initialTab
     var refresh by remember { mutableStateOf(0) }
     val playlists = remember(refresh) { MusicLibraryStore.playlists() }
     // 推荐歌单：与落雪一致，五个站点各自一份歌单广场
@@ -813,22 +810,6 @@ private fun PlaylistFeaturePanel(
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = BlinkDimens.PageHorizontal, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            FeatureActionChip("我的歌单", primary = tab == 0) { tab = 0 }
-            FeatureActionChip("推荐歌单", primary = tab == 1) {
-                tab = 1
-                loadRec(recSource)
-            }
-            FeatureActionChip("排行榜", primary = tab == 2) {
-                tab = 2
-                loadBoards(boardSource)
-            }
-        }
         when (tab) {
             0 -> {
                 Row(
@@ -1448,6 +1429,64 @@ private fun SyncFeaturePanel() {
         }
         FeatureHint(status)
         FeatureHint("兼容 lx-music-sync-server 协议，同步收藏与歌单，不同步下载文件")
+    }
+}
+
+// ===== 播放设置 =====
+
+/** 播放设置：音质档位与播放行为，参考落雪设置页的「播放」分组 */
+@Composable
+private fun PlaybackSettingsPanel() {
+    val typography = LocalBlinkTypography.current
+    var quality by remember { mutableStateOf(MusicSourceStore.quality()) }
+    var autoSkip by remember { mutableStateOf(MusicSourceStore.autoSkipBadSong()) }
+    val qualityOptions = listOf("128k", "320k", "flac", "flac24bit")
+    val qualityLabels = mapOf(
+        "128k" to "标准 128k",
+        "320k" to "较高 320k",
+        "flac" to "无损 FLAC",
+        "flac24bit" to "Hi-Res 24bit"
+    )
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = BlinkDimens.PageHorizontal)
+    ) {
+        Text(
+            text = "播放音质",
+            color = BlinkColors.TextSecondary,
+            style = typography.sub.copy(fontWeight = FontWeight.SemiBold)
+        )
+        Spacer(modifier = Modifier.height(6.dp))
+        qualityOptions.forEach { option ->
+            val selected = quality == option
+            FeatureSongRow(
+                title = qualityLabels[option] ?: option,
+                subtitle = if (option == "flac24bit") "脚本不支持时自动降级到 FLAC / 320k" else if (selected) "当前音质" else "",
+                onPlay = {
+                    quality = option
+                    MusicSourceStore.setQuality(option)
+                },
+                extraText = if (selected) "✓" else null
+            )
+        }
+        Spacer(modifier = Modifier.height(14.dp))
+        Text(
+            text = "播放行为",
+            color = BlinkColors.TextSecondary,
+            style = typography.sub.copy(fontWeight = FontWeight.SemiBold)
+        )
+        Spacer(modifier = Modifier.height(6.dp))
+        FeatureSongRow(
+            title = "自动跳过无法播放的歌曲",
+            subtitle = if (autoSkip) "当前：开启，取流失败自动切下一首" else "当前：关闭，失败后停在当前歌曲",
+            onPlay = {
+                autoSkip = !autoSkip
+                MusicSourceStore.setAutoSkipBadSong(autoSkip)
+            },
+            extraText = if (autoSkip) "开" else "关"
+        )
+        FeatureHint("音质取决于 JS 音源支持的档位，不支持的会自动降级；歌单 / 榜单取流同样遵循该设置")
     }
 }
 

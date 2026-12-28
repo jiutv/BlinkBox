@@ -803,6 +803,7 @@ fun MusicPlayerOverlay(
                         item { SettingsRow("本地音乐", R.drawable.ic_music_note) { openMusicFeature("local") } }
                         item { SettingsRow("扫描本地音乐", R.drawable.icon_search) { openMusicFeature("local_scan") } }
                         item { SettingsRow("下载管理", R.drawable.icon_collect) { openMusicFeature("downloads") } }
+                        item { SettingsRow("播放设置", R.drawable.icon_setting) { openMusicFeature("playback") } }
                         item { SettingsRow("多端同步", R.drawable.icon_setting) { openMusicFeature("sync") } }
                         item { SettingsRow("JS 音源管理", R.drawable.icon_setting) { openMusicFeature("sources") } }
                     }

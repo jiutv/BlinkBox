@@ -121,6 +121,7 @@ import com.github.tvbox.osc.util.HawkConfig
 import com.github.tvbox.osc.util.ImgUtil
 import com.github.tvbox.osc.util.LOG
 import com.github.tvbox.osc.util.MD5
+import com.github.tvbox.osc.util.MusicSourceStore
 import com.github.tvbox.osc.util.MusicLibraryStore
 import com.github.tvbox.osc.util.MusicQueueStore
 import com.github.tvbox.osc.util.MusicStreamResolver
@@ -274,6 +275,8 @@ class PlayFragment : BaseLazyFragment() {
     private var musicPrefetchJob: Job? = null
     /** 独立音乐播放页：强制显示音乐覆盖层，不受「音乐播放页」设置开关影响 */
     private var forceMusicPage by mutableStateOf(false)
+    /** 上次因播放出错自动切歌的时间，避免错误连发时无限跳歌 */
+    private var lastMusicAutoSkipAt = 0L
     private var lastQueuePersistAt = 0L
 
     private var autoRetryCount = 0
@@ -468,6 +471,17 @@ class PlayFragment : BaseLazyFragment() {
                             switchingPlayback = false
                             audioPlayback = audioOnly
                         }
+                    }
+                }
+                // 音乐页：当前曲目取流/解码失败时按设置自动切下一首，避免卡在错误界面
+                if (playState == VideoView.STATE_ERROR &&
+                    ((audioPlayback && musicPageEnabled) || forceMusicPage) &&
+                    MusicSourceStore.autoSkipBadSong()
+                ) {
+                    val now = System.currentTimeMillis()
+                    if (now - lastMusicAutoSkipAt > 3000L) {
+                        lastMusicAutoSkipAt = now
+                        musicPlayNext(false)
                     }
                 }
                 if (!switchingPlayback) updateMusicSession()

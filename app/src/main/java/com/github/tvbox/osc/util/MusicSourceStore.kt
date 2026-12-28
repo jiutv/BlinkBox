@@ -51,7 +51,7 @@ object MusicSourceStore {
         Hawk.put(KEY_SOURCES, list)
     }
 
-    // ---- 音质档位："128k" / "320k" / "flac" ----
+    // ---- 音质档位："128k" / "320k" / "flac" / "flac24bit" ----
     fun quality(): String = Hawk.get(KEY_QUALITY, "320k") ?: "320k"
 
     fun setQuality(quality: String) {
@@ -60,9 +60,19 @@ object MusicSourceStore {
 
     /** 当前音质档位对应的取流优先级（从高到低，逐级回退） */
     fun qualityFallback(): List<String> = when (quality()) {
+        "flac24bit" -> listOf("flac24bit", "flac", "320k", "128k")
         "flac" -> listOf("flac", "320k", "128k")
         "320k" -> listOf("320k", "128k")
         else -> listOf("128k")
+    }
+
+    // ---- 自动跳过无法播放的歌曲：播放出错时自动切下一首 ----
+    private const val KEY_AUTO_SKIP = "music_auto_skip_bad_song"
+
+    fun autoSkipBadSong(): Boolean = Hawk.get(KEY_AUTO_SKIP, true) ?: true
+
+    fun setAutoSkipBadSong(enabled: Boolean) {
+        Hawk.put(KEY_AUTO_SKIP, enabled)
     }
 
     // ---- 搜索历史：最近 10 条，新搜索置顶，去重 ----
