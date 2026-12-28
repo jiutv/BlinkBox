@@ -16,7 +16,13 @@ object MusicRecommendRepository {
         val id: Long,
         val name: String,
         val cover: String,
-        val subtitle: String
+        val subtitle: String,
+        /** 榜单 / 歌单说明，排行榜逐条展示时作为补充信息 */
+        val description: String = "",
+        /** 榜单歌曲数量 */
+        val trackCount: Int = 0,
+        /** 榜单更新频率（如「每周四更新」） */
+        val updateFrequency: String = ""
     )
 
     data class RecSong(
@@ -73,9 +79,15 @@ object MusicRecommendRepository {
         return list
     }
 
-    /** 排行榜列表 */
+    /**
+     * 排行榜列表（按站点分组，目前网易云公开接口可用）。
+     * 与落雪一致：每个榜单独立成条，带封面、更新频率、歌曲数与说明；
+     * 接口优先用 toplist/detail（字段完整），失败再回退 toplist。
+     */
     fun toplists(): List<RecPlaylist> {
-        val raw = get("https://music.163.com/api/toplist") ?: return emptyList()
+        val raw = get("https://music.163.com/api/toplist/detail")
+            ?: get("https://music.163.com/api/toplist")
+            ?: return emptyList()
         val list = ArrayList<RecPlaylist>()
         try {
             val arr = JSONObject(raw).optJSONArray("list") ?: return emptyList()
@@ -84,18 +96,41 @@ object MusicRecommendRepository {
                 val id = item.optLong("id")
                 val name = item.optString("name")
                 if (id <= 0L || name.isEmpty()) continue
+                val freq = item.optString("updateFrequency")
+                val trackCount = item.optInt("trackCount")
+                val subtitle = ArrayList<String>()
+                if (freq.isNotEmpty()) subtitle.add(freq)
+                if (trackCount > 0) subtitle.add("$trackCount 首")
                 list.add(
                     RecPlaylist(
                         id = id,
                         name = name,
                         cover = item.optString("coverImgUrl"),
-                        subtitle = item.optString("updateFrequency")
+                        subtitle = subtitle.joinToString(" · "),
+                        description = item.optString("description"),
+                        trackCount = trackCount,
+                        updateFrequency = freq
                     )
                 )
             }
         } catch (ignored: Throwable) {
         }
         return list
+    }
+
+    /** 排行榜 / 歌单歌曲缓存：同一榜单切进切出不重复请求 */
+    private val detailCache = HashMap<Long, List<RecSong>>()
+
+    /** 带缓存的榜单详情（排行榜页面用） */
+    fun cachedPlaylistSongs(id: Long, limit: Int = 100): List<RecSong> {
+        synchronized(detailCache) {
+            detailCache[id]?.let { return it }
+        }
+        val songs = playlistSongs(id, limit)
+        if (songs.isNotEmpty()) {
+            synchronized(detailCache) { detailCache[id] = songs }
+        }
+        return songs
     }
 
     /** 歌单 / 榜单详情歌曲列表（先取 trackIds，再批量取歌曲详情） */

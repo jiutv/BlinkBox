@@ -507,7 +507,7 @@ private fun PlaylistFeaturePanel(
         scope.launch {
             val songs = withContext(Dispatchers.IO) {
                 try {
-                    MusicRecommendRepository.playlistSongs(pl.id)
+                    MusicRecommendRepository.cachedPlaylistSongs(pl.id)
                 } catch (th: Throwable) {
                     emptyList()
                 }
@@ -553,6 +553,8 @@ private fun PlaylistFeaturePanel(
     val ownSelected = selectedOwnId?.let { id -> playlists.firstOrNull { it.id == id } }
     if (selectedRec != null) {
         val pl = selectedRec!!
+        // 排行榜和推荐歌单共用详情：排行榜多展示站点、更新频率与名次
+        val isBoard = tab == 2
         Column(modifier = Modifier.fillMaxSize()) {
             Row(
                 modifier = Modifier
@@ -561,7 +563,7 @@ private fun PlaylistFeaturePanel(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "‹ 返回歌单",
+                    text = if (isBoard) "‹ 返回榜单" else "‹ 返回歌单",
                     color = BlinkColors.TextSecondary,
                     style = typography.caption,
                     modifier = Modifier.clickable { selectedRec = null }
@@ -576,6 +578,44 @@ private fun PlaylistFeaturePanel(
                     modifier = Modifier.weight(1f)
                 )
             }
+            // 榜单头部：封面 + 站点 / 更新频率 / 歌曲数 + 简介
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = BlinkDimens.PageHorizontal, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                PosterImage(
+                    url = pl.cover,
+                    label = pl.name,
+                    modifier = Modifier.size(58.dp),
+                    cornerRadius = 12.dp
+                )
+                Spacer(modifier = Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = if (isBoard) "网易云音乐" else "推荐歌单",
+                        color = BlinkColors.TextTertiary,
+                        style = typography.caption
+                    )
+                    Text(
+                        text = pl.subtitle.ifBlank { "共 ${recSongs.size} 首" },
+                        color = BlinkColors.TextSecondary,
+                        style = typography.caption,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (pl.description.isNotBlank()) {
+                        Text(
+                            text = pl.description,
+                            color = BlinkColors.TextTertiary,
+                            style = typography.caption,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
             if (recSongsLoading) {
                 FeatureHint("正在加载歌曲…")
             } else if (recSongs.isEmpty()) {
@@ -583,7 +623,8 @@ private fun PlaylistFeaturePanel(
             } else {
                 LazyColumn(modifier = Modifier.weight(1f)) {
                     itemsIndexed(recSongs) { index, rec ->
-                        FeatureSongRow(
+                        RankSongRow(
+                            rank = index + 1,
                             title = rec.name,
                             subtitle = rec.artist,
                             onPlay = { playRecSong(rec, pl.name, pl.cover) }
@@ -746,10 +787,55 @@ private fun PlaylistFeaturePanel(
                 }
             }
             else -> {
-                val list = if (tab == 1) recPlaylists else topLists
                 if (recLoading) {
                     FeatureHint("正在加载…")
-                } else if (list.isEmpty()) {
+                    return@Column
+                }
+                if (tab == 2) {
+                    // 排行榜：对齐落雪逻辑，按站点分组，每个榜单独立成条
+                    if (topLists.isEmpty()) {
+                        FeatureHint("暂无榜单数据，请检查网络后重试")
+                    } else {
+                        LazyColumn(
+                            modifier = Modifier.weight(1f),
+                            contentPadding = PaddingValues(horizontal = BlinkDimens.PageHorizontal, vertical = 4.dp)
+                        ) {
+                            item(key = "board_source_header") {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(4.dp, 16.dp)
+                                            .clip(RoundedCornerShape(2.dp))
+                                            .background(BlinkColors.Brand)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = "网易云音乐",
+                                        color = BlinkColors.TextPrimary,
+                                        style = typography.sub.copy(fontWeight = FontWeight.SemiBold)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = "${topLists.size} 个榜单",
+                                        color = BlinkColors.TextTertiary,
+                                        style = typography.caption
+                                    )
+                                }
+                            }
+                            items(topLists, key = { "board_${it.id}" }) { pl ->
+                                BoardRow(pl = pl, onClick = { openRec(pl) })
+                            }
+                        }
+                    }
+                    return@Column
+                }
+                val list = recPlaylists
+                if (list.isEmpty()) {
                     FeatureHint("暂无数据，请检查网络后重试")
                 } else {
                     LazyColumn(
@@ -804,8 +890,104 @@ private fun PlaylistFeaturePanel(
     }
 }
 
-// ===== 收藏 =====
+/** 排行榜单行：封面 + 榜单名 + 更新频率/歌曲数 + 箭头，逐条区分各榜单 */
+@Composable
+private fun BoardRow(
+    pl: MusicRecommendRepository.RecPlaylist,
+    onClick: () -> Unit
+) {
+    val typography = LocalBlinkTypography.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 6.dp, horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        PosterImage(
+            url = pl.cover,
+            label = pl.name,
+            modifier = Modifier.size(52.dp),
+            cornerRadius = 10.dp
+        )
+        Spacer(modifier = Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = pl.name,
+                color = BlinkColors.TextPrimary,
+                style = typography.caption.copy(fontWeight = FontWeight.Medium),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = pl.subtitle.ifBlank { "榜单" },
+                color = BlinkColors.TextTertiary,
+                style = typography.caption,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Text(
+            text = "›",
+            color = BlinkColors.TextTertiary,
+            fontSize = 18.sp
+        )
+    }
+}
 
+/** 榜单 / 歌单歌曲行：前 3 名用名次高亮色，点歌名整行播放 */
+@Composable
+private fun RankSongRow(
+    rank: Int,
+    title: String,
+    subtitle: String,
+    onPlay: () -> Unit
+) {
+    val typography = LocalBlinkTypography.current
+    val rankColor = when (rank) {
+        1 -> Color(0xFFFF5A5F)
+        2 -> Color(0xFFFF9F1C)
+        3 -> Color(0xFFFFC53D)
+        else -> BlinkColors.TextTertiary
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onPlay)
+            .padding(horizontal = BlinkDimens.PageHorizontal, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = if (rank < 10) "0$rank" else "$rank",
+            color = rankColor,
+            style = typography.caption.copy(
+                fontWeight = if (rank <= 3) FontWeight.Bold else FontWeight.Normal
+            ),
+            modifier = Modifier.width(30.dp)
+        )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                color = BlinkColors.TextPrimary,
+                style = typography.caption,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (subtitle.isNotBlank()) {
+                Text(
+                    text = subtitle,
+                    color = BlinkColors.TextTertiary,
+                    style = typography.caption,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+// ===== 收藏 =====
 @Composable
 private fun FavoritesFeaturePanel(
     onPlaySongs: (List<MusicLibraryStore.Song>, Int, String) -> Unit,
