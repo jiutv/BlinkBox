@@ -50,8 +50,19 @@ class MusicJsEngine(private val scriptContent: String) {
         return parseSearchResult(result.toString())
     }
 
-    /** 获取歌曲播放地址，失败返回空串 */
-    fun songUrl(trackId: String, quality: String = "128k"): String {
+    /**
+     * 获取歌曲播放地址，按音质优先级依次尝试，拿到第一个可用地址即返回。
+     * qualities 顺序即音质从高到低（如 ["flac", "320k", "128k"]），某音质拿不到自动回退到低一档。
+     */
+    fun songUrl(trackId: String, qualities: List<String> = listOf("320k", "128k")): String {
+        for (quality in qualities) {
+            val url = requestSongUrl(trackId, quality)
+            if (url.isNotEmpty()) return url
+        }
+        return ""
+    }
+
+    private fun requestSongUrl(trackId: String, quality: String): String {
         val result = call("songUrl", trackId, quality) ?: return ""
         return parseSongUrl(result.toString())
     }

@@ -27,6 +27,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -142,11 +143,12 @@ class MusicActivity : ComposeActivity() {
     private fun playTrack(track: MusicJsEngine.Track) {
         searching = true
         ioScope.launch {
+            val qualities = MusicSourceStore.qualityFallback()
             val song = withContext(Dispatchers.IO) {
                 var engine: MusicJsEngine? = null
                 try {
                     engine = MusicJsEngine(MusicSourceStore.code())
-                    val url = engine.songUrl(track.id)
+                    val url = engine.songUrl(track.id, qualities)
                     if (url.isEmpty()) return@withContext null
                     MusicLibraryStore.Song(
                         id = MusicLibraryStore.songId("lx", track.name, track.artist, url),
@@ -182,11 +184,12 @@ class MusicActivity : ComposeActivity() {
 
     private fun favoriteTrack(track: MusicJsEngine.Track) {
         ioScope.launch {
+            val qualities = MusicSourceStore.qualityFallback()
             val song = withContext(Dispatchers.IO) {
                 var engine: MusicJsEngine? = null
                 try {
                     engine = MusicJsEngine(MusicSourceStore.code())
-                    val url = engine.songUrl(track.id)
+                    val url = engine.songUrl(track.id, qualities)
                     if (url.isEmpty()) return@withContext null
                     MusicLibraryStore.Song(
                         id = MusicLibraryStore.songId("lx", track.name, track.artist, url),
@@ -502,6 +505,8 @@ private fun SearchSongDialog(
     onFavorite: (MusicJsEngine.Track) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val qualityOptions = listOf("128k", "320k", "flac")
+    var quality by remember { mutableStateOf(MusicSourceStore.quality()) }
     val typography = LocalBlinkTypography.current
     BlinkDialog(
         title = if (hasSource) "在线搜歌" else "导入落雪音源",
@@ -535,6 +540,30 @@ private fun SearchSongDialog(
                     placeholder = { Text("歌名 / 歌手", color = BlinkColors.TextTertiary, style = typography.caption) },
                     textStyle = typography.sub.copy(color = BlinkColors.TextPrimary)
                 )
+                // 音质档位切换：128k 省流量 / 320k 高品 / flac 无损，拿不到自动回退低一档
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = "音质",
+                        color = BlinkColors.TextTertiary,
+                        style = typography.caption
+                    )
+                    qualityOptions.forEach { option ->
+                        val selected = quality == option
+                        Text(
+                            text = option,
+                            color = if (selected) BlinkColors.TextPrimary else BlinkColors.TextSecondary,
+                            style = typography.caption.copy(
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
+                            ),
+                            modifier = Modifier
+                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                                .clickable {
+                                    quality = option
+                                    MusicSourceStore.setQuality(option)
+                                }
+                        )
+                    }
+                }
                 if (searching) {
                     Text("搜索中…", color = BlinkColors.TextTertiary, style = typography.caption)
                 }
