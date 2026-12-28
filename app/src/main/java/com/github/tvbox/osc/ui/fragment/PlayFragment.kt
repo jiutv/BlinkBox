@@ -670,24 +670,17 @@ class PlayFragment : BaseLazyFragment() {
                         metaProvider = { buildMusicMeta() },
                         repeatMode = musicRepeat,
                         shuffle = musicShuffle,
-                        onCycleRepeat = {
-                            musicRepeat = (musicRepeat + 1) % 3
+                        onSelectMode = { shuffleMode, repeat ->
+                            musicShuffle = shuffleMode
+                            musicRepeat = repeat
                             updateMusicSession()
-                            val label = when (musicRepeat) {
-                                0 -> "顺序播放"
-                                1 -> "列表循环"
+                            val label = when {
+                                shuffleMode -> "随机播放"
+                                repeat == 0 -> "顺序播放"
+                                repeat == 1 -> "列表循环"
                                 else -> "单曲循环"
                             }
                             Toast.makeText(mContext, label, Toast.LENGTH_SHORT).show()
-                        },
-                        onToggleShuffle = {
-                            musicShuffle = !musicShuffle
-                            updateMusicSession()
-                            Toast.makeText(
-                                mContext,
-                                if (musicShuffle) "随机播放：开启" else "随机播放：关闭",
-                                Toast.LENGTH_SHORT
-                            ).show()
                         },
                         onTogglePlay = {
                             val vv = mVideoView

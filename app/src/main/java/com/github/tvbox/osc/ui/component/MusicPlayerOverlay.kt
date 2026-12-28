@@ -40,6 +40,8 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -110,8 +112,8 @@ fun MusicPlayerOverlay(
     metaProvider: () -> MusicMeta,
     repeatMode: Int,
     shuffle: Boolean,
-    onCycleRepeat: () -> Unit,
-    onToggleShuffle: () -> Unit,
+    /** 播放模式选择：shuffle=true 为随机播放；否则 repeatMode 0 顺序 / 1 列表循环 / 2 单曲循环 */
+    onSelectMode: (Boolean, Int) -> Unit,
     onTogglePlay: () -> Unit,
     onSeek: (Long) -> Unit,
     onPrevious: () -> Unit,
@@ -369,7 +371,6 @@ fun MusicPlayerOverlay(
                     ) {
                         MusicTopBar(
                             title = "正在播放",
-                            count = meta.tracks.size,
                             favorite = favorite,
                             sleepLabel = sleepLabel,
                             onSleepClick = onSleepClick,
@@ -378,7 +379,6 @@ fun MusicPlayerOverlay(
                                 libraryVersion++
                             },
                             onBack = onBack,
-                            onOpenPlaylist = { settingsOpen = false; playlistOpen = true },
                             onOpenSettings = { playlistOpen = false; settingsOpen = true }
                         )
                         Spacer(modifier = Modifier.height(10.dp))
@@ -422,8 +422,7 @@ fun MusicPlayerOverlay(
                             onTogglePlay = onTogglePlay,
                             onPrevious = onPrevious,
                             onNext = onNext,
-                            onToggleShuffle = onToggleShuffle,
-                            onCycleRepeat = onCycleRepeat
+                            onSelectMode = onSelectMode
                         )
                     }
                 }
@@ -436,7 +435,6 @@ fun MusicPlayerOverlay(
                 ) {
                     MusicTopBar(
                         title = "正在播放",
-                        count = meta.tracks.size,
                         favorite = favorite,
                         sleepLabel = sleepLabel,
                         onSleepClick = onSleepClick,
@@ -445,7 +443,6 @@ fun MusicPlayerOverlay(
                             libraryVersion++
                         },
                         onBack = onBack,
-                        onOpenPlaylist = { settingsOpen = false; playlistOpen = true },
                         onOpenSettings = { playlistOpen = false; settingsOpen = true }
                     )
                     Spacer(modifier = Modifier.height(12.dp))
@@ -496,8 +493,7 @@ fun MusicPlayerOverlay(
                         onTogglePlay = onTogglePlay,
                         onPrevious = onPrevious,
                         onNext = onNext,
-                        onToggleShuffle = onToggleShuffle,
-                        onCycleRepeat = onCycleRepeat
+                        onSelectMode = onSelectMode
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                 }
@@ -808,6 +804,27 @@ fun MusicPlayerOverlay(
                         item { SettingsRow("JS 音源管理", R.drawable.icon_setting) { openMusicFeature("sources") } }
                     }
                 }
+            }
+        }
+        // 播放列表入口固定在右下角，和顶部操作区分开
+        if (!settingsOpen && !playlistOpen && featurePanel.isEmpty()) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = insetRight + 18.dp, bottom = insetBottom + 18.dp)
+                    .size(46.dp)
+                    .clip(CircleShape)
+                    .background(BlinkColors.Glass)
+                    .border(1.dp, BlinkColors.Stroke, CircleShape)
+                    .clickable { settingsOpen = false; playlistOpen = true },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    painter = painterResource(id = R.drawable.ic_music_playlist),
+                    contentDescription = "播放列表",
+                    tint = BlinkColors.TextPrimary,
+                    modifier = Modifier.size(20.dp)
+                )
             }
         }
         // 播放器内嵌功能面板：搜索 / 歌单 / 收藏 / 本地 / 下载 / 同步 / JS 音源
@@ -1338,13 +1355,11 @@ private fun AlbumArt(artwork: String?, title: String, size: Dp, playing: Boolean
 @Composable
 private fun MusicTopBar(
     title: String,
-    count: Int,
     favorite: Boolean,
     sleepLabel: String,
     onSleepClick: () -> Unit,
     onToggleFavorite: () -> Unit,
     onBack: () -> Unit,
-    onOpenPlaylist: () -> Unit,
     onOpenSettings: () -> Unit
 ) {
     val typography = LocalBlinkTypography.current
@@ -1413,29 +1428,6 @@ private fun MusicTopBar(
                 contentDescription = if (favorite) "取消收藏" else "收藏",
                 tint = if (favorite) theme.accent else BlinkColors.TextPrimary,
                 modifier = Modifier.size(20.dp)
-            )
-        }
-        Spacer(modifier = Modifier.width(8.dp))
-        Row(
-            modifier = Modifier
-                .clip(CircleShape)
-                .background(BlinkColors.Glass)
-                .border(1.dp, BlinkColors.Stroke, CircleShape)
-                .clickable(onClick = onOpenPlaylist)
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(
-                painter = painterResource(id = R.drawable.ic_music_playlist),
-                contentDescription = "播放列表",
-                tint = BlinkColors.TextPrimary,
-                modifier = Modifier.size(18.dp)
-            )
-            Spacer(modifier = Modifier.width(6.dp))
-            Text(
-                text = if (count > 0) "$count 首" else "列表",
-                color = BlinkColors.TextPrimary,
-                style = typography.caption.copy(fontWeight = FontWeight.Medium)
             )
         }
         Spacer(modifier = Modifier.width(8.dp))
@@ -1591,20 +1583,73 @@ private fun MusicControls(
     onTogglePlay: () -> Unit,
     onPrevious: () -> Unit,
     onNext: () -> Unit,
-    onToggleShuffle: () -> Unit,
-    onCycleRepeat: () -> Unit
+    onSelectMode: (Boolean, Int) -> Unit
 ) {
+    // 播放模式合并成一个入口：随机 / 列表循环 / 单曲循环 / 顺序播放
+    var modeMenuOpen by remember { mutableStateOf(false) }
+    val modeIcon = when {
+        shuffle -> R.drawable.ic_music_shuffle
+        repeatMode != 0 -> R.drawable.ic_music_repeat
+        else -> R.drawable.ic_music_order
+    }
+    val modeDesc = when {
+        shuffle -> "随机播放"
+        repeatMode == 2 -> "单曲循环"
+        repeatMode == 1 -> "列表循环"
+        else -> "顺序播放"
+    }
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceEvenly,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        MusicIconButton(
-            iconRes = R.drawable.ic_music_shuffle,
-            desc = "随机播放",
-            active = shuffle,
-            onClick = onToggleShuffle
-        )
+        Box(contentAlignment = Alignment.TopEnd) {
+            MusicIconButton(
+                iconRes = modeIcon,
+                desc = modeDesc,
+                active = shuffle || repeatMode != 0,
+                onClick = { modeMenuOpen = true }
+            )
+            if (!shuffle && repeatMode == 2) {
+                Box(
+                    modifier = Modifier
+                        .padding(top = 2.dp, end = 2.dp)
+                        .size(14.dp)
+                        .clip(CircleShape)
+                        .background(accent),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "1",
+                        color = Color.White,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+            DropdownMenu(
+                expanded = modeMenuOpen,
+                onDismissRequest = { modeMenuOpen = false },
+                modifier = Modifier.background(BlinkColors.Background)
+            ) {
+                ModeMenuItem("顺序播放", !shuffle && repeatMode == 0) {
+                    modeMenuOpen = false
+                    onSelectMode(false, 0)
+                }
+                ModeMenuItem("列表循环", !shuffle && repeatMode == 1) {
+                    modeMenuOpen = false
+                    onSelectMode(false, 1)
+                }
+                ModeMenuItem("单曲循环", !shuffle && repeatMode == 2) {
+                    modeMenuOpen = false
+                    onSelectMode(false, 2)
+                }
+                ModeMenuItem("随机播放", shuffle) {
+                    modeMenuOpen = false
+                    onSelectMode(true, 0)
+                }
+            }
+        }
         MusicIconButton(
             iconRes = R.drawable.ic_osd_prev,
             desc = "上一首",
@@ -1637,32 +1682,21 @@ private fun MusicControls(
             buttonSize = 46.dp,
             onClick = onNext
         )
-        Box(contentAlignment = Alignment.TopEnd) {
-            MusicIconButton(
-                iconRes = R.drawable.ic_music_repeat,
-                desc = "循环模式",
-                active = repeatMode != 0,
-                onClick = onCycleRepeat
-            )
-            if (repeatMode == 2) {
-                Box(
-                    modifier = Modifier
-                        .padding(top = 2.dp, end = 2.dp)
-                        .size(14.dp)
-                        .clip(CircleShape)
-                        .background(accent),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = "1",
-                        color = Color.White,
-                        fontSize = 9.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-            }
-        }
     }
+}
+
+/** 播放模式菜单项：当前模式高亮并打勾 */
+@Composable
+private fun ModeMenuItem(label: String, selected: Boolean, onClick: () -> Unit) {
+    DropdownMenuItem(
+        text = {
+            Text(
+                text = if (selected) "$label  ✓" else label,
+                color = if (selected) BlinkColors.TextPrimary else BlinkColors.TextSecondary
+            )
+        },
+        onClick = onClick
+    )
 }
 
 @Composable
