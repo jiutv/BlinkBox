@@ -472,15 +472,18 @@ private fun PlaylistFeaturePanel(
     var tab by remember { mutableStateOf(0) }
     var refresh by remember { mutableStateOf(0) }
     val playlists = remember(refresh) { MusicLibraryStore.playlists() }
-    var recPlaylists by remember { mutableStateOf<List<MusicRecommendRepository.RecPlaylist>>(emptyList()) }
+    // 推荐歌单：与落雪一致，五个站点各自一份歌单广场
+    var recSource by remember { mutableStateOf("wy") }
+    var recBySource by remember {
+        mutableStateOf<Map<String, List<MusicRecommendRepository.RecPlaylist>>>(emptyMap())
+    }
+    var recLoadingSource by remember { mutableStateOf("") }
     // 排行榜：按站点取榜单，站点选中后各自加载并缓存
     var boardSource by remember { mutableStateOf("wy") }
     var boardsBySource by remember {
         mutableStateOf<Map<String, List<MusicRecommendRepository.RecPlaylist>>>(emptyMap())
     }
     var boardLoading by remember { mutableStateOf("") }
-    var recLoading by remember { mutableStateOf(false) }
-    var recLoaded by remember { mutableStateOf(false) }
     var creating by remember { mutableStateOf(false) }
     var newName by remember { mutableStateOf("") }
     var selectedOwnId by remember { mutableStateOf<String?>(null) }
@@ -493,14 +496,14 @@ private fun PlaylistFeaturePanel(
         Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
     }
 
-    fun loadRec() {
-        if (recLoaded || recLoading) return
-        recLoading = true
+    /** 加载指定站点的推荐歌单（已加载过的不重复请求） */
+    fun loadRec(source: String) {
+        if (recBySource.containsKey(source) || recLoadingSource == source) return
+        recLoadingSource = source
         scope.launch {
-            val list = withContext(Dispatchers.IO) { MusicRecommendRepository.recommendPlaylists() }
-            recPlaylists = list
-            recLoaded = true
-            recLoading = false
+            val list = withContext(Dispatchers.IO) { MusicRecommendRepository.recommendPlaylists(source) }
+            recBySource = recBySource + (source to list)
+            if (recLoadingSource == source) recLoadingSource = ""
         }
     }
 
@@ -526,14 +529,18 @@ private fun PlaylistFeaturePanel(
         scope.launch {
             val songs = withContext(Dispatchers.IO) {
                 try {
-                    MusicRecommendRepository.boardSongs(pl.source, pl.id)
+                    if (pl.isBoard) {
+                        MusicRecommendRepository.boardSongs(pl.source, pl.id)
+                    } else {
+                        MusicRecommendRepository.recommendSongs(pl.source, pl.id)
+                    }
                 } catch (th: Throwable) {
                     emptyList()
                 }
             }
             recSongs = songs
             recSongsLoading = false
-            if (songs.isEmpty()) toast("榜单加载失败或为空")
+            if (songs.isEmpty()) toast(if (pl.isBoard) "榜单加载失败或为空" else "歌单加载失败或为空")
         }
     }
 
@@ -654,7 +661,8 @@ private fun PlaylistFeaturePanel(
                 Spacer(modifier = Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = if (isBoard) MusicRecommendRepository.boardSourceName(pl.source) else "推荐歌单",
+                        text = MusicRecommendRepository.boardSourceName(pl.source) +
+                            (if (isBoard) " · 排行榜" else " · 歌单"),
                         color = BlinkColors.TextTertiary,
                         style = typography.caption
                     )
@@ -791,7 +799,7 @@ private fun PlaylistFeaturePanel(
             FeatureActionChip("我的歌单", primary = tab == 0) { tab = 0 }
             FeatureActionChip("推荐歌单", primary = tab == 1) {
                 tab = 1
-                loadRec()
+                loadRec(recSource)
             }
             FeatureActionChip("排行榜", primary = tab == 2) {
                 tab = 2
@@ -925,12 +933,26 @@ private fun PlaylistFeaturePanel(
                     }
                     return@Column
                 }
-                if (recLoading) {
-                    FeatureHint("正在加载推荐歌单…")
-                    return@Column
+                // 推荐歌单：与落雪一致，五个站点各自一份歌单广场，切站点换一批
+                val sourceList2 = MusicRecommendRepository.boardSources
+                val list = recBySource[recSource].orEmpty()
+                LazyRow(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 4.dp),
+                    contentPadding = PaddingValues(horizontal = BlinkDimens.PageHorizontal),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(sourceList2, key = { "rec_${it.key}" }) { src ->
+                        FeatureActionChip(src.name, primary = recSource == src.key) {
+                            recSource = src.key
+                            loadRec(src.key)
+                        }
+                    }
                 }
-                val list = recPlaylists
-                if (list.isEmpty()) {
+                if (recLoadingSource == recSource && list.isEmpty()) {
+                    FeatureHint("正在加载${MusicRecommendRepository.boardSourceName(recSource)}歌单…")
+                } else if (list.isEmpty()) {
                     FeatureHint("暂无数据，请检查网络后重试")
                 } else {
                     LazyColumn(

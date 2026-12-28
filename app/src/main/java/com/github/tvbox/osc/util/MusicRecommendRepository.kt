@@ -39,7 +39,9 @@ object MusicRecommendRepository {
         /** 榜单更新频率（如「每周四更新」） */
         val updateFrequency: String = "",
         /** 所属站点：wy / kg / tx / kw / mg */
-        val source: String = "wy"
+        val source: String = "wy",
+        /** 是否为排行榜（否则是推荐歌单） */
+        val isBoard: Boolean = false
     )
 
     data class RecSong(
@@ -71,27 +73,74 @@ object MusicRecommendRepository {
         }
     }
 
-    /** 推荐歌单 */
-    fun recommendPlaylists(limit: Int = 30): List<RecPlaylist> {
+    /**
+     * 推荐歌单（按站点）。与落雪一致：每个站点都有自己的推荐歌单广场。
+     */
+    fun recommendPlaylists(source: String = "wy", limit: Int = 30): List<RecPlaylist> {
+        val key = "$source|$limit"
+        synchronized(recCache) {
+            recCache[key]?.let { return it }
+        }
+        val list = try {
+            when (source) {
+                "kg" -> kgRecommends(limit)
+                "tx" -> txRecommends(limit)
+                "kw" -> kwRecommends(limit)
+                "mg" -> mgRecommends(limit)
+                else -> wyRecommends(limit)
+            }
+        } catch (th: Throwable) {
+            emptyList()
+        }
+        if (list.isNotEmpty()) {
+            synchronized(recCache) { recCache[key] = list }
+        }
+        return list
+    }
+
+    /** 推荐歌单里的歌曲（按站点分发，带缓存） */
+    fun recommendSongs(source: String, id: Long, limit: Int = 100): List<RecSong> {
+        val key = "rec|$source|$id|$limit"
+        synchronized(detailCache) {
+            detailCache[key]?.let { return it }
+        }
+        val songs = try {
+            when (source) {
+                "kg" -> kgRecommendSongs(id, limit)
+                "tx" -> txRecommendSongs(id, limit)
+                "kw" -> kwRecommendSongs(id, limit)
+                "mg" -> mgRecommendSongs(id, limit)
+                else -> playlistSongs(id, limit)
+            }
+        } catch (th: Throwable) {
+            emptyList()
+        }
+        if (songs.isNotEmpty()) {
+            synchronized(detailCache) { detailCache[key] = songs }
+        }
+        return songs
+    }
+
+    private val recCache = HashMap<String, List<RecPlaylist>>()
+
+    private fun wyRecommends(limit: Int): List<RecPlaylist> {
         val raw = get("https://music.163.com/api/personalized/playlist?limit=$limit&offset=0") ?: return emptyList()
         val list = ArrayList<RecPlaylist>()
-        try {
-            val arr = JSONObject(raw).optJSONArray("result") ?: return emptyList()
-            for (i in 0 until arr.length()) {
-                val item = arr.optJSONObject(i) ?: continue
-                val id = item.optLong("id")
-                val name = item.optString("name")
-                if (id <= 0L || name.isEmpty()) continue
-                list.add(
-                    RecPlaylist(
-                        id = id,
-                        name = name,
-                        cover = item.optString("picUrl"),
-                        subtitle = formatPlayCount(item.optLong("playCount"))
-                    )
+        val arr = JSONObject(raw).optJSONArray("result") ?: return emptyList()
+        for (i in 0 until arr.length()) {
+            val item = arr.optJSONObject(i) ?: continue
+            val id = item.optLong("id")
+            val name = item.optString("name")
+            if (id <= 0L || name.isEmpty()) continue
+            list.add(
+                RecPlaylist(
+                    id = id,
+                    name = name,
+                    cover = item.optString("picUrl"),
+                    subtitle = formatPlayCount(item.optLong("playCount")),
+                    source = "wy"
                 )
-            }
-        } catch (ignored: Throwable) {
+            )
         }
         return list
     }
@@ -111,7 +160,7 @@ object MusicRecommendRepository {
                 "kw" -> kwBoards()
                 "mg" -> mgBoards()
                 else -> wyBoards()
-            }
+            }.map { it.copy(isBoard = true) }
         } catch (th: Throwable) {
             emptyList()
         }
@@ -212,6 +261,288 @@ object MusicRecommendRepository {
             }
         }
         return songs
+    }
+
+    // ===== 各站点推荐歌单 =====
+
+    /** 酷狗：热门歌单（special_db 列表） */
+    private fun kgRecommends(limit: Int): List<RecPlaylist> {
+        val raw = get(
+            "http://www2.kugou.kugou.com/yueku/v9/special/getSpecial?is_ajax=1&cdn=cdn&t=5&c=&p=1",
+            referer = "https://www.kugou.com/"
+        ) ?: return emptyList()
+        val list = ArrayList<RecPlaylist>()
+        val arr = JSONObject(raw).optJSONArray("special_db") ?: return emptyList()
+        for (i in 0 until arr.length()) {
+            if (list.size >= limit) break
+            val item = arr.optJSONObject(i) ?: continue
+            val id = item.optLong("specialid")
+            val name = item.optString("specialname")
+            if (id <= 0L || name.isEmpty()) continue
+            val songCount = item.optInt("song_count")
+            list.add(
+                RecPlaylist(
+                    id = id,
+                    name = name,
+                    cover = item.optString("img"),
+                    subtitle = joinSubtitle(
+                        formatPlayCount(item.optLong("total_play_count").takeIf { it > 0L } ?: item.optLong("play_count")),
+                        if (songCount > 0) "$songCount 首" else ""
+                    ),
+                    description = item.optString("intro"),
+                    trackCount = songCount,
+                    source = "kg"
+                )
+            )
+        }
+        return list
+    }
+
+    private fun kgRecommendSongs(id: Long, limit: Int): List<RecSong> {
+        val raw = get(
+            "http://mobilecdn.kugou.com/api/v3/special/song?specialid=$id&page=1&pagesize=$limit" +
+                "&version=9108&plat=0&area_code=1&with_res_tag=0",
+            referer = "https://www.kugou.com/"
+        ) ?: return emptyList()
+        val list = ArrayList<RecSong>()
+        val arr = JSONObject(raw).optJSONObject("data")?.optJSONArray("info") ?: return emptyList()
+        for (i in 0 until arr.length()) {
+            val item = arr.optJSONObject(i) ?: continue
+            val filename = item.optString("filename")
+            val name = item.optString("songname").ifEmpty { filename.substringAfter(" - ").trim() }
+            if (name.isEmpty()) continue
+            val artist = item.optString("songname").ifEmpty {
+                filename.substringBefore(" - ").trim().takeIf { it != filename } ?: ""
+            }
+            val albumId = item.optString("album_id")
+            list.add(
+                RecSong(
+                    name = name,
+                    artist = artist,
+                    album = item.optString("album_name"),
+                    pic = if (albumId.isNotEmpty() && albumId != "0") {
+                        "http://imge.kugou.com/stdmusic/240/$albumId.jpg"
+                    } else {
+                        ""
+                    },
+                    durationMs = item.optLong("duration") * 1000L,
+                    id = 0L
+                )
+            )
+        }
+        return list
+    }
+
+    /** QQ：按分类取热门歌单 */
+    private fun txRecommends(limit: Int): List<RecPlaylist> {
+        val raw = get(
+            "https://c.y.qq.com/splcloud/fcgi-bin/fcg_get_diss_by_tag.fcg?inCharset=utf8&outCharset=utf-8" +
+                "&categoryId=10000000&sortId=5&sin=0&ein=${(limit - 1).coerceAtLeast(0)}&format=json",
+            referer = "https://y.qq.com/"
+        ) ?: return emptyList()
+        val list = ArrayList<RecPlaylist>()
+        val arr = JSONObject(raw).optJSONObject("data")?.optJSONArray("list") ?: return emptyList()
+        for (i in 0 until arr.length()) {
+            val item = arr.optJSONObject(i) ?: continue
+            val id = item.optString("dissid").toLongOrNull() ?: 0L
+            val name = item.optString("dissname")
+            if (id <= 0L || name.isEmpty()) continue
+            list.add(
+                RecPlaylist(
+                    id = id,
+                    name = name,
+                    cover = item.optString("imgurl"),
+                    subtitle = formatPlayCount(item.optLong("listennum")),
+                    source = "tx"
+                )
+            )
+        }
+        return list
+    }
+
+    private fun txRecommendSongs(id: Long, limit: Int): List<RecSong> {
+        val raw = get(
+            "https://c.y.qq.com/v8/fcg-bin/fcg_v8_playlist_cp.fcg?id=$id&format=json&newsong=1" +
+                "&song_begin=0&song_num=$limit&platform=yqq",
+            referer = "https://y.qq.com/"
+        ) ?: return emptyList()
+        val list = ArrayList<RecSong>()
+        val cd = JSONObject(raw).optJSONObject("data")?.optJSONArray("cdlist")?.optJSONObject(0) ?: return emptyList()
+        val arr = cd.optJSONArray("songlist") ?: return emptyList()
+        for (i in 0 until arr.length()) {
+            val item = arr.optJSONObject(i) ?: continue
+            val name = item.optString("songname").ifEmpty { item.optString("name") }
+            if (name.isEmpty()) continue
+            val artists = ArrayList<String>()
+            val singer = item.optJSONArray("singer")
+            if (singer != null) {
+                for (j in 0 until singer.length()) {
+                    val n = singer.optJSONObject(j)?.optString("name") ?: ""
+                    if (n.isNotEmpty()) artists.add(n)
+                }
+            }
+            val albumMid = item.optString("albummid")
+                .ifEmpty { item.optJSONObject("album")?.optString("mid") ?: "" }
+            list.add(
+                RecSong(
+                    name = name,
+                    artist = artists.joinToString("/"),
+                    album = item.optString("albumname")
+                        .ifEmpty { item.optJSONObject("album")?.optString("name") ?: "" },
+                    pic = if (albumMid.isNotEmpty() && albumMid != "0") {
+                        "https://y.gtimg.cn/music/photo_new/T002R300x300M000$albumMid.jpg"
+                    } else {
+                        ""
+                    },
+                    durationMs = item.optLong("interval") * 1000L,
+                    id = item.optLong("songid")
+                )
+            )
+        }
+        return list
+    }
+
+    /** 酷我：热门推荐歌单 */
+    private fun kwRecommends(limit: Int): List<RecPlaylist> {
+        val raw = get(
+            "http://wapi.kuwo.cn/api/pc/classify/playlist/getRcmPlayList?loginUid=0&loginSid=0" +
+                "&appUid=76039576&pn=1&rn=$limit&order=hot",
+            referer = "http://www.kuwo.cn/"
+        ) ?: return emptyList()
+        val list = ArrayList<RecPlaylist>()
+        val arr = JSONObject(raw).optJSONObject("data")?.optJSONArray("data") ?: return emptyList()
+        for (i in 0 until arr.length()) {
+            val item = arr.optJSONObject(i) ?: continue
+            val id = item.optString("id").toLongOrNull() ?: 0L
+            val name = item.optString("name")
+            if (id <= 0L || name.isEmpty()) continue
+            list.add(
+                RecPlaylist(
+                    id = id,
+                    name = name,
+                    cover = item.optString("img"),
+                    subtitle = joinSubtitle(
+                        formatPlayCount(item.optLong("listencnt")),
+                        item.optString("total").takeIf { it.isNotEmpty() }?.let { "$it 首" } ?: ""
+                    ),
+                    description = item.optString("info"),
+                    source = "kw"
+                )
+            )
+        }
+        return list
+    }
+
+    private fun kwRecommendSongs(id: Long, limit: Int): List<RecSong> {
+        val raw = get(
+            "http://nplserver.kuwo.cn/pl.svc?op=getlistinfo&pid=$id&pn=0&rn=$limit&encode=utf8" +
+                "&keyset=pl2012&identity=kuwo&pcmp4=1&vipver=MUSIC_9.0.5.0_W1&newver=1",
+            referer = "http://www.kuwo.cn/"
+        ) ?: return emptyList()
+        if (JSONObject(raw).optString("result") != "ok") return emptyList()
+        val list = ArrayList<RecSong>()
+        val arr = JSONObject(raw).optJSONArray("musiclist") ?: return emptyList()
+        for (i in 0 until arr.length()) {
+            val item = arr.optJSONObject(i) ?: continue
+            val name = item.optString("name")
+            if (name.isEmpty()) continue
+            list.add(
+                RecSong(
+                    name = name,
+                    artist = item.optString("artist"),
+                    album = item.optString("album"),
+                    pic = item.optString("albumpic"),
+                    durationMs = (item.optString("duration").toLongOrNull() ?: 0L) * 1000L,
+                    id = item.optString("id").toLongOrNull() ?: 0L
+                )
+            )
+        }
+        return list
+    }
+
+    /** 咪咕：按首个标签（网络热歌）取歌单广场 */
+    private fun mgRecommends(limit: Int): List<RecPlaylist> {
+        val referer = "https://m.music.migu.cn/"
+        val tagRaw = get("https://app.c.nf.migu.cn/pc/v1.0/template/musiclistplaza-taglist/release", referer) ?: return emptyList()
+        var tagId = ""
+        try {
+            val groups = JSONObject(tagRaw).optJSONArray("data")
+            if (groups != null && groups.length() > 0) {
+                val content = groups.optJSONObject(0)?.optJSONArray("content")
+                if (content != null && content.length() > 0) {
+                    val texts = content.optJSONObject(0)?.optJSONArray("texts")
+                    if (texts != null && texts.length() > 1) tagId = texts.optString(1)
+                }
+            }
+        } catch (ignored: Throwable) {
+        }
+        if (tagId.isEmpty()) return emptyList()
+        val raw = get(
+            "https://app.c.nf.migu.cn/pc/v1.0/template/musiclistplaza-listbytag/release" +
+                "?pageNumber=1&templateVersion=2&tagId=$tagId",
+            referer
+        ) ?: return emptyList()
+        val list = ArrayList<RecPlaylist>()
+        val items = JSONObject(raw).optJSONObject("data")?.optJSONArray("contentItemList") ?: return emptyList()
+        for (i in 0 until items.length()) {
+            if (list.size >= limit) break
+            val item = items.optJSONObject(i) ?: continue
+            val cells = item.optJSONArray("itemList") ?: continue
+            for (j in 0 until cells.length()) {
+                if (list.size >= limit) break
+                val cell = cells.optJSONObject(j) ?: continue
+                val actionUrl = cell.optString("actionUrl")
+                val id = Regex("id=(\\d+)").find(actionUrl)?.groupValues?.getOrNull(1)?.toLongOrNull() ?: 0L
+                val name = cell.optString("title")
+                if (id <= 0L || name.isEmpty()) continue
+                val playDesc = cell.optJSONArray("barList")?.optJSONObject(0)?.optString("title") ?: ""
+                list.add(
+                    RecPlaylist(
+                        id = id,
+                        name = name,
+                        cover = cell.optString("imageUrl"),
+                        subtitle = playDesc,
+                        source = "mg"
+                    )
+                )
+            }
+        }
+        return list
+    }
+
+    private fun mgRecommendSongs(id: Long, limit: Int): List<RecSong> {
+        val raw = get(
+            "https://app.c.nf.migu.cn/MIGUM3.0/resource/playlist/song/v2.0?pageNo=1&pageSize=$limit&playlistId=$id",
+            referer = "https://m.music.migu.cn/"
+        ) ?: return emptyList()
+        val list = ArrayList<RecSong>()
+        val arr = JSONObject(raw).optJSONObject("data")?.optJSONArray("songList") ?: return emptyList()
+        for (i in 0 until arr.length()) {
+            val item = arr.optJSONObject(i) ?: continue
+            val name = item.optString("songName")
+            if (name.isEmpty()) continue
+            val artists = ArrayList<String>()
+            val singerArr = item.optJSONArray("singerList")
+            if (singerArr != null) {
+                for (j in 0 until singerArr.length()) {
+                    val n = singerArr.optJSONObject(j)?.optString("name") ?: ""
+                    if (n.isNotEmpty()) artists.add(n)
+                }
+            }
+            val pic = item.optString("img2").ifEmpty { item.optString("img1") }
+                .ifEmpty { item.optString("img3") }
+            list.add(
+                RecSong(
+                    name = name,
+                    artist = artists.joinToString("/"),
+                    album = item.optString("album"),
+                    pic = pic,
+                    durationMs = parseKwDuration(item.optString("duration")),
+                    id = item.optString("songId").toLongOrNull() ?: 0L
+                )
+            )
+        }
+        return list
     }
 
     // ===== 各站点榜单实现（对齐落雪的五站点） =====
