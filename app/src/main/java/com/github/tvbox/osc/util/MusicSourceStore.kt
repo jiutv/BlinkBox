@@ -38,4 +38,21 @@ object MusicSourceStore {
     fun clear() {
         Hawk.put(KEY_SOURCE_CODE, "")
     }
+
+    // ---- 搜索历史：最近 10 条，新搜索置顶，去重 ----
+    private const val KEY_SEARCH_HISTORY = "music_search_history"
+
+    fun searchHistory(): List<String> = Hawk.get(KEY_SEARCH_HISTORY, emptyList()) ?: emptyList()
+
+    fun addSearchHistory(keyword: String) {
+        val word = keyword.trim()
+        if (word.isEmpty()) return
+        val list = searchHistory().filterNot { it.equals(word, ignoreCase = true) }.toMutableList()
+        list.add(0, word)
+        Hawk.put(KEY_SEARCH_HISTORY, list.take(10))
+    }
+
+    fun clearSearchHistory() {
+        Hawk.put(KEY_SEARCH_HISTORY, emptyList<String>())
+    }
 }

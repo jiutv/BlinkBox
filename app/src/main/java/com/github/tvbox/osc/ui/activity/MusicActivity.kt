@@ -72,6 +72,8 @@ class MusicActivity : ComposeActivity() {
     private var searching by mutableStateOf(false)
     private var searchResults by mutableStateOf<List<MusicJsEngine.Track>>(emptyList())
     private var searchQuery by mutableStateOf("")
+    private var searchHistory by mutableStateOf<List<String>>(emptyList())
+    private var localScanning by mutableStateOf(false)
     private var sourceInput by mutableStateOf("")
 
     override fun init() {
@@ -110,8 +112,8 @@ class MusicActivity : ComposeActivity() {
         toast("音源已导入")
     }
 
-    private fun doSearch() {
-        val keyword = searchQuery.trim()
+    private fun doSearch(keywordOverride: String = searchQuery) {
+        val keyword = keywordOverride.trim()
         if (keyword.isEmpty()) {
             toast("输入歌名再搜索")
             return
@@ -120,6 +122,8 @@ class MusicActivity : ComposeActivity() {
             toast("请先导入音源")
             return
         }
+        MusicSourceStore.addSearchHistory(keyword)
+        refreshSearchHistory()
         searching = true
         ioScope.launch {
             val results = withContext(Dispatchers.IO) {
@@ -136,6 +140,40 @@ class MusicActivity : ComposeActivity() {
             searching = false
             searchResults = results
             if (results.isEmpty()) toast("没有搜到结果")
+        }
+    }
+
+    private fun refreshSearchHistory() {
+        searchHistory = MusicSourceStore.searchHistory()
+    }
+
+    /** 扫描本地音乐，扫出的歌曲直接收藏，重复的（同 id）跳过 */
+    private fun scanLocalMusic() {
+        if (localScanning) return
+        localScanning = true
+        ioScope.launch {
+            val scanned = withContext(Dispatchers.IO) {
+                try {
+                    LocalMusicScanner.scan(this@MusicActivity)
+                } catch (th: Throwable) {
+                    emptyList()
+                }
+            }
+            localScanning = false
+            if (scanned.isEmpty()) {
+                toast("没有扫到本地音乐")
+                return@launch
+            }
+            val existing = MusicLibraryStore.favorites().map { it.id }.toHashSet()
+            var added = 0
+            scanned.forEach { song ->
+                if (!existing.contains(song.id)) {
+                    MusicLibraryStore.toggleFavorite(song)
+                    added++
+                }
+            }
+            load()
+            toast(if (added > 0) "已加入 $added 首本地音乐" else "本地音乐已在收藏里")
         }
     }
 
@@ -418,6 +456,15 @@ class MusicActivity : ComposeActivity() {
                             }
                         )
                     }
+                    item(key = "local_scan") {
+                        // 扫描设备上的本地音乐，扫出的歌曲直接进收藏列表
+                        SectionHeader(
+                            title = "本地音乐",
+                            count = 0,
+                            actionText = if (localScanning) "扫描中…" else "扫描本地",
+                            onAction = { scanLocalMusic() }
+                        )
+                    }
                     if (playlists.isEmpty()) {
                         item(key = "pl_empty") {
                             HintCard("还没有歌单，点「新建歌单」创建；播放页「歌单」里可把当前歌曲加入")
@@ -435,6 +482,7 @@ class MusicActivity : ComposeActivity() {
             }
         }
         if (dialogMode == 3) {
+            refreshSearchHistory()
             SearchSongDialog(
                 searching = searching,
                 hasSource = MusicSourceStore.hasSource(),
@@ -445,6 +493,15 @@ class MusicActivity : ComposeActivity() {
                 onQueryChange = { searchQuery = it },
                 onSearch = { doSearch() },
                 results = searchResults,
+                searchHistory = searchHistory,
+                onPickHistory = { word ->
+                    searchQuery = word
+                    doSearch(word)
+                },
+                onClearHistory = {
+                    MusicSourceStore.clearSearchHistory()
+                    refreshSearchHistory()
+                },
                 onPlay = { track -> playTrack(track) },
                 onFavorite = { track -> favoriteTrack(track) },
                 onDismiss = { dialogMode = 0 }
@@ -501,6 +558,9 @@ private fun SearchSongDialog(
     onQueryChange: (String) -> Unit,
     onSearch: () -> Unit,
     results: List<MusicJsEngine.Track>,
+    searchHistory: List<String>,
+    onPickHistory: (String) -> Unit,
+    onClearHistory: () -> Unit,
     onPlay: (MusicJsEngine.Track) -> Unit,
     onFavorite: (MusicJsEngine.Track) -> Unit,
     onDismiss: () -> Unit
@@ -566,6 +626,34 @@ private fun SearchSongDialog(
                 }
                 if (searching) {
                     Text("搜索中…", color = BlinkColors.TextTertiary, style = typography.caption)
+                }
+                // 未出结果时展示搜索历史：点击直接重搜，可一键清空
+                if (!searching && results.isEmpty() && searchHistory.isNotEmpty()) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = "历史",
+                            color = BlinkColors.TextTertiary,
+                            style = typography.caption
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        searchHistory.take(6).forEach { word ->
+                            Text(
+                                text = word,
+                                color = BlinkColors.TextSecondary,
+                                style = typography.caption,
+                                modifier = Modifier
+                                    .padding(end = 10.dp)
+                                    .clickable { onPickHistory(word) }
+                            )
+                        }
+                        Spacer(modifier = Modifier.weight(1f, fill = false))
+                        Text(
+                            text = "清空",
+                            color = BlinkColors.TextTertiary.copy(alpha = 0.7f),
+                            style = typography.caption,
+                            modifier = Modifier.clickable { onClearHistory() }
+                        )
+                    }
                 }
                 results.forEach { track ->
                     Row(
