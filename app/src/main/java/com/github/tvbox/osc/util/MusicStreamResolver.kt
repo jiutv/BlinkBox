@@ -10,15 +10,40 @@ import com.github.tvbox.osc.player.music.MusicJsEngine
 object MusicStreamResolver {
 
     /** 在线榜单歌曲（来自 MusicRecommendRepository）转成播放队列占位，url 为空表示待解析 */
-    fun placeholder(source: String, name: String, artist: String, artwork: String): MusicLibraryStore.Song {
+    fun placeholder(
+        source: String,
+        name: String,
+        artist: String,
+        artwork: String,
+        neteaseId: Long = 0L
+    ): MusicLibraryStore.Song {
         return MusicLibraryStore.Song(
             id = MusicLibraryStore.songId(source, name, artist, ""),
             title = name,
             artist = artist,
             url = "",
             artwork = artwork,
-            sourceKey = source
+            sourceKey = source,
+            neteaseId = neteaseId
         )
+    }
+
+    /** 队列里待解析的歌曲：有网易云 id 就直接取流，没有才按「歌名 + 歌手」搜索匹配 */
+    fun resolveSong(song: MusicLibraryStore.Song): MusicLibraryStore.Song? {
+        if (song.neteaseId > 0L) {
+            val track = MusicJsEngine.Track(
+                id = song.neteaseId.toString(),
+                name = song.title,
+                artist = song.artist,
+                album = "",
+                pic = song.artwork,
+                durationMs = 0L,
+                sourceName = "网易云",
+                neteaseId = song.neteaseId
+            )
+            resolveTrack(track)?.let { return it }
+        }
+        return resolveByName(song.title, song.artist)
     }
 
     /** 按名字解析（后台预取 / 播放兜底用）：没有网易云 id 时先搜网易云拿到 id 再取流 */
@@ -62,7 +87,8 @@ object MusicStreamResolver {
                         artist = track.artist,
                         url = url,
                         artwork = track.pic,
-                        sourceKey = "lx"
+                        sourceKey = "lx",
+                        neteaseId = track.neteaseId
                     )
                 }
             } catch (th: Throwable) {
@@ -80,7 +106,8 @@ object MusicStreamResolver {
                     artist = track.artist,
                     url = fallback,
                     artwork = track.pic,
-                    sourceKey = "wy"
+                    sourceKey = "wy",
+                    neteaseId = track.neteaseId
                 )
             }
         }

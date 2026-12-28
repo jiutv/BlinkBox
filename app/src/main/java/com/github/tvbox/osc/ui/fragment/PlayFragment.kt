@@ -277,6 +277,8 @@ class PlayFragment : BaseLazyFragment() {
     private var forceMusicPage by mutableStateOf(false)
     /** 上次因播放出错自动切歌的时间，避免错误连发时无限跳歌 */
     private var lastMusicAutoSkipAt = 0L
+    /** 整条队列都解析不出地址时连续跳过的次数，超过队列长度就停下 */
+    private var musicResolveFailStreak = 0
     private var lastQueuePersistAt = 0L
 
     private var autoRetryCount = 0
@@ -3339,7 +3341,8 @@ class PlayFragment : BaseLazyFragment() {
                 url = url,
                 artwork = info.pic.orEmpty(),
                 sourceKey = source,
-                addedAt = 0L
+                addedAt = 0L,
+                neteaseId = override?.neteaseId ?: 0L
             )
         }
         MusicQueueStore.save(
@@ -3398,7 +3401,7 @@ class PlayFragment : BaseLazyFragment() {
                 if (!isActive) return@launch
                 val song = musicQueueOverride?.getOrNull(i) ?: continue
                 if (song.url.isNotBlank()) continue
-                val resolved = MusicStreamResolver.resolveByName(song.title, song.artist) ?: continue
+                val resolved = MusicStreamResolver.resolveSong(song) ?: continue
                 val current = musicQueueOverride ?: return@launch
                 if (current.getOrNull(i)?.url?.isNotBlank() == true) continue
                 val updated = current.toMutableList()
@@ -3417,7 +3420,7 @@ class PlayFragment : BaseLazyFragment() {
         val queue = musicQueueOverride ?: return ""
         val song = queue.getOrNull(index) ?: return ""
         if (song.url.isNotBlank()) return song.url
-        val resolved = MusicStreamResolver.resolveByName(song.title, song.artist) ?: return ""
+        val resolved = MusicStreamResolver.resolveSong(song) ?: return ""
         val updated = queue.toMutableList()
         updated[index] = resolved.copy(
             id = song.id,
@@ -3708,7 +3711,7 @@ class PlayFragment : BaseLazyFragment() {
         )
     }
 
-    /** 音乐队列跳到下一首已解析出地址的歌曲；全部未解析则提示并停止 */
+    /** 音乐队列跳到下一首已解析出地址的歌曲；全部未解析则逐首重试，连续失败整轮才停下 */
     private fun skipToNextPlayableMusic(from: Int) {
         val list = musicSeriesList() ?: return
         if (list.isEmpty()) return
@@ -3716,11 +3719,20 @@ class PlayFragment : BaseLazyFragment() {
             val idx = (from + step) % list.size
             (musicQueueOverride?.getOrNull(idx)?.url ?: list[idx].url).isNotBlank()
         }
-        if (next == null) {
-            Toast.makeText(requireContext(), "队列里的歌曲暂时都没解析到地址，稍后再试", Toast.LENGTH_SHORT).show()
+        if (next != null) {
+            musicResolveFailStreak = 0
+            selectMusicTrack((from + next) % list.size)
             return
         }
-        selectMusicTrack((from + next) % list.size)
+        // 队列里暂时一首都没解析出来：继续试下一首（每首都会在后台重新解析），整整一轮都失败才提示
+        musicResolveFailStreak++
+        val nextIndex = (from + 1) % list.size
+        if (musicResolveFailStreak < list.size && nextIndex != from) {
+            selectMusicTrack(nextIndex)
+            return
+        }
+        musicResolveFailStreak = 0
+        Toast.makeText(requireContext(), "队列里的歌曲暂时都没解析到地址，稍后再试", Toast.LENGTH_SHORT).show()
     }
 
     private fun musicPlayNext(fromCompletion: Boolean) {
@@ -4105,25 +4117,37 @@ class PlayFragment : BaseLazyFragment() {
         val vs = mVodInfo!!.seriesMap!!.get(mVodInfo!!.playFlag)!!.get(mVodInfo!!.playIndex)
         // 外部音乐队列（收藏/歌单/恢复队列）按当前曲目覆盖播放源与地址
         val externalSong = musicQueueOverride?.getOrNull(mVodInfo!!.playIndex)
-        var playRawUrl = externalSong?.url?.takeIf { it.isNotEmpty() } ?: vs.url
-        // 在线榜单队列里还没解析的歌曲：播放前兜底解析一次
-        if (playRawUrl.isBlank() && musicQueueOverride != null) {
-            val lazyUrl = resolveQueueSongIfNeeded(mVodInfo!!.playIndex)
-            if (lazyUrl.isNotBlank()) {
-                playRawUrl = lazyUrl
-                vs.url = lazyUrl
-            }
-        }
-        // 兜底解析仍失败：音乐队列直接跳到下一首已解析的歌曲，避免带着空地址进入取流流程崩溃
+        val playRawUrl = externalSong?.url?.takeIf { it.isNotEmpty() } ?: vs.url
+        // 在线榜单 / 歌单队列里还没解析的歌曲：取流要联网，必须放后台线程解析。
+        // 之前在主线程同步解析会抛 NetworkOnMainThreadException，导致第一首之后全部解析失败被跳过
         if (playRawUrl.isBlank() && musicQueueOverride != null) {
             switchingPlayback = false
             if (!keepMusicOverlay) audioPlayback = false
+            val index = mVodInfo!!.playIndex
             val title = vs.name.orEmpty().ifBlank { "当前歌曲" }
-            Toast.makeText(requireContext(), "《$title》暂未解析到播放地址，已跳过", Toast.LENGTH_SHORT).show()
-            skipToNextPlayableMusic(mVodInfo!!.playIndex)
+            Toast.makeText(requireContext(), "正在解析《$title》…", Toast.LENGTH_SHORT).show()
+            prefetchMusicQueue(index)
+            lifecycleScope.launch(Dispatchers.IO) {
+                val url = resolveQueueSongIfNeeded(index)
+                withContext(Dispatchers.Main) {
+                    if (!isAdded || mVodInfo == null || mVodInfo!!.playIndex != index) return@withContext
+                    if (url.isNotBlank()) {
+                        val series = mVodInfo!!.seriesMap?.get(mVodInfo!!.playFlag)?.getOrNull(index)
+                        if (series != null) series.url = url
+                        reusePlayerOnSwitch = true
+                        play(false)
+                    } else {
+                        Toast.makeText(requireContext(), "《$title》暂未解析到播放地址，已跳过", Toast.LENGTH_SHORT).show()
+                        skipToNextPlayableMusic(index)
+                    }
+                }
+            }
             return
         }
-        if (musicQueueOverride != null) prefetchMusicQueue(mVodInfo!!.playIndex)
+        if (musicQueueOverride != null) {
+            musicResolveFailStreak = 0
+            prefetchMusicQueue(mVodInfo!!.playIndex)
+        }
         val playSourceKey = resolveMusicPlaySourceKey(externalSong, playRawUrl)
         val hgSeq = ++hgPlaySeq
         hgPrefetchJob?.cancel()

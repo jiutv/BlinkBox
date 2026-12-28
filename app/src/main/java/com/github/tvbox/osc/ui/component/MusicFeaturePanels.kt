@@ -709,7 +709,8 @@ private fun PlaylistFeaturePanel(
                         source = source,
                         name = rec.name,
                         artist = rec.artist,
-                        artwork = rec.pic
+                        artwork = rec.pic,
+                        neteaseId = if (source == "wy") rec.id else 0L
                     )
                 }
             }
