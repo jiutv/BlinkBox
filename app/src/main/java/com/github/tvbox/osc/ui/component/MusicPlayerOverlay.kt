@@ -1,5 +1,7 @@
 package com.github.tvbox.osc.ui.component
 
+import android.app.Activity
+import android.content.Intent
 import android.os.SystemClock
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
@@ -70,6 +72,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.github.tvbox.osc.R
+import com.github.tvbox.osc.ui.activity.MusicActivity
 import com.github.tvbox.osc.ui.theme.BlinkColors
 import com.github.tvbox.osc.ui.theme.LocalBlinkTheme
 import com.github.tvbox.osc.ui.theme.LocalBlinkTypography
@@ -172,6 +175,18 @@ fun MusicPlayerOverlay(
     var dragging by remember { mutableStateOf(false) }
     var dragValue by remember { mutableStateOf(0f) }
     var playlistOpen by remember { mutableStateOf(false) }
+    // 右上角设置面板：搜索 / 歌单 / 收藏 / 本地 / 下载 / 同步 / JS 音源等功能入口
+    var settingsOpen by remember { mutableStateOf(false) }
+    val hostContext = LocalContext.current
+    val openMusicFeature: (String?, Int, String?) -> Unit = { tab, dialog, action ->
+        settingsOpen = false
+        val intent = Intent(hostContext, MusicActivity::class.java)
+        if (!tab.isNullOrBlank()) intent.putExtra("music_tab", tab)
+        if (dialog > 0) intent.putExtra("music_dialog", dialog)
+        if (!action.isNullOrBlank()) intent.putExtra("music_action", action)
+        if (hostContext !is Activity) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        hostContext.startActivity(intent)
+    }
     // 抽屉页签：0 当前队列 / 1 我的歌单 / 2 收藏歌曲
     var drawerTab by remember { mutableStateOf(0) }
     var selectedPlaylistId by remember { mutableStateOf<String?>(null) }
@@ -231,8 +246,10 @@ fun MusicPlayerOverlay(
         "%02d:%02d".format(mm, ss)
     }
 
-    // 播放列表抽屉打开时，系统返回先关闭抽屉而不是退出音乐页
-    BackHandler(enabled = playlistOpen) { playlistOpen = false }
+    // 播放列表抽屉 / 设置面板打开时，系统返回先关闭面板而不是退出音乐页
+    BackHandler(enabled = playlistOpen || settingsOpen) {
+        if (settingsOpen) settingsOpen = false else playlistOpen = false
+    }
     // 切歌时清空上一首的进度与拖动状态，避免新歌短暂显示旧进度
     LaunchedEffect(meta.index, meta.title) {
         dragging = false
@@ -363,7 +380,8 @@ fun MusicPlayerOverlay(
                                 libraryVersion++
                             },
                             onBack = onBack,
-                            onOpenPlaylist = { playlistOpen = true }
+                            onOpenPlaylist = { settingsOpen = false; playlistOpen = true },
+                            onOpenSettings = { playlistOpen = false; settingsOpen = true }
                         )
                         Spacer(modifier = Modifier.height(10.dp))
                         TrackInfo(meta = meta)
@@ -429,7 +447,8 @@ fun MusicPlayerOverlay(
                             libraryVersion++
                         },
                         onBack = onBack,
-                        onOpenPlaylist = { playlistOpen = true }
+                        onOpenPlaylist = { settingsOpen = false; playlistOpen = true },
+                        onOpenSettings = { playlistOpen = false; settingsOpen = true }
                     )
                     Spacer(modifier = Modifier.height(12.dp))
                     AlbumArt(
@@ -699,7 +718,130 @@ fun MusicPlayerOverlay(
                     }
                 }
             }
+            // 右上角设置面板：把搜索 / 歌单 / 收藏 / 本地 / 下载 / 同步 / JS 音源等功能收进来
+            if (settingsOpen) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(BlinkColors.Scrim.copy(alpha = 0.32f))
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null
+                        ) { settingsOpen = false }
+                )
+                val settingsShape = if (landscape) {
+                    RoundedCornerShape(24.dp)
+                } else {
+                    RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)
+                }
+                val settingsModifier = if (landscape) {
+                    Modifier
+                        .align(Alignment.CenterEnd)
+                        .fillMaxHeight()
+                        .width(320.dp)
+                        .padding(14.dp)
+                } else {
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .fillMaxHeight(0.68f)
+                }
+                Column(
+                    modifier = settingsModifier
+                        .shadow(16.dp, settingsShape)
+                        .clip(settingsShape)
+                        .background(BlinkColors.Overlay)
+                        .border(1.dp, BlinkColors.Stroke, settingsShape)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null
+                        ) { }
+                        .padding(horizontal = 16.dp, vertical = 14.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "设置",
+                                color = BlinkColors.TextPrimary,
+                                style = typography.sub.copy(fontWeight = FontWeight.SemiBold)
+                            )
+                            Text(
+                                text = "音乐功能入口",
+                                color = BlinkColors.TextTertiary,
+                                style = typography.caption
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .background(BlinkColors.GhostFill)
+                                .clickable { settingsOpen = false },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "×",
+                                color = BlinkColors.TextPrimary,
+                                fontSize = 20.sp
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        item { SettingsRow("搜索", R.drawable.icon_search) { openMusicFeature(null, 3, null) } }
+                        item { SettingsRow("歌单", R.drawable.ic_music_playlist) { openMusicFeature("playlist", 0, null) } }
+                        item { SettingsRow("我的列表（收藏）", R.drawable.icon_collect) { openMusicFeature("fav", 0, null) } }
+                        item { SettingsRow("继续播放", R.drawable.icon_play) { openMusicFeature("queue", 0, null) } }
+                        item { SettingsRow("本地音乐", R.drawable.ic_music_note) { openMusicFeature("local", 0, null) } }
+                        item { SettingsRow("扫描本地音乐", R.drawable.icon_search) { openMusicFeature("local", 0, "scan") } }
+                        item { SettingsRow("下载管理", R.drawable.icon_collect) { openMusicFeature(null, 5, null) } }
+                        item { SettingsRow("多端同步", R.drawable.icon_setting) { openMusicFeature(null, 0, "sync") } }
+                        item { SettingsRow("JS 音源管理", R.drawable.icon_setting) { openMusicFeature(null, 4, null) } }
+                    }
+                }
+            }
         }
+    }
+}
+
+/** 设置面板里的单行功能入口 */
+@Composable
+private fun SettingsRow(label: String, iconId: Int, onClick: () -> Unit) {
+    val typography = LocalBlinkTypography.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            painter = painterResource(id = iconId),
+            contentDescription = null,
+            tint = BlinkColors.TextSecondary,
+            modifier = Modifier.size(20.dp)
+        )
+        Spacer(modifier = Modifier.width(12.dp))
+        Text(
+            text = label,
+            color = BlinkColors.TextPrimary,
+            style = typography.sub,
+            modifier = Modifier.weight(1f)
+        )
+        Text(
+            text = "›",
+            color = BlinkColors.TextTertiary,
+            fontSize = 18.sp
+        )
     }
 }
 
@@ -1175,7 +1317,8 @@ private fun MusicTopBar(
     onSleepClick: () -> Unit,
     onToggleFavorite: () -> Unit,
     onBack: () -> Unit,
-    onOpenPlaylist: () -> Unit
+    onOpenPlaylist: () -> Unit,
+    onOpenSettings: () -> Unit
 ) {
     val typography = LocalBlinkTypography.current
     val theme = LocalBlinkTheme.current
@@ -1266,6 +1409,23 @@ private fun MusicTopBar(
                 text = if (count > 0) "$count 首" else "列表",
                 color = BlinkColors.TextPrimary,
                 style = typography.caption.copy(fontWeight = FontWeight.Medium)
+            )
+        }
+        Spacer(modifier = Modifier.width(8.dp))
+        Box(
+            modifier = Modifier
+                .size(42.dp)
+                .clip(CircleShape)
+                .background(BlinkColors.Glass)
+                .border(1.dp, BlinkColors.Stroke, CircleShape)
+                .clickable(onClick = onOpenSettings),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                painter = painterResource(id = R.drawable.icon_setting),
+                contentDescription = "设置",
+                tint = BlinkColors.TextPrimary,
+                modifier = Modifier.size(20.dp)
             )
         }
     }

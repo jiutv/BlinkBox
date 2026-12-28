@@ -8,9 +8,12 @@ import com.github.tvbox.osc.ui.activity.DramaActivity
 import com.github.tvbox.osc.ui.activity.HomeActivity
 import com.github.tvbox.osc.ui.activity.LivePlayActivity
 import com.github.tvbox.osc.ui.activity.MusicActivity
+import com.github.tvbox.osc.ui.activity.MusicPlayActivity
 import com.github.tvbox.osc.ui.activity.RecordActivity
 import com.github.tvbox.osc.ui.activity.SettingActivity
 import com.github.tvbox.osc.ui.activity.TransferActivity
+import com.github.tvbox.osc.util.MusicLibraryStore
+import com.github.tvbox.osc.util.MusicQueueStore
 import com.github.tvbox.osc.util.ScreenUtils
 
 /** 主页面底部导航：首页 / 短剧 / 直播 / 记录 / 音乐 / 我的 /（TV 传输） */
@@ -56,12 +59,30 @@ object MainNav {
     }
 
     private fun intentOf(context: Context, key: String): Intent? {
+        if (key == KEY_MUSIC) {
+            // 进入音乐模块直接进播放器界面；没有队列时用收藏兜底，收藏也为空才回音乐库
+            val queue = MusicQueueStore.load()?.takeIf { it.songs.isNotEmpty() }
+            if (queue != null) return MusicPlayActivity.createIntent(context, queue)
+            val favs = MusicLibraryStore.favorites().filter { it.url.isNotBlank() }
+            if (favs.isNotEmpty()) {
+                return MusicPlayActivity.createIntent(
+                    context,
+                    MusicQueueStore.snapshotFor(
+                        vodId = "music_fav",
+                        queueName = "我的收藏",
+                        artwork = favs.firstOrNull()?.artwork.orEmpty(),
+                        songs = favs,
+                        startIndex = 0
+                    )
+                )
+            }
+            return Intent(context, MusicActivity::class.java)
+        }
         val target = when (key) {
             KEY_HOME -> HomeActivity::class.java
             KEY_DRAMA -> DramaActivity::class.java
             KEY_LIVE -> LivePlayActivity::class.java
             KEY_RECORD -> RecordActivity::class.java
-            KEY_MUSIC -> MusicActivity::class.java
             KEY_SETTING -> SettingActivity::class.java
             KEY_TRANSFER -> TransferActivity::class.java
             else -> return null

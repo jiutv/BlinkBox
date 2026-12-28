@@ -12,6 +12,7 @@ import com.github.tvbox.osc.base.App
 import com.github.tvbox.osc.base.BaseActivity
 import com.github.tvbox.osc.player.PlayerOrientation
 import com.github.tvbox.osc.ui.fragment.PlayFragment
+import com.github.tvbox.osc.util.MusicLibraryStore
 import com.github.tvbox.osc.util.MusicQueueStore
 
 /**
@@ -22,11 +23,15 @@ class MusicPlayActivity : BaseActivity() {
     companion object {
         private const val EXTRA_SNAPSHOT = "music_snapshot"
 
-        fun start(context: Context, snapshot: MusicQueueStore.Snapshot) {
+        fun createIntent(context: Context, snapshot: MusicQueueStore.Snapshot): Intent {
             val intent = Intent(context, MusicPlayActivity::class.java)
             intent.putExtra(EXTRA_SNAPSHOT, MusicQueueStore.encode(snapshot))
             if (context !is Activity) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            context.startActivity(intent)
+            return intent
+        }
+
+        fun start(context: Context, snapshot: MusicQueueStore.Snapshot) {
+            context.startActivity(createIntent(context, snapshot))
         }
     }
 
@@ -39,12 +44,25 @@ class MusicPlayActivity : BaseActivity() {
 
     override fun init() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        val snapshot = intent?.getStringExtra(EXTRA_SNAPSHOT)?.let { MusicQueueStore.decode(it) }
-            ?: MusicQueueStore.load()
-        if (snapshot == null || snapshot.songs.isEmpty()) {
-            finish()
-            return
-        }
+        // 没有播放队列时用收藏兜底，保证从底部导航进入音乐模块看到的是播放器界面
+        val snapshot = (intent?.getStringExtra(EXTRA_SNAPSHOT)?.let { MusicQueueStore.decode(it) }
+            ?: MusicQueueStore.load())
+            ?.takeIf { it.songs.isNotEmpty() }
+            ?: run {
+                val favs = MusicLibraryStore.favorites().filter { it.url.isNotBlank() }
+                if (favs.isEmpty()) {
+                    startActivity(Intent(this, MusicActivity::class.java))
+                    finish()
+                    return
+                }
+                MusicQueueStore.snapshotFor(
+                    vodId = "music_fav",
+                    queueName = "我的收藏",
+                    artwork = favs.firstOrNull()?.artwork.orEmpty(),
+                    songs = favs,
+                    startIndex = 0
+                )
+            }
         val fragment = ensurePlayFragment()
         if (fragment == null) {
             finish()

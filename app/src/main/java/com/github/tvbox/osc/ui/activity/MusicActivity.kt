@@ -114,6 +114,8 @@ class MusicActivity : ComposeActivity() {
     private var selectedRecCover by mutableStateOf("")
     private var recSongs by mutableStateOf<List<MusicRecommendRepository.RecSong>>(emptyList())
     private var recSongsLoading by mutableStateOf(false)
+    /** 从播放器设置面板跳转过来时要执行的动作：scan 扫描本地 / sync 多端同步 */
+    private var pendingAction by mutableStateOf("")
 
     /** 本地文件选择器：从设备选一个 .js 音源脚本导入 */
     private val pickSourceFile = registerForActivityResult(
@@ -155,6 +157,13 @@ class MusicActivity : ComposeActivity() {
     override fun init() {
         super.init()
         load()
+        // 播放器设置面板跳转参数：指定 Tab / 弹窗 / 动作
+        val tab = intent?.getStringExtra("music_tab")
+        if (!tab.isNullOrBlank()) topTab = tab
+        val dlg = intent?.getIntExtra("music_dialog", 0) ?: 0
+        if (dlg > 0) dialogMode = dlg
+        val action = intent?.getStringExtra("music_action")
+        if (!action.isNullOrBlank()) pendingAction = action
     }
 
     override fun onResume() {
@@ -658,6 +667,20 @@ class MusicActivity : ComposeActivity() {
         val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
         val scope = rememberCoroutineScope()
         val selected = selectedPlaylistId?.let { id -> playlists.firstOrNull { it.id == id } }
+        // 处理播放器设置面板传来的动作
+        LaunchedEffect(Unit) {
+            when (pendingAction) {
+                "scan" -> {
+                    pendingAction = ""
+                    topTab = "local"
+                    scanLocalMusic()
+                }
+                "sync" -> {
+                    pendingAction = ""
+                    openSyncDialog()
+                }
+            }
+        }
         // 切到「歌单」Tab 时按需拉取在线推荐歌单与排行榜（只拉一次，失败下次切回可重试）
         LaunchedEffect(topTab) {
             if (topTab == "playlist" && !recLoaded && !recLoading) {
