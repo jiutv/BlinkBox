@@ -851,6 +851,7 @@ fun MusicPlayerOverlay(
                         item { SettingsRow("我的列表（收藏）", R.drawable.icon_collect) { openMusicFeature("fav") } }
                         item { SettingsRow("最近播放", R.drawable.icon_history) { openMusicFeature("recent") } }
                         item { SettingsRow("不喜欢列表", R.drawable.icon_delete) { openMusicFeature("dislike") } }
+                        item { SettingsRow("备份与恢复", R.drawable.icon_clear) { openMusicFeature("backup") } }
                         item { SettingsRow("继续播放", R.drawable.icon_play) { openMusicFeature("queue") } }
                         item { SettingsRow("本地音乐", R.drawable.ic_music_note) { openMusicFeature("local") } }
                         item { SettingsRow("扫描本地音乐", R.drawable.icon_search) { openMusicFeature("local_scan") } }

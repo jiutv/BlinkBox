@@ -54,6 +54,7 @@ import com.github.tvbox.osc.ui.theme.BlinkDimens
 import com.github.tvbox.osc.ui.theme.LocalBlinkTypography
 import com.github.tvbox.osc.util.HawkConfig
 import com.github.tvbox.osc.util.LocalMusicScanner
+import com.github.tvbox.osc.util.MusicBackupStore
 import com.github.tvbox.osc.util.MusicDislikeStore
 import com.github.tvbox.osc.util.MusicDownloader
 import com.github.tvbox.osc.util.MusicLibraryStore
@@ -88,6 +89,7 @@ fun MusicFeaturePanel(
         "fav" -> "我的列表（收藏）"
         "recent" -> "最近播放"
         "dislike" -> "不喜欢列表"
+        "backup" -> "备份与恢复"
         "local" -> "本地音乐"
         "local_scan" -> "扫描本地音乐"
         "downloads" -> "下载管理"
@@ -157,6 +159,7 @@ fun MusicFeaturePanel(
             "fav" -> FavoritesFeaturePanel(onPlaySongs = onPlaySongs, onClose = onClose)
             "recent" -> RecentFeaturePanel(onPlaySongs = onPlaySongs, onClose = onClose)
             "dislike" -> DislikeFeaturePanel()
+            "backup" -> BackupFeaturePanel()
             "local" -> LocalFeaturePanel(autoScan = false, onPlaySongs = onPlaySongs, onClose = onClose)
             "local_scan" -> LocalFeaturePanel(autoScan = true, onPlaySongs = onPlaySongs, onClose = onClose)
             "downloads" -> DownloadsFeaturePanel(onPlaySongs = onPlaySongs)
@@ -1464,6 +1467,73 @@ private fun DislikeFeaturePanel() {
                 }
             }
         }
+    }
+}
+
+// ===== 备份与恢复 =====
+
+/** 备份：收藏 / 歌单 / 最近播放 / 不喜欢列表导出为 JSON 文件，也可从备份文件导入 */
+@Composable
+private fun BackupFeaturePanel() {
+    val typography = LocalBlinkTypography.current
+    val context = LocalContext.current
+    var status by remember { mutableStateOf("") }
+    var refresh by remember { mutableStateOf(0) }
+    val summary = remember(refresh) {
+        "收藏 ${MusicLibraryStore.favorites().size} 首 · 歌单 ${MusicLibraryStore.playlists().size} 个 · " +
+            "最近播放 ${MusicLibraryStore.recent().size} 首 · 不喜欢 ${MusicDislikeStore.rules().size} 条"
+    }
+
+    val exportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        status = try {
+            val text = MusicBackupStore.exportJson()
+            context.contentResolver.openOutputStream(uri)?.use { it.write(text.toByteArray()) }
+            "备份已导出"
+        } catch (th: Throwable) {
+            "导出失败：${th.message ?: "未知错误"}"
+        }
+    }
+
+    val importLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        status = try {
+            val text = context.contentResolver.openInputStream(uri)
+                ?.bufferedReader()?.use { it.readText() }.orEmpty()
+            MusicBackupStore.importJson(text)
+        } catch (th: Throwable) {
+            "导入失败：${th.message ?: "文件格式不对"}"
+        }
+        refresh++
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = BlinkDimens.PageHorizontal)
+    ) {
+        Text(
+            text = summary,
+            color = BlinkColors.TextTertiary,
+            style = typography.caption,
+            modifier = Modifier.padding(vertical = 6.dp)
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FeatureActionChip("导出备份", primary = true) {
+                val stamp = java.text.SimpleDateFormat("yyyyMMdd-HHmm", java.util.Locale.getDefault())
+                    .format(java.util.Date())
+                exportLauncher.launch("blinkbox-music-$stamp.json")
+            }
+            FeatureActionChip("导入备份") {
+                importLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+            }
+        }
+        if (status.isNotEmpty()) FeatureHint(status)
+        FeatureHint("备份内容：收藏歌曲、我的歌单、最近播放、不喜欢列表；导入时自动去重，不会覆盖已有数据")
     }
 }
 
