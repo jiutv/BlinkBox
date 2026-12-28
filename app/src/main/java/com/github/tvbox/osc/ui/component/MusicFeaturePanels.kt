@@ -278,9 +278,20 @@ private fun SearchFeaturePanel(
     var history by remember { mutableStateOf(MusicSourceStore.searchHistory()) }
     var page by remember { mutableStateOf(1) }
     val hasSource = MusicSourceStore.hasSource()
+    // 来源筛选：空串表示全部来源；多源聚合结果可按来源单独查看（对齐落雪的多源结果页）
+    var sourceFilter by remember { mutableStateOf("") }
+    // 正在解析播放地址的歌曲，行内提示「解析中」，避免重复点击
+    var resolvingKey by remember { mutableStateOf("") }
 
     fun toast(text: String) {
         Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
+    }
+
+    /** 同名同歌手归一化：多源结果去重、定位正在解析的行 */
+    fun trackKey(track: MusicJsEngine.Track): String {
+        fun norm(raw: String): String = raw.lowercase()
+            .replace(Regex("[\\s·\\-_()（）\\[\\]【】'\".,，。!！?？/、]"), "")
+        return norm(track.name) + "|" + norm(track.artist)
     }
 
     fun doSearch(keyword: String, targetPage: Int, append: Boolean) {
@@ -298,31 +309,34 @@ private fun SearchFeaturePanel(
             MusicSourceStore.addSearchHistory(word)
             history = MusicSourceStore.searchHistory()
             page = 1
+            sourceFilter = ""
         }
         searching = true
         scope.launch {
             val found = withContext(Dispatchers.IO) {
-                val all = ArrayList<MusicJsEngine.Track>()
+                // 多源聚合后按「歌名 + 歌手」去重，同一首歌只留最先出现的那条
+                val deduped = LinkedHashMap<String, MusicJsEngine.Track>()
                 for (source in MusicSourceStore.sources()) {
                     var engine: MusicJsEngine? = null
                     try {
                         engine = MusicJsEngine(source.code)
                         val list = engine.search(word, targetPage)
-                        all.addAll(list.map { if (it.sourceName.isBlank()) it.copy(sourceName = source.name) else it })
+                        list.map { if (it.sourceName.isBlank()) it.copy(sourceName = source.name) else it }
+                            .forEach { deduped.putIfAbsent(trackKey(it), it) }
                     } catch (th: Throwable) {
                         // 单源失败跳过
                     } finally {
                         engine?.destroy()
                     }
                 }
-                all
+                deduped.values.toList()
             }
             searching = false
             if (append) {
-                val existing = results.map { it.sourceName + "|" + it.id }.toHashSet()
+                val existing = results.map { trackKey(it) }.toHashSet()
                 val merged = results.toMutableList()
                 found.forEach { track ->
-                    if (existing.add(track.sourceName + "|" + track.id)) merged.add(track)
+                    if (existing.add(trackKey(track))) merged.add(track)
                 }
                 results = merged
                 page = targetPage
@@ -336,13 +350,13 @@ private fun SearchFeaturePanel(
     }
 
     fun playTrack(track: MusicJsEngine.Track) {
-        if (searching) return
-        searching = true
+        if (resolvingKey.isNotEmpty()) return
+        resolvingKey = trackKey(track)
         scope.launch {
             val song = withContext(Dispatchers.IO) { MusicStreamResolver.resolveTrack(track) }
-            searching = false
+            resolvingKey = ""
             if (song == null) {
-                toast("取播放地址失败")
+                toast("取播放地址失败，可换一个来源再试")
                 return@launch
             }
             onPlaySongs(listOf(song), 0, track.name)
@@ -351,11 +365,11 @@ private fun SearchFeaturePanel(
     }
 
     fun favoriteTrack(track: MusicJsEngine.Track) {
-        if (searching) return
-        searching = true
+        if (resolvingKey.isNotEmpty()) return
+        resolvingKey = trackKey(track)
         scope.launch {
             val song = withContext(Dispatchers.IO) { MusicStreamResolver.resolveTrack(track) }
-            searching = false
+            resolvingKey = ""
             if (song == null) {
                 toast("取播放地址失败，无法收藏")
                 return@launch
@@ -446,15 +460,68 @@ private fun SearchFeaturePanel(
         if (searching) {
             FeatureHint("正在搜索…")
         }
+        val shownResults = if (sourceFilter.isEmpty()) results else results.filter { it.sourceName == sourceFilter }
+        if (results.isNotEmpty()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = BlinkDimens.PageHorizontal, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "共 ${results.size} 首",
+                    color = BlinkColors.TextTertiary,
+                    style = typography.caption,
+                    modifier = Modifier.weight(1f)
+                )
+                Text(
+                    text = "点击歌曲解析播放，失败自动换源",
+                    color = BlinkColors.TextTertiary.copy(alpha = 0.7f),
+                    style = typography.caption
+                )
+            }
+            // 多源结果按来源筛选，与落雪的多源聚合展示一致
+            val sourceNames = results.map { it.sourceName }.filter { it.isNotBlank() }.distinct()
+            if (sourceNames.size > 1) {
+                LazyRow(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 2.dp),
+                    contentPadding = PaddingValues(horizontal = BlinkDimens.PageHorizontal),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    item(key = "src_all") {
+                        FeatureActionChip("全部", primary = sourceFilter.isEmpty()) { sourceFilter = "" }
+                    }
+                    items(sourceNames, key = { "src_$it" }) { name ->
+                        FeatureActionChip(name, primary = sourceFilter == name) { sourceFilter = name }
+                    }
+                }
+            }
+        }
         LazyColumn(modifier = Modifier.weight(1f)) {
-            itemsIndexed(results) { _, track ->
+            itemsIndexed(shownResults) { _, track ->
+                val resolving = resolvingKey == trackKey(track)
                 FeatureSongRow(
                     title = track.name,
-                    subtitle = if (track.sourceName.isNotBlank()) "${track.artist} · ${track.sourceName}" else track.artist,
+                    subtitle = buildString {
+                        append(track.artist)
+                        if (track.album.isNotBlank()) append(" · ").append(track.album)
+                        if (track.durationMs > 0L) {
+                            append(" · ").append("%d:%02d".format(track.durationMs / 60000L, (track.durationMs % 60000L) / 1000L))
+                        }
+                        if (track.sourceName.isNotBlank()) append(" · ").append(track.sourceName)
+                        if (resolving) append(" · 解析中…")
+                    },
                     onPlay = { playTrack(track) },
-                    extraText = "收藏",
-                    onExtra = { favoriteTrack(track) }
+                    extraText = if (resolving) "…" else "收藏",
+                    onExtra = if (resolving) null else ({ favoriteTrack(track) })
                 )
+            }
+            if (shownResults.isEmpty() && results.isNotEmpty()) {
+                item {
+                    FeatureHint("该来源没有结果，切回「全部」看看")
+                }
             }
             if (results.isNotEmpty()) {
                 item {
