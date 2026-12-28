@@ -1393,7 +1393,11 @@ class SourceViewModel : ViewModel() {
             postPlayResult(requestSeq, createPushPlayResult(url, pushUrl, progressKey, subtitleKey, playFlag))
             return
         }
-        val bean = sourceBean!!
+        val bean = sourceBean ?: run {
+            // 音乐等场景可能传入非站点源 key，找不到源时直接返回，避免空指针崩溃
+            LOG.i("echo--getPlay--unknown sourceKey:$sourceKey")
+            return
+        }
         val type = bean.type
         if (type == 3) {
             // 起播走独立线程池，避免被列表 / 详情 / 搜索请求排队阻塞

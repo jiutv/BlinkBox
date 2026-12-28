@@ -3715,6 +3715,21 @@ class PlayFragment : BaseLazyFragment() {
         )
     }
 
+    /** 音乐队列跳到下一首已解析出地址的歌曲；全部未解析则提示并停止 */
+    private fun skipToNextPlayableMusic(from: Int) {
+        val list = musicSeriesList() ?: return
+        if (list.isEmpty()) return
+        val next = (1..list.size).firstOrNull { step ->
+            val idx = (from + step) % list.size
+            (musicQueueOverride?.getOrNull(idx)?.url ?: list[idx].url).isNotBlank()
+        }
+        if (next == null) {
+            Toast.makeText(requireContext(), "队列里的歌曲暂时都没解析到地址，稍后再试", Toast.LENGTH_SHORT).show()
+            return
+        }
+        selectMusicTrack((from + next) % list.size)
+    }
+
     private fun musicPlayNext(fromCompletion: Boolean) {
         val info = mVodInfo ?: return
         val list = musicSeriesList()
@@ -4105,6 +4120,15 @@ class PlayFragment : BaseLazyFragment() {
                 playRawUrl = lazyUrl
                 vs.url = lazyUrl
             }
+        }
+        // 兜底解析仍失败：音乐队列直接跳到下一首已解析的歌曲，避免带着空地址进入取流流程崩溃
+        if (playRawUrl.isBlank() && musicQueueOverride != null) {
+            switchingPlayback = false
+            if (!keepMusicOverlay) audioPlayback = false
+            val title = vs.name.orEmpty().ifBlank { "当前歌曲" }
+            Toast.makeText(requireContext(), "《$title》暂未解析到播放地址，已跳过", Toast.LENGTH_SHORT).show()
+            skipToNextPlayableMusic(mVodInfo!!.playIndex)
+            return
         }
         if (musicQueueOverride != null) prefetchMusicQueue(mVodInfo!!.playIndex)
         val playSourceKey = resolveMusicPlaySourceKey(externalSong, playRawUrl)
