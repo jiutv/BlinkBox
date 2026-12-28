@@ -21,15 +21,38 @@ object MusicSourceStore {
 
     fun sources(): List<MusicSource> {
         val list: List<MusicSource> = Hawk.get(KEY_SOURCES, emptyList()) ?: emptyList()
-        if (list.isNotEmpty()) return list
-        // 首次迁移：把旧的单源脚本搬进列表
+        if (list.isNotEmpty()) {
+            // 老数据里的占位名（默认音源 / 音源N / 空名）用脚本头部的 @name 修正
+            val normalized = list.map { source ->
+                if (isPlaceholderName(source.name)) {
+                    val parsed = scriptName(source.code)
+                    if (parsed.isNotEmpty()) source.copy(name = parsed) else source
+                } else {
+                    source
+                }
+            }
+            if (normalized != list) Hawk.put(KEY_SOURCES, normalized)
+            return normalized
+        }
+        // 首次迁移：把旧的单源脚本搬进列表，名字优先取脚本自身的 @name
         val legacy = Hawk.get(KEY_SOURCE_CODE_LEGACY, "") ?: ""
         if (legacy.isNotBlank()) {
-            val migrated = listOf(MusicSource("legacy", "默认音源", legacy))
+            val migrated = listOf(
+                MusicSource("legacy", scriptName(legacy).ifBlank { "旧版导入音源" }, legacy)
+            )
             Hawk.put(KEY_SOURCES, migrated)
             return migrated
         }
         return emptyList()
+    }
+
+    private fun isPlaceholderName(name: String): Boolean =
+        name.isBlank() || name == "默认音源" || name.matches(Regex("音源\\d+"))
+
+    /** 从落雪脚本头部注释里解析 @name */
+    private fun scriptName(code: String): String {
+        val match = Regex("@name\\s+([^\\r\\n*]+)").find(code) ?: return ""
+        return match.groupValues[1].trim()
     }
 
     fun hasSource(): Boolean = sources().isNotEmpty()
@@ -42,7 +65,9 @@ object MusicSourceStore {
         if (code.isEmpty()) return
         val list = sources().toMutableList()
         val id = "src_" + System.currentTimeMillis()
-        list.add(MusicSource(id, name.ifBlank { "音源" + (list.size + 1) }, code))
+        val finalName = name.trim().ifBlank { scriptName(code) }
+            .ifBlank { "音源" + (list.size + 1) }
+        list.add(MusicSource(id, finalName, code))
         Hawk.put(KEY_SOURCES, list)
     }
 
