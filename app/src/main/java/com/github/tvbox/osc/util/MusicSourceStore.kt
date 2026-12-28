@@ -1,5 +1,6 @@
 package com.github.tvbox.osc.util
 
+import com.github.tvbox.osc.player.music.MusicEnginePool
 import com.orhanobut.hawk.Hawk
 
 /**
@@ -69,11 +70,13 @@ object MusicSourceStore {
             .ifBlank { "音源" + (list.size + 1) }
         list.add(MusicSource(id, finalName, code))
         Hawk.put(KEY_SOURCES, list)
+        MusicEnginePool.clear()
     }
 
     fun removeSource(id: String) {
         val list = sources().filterNot { it.id == id }
         Hawk.put(KEY_SOURCES, list)
+        MusicEnginePool.clear()
     }
 
     // ---- 音质档位："128k" / "320k" / "flac" / "flac24bit" ----

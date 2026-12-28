@@ -59,7 +59,13 @@ class MusicJsEngine(private val scriptContent: String) {
         val durationMs: Long,
         val sourceName: String = "",
         /** 网易云歌曲 id，LX 模式下作为 wy 源的 songmid 取流 */
-        val neteaseId: Long = 0L
+        val neteaseId: Long = 0L,
+        /** 所属站点：wy / kg / tx / kw / mg（脚本支持该站点时直接用它取流） */
+        val station: String = "wy",
+        /** 该站点的歌曲 id（kg=hash，tx=mid，kw=rid，mg=copyrightId） */
+        val songmid: String = "",
+        /** 音质标签：24bit / SQ / HQ */
+        val quality: String = ""
     )
 
     private val executor: ExecutorService = Executors.newSingleThreadExecutor()
@@ -143,7 +149,7 @@ class MusicJsEngine(private val scriptContent: String) {
         return parseSongUrl(result.toString())
     }
 
-    /** 落雪自定义源取流：通过 request 事件回调 musicUrl，源 key 用 wy（网易云歌曲 id） */
+    /** 落雪自定义源取流：优先用歌曲自身站点，脚本不支持时退回 wy（网易云 id） */
     private fun lxSongUrl(track: Track, qualities: List<String>): String {
         val inited = lxInitedJson ?: return ""
         val sources = try {
@@ -151,38 +157,55 @@ class MusicJsEngine(private val scriptContent: String) {
         } catch (th: Throwable) {
             null
         } ?: return ""
-        val wy = sources.optJSONObject("wy") ?: return ""
-        val supported = ArrayList<String>()
-        val qualityArr = wy.optJSONArray("qualitys")
-        if (qualityArr != null) {
-            for (i in 0 until qualityArr.length()) {
-                val q = qualityArr.optString(i)
-                if (q.isNotEmpty()) supported.add(q)
+        // 站点顺序：歌曲自身站点优先，wy 兜底（wy 需要网易云 id）
+        val candidates = ArrayList<String>()
+        if (track.station.isNotBlank()) candidates.add(track.station)
+        if (!candidates.contains("wy")) candidates.add("wy")
+        for (station in candidates) {
+            val node = sources.optJSONObject(station) ?: continue
+            val songmid = when {
+                station == "wy" -> when {
+                    track.neteaseId > 0L -> track.neteaseId.toString()
+                    track.station == "wy" -> track.songmid.ifBlank { track.id }
+                    else -> ""
+                }
+                track.station == station -> track.songmid.ifBlank { track.id }
+                else -> ""
             }
-        }
-        val order = if (supported.isEmpty()) qualities else qualities.filter { it in supported }.ifEmpty { supported }
-        val songId = if (track.neteaseId > 0L) track.neteaseId.toString() else track.id
-        if (songId.isBlank()) return ""
-        val musicInfo = JSONObject().apply {
-            put("songmid", songId)
-            put("id", songId)
-            put("name", track.name)
-            put("singer", track.artist)
-            put("albumName", track.album)
-            put("albumId", "0")
-            put("interval", formatInterval(track.durationMs))
-            put("img", track.pic)
-            put("source", "wy")
-        }
-        for (quality in order) {
-            val info = JSONObject().apply {
-                put("type", quality)
-                put("musicInfo", musicInfo)
+            if (songmid.isBlank()) continue
+            val sourceNode = node
+            val supported = ArrayList<String>()
+            val qualityArr = sourceNode.optJSONArray("qualitys")
+            if (qualityArr != null) {
+                for (i in 0 until qualityArr.length()) {
+                    val q = qualityArr.optString(i)
+                    if (q.isNotEmpty()) supported.add(q)
+                }
             }
-            val result = callGlobal("__lxInvoke", "wy", "musicUrl", info.toString())
-            if (result != null) {
-                val url = parseSongUrl(result.toString())
-                if (url.isNotEmpty()) return url
+            val order = if (supported.isEmpty()) qualities else qualities.filter { it in supported }.ifEmpty { supported }
+            val musicInfo = JSONObject().apply {
+                put("songmid", songmid)
+                put("id", songmid)
+                // 酷狗取流脚本读的是 hash，这里一起带上
+                if (station == "kg") put("hash", songmid)
+                put("name", track.name)
+                put("singer", track.artist)
+                put("albumName", track.album)
+                put("albumId", "0")
+                put("interval", formatInterval(track.durationMs))
+                put("img", track.pic)
+                put("source", station)
+            }
+            for (quality in order) {
+                val info = JSONObject().apply {
+                    put("type", quality)
+                    put("musicInfo", musicInfo)
+                }
+                val result = callGlobal("__lxInvoke", station, "musicUrl", info.toString())
+                if (result != null) {
+                    val url = parseSongUrl(result.toString())
+                    if (url.isNotEmpty()) return url
+                }
             }
         }
         return ""

@@ -53,7 +53,6 @@ import com.github.tvbox.osc.ui.theme.BlinkColors
 import com.github.tvbox.osc.ui.theme.BlinkDimens
 import com.github.tvbox.osc.ui.theme.LocalBlinkTypography
 import com.github.tvbox.osc.util.LocalMusicScanner
-import com.github.tvbox.osc.util.LOG
 import com.github.tvbox.osc.util.MusicDownloader
 import com.github.tvbox.osc.util.MusicLibraryStore
 import com.github.tvbox.osc.util.MusicRecommendRepository
@@ -264,6 +263,86 @@ private fun FeatureSongRow(
 
 // ===== 搜索 =====
 
+/** 音质 / 站点小标签（SQ、24bit、酷狗…），照落雪搜索行的样式 */
+@Composable
+private fun MusicTagBadge(text: String, color: Color) {
+    val typography = LocalBlinkTypography.current
+    Box(
+        modifier = Modifier
+            .padding(start = 5.dp)
+            .clip(RoundedCornerShape(4.dp))
+            .background(color.copy(alpha = 0.12f))
+            .padding(horizontal = 4.dp, vertical = 1.dp)
+    ) {
+        Text(
+            text = text,
+            color = color,
+            style = typography.caption.copy(fontSize = 9.sp),
+            maxLines = 1
+        )
+    }
+}
+
+private fun formatMusicDuration(ms: Long): String {
+    if (ms <= 0L) return "--:--"
+    val total = ms / 1000L
+    return "%02d:%02d".format(total / 60L, total % 60L)
+}
+
+/** 搜索结果行：歌名 + 音质/站点标签 + 歌手·专辑，右侧时长（和落雪一致） */
+@Composable
+private fun SearchResultRow(
+    track: MusicJsEngine.Track,
+    resolving: Boolean,
+    onPlay: () -> Unit,
+    onFavorite: () -> Unit
+) {
+    val typography = LocalBlinkTypography.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onPlay)
+            .padding(horizontal = BlinkDimens.PageHorizontal, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = track.name,
+                    color = BlinkColors.TextPrimary,
+                    style = typography.caption,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                if (track.quality.isNotBlank()) MusicTagBadge(track.quality, BlinkColors.Brand)
+                MusicTagBadge(track.sourceName.ifBlank { "在线" }, BlinkColors.TextTertiary)
+            }
+            Text(
+                text = listOf(track.artist, track.album).filter { it.isNotBlank() }.joinToString(" · "),
+                color = BlinkColors.TextTertiary,
+                style = typography.caption,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Text(
+            text = formatMusicDuration(track.durationMs),
+            color = BlinkColors.TextTertiary,
+            style = typography.caption,
+            modifier = Modifier.padding(start = 10.dp)
+        )
+        Text(
+            text = if (resolving) "…" else "收藏",
+            color = BlinkColors.TextSecondary,
+            style = typography.caption,
+            modifier = Modifier
+                .clickable(enabled = !resolving, onClick = onFavorite)
+                .padding(start = 10.dp, top = 6.dp, bottom = 6.dp)
+        )
+    }
+}
+
 @Composable
 private fun SearchFeaturePanel(
     onPlaySongs: (List<MusicLibraryStore.Song>, Int, String) -> Unit,
@@ -279,8 +358,8 @@ private fun SearchFeaturePanel(
     var history by remember { mutableStateOf(MusicSourceStore.searchHistory()) }
     var page by remember { mutableStateOf(1) }
     val hasSource = MusicSourceStore.hasSource()
-    // 来源筛选：空串表示全部来源；多源聚合结果可按来源单独查看（对齐落雪的多源结果页）
-    var sourceFilter by remember { mutableStateOf("") }
+    // 搜索站点：空串表示「聚合」，否则只搜该站点（对齐落雪：聚合大会 + 五个站点）
+    var searchSource by remember { mutableStateOf("") }
     // 正在解析播放地址的歌曲，行内提示「解析中」，避免重复点击
     var resolvingKey by remember { mutableStateOf("") }
 
@@ -288,11 +367,25 @@ private fun SearchFeaturePanel(
         Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
     }
 
-    /** 同名同歌手归一化：多源结果去重、定位正在解析的行 */
-    fun trackKey(track: MusicJsEngine.Track): String {
-        fun norm(raw: String): String = raw.lowercase()
-            .replace(Regex("[\\s·\\-_()（）\\[\\]【】'\".,，。!！?？/、]"), "")
-        return norm(track.name) + "|" + norm(track.artist)
+    /** 定位正在解析的行 */
+    fun trackKey(track: MusicJsEngine.Track): String = track.station + "|" + track.name + "|" + track.artist
+
+    /** 在线搜索结果转成播放用 Track：带上站点和站点 id，播放时直接按站点取流 */
+    fun recToTrack(rec: MusicRecommendRepository.RecSong): MusicJsEngine.Track {
+        val station = rec.source.ifBlank { "wy" }
+        return MusicJsEngine.Track(
+            id = rec.songmid.ifBlank { rec.id.toString() },
+            name = rec.name,
+            artist = rec.artist,
+            album = rec.album,
+            pic = rec.pic,
+            durationMs = rec.durationMs,
+            sourceName = MusicRecommendRepository.searchStationName(station),
+            neteaseId = if (station == "wy") rec.id else 0L,
+            station = station,
+            songmid = rec.songmid.ifBlank { if (station == "wy") rec.id.toString() else "" },
+            quality = rec.quality
+        )
     }
 
     fun doSearch(keyword: String, targetPage: Int, append: Boolean) {
@@ -306,44 +399,18 @@ private fun SearchFeaturePanel(
             MusicSourceStore.addSearchHistory(word)
             history = MusicSourceStore.searchHistory()
             page = 1
-            sourceFilter = ""
         }
+        val station = searchSource
         searching = true
         scope.launch {
             val found = withContext(Dispatchers.IO) {
-                // 多源聚合后按「歌名 + 歌手」去重，同一首歌只留最先出现的那条
-                val deduped = LinkedHashMap<String, MusicJsEngine.Track>()
-                for (source in MusicSourceStore.sources()) {
-                    var engine: MusicJsEngine? = null
-                    try {
-                        engine = MusicJsEngine(source.code)
-                        val list = engine.search(word, targetPage)
-                        list.map { if (it.sourceName.isBlank()) it.copy(sourceName = source.name) else it }
-                            .forEach { deduped.putIfAbsent(trackKey(it), it) }
-                    } catch (th: Throwable) {
-                        // 单源失败跳过
-                        LOG.i("echo-music-search source error: " + th.message)
-                    } finally {
-                        engine?.destroy()
-                    }
+                val recs = if (station.isEmpty()) {
+                    // 聚合：五个站点并发搜索后按站点顺序拼接
+                    MusicRecommendRepository.searchAllStations(word, targetPage, 30)
+                } else {
+                    MusicRecommendRepository.searchStation(station, word, targetPage, 30)
                 }
-                // 音源全部失败 / 没导入音源时，直接走内置在线搜索兜底，保证搜索永远有结果
-                if (deduped.isEmpty()) {
-                    MusicRecommendRepository.searchSongs(word, targetPage, 30).forEach { rec ->
-                        val track = MusicJsEngine.Track(
-                            id = rec.id.toString(),
-                            name = rec.name,
-                            artist = rec.artist,
-                            album = rec.album,
-                            pic = rec.pic,
-                            durationMs = rec.durationMs,
-                            sourceName = "网易云",
-                            neteaseId = rec.id
-                        )
-                        deduped.putIfAbsent(trackKey(track), track)
-                    }
-                }
-                deduped.values.toList()
+                recs.map { recToTrack(it) }
             }
             searching = false
             if (append) {
@@ -358,7 +425,7 @@ private fun SearchFeaturePanel(
             } else {
                 results = found
                 page = 1
-                if (found.isEmpty()) toast("没有搜到结果，换个关键词或稍后重试")
+                if (found.isEmpty()) toast("没有搜到结果，换个关键词或换个站点试试")
             }
         }
     }
@@ -471,71 +538,48 @@ private fun SearchFeaturePanel(
                 )
             }
         }
+        // 站点筛选：聚合 + 五个站点，与落雪的搜索页一致
+        LazyRow(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 2.dp),
+            contentPadding = PaddingValues(horizontal = BlinkDimens.PageHorizontal),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            item(key = "station_all") {
+                FeatureActionChip("聚合", primary = searchSource.isEmpty()) {
+                    searchSource = ""
+                    if (query.isNotBlank()) doSearch(query, 1, false)
+                }
+            }
+            items(MusicRecommendRepository.searchStations, key = { "station_" + it.key }) { station ->
+                FeatureActionChip(station.name, primary = searchSource == station.key) {
+                    searchSource = station.key
+                    if (query.isNotBlank()) doSearch(query, 1, false)
+                }
+            }
+        }
         if (searching) {
             FeatureHint("正在搜索…")
         }
-        val shownResults = if (sourceFilter.isEmpty()) results else results.filter { it.sourceName == sourceFilter }
         if (results.isNotEmpty()) {
-            Row(
+            Text(
+                text = "共 ${results.size} 首",
+                color = BlinkColors.TextTertiary,
+                style = typography.caption,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = BlinkDimens.PageHorizontal, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "共 ${results.size} 首",
-                    color = BlinkColors.TextTertiary,
-                    style = typography.caption,
-                    modifier = Modifier.weight(1f)
-                )
-                Text(
-                    text = "点击歌曲解析播放，失败自动换源",
-                    color = BlinkColors.TextTertiary.copy(alpha = 0.7f),
-                    style = typography.caption
-                )
-            }
-            // 多源结果按来源筛选，与落雪的多源聚合展示一致
-            val sourceNames = results.map { it.sourceName }.filter { it.isNotBlank() }.distinct()
-            if (sourceNames.size > 1) {
-                LazyRow(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 2.dp),
-                    contentPadding = PaddingValues(horizontal = BlinkDimens.PageHorizontal),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    item(key = "src_all") {
-                        FeatureActionChip("全部", primary = sourceFilter.isEmpty()) { sourceFilter = "" }
-                    }
-                    items(sourceNames, key = { "src_$it" }) { name ->
-                        FeatureActionChip(name, primary = sourceFilter == name) { sourceFilter = name }
-                    }
-                }
-            }
+                    .padding(horizontal = BlinkDimens.PageHorizontal, vertical = 4.dp)
+            )
         }
         LazyColumn(modifier = Modifier.weight(1f)) {
-            itemsIndexed(shownResults) { _, track ->
-                val resolving = resolvingKey == trackKey(track)
-                FeatureSongRow(
-                    title = track.name,
-                    subtitle = buildString {
-                        append(track.artist)
-                        if (track.album.isNotBlank()) append(" · ").append(track.album)
-                        if (track.durationMs > 0L) {
-                            append(" · ").append("%d:%02d".format(track.durationMs / 60000L, (track.durationMs % 60000L) / 1000L))
-                        }
-                        if (track.sourceName.isNotBlank()) append(" · ").append(track.sourceName)
-                        if (resolving) append(" · 解析中…")
-                    },
+            itemsIndexed(results) { _, track ->
+                SearchResultRow(
+                    track = track,
+                    resolving = resolvingKey == trackKey(track),
                     onPlay = { playTrack(track) },
-                    extraText = if (resolving) "…" else "收藏",
-                    onExtra = if (resolving) null else ({ favoriteTrack(track) })
+                    onFavorite = { favoriteTrack(track) }
                 )
-            }
-            if (shownResults.isEmpty() && results.isNotEmpty()) {
-                item {
-                    FeatureHint("该来源没有结果，切回「全部」看看")
-                }
             }
             if (results.isNotEmpty()) {
                 item {
@@ -645,39 +689,31 @@ private fun PlaylistFeaturePanel(
         }
     }
 
-    /** 网易云的歌用歌曲 id 走 wy 源；其他站点按「歌名 + 歌手」搜网易云匹配后取流 */
+    /** 先用歌曲自身站点（wy/kg/tx/kw/mg）取流，失败再按「歌名 + 歌手」匹配网易云版本 */
     fun resolveBoardSong(
         rec: MusicRecommendRepository.RecSong,
         source: String
     ): MusicLibraryStore.Song? {
-        val neteaseId = if (source == "wy") rec.id else 0L
+        val station = rec.source.ifBlank { source }
+        val neteaseId = if (station == "wy") rec.id else 0L
         val track = MusicJsEngine.Track(
-            id = if (neteaseId > 0L) neteaseId.toString() else rec.name,
+            id = rec.songmid.ifBlank { if (neteaseId > 0L) neteaseId.toString() else rec.name },
             name = rec.name,
             artist = rec.artist,
             album = rec.album,
             pic = rec.pic,
             durationMs = rec.durationMs,
-            sourceName = MusicRecommendRepository.boardSourceName(source),
-            neteaseId = neteaseId
+            sourceName = MusicRecommendRepository.boardSourceName(station),
+            neteaseId = neteaseId,
+            station = station,
+            songmid = rec.songmid,
+            quality = rec.quality
         )
-        var resolved = if (neteaseId > 0L) MusicStreamResolver.resolveTrack(track) else null
-        if (resolved == null && MusicSourceStore.hasSource()) {
-            val matched = MusicStreamResolver.findTrackByName(rec.name, rec.artist)
-            if (matched != null) resolved = MusicStreamResolver.resolveTrack(matched)
-        }
-        if (resolved == null) {
-            val hit = MusicRecommendRepository.searchSongs(
-                listOf(rec.name, rec.artist).filter { it.isNotBlank() }.joinToString(" "),
-                1, 5
-            ).firstOrNull { it.id > 0L }
-            if (hit != null) {
-                resolved = MusicStreamResolver.resolveTrack(
-                    track.copy(id = hit.id.toString(), neteaseId = hit.id, pic = track.pic.ifBlank { hit.pic })
-                )
-            }
-        }
-        return resolved
+        // resolveTrack 内部已做「标记音源 → 网易云同曲 → 外链」的兜底
+        MusicStreamResolver.resolveTrack(track)?.let { return it }
+        if (!MusicSourceStore.hasSource()) return null
+        val matched = MusicStreamResolver.findTrackByName(rec.name, rec.artist) ?: return null
+        return MusicStreamResolver.resolveTrack(matched)
     }
 
     /**
@@ -705,12 +741,14 @@ private fun PlaylistFeaturePanel(
                 if (i == index) {
                     first.copy(artwork = rec.pic.ifBlank { first.artwork })
                 } else {
+                    val station = rec.source.ifBlank { source }
                     MusicStreamResolver.placeholder(
-                        source = source,
+                        source = station,
                         name = rec.name,
                         artist = rec.artist,
                         artwork = rec.pic,
-                        neteaseId = if (source == "wy") rec.id else 0L
+                        neteaseId = if (station == "wy") rec.id else 0L,
+                        songmid = rec.songmid.ifBlank { if (station == "wy") rec.id.toString() else "" }
                     )
                 }
             }
@@ -814,6 +852,7 @@ private fun PlaylistFeaturePanel(
                             rank = index + 1,
                             title = rec.name,
                             subtitle = rec.artist,
+                            durationText = formatMusicDuration(rec.durationMs),
                             onPlay = { playQueue(recSongs, index, pl.source, pl.name) }
                         )
                     }
@@ -1145,7 +1184,9 @@ private fun RankSongRow(
     rank: Int,
     title: String,
     subtitle: String,
-    onPlay: () -> Unit
+    onPlay: () -> Unit,
+    /** 右侧时长（歌名后面显示时间，和落雪一致） */
+    durationText: String = ""
 ) {
     val typography = LocalBlinkTypography.current
     val rankColor = when (rank) {
@@ -1186,6 +1227,14 @@ private fun RankSongRow(
                     overflow = TextOverflow.Ellipsis
                 )
             }
+        }
+        if (durationText.isNotBlank()) {
+            Text(
+                text = durationText,
+                color = BlinkColors.TextTertiary,
+                style = typography.caption,
+                modifier = Modifier.padding(start = 10.dp)
+            )
         }
     }
 }

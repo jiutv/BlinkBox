@@ -3342,7 +3342,8 @@ class PlayFragment : BaseLazyFragment() {
                 artwork = info.pic.orEmpty(),
                 sourceKey = source,
                 addedAt = 0L,
-                neteaseId = override?.neteaseId ?: 0L
+                neteaseId = override?.neteaseId ?: 0L,
+                songmid = override?.songmid.orEmpty()
             )
         }
         MusicQueueStore.save(

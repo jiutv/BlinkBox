@@ -28,7 +28,9 @@ object MusicLibraryStore {
         val sourceKey: String,
         val addedAt: Long = 0L,
         /** 网易云歌曲 id：榜单 / 歌单里还没取流的歌曲靠它直接取流，不用再按歌名搜索 */
-        val neteaseId: Long = 0L
+        val neteaseId: Long = 0L,
+        /** 所属站点的歌曲 id（kg=hash，tx=mid，kw=rid，mg=copyrightId），取流时直接用它 */
+        val songmid: String = ""
     ) {
         val displayTitle: String get() = title.ifBlank { "未知歌曲" }
     }
@@ -170,6 +172,7 @@ object MusicLibraryStore {
         put("sourceKey", song.sourceKey)
         put("addedAt", song.addedAt)
         put("neteaseId", song.neteaseId)
+        put("songmid", song.songmid)
     }
 
     fun decodeSong(obj: JSONObject?): Song? {
@@ -188,7 +191,8 @@ object MusicLibraryStore {
             artwork = obj.optString("artwork"),
             sourceKey = sourceKey,
             addedAt = obj.optLong("addedAt", 0L),
-            neteaseId = obj.optLong("neteaseId", 0L)
+            neteaseId = obj.optLong("neteaseId", 0L),
+            songmid = obj.optString("songmid")
         )
     }
 

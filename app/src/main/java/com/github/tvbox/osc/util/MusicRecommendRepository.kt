@@ -51,7 +51,13 @@ object MusicRecommendRepository {
         val pic: String,
         val durationMs: Long,
         /** 网易云歌曲 id，供落雪音源 wy 源取流 */
-        val id: Long = 0L
+        val id: Long = 0L,
+        /** 来源站点：wy / kg / tx / kw / mg */
+        val source: String = "wy",
+        /** 该站点的歌曲 id（取流时作为 musicInfo.songmid）：kg=hash，tx=mid，kw=rid，mg=copyrightId */
+        val songmid: String = "",
+        /** 音质标签：24bit / SQ / HQ */
+        val quality: String = ""
     )
 
     /** 搜索缓存：多音源循环搜索时避免重复请求网易云；只缓存有结果的数据，避免失败后被空结果挡住重试 */
@@ -271,7 +277,9 @@ object MusicRecommendRepository {
                             album = album?.optString("name") ?: "",
                             pic = album?.optString("picUrl") ?: "",
                             durationMs = item.optLong("duration"),
-                            id = item.optLong("id")
+                            id = item.optLong("id"),
+                            source = "wy",
+                            songmid = item.optString("id")
                         )
                     )
                 }
@@ -344,7 +352,9 @@ object MusicRecommendRepository {
                         ""
                     },
                     durationMs = item.optLong("duration") * 1000L,
-                    id = 0L
+                    id = 0L,
+                    source = "kg",
+                    songmid = item.optString("hash")
                 )
             )
         }
@@ -413,7 +423,9 @@ object MusicRecommendRepository {
                         ""
                     },
                     durationMs = item.optLong("interval") * 1000L,
-                    id = item.optLong("songid")
+                    id = item.optLong("songid"),
+                    source = "tx",
+                    songmid = item.optString("songmid").ifEmpty { item.optString("mid") }
                 )
             )
         }
@@ -471,7 +483,9 @@ object MusicRecommendRepository {
                     album = item.optString("album"),
                     pic = item.optString("albumpic"),
                     durationMs = (item.optString("duration").toLongOrNull() ?: 0L) * 1000L,
-                    id = item.optString("id").toLongOrNull() ?: 0L
+                    id = item.optString("id").toLongOrNull() ?: 0L,
+                    source = "kw",
+                    songmid = item.optString("rid").ifEmpty { item.optString("id") }
                 )
             )
         }
@@ -556,7 +570,9 @@ object MusicRecommendRepository {
                     album = item.optString("album"),
                     pic = pic,
                     durationMs = parseKwDuration(item.optString("duration")),
-                    id = item.optString("songId").toLongOrNull() ?: 0L
+                    id = item.optString("songId").toLongOrNull() ?: 0L,
+                    source = "mg",
+                    songmid = item.optString("copyrightId").ifEmpty { item.optString("songId") }
                 )
             )
         }
@@ -923,6 +939,7 @@ object MusicRecommendRepository {
                 val album = item.optJSONObject("album") ?: item.optJSONObject("al")
                 // cloudsearch 的时长字段是 dt，老接口是 duration
                 val duration = item.optLong("duration").takeIf { it > 0L } ?: item.optLong("dt")
+                val maxBr = item.optJSONObject("privilege")?.optString("maxBrLevel") ?: ""
                 list.add(
                     RecSong(
                         name = name,
@@ -930,7 +947,15 @@ object MusicRecommendRepository {
                         album = album?.optString("name") ?: "",
                         pic = album?.optString("picUrl") ?: "",
                         durationMs = duration,
-                        id = id
+                        id = id,
+                        source = "wy",
+                        songmid = id.toString(),
+                        quality = when (maxBr) {
+                            "hires" -> "24bit"
+                            "lossless" -> "SQ"
+                            "exhigh" -> "HQ"
+                            else -> ""
+                        }
                     )
                 )
             }
@@ -943,6 +968,276 @@ object MusicRecommendRepository {
             }
         } else {
             LOG.i("echo-music-search no song for: $word")
+        }
+        return list
+    }
+
+    // ===== 多站点搜索（对齐落雪：五个站点 + 聚合大会） =====
+
+    /** 搜索页站点顺序，聚合结果按这个顺序拼接 */
+    val searchStations = listOf(
+        BoardSource("wy", "网易云"),
+        BoardSource("kg", "酷狗"),
+        BoardSource("tx", "QQ"),
+        BoardSource("kw", "酷我"),
+        BoardSource("mg", "咪咕")
+    )
+
+    fun searchStationName(key: String): String =
+        searchStations.firstOrNull { it.key == key }?.name ?: key
+
+    private val stationSearchCache = HashMap<String, Pair<Long, List<RecSong>>>()
+
+    private fun enc(value: String): String = try {
+        URLEncoder.encode(value, "UTF-8")
+    } catch (th: Throwable) {
+        value
+    }
+
+    /** 单站点搜索：和落雪一样每个站点各自搜，单站失败只影响自己 */
+    fun searchStation(source: String, keyword: String, page: Int = 1, limit: Int = 30): List<RecSong> {
+        val word = keyword.trim()
+        if (word.isEmpty()) return emptyList()
+        val key = "$source|$word|$page|$limit"
+        synchronized(stationSearchCache) {
+            val cached = stationSearchCache[key]
+            if (cached != null && System.currentTimeMillis() - cached.first < 60_000L) return cached.second
+        }
+        val list = try {
+            when (source) {
+                "kg" -> kgSearch(word, page, limit)
+                "tx" -> txSearch(word, page, limit)
+                "kw" -> kwSearch(word, page, limit)
+                "mg" -> mgSearch(word, page, limit)
+                else -> searchSongs(word, page, limit)
+            }
+        } catch (th: Throwable) {
+            LOG.i("echo-music-search $source error: " + th.message)
+            emptyList()
+        }
+        if (list.isNotEmpty()) {
+            synchronized(stationSearchCache) {
+                stationSearchCache[key] = System.currentTimeMillis() to list
+            }
+        }
+        LOG.i("echo-music-search $source got " + list.size + " for " + word)
+        return list
+    }
+
+    /** 聚合搜索：五个站点并发搜索后按站点顺序拼接，不去重（与落雪的聚合结果一致） */
+    fun searchAllStations(keyword: String, page: Int = 1, limit: Int = 30): List<RecSong> {
+        val word = keyword.trim()
+        if (word.isEmpty()) return emptyList()
+        val buckets = arrayOfNulls<List<RecSong>>(searchStations.size)
+        val threads = ArrayList<Thread>()
+        searchStations.forEachIndexed { index, station ->
+            val thread = Thread {
+                buckets[index] = searchStation(station.key, word, page, limit)
+            }
+            thread.isDaemon = true
+            threads.add(thread)
+            thread.start()
+        }
+        for (thread in threads) {
+            try {
+                thread.join(8000L)
+            } catch (ignored: InterruptedException) {
+            }
+        }
+        val out = ArrayList<RecSong>()
+        buckets.forEach { if (it != null) out.addAll(it) }
+        return out
+    }
+
+    /** 酷狗搜索：song_search_v2，FileHash 作为取流 songmid */
+    private fun kgSearch(word: String, page: Int, limit: Int): List<RecSong> {
+        val raw = get(
+            "https://songsearch.kugou.com/song_search_v2?keyword=" + enc(word) +
+                "&page=$page&pagesize=$limit&platform=WebFilter&userid=-1&clientver=2000" +
+                "&iscorrection=1&privilege_filter=0&filter=10",
+            referer = "https://www.kugou.com/"
+        ) ?: return emptyList()
+        val arr = JSONObject(raw).optJSONObject("data")?.optJSONArray("lists") ?: return emptyList()
+        val list = ArrayList<RecSong>()
+        for (i in 0 until arr.length()) {
+            val item = arr.optJSONObject(i) ?: continue
+            val hash = item.optString("FileHash")
+            val name = item.optString("SongName")
+            if (hash.isEmpty() || name.isEmpty()) continue
+            val quality = when {
+                item.optString("SQFileHash").isNotEmpty() -> "SQ"
+                item.optString("HQFileHash").isNotEmpty() -> "HQ"
+                else -> ""
+            }
+            list.add(
+                RecSong(
+                    name = name,
+                    artist = item.optString("SingerName"),
+                    album = item.optString("AlbumName"),
+                    pic = item.optString("Image").replace("{size}", "400"),
+                    durationMs = item.optLong("Duration") * 1000L,
+                    id = 0L,
+                    source = "kg",
+                    songmid = hash,
+                    quality = quality
+                )
+            )
+        }
+        return list
+    }
+
+    /** QQ 搜索：client_search_cp，mid 作为取流 songmid */
+    private fun txSearch(word: String, page: Int, limit: Int): List<RecSong> {
+        val raw = get(
+            "https://c.y.qq.com/soso/fcgi-bin/client_search_cp?p=$page&n=$limit&w=" + enc(word) +
+                "&format=json&cr=1&new_json=1&t=0",
+            referer = "https://y.qq.com/"
+        ) ?: return emptyList()
+        val arr = JSONObject(raw).optJSONObject("data")?.optJSONObject("song")?.optJSONArray("list")
+            ?: return emptyList()
+        val list = ArrayList<RecSong>()
+        for (i in 0 until arr.length()) {
+            val item = arr.optJSONObject(i) ?: continue
+            val name = item.optString("name").ifEmpty { item.optString("songname") }
+            val mid = item.optString("mid").ifEmpty { item.optString("songmid") }
+            if (name.isEmpty() || mid.isEmpty()) continue
+            val artists = ArrayList<String>()
+            val singerArr = item.optJSONArray("singer")
+            if (singerArr != null) {
+                for (j in 0 until singerArr.length()) {
+                    val n = singerArr.optJSONObject(j)?.optString("name") ?: ""
+                    if (n.isNotEmpty()) artists.add(n)
+                }
+            }
+            val albumObj = item.optJSONObject("album")
+            val albumMid = albumObj?.optString("mid") ?: item.optString("albummid")
+            val file = item.optJSONObject("file")
+            val quality = when {
+                (file?.optLong("size_hires") ?: 0L) > 0L -> "24bit"
+                (file?.optLong("size_flac") ?: 0L) > 0L -> "SQ"
+                (file?.optLong("size_320") ?: 0L) > 0L -> "HQ"
+                else -> ""
+            }
+            list.add(
+                RecSong(
+                    name = name,
+                    artist = artists.joinToString("/"),
+                    album = albumObj?.optString("name") ?: item.optString("albumname"),
+                    pic = if (albumMid.isNotEmpty() && albumMid != "0") {
+                        "https://y.gtimg.cn/music/photo_new/T002R300x300M000$albumMid.jpg"
+                    } else {
+                        ""
+                    },
+                    durationMs = item.optLong("interval") * 1000L,
+                    id = 0L,
+                    source = "tx",
+                    songmid = mid,
+                    quality = quality
+                )
+            )
+        }
+        return list
+    }
+
+    /** 酷我搜索：r.s 返回的是单引号 JSON，需要先转成标准 JSON；MUSICRID 去掉前缀作为 songmid */
+    private fun kwSearch(word: String, page: Int, limit: Int): List<RecSong> {
+        val raw = get(
+            "https://search.kuwo.cn/r.s?all=" + enc(word) + "&ft=music&itemset=web_2013&client=kt" +
+                "&pn=${(page - 1).coerceAtLeast(0)}&rn=$limit&rformat=json&encoding=utf8",
+            referer = "https://www.kuwo.cn/"
+        ) ?: return emptyList()
+        val arr = try {
+            JSONObject(raw.replace('\'', '"')).optJSONArray("abslist")
+        } catch (th: Throwable) {
+            null
+        } ?: return emptyList()
+        val list = ArrayList<RecSong>()
+        for (i in 0 until arr.length()) {
+            val item = arr.optJSONObject(i) ?: continue
+            val name = item.optString("SONGNAME").ifEmpty { item.optString("NAME") }
+            val rid = item.optString("MUSICRID").removePrefix("MUSIC_").ifEmpty {
+                item.optString("DC_TARGETID")
+            }
+            if (name.isEmpty() || rid.isEmpty()) continue
+            val formats = item.optString("FORMATS")
+            val minfo = item.optString("MINFO")
+            val quality = when {
+                formats.contains("FLAC") -> "SQ"
+                minfo.contains("bitrate:320") -> "HQ"
+                else -> ""
+            }
+            val picPath = item.optString("web_albumpic_short")
+            list.add(
+                RecSong(
+                    name = name,
+                    artist = item.optString("ARTIST"),
+                    album = item.optString("ALBUM"),
+                    pic = when {
+                        picPath.isEmpty() -> ""
+                        picPath.startsWith("http") -> picPath
+                        else -> "https://img2.kuwo.cn/star/albumcover/500/" + picPath.removePrefix("/")
+                    },
+                    durationMs = item.optLong("DURATION") * 1000L,
+                    id = 0L,
+                    source = "kw",
+                    songmid = rid,
+                    quality = quality
+                )
+            )
+        }
+        return list
+    }
+
+    /** 咪咕搜索：MIGUM3.0 搜索接口，copyrightId 作为取流 songmid */
+    private fun mgSearch(word: String, page: Int, limit: Int): List<RecSong> {
+        val raw = get(
+            "https://app.c.nf.migu.cn/MIGUM3.0/v1.0/content/search_all.do?text=" + enc(word) +
+                "&pageNo=$page&pageSize=$limit&isCorrect=1&companyId=9999&sort=1" +
+                "&searchSwitch=%7B%22song%22%3A1%2C%22album%22%3A0%2C%22singer%22%3A0%2C%22tagSong%22%3A1%7D",
+            referer = "https://m.music.migu.cn/"
+        ) ?: return emptyList()
+        val arr = JSONObject(raw).optJSONObject("songResultData")?.optJSONArray("result") ?: return emptyList()
+        val list = ArrayList<RecSong>()
+        for (i in 0 until arr.length()) {
+            val item = arr.optJSONObject(i) ?: continue
+            val name = item.optString("name")
+            val copyrightId = item.optString("copyrightId")
+            if (name.isEmpty() || copyrightId.isEmpty()) continue
+            val artists = ArrayList<String>()
+            val singerArr = item.optJSONArray("singers")
+            if (singerArr != null) {
+                for (j in 0 until singerArr.length()) {
+                    val n = singerArr.optJSONObject(j)?.optString("name") ?: ""
+                    if (n.isNotEmpty()) artists.add(n)
+                }
+            }
+            var pic = ""
+            val imgItems = item.optJSONArray("imgItems")
+            if (imgItems != null) {
+                for (j in 0 until imgItems.length()) {
+                    val img = imgItems.optJSONObject(j) ?: continue
+                    val url = img.optString("img")
+                    if (url.isEmpty()) continue
+                    if (pic.isEmpty()) pic = url
+                    if (img.optString("imgSizeType") == "03") {
+                        pic = url
+                        break
+                    }
+                }
+            }
+            val rawDuration = item.optLong("duration")
+            list.add(
+                RecSong(
+                    name = name,
+                    artist = artists.joinToString("/"),
+                    album = item.optJSONArray("albums")?.optJSONObject(0)?.optString("name") ?: "",
+                    pic = pic,
+                    durationMs = if (rawDuration in 1..3600L) rawDuration * 1000L else rawDuration,
+                    id = 0L,
+                    source = "mg",
+                    songmid = copyrightId
+                )
+            )
         }
         return list
     }
