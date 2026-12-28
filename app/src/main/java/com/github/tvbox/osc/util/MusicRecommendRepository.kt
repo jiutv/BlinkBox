@@ -24,8 +24,13 @@ object MusicRecommendRepository {
         val artist: String,
         val album: String,
         val pic: String,
-        val durationMs: Long
+        val durationMs: Long,
+        /** 网易云歌曲 id，供落雪音源 wy 源取流 */
+        val id: Long = 0L
     )
+
+    /** 搜索缓存：多音源循环搜索时避免重复请求网易云 */
+    private val searchCache = HashMap<String, Pair<Long, List<RecSong>>>()
 
     private fun get(url: String): String? {
         return try {
@@ -148,7 +153,8 @@ object MusicRecommendRepository {
                             artist = artists.joinToString("/"),
                             album = album?.optString("name") ?: "",
                             pic = album?.optString("picUrl") ?: "",
-                            durationMs = item.optLong("duration")
+                            durationMs = item.optLong("duration"),
+                            id = item.optLong("id")
                         )
                     )
                 }
@@ -156,6 +162,81 @@ object MusicRecommendRepository {
             }
         }
         return songs
+    }
+
+    /** 网易云搜索歌曲（供落雪 JS 音源脚本没有 search 能力时使用） */
+    fun searchSongs(keyword: String, page: Int = 1, limit: Int = 30): List<RecSong> {
+        val word = keyword.trim()
+        if (word.isEmpty()) return emptyList()
+        val cacheKey = "$word|$page|$limit"
+        synchronized(searchCache) {
+            val cached = searchCache[cacheKey]
+            if (cached != null && System.currentTimeMillis() - cached.first < 60_000L) return cached.second
+        }
+        val q = try {
+            URLEncoder.encode(word, "UTF-8")
+        } catch (th: Throwable) {
+            word
+        }
+        val offset = (page - 1).coerceAtLeast(0) * limit
+        val raw = get("https://music.163.com/api/search/get/web?s=$q&type=1&limit=$limit&offset=$offset") ?: return emptyList()
+        val list = ArrayList<RecSong>()
+        try {
+            val root = JSONObject(raw)
+            val result = root.optJSONObject("result") ?: return emptyList()
+            val songs = result.optJSONArray("songs") ?: return emptyList()
+            for (i in 0 until songs.length()) {
+                val item = songs.optJSONObject(i) ?: continue
+                val id = item.optLong("id")
+                val name = item.optString("name")
+                if (id <= 0L || name.isEmpty()) continue
+                val artists = ArrayList<String>()
+                val artistArr = item.optJSONArray("artists") ?: item.optJSONArray("ar")
+                if (artistArr != null) {
+                    for (j in 0 until artistArr.length()) {
+                        val n = artistArr.optJSONObject(j)?.optString("name") ?: ""
+                        if (n.isNotEmpty()) artists.add(n)
+                    }
+                }
+                val album = item.optJSONObject("album") ?: item.optJSONObject("al")
+                list.add(
+                    RecSong(
+                        name = name,
+                        artist = artists.joinToString("/"),
+                        album = album?.optString("name") ?: "",
+                        pic = album?.optString("picUrl") ?: "",
+                        durationMs = item.optLong("duration"),
+                        id = id
+                    )
+                )
+            }
+        } catch (ignored: Throwable) {
+        }
+        synchronized(searchCache) {
+            searchCache[cacheKey] = System.currentTimeMillis() to list
+        }
+        return list
+    }
+
+    /** 网易云外链播放地址兜底：跟随 302 取最终音频地址；VIP/无版权会返回空 */
+    fun outerUrl(songId: Long): String {
+        if (songId <= 0L) return ""
+        return try {
+            val request = okhttp3.Request.Builder()
+                .url("https://music.163.com/song/media/outer/url?id=$songId.mp3")
+                .header("User-Agent", UA)
+                .header("Referer", "https://music.163.com/")
+                .get()
+                .build()
+            OkGoHelper.getDefaultClient()?.newCall(request)?.execute()?.use { response ->
+                val finalUrl = response.request.url.toString()
+                val type = response.header("Content-Type") ?: ""
+                val audio = finalUrl != request.url.toString() || type.startsWith("audio", ignoreCase = true)
+                if (response.isSuccessful && audio && !type.contains("json", ignoreCase = true)) finalUrl else ""
+            } ?: ""
+        } catch (th: Throwable) {
+            ""
+        }
     }
 
     private fun formatPlayCount(count: Long): String {
