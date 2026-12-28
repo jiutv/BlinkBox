@@ -1,5 +1,6 @@
 package com.github.tvbox.osc.util
 
+import com.github.tvbox.osc.base.App
 import com.orhanobut.hawk.Hawk
 import java.io.File
 import java.net.HttpURLConnection
