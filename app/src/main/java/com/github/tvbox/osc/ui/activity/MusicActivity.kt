@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -18,6 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
@@ -32,6 +34,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -52,6 +55,7 @@ import com.github.tvbox.osc.base.ComposeActivity
 import com.github.tvbox.osc.ui.component.BlinkButton
 import com.github.tvbox.osc.ui.component.BlinkButtonStyle
 import com.github.tvbox.osc.ui.component.BlinkDialog
+import com.github.tvbox.osc.ui.component.PosterImage
 import com.github.tvbox.osc.ui.theme.BlinkColors
 import com.github.tvbox.osc.ui.theme.BlinkDimens
 import com.github.tvbox.osc.ui.theme.LocalBlinkTypography
@@ -60,6 +64,7 @@ import com.github.tvbox.osc.util.LocalMusicScanner
 import com.github.tvbox.osc.util.MusicDownloader
 import com.github.tvbox.osc.util.MusicLibraryStore
 import com.github.tvbox.osc.util.MusicQueueStore
+import com.github.tvbox.osc.util.MusicRecommendRepository
 import com.github.tvbox.osc.util.MusicSourceStore
 import com.github.tvbox.osc.util.MusicSyncClient
 import kotlinx.coroutines.CoroutineScope
@@ -98,6 +103,17 @@ class MusicActivity : ComposeActivity() {
     private var searchPage by mutableStateOf(1)
     /** 音源列表版本号：导入/删除后自增触发弹窗刷新 */
     private var sourceVersion by mutableStateOf(0)
+    // 在线推荐歌单 / 排行榜：JS 音源脚本本身不带歌单，这里用公开接口拉取，播放时再走 JS 音源取流
+    private var recPlaylists by mutableStateOf<List<MusicRecommendRepository.RecPlaylist>>(emptyList())
+    private var topLists by mutableStateOf<List<MusicRecommendRepository.RecPlaylist>>(emptyList())
+    private var recLoading by mutableStateOf(false)
+    private var recLoaded by mutableStateOf(false)
+    private var recFailed by mutableStateOf(false)
+    private var selectedRecId by mutableStateOf<Long?>(null)
+    private var selectedRecName by mutableStateOf("")
+    private var selectedRecCover by mutableStateOf("")
+    private var recSongs by mutableStateOf<List<MusicRecommendRepository.RecSong>>(emptyList())
+    private var recSongsLoading by mutableStateOf(false)
 
     /** 本地文件选择器：从设备选一个 .js 音源脚本导入 */
     private val pickSourceFile = registerForActivityResult(
@@ -505,12 +521,119 @@ class MusicActivity : ComposeActivity() {
         )
     }
 
+    /** 打开推荐歌单 / 排行榜详情：拉取歌曲列表 */
+    private fun openRecPlaylist(pl: MusicRecommendRepository.RecPlaylist) {
+        selectedRecId = pl.id
+        selectedRecName = pl.name
+        selectedRecCover = pl.cover
+        recSongs = emptyList()
+        recSongsLoading = true
+        ioScope.launch {
+            val songs = withContext(Dispatchers.IO) {
+                try {
+                    MusicRecommendRepository.playlistSongs(pl.id)
+                } catch (th: Throwable) {
+                    emptyList()
+                }
+            }
+            recSongs = songs
+            recSongsLoading = false
+            if (songs.isEmpty()) toast("歌单加载失败或为空")
+        }
+    }
+
+    /** 在已导入的 JS 音源里按「歌名 + 歌手」找最匹配的一首 */
+    private fun findTrackByName(name: String, artist: String): MusicJsEngine.Track? {
+        val targetName = normalizeName(name)
+        val targetArtist = normalizeName(artist)
+        var best: MusicJsEngine.Track? = null
+        var bestScore = 0
+        for (source in MusicSourceStore.sources()) {
+            var engine: MusicJsEngine? = null
+            try {
+                engine = MusicJsEngine(source.code)
+                val found = engine.search("$name $artist".trim(), 1, 5)
+                found.forEach { track ->
+                    val tName = normalizeName(track.name)
+                    val tArtist = normalizeName(track.artist)
+                    var score = 0
+                    if (tName.isNotEmpty() && tName == targetName) score += 4
+                    else if (tName.isNotEmpty() && (tName.contains(targetName) || targetName.contains(tName))) score += 2
+                    if (targetArtist.isNotEmpty() && tArtist.contains(targetArtist)) score += 2
+                    if (score > bestScore) {
+                        bestScore = score
+                        best = track.copy(sourceName = source.name)
+                    }
+                    if (score >= 4) return best
+                }
+            } catch (th: Throwable) {
+            } finally {
+                engine?.destroy()
+            }
+        }
+        return best
+    }
+
+    private fun normalizeName(raw: String): String {
+        return raw.lowercase().replace(Regex("[\\s\\-_/()（）·.,，、'\"!！?？]"), "")
+    }
+
+    /** 播放推荐歌单里的某首歌：先走 JS 音源搜索匹配，再取流播放 */
+    private fun playRecSong(rec: MusicRecommendRepository.RecSong) {
+        if (!MusicSourceStore.hasSource()) {
+            toast("请先导入 JS 音源")
+            return
+        }
+        if (searching) return
+        searching = true
+        ioScope.launch {
+            val song = withContext(Dispatchers.IO) {
+                val track = findTrackByName(rec.name, rec.artist)
+                if (track == null) null else resolveSong(track)
+            }
+            searching = false
+            if (song == null) {
+                toast("音源未找到该歌曲")
+                return@launch
+            }
+            MusicPlayActivity.start(
+                this@MusicActivity,
+                MusicQueueStore.snapshotFor(
+                    vodId = "music_rec_" + (selectedRecId ?: 0L),
+                    queueName = selectedRecName.ifBlank { rec.name },
+                    artwork = rec.pic.ifEmpty { selectedRecCover },
+                    songs = listOf(song),
+                    startIndex = 0
+                )
+            )
+        }
+    }
+
     @Composable
     override fun Content() {
         val typography = LocalBlinkTypography.current
         val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
         val scope = rememberCoroutineScope()
         val selected = selectedPlaylistId?.let { id -> playlists.firstOrNull { it.id == id } }
+        // 切到「歌单」Tab 时按需拉取在线推荐歌单与排行榜（只拉一次，失败下次切回可重试）
+        LaunchedEffect(topTab) {
+            if (topTab == "playlist" && !recLoaded && !recLoading) {
+                recLoading = true
+                recFailed = false
+                val pair = withContext(Dispatchers.IO) {
+                    try {
+                        MusicRecommendRepository.recommendPlaylists() to MusicRecommendRepository.toplists()
+                    } catch (th: Throwable) {
+                        emptyList<MusicRecommendRepository.RecPlaylist>() to emptyList<MusicRecommendRepository.RecPlaylist>()
+                    }
+                }
+                recPlaylists = pair.first
+                topLists = pair.second
+                recLoading = false
+                recLoaded = pair.first.isNotEmpty() || pair.second.isNotEmpty()
+                recFailed = !recLoaded
+            }
+        }
         ModalNavigationDrawer(
             drawerState = drawerState,
             drawerContent = {
@@ -543,8 +666,13 @@ class MusicActivity : ComposeActivity() {
                         .background(BlinkColors.Glass)
                         .border(1.dp, BlinkColors.Stroke, CircleShape)
                         .clickable {
-                            if (selectedPlaylistId != null) selectedPlaylistId = null
-                            else scope.launch { drawerState.open() }
+                            if (selectedRecId != null) {
+                                selectedRecId = null
+                            } else if (selectedPlaylistId != null) {
+                                selectedPlaylistId = null
+                            } else {
+                                scope.launch { drawerState.open() }
+                            }
                         },
                     contentAlignment = Alignment.Center
                 ) {
@@ -558,21 +686,23 @@ class MusicActivity : ComposeActivity() {
                 Spacer(modifier = Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = selected?.name ?: "我的音乐",
+                        text = selected?.name ?: selectedRecName.ifBlank { "我的音乐" },
                         color = BlinkColors.TextPrimary,
                         style = typography.sub.copy(fontWeight = FontWeight.SemiBold),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    // 副标题：选中歌单时显示歌曲数，否则显示当前 Tab 计数
-                    val sub = when (topTab) {
-                        "playlist" -> "${playlists.size} 个歌单"
-                        "queue" -> queue?.let { "${it.playableCount} 首歌曲" } ?: "上次播放为空"
-                        "local" -> "扫描设备里的音乐"
+                    // 副标题：选中歌单/在线歌单时显示歌曲数，否则显示当前 Tab 计数
+                    val sub = when {
+                        selected != null -> "${selected.songs.size} 首歌曲"
+                        selectedRecId != null -> if (recSongsLoading) "加载中…" else "${recSongs.size} 首歌曲"
+                        topTab == "playlist" -> "${playlists.size} 个歌单"
+                        topTab == "queue" -> queue?.let { "${it.playableCount} 首歌曲" } ?: "上次播放为空"
+                        topTab == "local" -> "扫描设备里的音乐"
                         else -> "${favorites.size} 首收藏"
                     }
                     Text(
-                        text = selected?.let { "${it.songs.size} 首歌曲" } ?: sub,
+                        text = sub,
                         color = BlinkColors.TextTertiary,
                         style = typography.caption
                     )
@@ -590,7 +720,7 @@ class MusicActivity : ComposeActivity() {
                         }
                         .padding(horizontal = 8.dp, vertical = 6.dp)
                 )
-                if (selected == null) {
+                if (selected == null && selectedRecId == null) {
                     // 右上角「更多」：本地扫描 / 多端同步，收进菜单不占列表行
                     Text(
                         text = "更多",
@@ -650,7 +780,7 @@ class MusicActivity : ComposeActivity() {
                     )
                 }
             }
-            if (selected == null) {
+            if (selected == null && selectedRecId == null) {
                 // 落雪式顶部横向 Tab：收藏 / 歌单 / 本地 / 继续播放
                 val tabs = listOf(
                     "fav" to "收藏",
@@ -681,7 +811,17 @@ class MusicActivity : ComposeActivity() {
                     }
                 }
             }
-            if (selected != null) {
+            if (selectedRecId != null) {
+                RecPlaylistDetail(
+                    name = selectedRecName,
+                    cover = selectedRecCover,
+                    songs = recSongs,
+                    loading = recSongsLoading,
+                    onPlayAt = { index ->
+                        recSongs.getOrNull(index)?.let { playRecSong(it) }
+                    }
+                )
+            } else if (selected != null) {
                 PlaylistDetail(
                     playlist = selected,
                     onPlayAll = { playPlaylist(selected, 0) },
@@ -733,6 +873,46 @@ class MusicActivity : ComposeActivity() {
                             }
                         }
                         "playlist" -> {
+                            // 在线推荐歌单 / 排行榜：JS 音源本身不带歌单，这里用公开接口展示，点进去再走 JS 音源取流播放
+                            if (recLoading) {
+                                item(key = "rec_loading") {
+                                    HintCard("正在加载推荐歌单…")
+                                }
+                            } else if (recPlaylists.isNotEmpty()) {
+                                item(key = "rec_header") {
+                                    SectionHeader(
+                                        title = "推荐歌单",
+                                        count = recPlaylists.size,
+                                        actionText = null,
+                                        onAction = {}
+                                    )
+                                }
+                                playlistGrid(
+                                    keyPrefix = "rec_row_",
+                                    playlists = recPlaylists,
+                                    onOpen = { pl -> openRecPlaylist(pl) }
+                                )
+                            }
+                            if (topLists.isNotEmpty()) {
+                                item(key = "top_header") {
+                                    SectionHeader(
+                                        title = "排行榜",
+                                        count = topLists.size,
+                                        actionText = null,
+                                        onAction = {}
+                                    )
+                                }
+                                playlistGrid(
+                                    keyPrefix = "top_row_",
+                                    playlists = topLists,
+                                    onOpen = { pl -> openRecPlaylist(pl) }
+                                )
+                            }
+                            if (recFailed && recPlaylists.isEmpty() && topLists.isEmpty()) {
+                                item(key = "rec_failed") {
+                                    HintCard("推荐歌单加载失败，切换 Tab 再回来可重试")
+                                }
+                            }
                             item(key = "pl_header") {
                                 SectionHeader(
                                     title = "我的歌单",
@@ -1724,6 +1904,170 @@ private fun PlaylistDetail(
                     onClick = { onPlayAt(index) },
                     onRemove = { onRemoveSong(song.id) }
                 )
+            }
+        }
+    }
+}
+
+/** 推荐歌单 / 排行榜三列网格：每行 3 张封面卡 */
+private fun LazyListScope.playlistGrid(
+    keyPrefix: String,
+    playlists: List<MusicRecommendRepository.RecPlaylist>,
+    onOpen: (MusicRecommendRepository.RecPlaylist) -> Unit
+) {
+    items(playlists.chunked(3), key = { row -> keyPrefix + row.first().id }) { row ->
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(BlinkDimens.Space8)
+        ) {
+            row.forEach { pl ->
+                RecPlaylistCard(
+                    playlist = pl,
+                    modifier = Modifier.weight(1f),
+                    onClick = { onOpen(pl) }
+                )
+            }
+            repeat(3 - row.size) {
+                Spacer(modifier = Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+/** 在线歌单封面卡：封面 + 名称 + 副标题（播放量 / 更新频率） */
+@Composable
+private fun RecPlaylistCard(
+    playlist: MusicRecommendRepository.RecPlaylist,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    val typography = LocalBlinkTypography.current
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+    ) {
+        PosterImage(
+            url = playlist.cover,
+            label = playlist.name,
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(1f)
+        )
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            text = playlist.name,
+            color = BlinkColors.TextPrimary,
+            style = typography.caption,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
+        )
+        if (playlist.subtitle.isNotBlank()) {
+            Text(
+                text = playlist.subtitle,
+                color = BlinkColors.TextTertiary,
+                style = typography.caption.copy(fontSize = 11.sp),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+/** 在线歌单 / 排行榜详情：列出歌曲，点击后用已导入的 JS 音源匹配取流播放 */
+@Composable
+private fun RecPlaylistDetail(
+    name: String,
+    cover: String,
+    songs: List<MusicRecommendRepository.RecSong>,
+    loading: Boolean,
+    onPlayAt: (Int) -> Unit
+) {
+    val typography = LocalBlinkTypography.current
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(
+            start = BlinkDimens.PageHorizontal,
+            end = BlinkDimens.PageHorizontal,
+            top = BlinkDimens.Space4,
+            bottom = BlinkDimens.Space24
+        ),
+        verticalArrangement = Arrangement.spacedBy(BlinkDimens.Space8)
+    ) {
+        item(key = "rec_info") {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                PosterImage(
+                    url = cover,
+                    label = name,
+                    modifier = Modifier.size(72.dp)
+                )
+                Spacer(modifier = Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = name,
+                        color = BlinkColors.TextPrimary,
+                        style = typography.sub.copy(fontWeight = FontWeight.SemiBold),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = if (loading) "加载中…" else "${songs.size} 首歌曲 · 点击歌曲用 JS 音源匹配播放",
+                        color = BlinkColors.TextTertiary,
+                        style = typography.caption
+                    )
+                }
+            }
+        }
+        if (loading) {
+            item(key = "rec_songs_loading") {
+                HintCard("正在加载歌单歌曲…")
+            }
+        } else if (songs.isEmpty()) {
+            item(key = "rec_songs_empty") {
+                HintCard("歌单为空或加载失败")
+            }
+        } else {
+            itemsIndexed(songs, key = { index, _ -> "rec_song_$index" }) { index, song ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(BlinkColors.GhostFill)
+                        .clickable { onPlayAt(index) }
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "${index + 1}",
+                        color = BlinkColors.TextTertiary,
+                        style = typography.caption.copy(fontSize = 12.sp),
+                        modifier = Modifier.width(26.dp)
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = song.name,
+                            color = BlinkColors.TextPrimary,
+                            style = typography.sub,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (song.artist.isNotBlank()) {
+                            Text(
+                                text = song.artist,
+                                color = BlinkColors.TextTertiary,
+                                style = typography.caption,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                    Icon(
+                        painter = painterResource(id = R.drawable.icon_play),
+                        contentDescription = "播放",
+                        tint = BlinkColors.Brand,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
             }
         }
     }
