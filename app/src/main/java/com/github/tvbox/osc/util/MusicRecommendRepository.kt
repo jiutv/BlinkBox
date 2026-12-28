@@ -101,7 +101,8 @@ object MusicRecommendRepository {
             val pl = JSONObject(detailRaw).optJSONObject("playlist") ?: return emptyList()
             val arr = pl.optJSONArray("trackIds")
             if (arr != null) {
-                for (i in 0 until arr.length() && ids.size < limit) {
+                for (i in 0 until arr.length()) {
+                    if (ids.size >= limit) break
                     val tid = arr.optJSONObject(i)?.optLong("id") ?: 0L
                     if (tid > 0L) ids.add(tid)
                 }
@@ -110,7 +111,8 @@ object MusicRecommendRepository {
             if (ids.isEmpty()) {
                 val tracks = pl.optJSONArray("tracks")
                 if (tracks != null) {
-                    for (i in 0 until tracks.length() && ids.size < limit) {
+                    for (i in 0 until tracks.length()) {
+                        if (ids.size >= limit) break
                         val tid = tracks.optJSONObject(i)?.optLong("id") ?: 0L
                         if (tid > 0L) ids.add(tid)
                     }
