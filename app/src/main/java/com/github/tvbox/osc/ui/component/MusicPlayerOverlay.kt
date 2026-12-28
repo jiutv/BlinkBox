@@ -422,7 +422,8 @@ fun MusicPlayerOverlay(
                             onTogglePlay = onTogglePlay,
                             onPrevious = onPrevious,
                             onNext = onNext,
-                            onSelectMode = onSelectMode
+                            onSelectMode = onSelectMode,
+                            onOpenPlaylist = { settingsOpen = false; playlistOpen = true }
                         )
                     }
                 }
@@ -493,7 +494,8 @@ fun MusicPlayerOverlay(
                         onTogglePlay = onTogglePlay,
                         onPrevious = onPrevious,
                         onNext = onNext,
-                        onSelectMode = onSelectMode
+                        onSelectMode = onSelectMode,
+                        onOpenPlaylist = { settingsOpen = false; playlistOpen = true }
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                 }
@@ -804,27 +806,6 @@ fun MusicPlayerOverlay(
                         item { SettingsRow("JS 音源管理", R.drawable.icon_setting) { openMusicFeature("sources") } }
                     }
                 }
-            }
-        }
-        // 播放列表入口固定在右下角，抬高到控制条上方，避免和「下一首」重叠
-        if (!settingsOpen && !playlistOpen && featurePanel.isEmpty()) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(end = insetRight + 18.dp, bottom = insetBottom + 96.dp)
-                    .size(46.dp)
-                    .clip(CircleShape)
-                    .background(BlinkColors.Glass)
-                    .border(1.dp, BlinkColors.Stroke, CircleShape)
-                    .clickable { settingsOpen = false; playlistOpen = true },
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    painter = painterResource(id = R.drawable.ic_music_queue),
-                    contentDescription = "播放列表",
-                    tint = BlinkColors.TextPrimary,
-                    modifier = Modifier.size(22.dp)
-                )
             }
         }
         // 播放器内嵌功能面板：搜索 / 歌单 / 收藏 / 本地 / 下载 / 同步 / JS 音源
@@ -1583,7 +1564,8 @@ private fun MusicControls(
     onTogglePlay: () -> Unit,
     onPrevious: () -> Unit,
     onNext: () -> Unit,
-    onSelectMode: (Boolean, Int) -> Unit
+    onSelectMode: (Boolean, Int) -> Unit,
+    onOpenPlaylist: () -> Unit
 ) {
     // 播放模式合并成一个入口：随机 / 列表循环 / 单曲循环 / 顺序播放
     var modeMenuOpen by remember { mutableStateOf(false) }
@@ -1681,6 +1663,12 @@ private fun MusicControls(
             iconSize = 28.dp,
             buttonSize = 46.dp,
             onClick = onNext
+        )
+        // 右侧与左侧播放模式对称：播放列表入口
+        MusicIconButton(
+            iconRes = R.drawable.ic_music_queue,
+            desc = "播放列表",
+            onClick = onOpenPlaylist
         )
     }
 }
