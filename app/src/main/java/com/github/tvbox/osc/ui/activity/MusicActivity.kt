@@ -24,12 +24,16 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
+import androidx.compose.material3.ModalDrawerSheet
+import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -375,7 +379,30 @@ class MusicActivity : ComposeActivity() {
     @Composable
     override fun Content() {
         val typography = LocalBlinkTypography.current
+        val drawerState = rememberModalDrawerState()
+        val scope = rememberCoroutineScope()
         val selected = selectedPlaylistId?.let { id -> playlists.firstOrNull { it.id == id } }
+        ModalNavigationDrawer(
+            drawerState = drawerState,
+            drawerContent = {
+                MusicDrawer(
+                    onClose = { scope.launch { drawerState.close() } },
+                    onSearch = {
+                        searchResults = emptyList()
+                        sourceInput = ""
+                        dialogMode = 3
+                    },
+                    onTab = { tab -> topTab = tab },
+                    onScanLocal = { scanLocalMusic() },
+                    onSync = { openSyncDialog() },
+                    onImportSource = {
+                        searchResults = emptyList()
+                        sourceInput = ""
+                        dialogMode = 3
+                    }
+                )
+            }
+        ) {
         Column(modifier = Modifier.fillMaxSize()) {
             Row(
                 modifier = Modifier
@@ -390,13 +417,14 @@ class MusicActivity : ComposeActivity() {
                         .background(BlinkColors.Glass)
                         .border(1.dp, BlinkColors.Stroke, CircleShape)
                         .clickable {
-                            if (selectedPlaylistId != null) selectedPlaylistId = null else finish()
+                            if (selectedPlaylistId != null) selectedPlaylistId = null
+                            else scope.launch { drawerState.open() }
                         },
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         painter = painterResource(id = R.drawable.icon_back),
-                        contentDescription = "返回",
+                        contentDescription = "菜单",
                         tint = BlinkColors.TextPrimary,
                         modifier = Modifier.size(20.dp)
                     )
@@ -641,6 +669,19 @@ class MusicActivity : ComposeActivity() {
                     }
                 }
             }
+            // 底部常驻迷你播放条（落雪风）：有播放队列时显示，点击进播放页
+            queue?.let { q ->
+                val song = q.songs.getOrNull(q.index)
+                if (song != null) {
+                    MiniPlayerBar(
+                        title = song.displayTitle,
+                        artist = song.artist,
+                        artwork = song.artwork,
+                        onClick = { MusicPlayActivity.start(this@MusicActivity, q) }
+                    )
+                }
+            }
+        }
         }
         if (dialogMode == 3) {
             refreshSearchHistory()
@@ -711,6 +752,128 @@ class MusicActivity : ComposeActivity() {
                 }
             )
         }
+    }
+}
+
+/** 落雪风侧边抽屉：LX logo + 导航项 */
+@Composable
+private fun MusicDrawer(
+    onClose: () -> Unit,
+    onSearch: () -> Unit,
+    onTab: (String) -> Unit,
+    onScanLocal: () -> Unit,
+    onSync: () -> Unit,
+    onImportSource: () -> Unit
+) {
+    val typography = LocalBlinkTypography.current
+    ModalDrawerSheet {
+        Column(modifier = Modifier.fillMaxHeight().padding(vertical = 32.dp)) {
+            // LX Music 标题
+            Row(
+                modifier = Modifier.padding(horizontal = 28.dp, vertical = 20.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    painter = painterResource(id = R.drawable.ic_music_note),
+                    contentDescription = null,
+                    tint = BlinkColors.accent,
+                    modifier = Modifier.size(34.dp)
+                )
+                Spacer(modifier = Modifier.width(10.dp))
+                Text(
+                    text = "LX Music",
+                    color = BlinkColors.accent,
+                    style = typography.sub.copy(fontWeight = FontWeight.Bold)
+                )
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            DrawerItem("搜索", R.drawable.icon_search, onClose = onClose, onClick = { onClose(); onSearch() })
+            DrawerItem("歌单", R.drawable.ic_music_playlist, onClose = onClose, onClick = { onClose(); onTab("playlist") })
+            DrawerItem("我的列表（收藏）", R.drawable.icon_collect, onClose = onClose, onClick = { onClose(); onTab("fav") })
+            DrawerItem("继续播放", R.drawable.icon_play, onClose = onClose, onClick = { onClose(); onTab("queue") })
+            DrawerItem("本地音乐", R.drawable.ic_music_note, onClose = onClose, onClick = { onClose(); onTab("local") })
+            DrawerItem("扫描本地音乐", R.drawable.icon_search, onClose = onClose, onClick = { onClose(); onScanLocal() })
+            DrawerItem("多端同步", R.drawable.icon_setting, onClose = onClose, onClick = { onClose(); onSync() })
+            DrawerItem("JS 音源管理", R.drawable.icon_setting, onClose = onClose, onClick = { onClose(); onImportSource() })
+        }
+    }
+}
+
+@Composable
+private fun DrawerItem(label: String, iconId: Int, onClose: () -> Unit, onClick: () -> Unit) {
+    val typography = LocalBlinkTypography.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onClick() }
+            .padding(horizontal = 28.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            painter = painterResource(id = iconId),
+            contentDescription = null,
+            tint = BlinkColors.TextSecondary,
+            modifier = Modifier.size(22.dp)
+        )
+        Spacer(modifier = Modifier.width(16.dp))
+        Text(text = label, color = BlinkColors.TextPrimary, style = typography.sub)
+    }
+}
+
+/** 落雪风底部迷你播放条 */
+@Composable
+private fun MiniPlayerBar(title: String, artist: String, artwork: String?, onClick: () -> Unit) {
+    val typography = LocalBlinkTypography.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = BlinkDimens.PageHorizontal, vertical = BlinkDimens.Space8)
+            .clip(RoundedCornerShape(16.dp))
+            .background(BlinkColors.Glass)
+            .border(1.dp, BlinkColors.Stroke, RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(BlinkColors.GhostFill),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                painter = painterResource(id = R.drawable.ic_music_note),
+                contentDescription = null,
+                tint = BlinkColors.TextTertiary,
+                modifier = Modifier.size(22.dp)
+            )
+        }
+        Spacer(modifier = Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                color = BlinkColors.TextPrimary,
+                style = typography.sub,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (artist.isNotBlank()) {
+                Text(
+                    text = artist,
+                    color = BlinkColors.TextTertiary,
+                    style = typography.caption,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+        Icon(
+            painter = painterResource(id = R.drawable.icon_play),
+            contentDescription = "播放",
+            tint = BlinkColors.accent,
+            modifier = Modifier.size(28.dp)
+        )
     }
 }
 
