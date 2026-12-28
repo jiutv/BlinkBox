@@ -2,6 +2,11 @@ package com.github.tvbox.osc.ui.component
 
 import android.os.SystemClock
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -48,6 +53,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
@@ -281,7 +287,8 @@ fun MusicPlayerOverlay(
                         AlbumArt(
                             artwork = meta.artwork,
                             title = meta.title,
-                            size = minOf(boxMaxHeight - 32.dp, 300.dp)
+                            size = minOf(boxMaxHeight - 32.dp, 300.dp),
+                            playing = playing
                         )
                     }
                     Column(
@@ -369,7 +376,8 @@ fun MusicPlayerOverlay(
                     AlbumArt(
                         artwork = meta.artwork,
                         title = meta.title,
-                        size = minOf(boxMaxWidth - 80.dp, boxMaxHeight * 0.30f, 280.dp)
+                        size = minOf(boxMaxWidth - 80.dp, boxMaxHeight * 0.30f, 280.dp),
+                        playing = playing
                     )
                     Spacer(modifier = Modifier.height(12.dp))
                     TrackInfo(meta = meta, centered = true)
@@ -1012,11 +1020,27 @@ private fun SongRow(
 }
 
 @Composable
-private fun AlbumArt(artwork: String?, title: String, size: Dp) {
+private fun AlbumArt(artwork: String?, title: String, size: Dp, playing: Boolean = false) {
     val theme = LocalBlinkTheme.current
     val shape = RoundedCornerShape(26.dp)
+    // 唱片旋转：播放时匀速缓转（20s 一圈），暂停时停在当前角度
+    val rotation = remember { Animatable(0f) }
+    LaunchedEffect(playing) {
+        if (playing) {
+            rotation.snapTo(rotation.value)
+            rotation.animateTo(
+                targetValue = rotation.value + 360f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(durationMillis = 20000, easing = LinearEasing),
+                    repeatMode = RepeatMode.Restart
+                )
+            )
+        }
+    }
     Box(
-        modifier = Modifier.size(size),
+        modifier = Modifier
+            .size(size)
+            .graphicsLayer { rotationZ = rotation.value },
         contentAlignment = Alignment.Center
     ) {
         Box(

@@ -29,7 +29,8 @@ class MusicJsEngine(private val scriptContent: String) {
         val artist: String,
         val album: String,
         val pic: String,
-        val durationMs: Long
+        val durationMs: Long,
+        val sourceName: String = ""
     )
 
     private val executor: ExecutorService = Executors.newSingleThreadExecutor()

@@ -75,6 +75,7 @@ class MusicActivity : ComposeActivity() {
     private var searchHistory by mutableStateOf<List<String>>(emptyList())
     private var localScanning by mutableStateOf(false)
     private var sourceInput by mutableStateOf("")
+    private var showImportInput by mutableStateOf(false)
 
     override fun init() {
         super.init()
@@ -100,16 +101,16 @@ class MusicActivity : ComposeActivity() {
         Toast.makeText(this, text, Toast.LENGTH_SHORT).show()
     }
 
-    /** 导入落雪 JS 音源：用户粘贴 .js 脚本内容，直接存为脚本 */
+    /** 导入落雪 JS 音源：用户粘贴 .js 脚本内容，追加到音源列表 */
     private fun importSource() {
         val input = sourceInput.trim()
         if (input.isEmpty()) {
             toast("请粘贴音源脚本内容")
             return
         }
-        MusicSourceStore.setSource(input)
+        MusicSourceStore.addSource("", input)
         sourceInput = ""
-        toast("音源已导入")
+        toast("音源已导入，共 ${MusicSourceStore.sources().size} 个")
     }
 
     private fun doSearch(keywordOverride: String = searchQuery) {
@@ -126,16 +127,23 @@ class MusicActivity : ComposeActivity() {
         refreshSearchHistory()
         searching = true
         ioScope.launch {
+            // 遍历所有音源搜索，结果合并并标注来源；某音源失败不影响其他
             val results = withContext(Dispatchers.IO) {
-                var engine: MusicJsEngine? = null
-                try {
-                    engine = MusicJsEngine(MusicSourceStore.code())
-                    engine.search(keyword)
-                } catch (th: Throwable) {
-                    emptyList()
-                } finally {
-                    engine?.destroy()
+                val all = ArrayList<MusicJsEngine.Track>()
+                for (source in MusicSourceStore.sources()) {
+                    var engine: MusicJsEngine? = null
+                    try {
+                        engine = MusicJsEngine(source.code)
+                        val found = engine.search(keyword)
+                        // 标注来源音源名，便于回退取流
+                        all.addAll(found.map { it.copy(sourceName = source.name) })
+                    } catch (th: Throwable) {
+                        // 单源失败跳过
+                    } finally {
+                        engine?.destroy()
+                    }
                 }
+                all
             }
             searching = false
             searchResults = results
@@ -177,18 +185,22 @@ class MusicActivity : ComposeActivity() {
         }
     }
 
-    /** 播放单曲：先取真实播放地址，再落成 Song 走现有播放链路 */
-    private fun playTrack(track: MusicJsEngine.Track) {
-        searching = true
-        ioScope.launch {
-            val qualities = MusicSourceStore.qualityFallback()
-            val song = withContext(Dispatchers.IO) {
-                var engine: MusicJsEngine? = null
-                try {
-                    engine = MusicJsEngine(MusicSourceStore.code())
-                    val url = engine.songUrl(track.id, qualities)
-                    if (url.isEmpty()) return@withContext null
-                    MusicLibraryStore.Song(
+    /**
+     * 按音源回退取播放地址：优先用结果标注的音源，失败则依次尝试其他音源。
+     * 拿不到返回 null。
+     */
+    private fun resolveSong(track: MusicJsEngine.Track): MusicLibraryStore.Song? {
+        val qualities = MusicSourceStore.qualityFallback()
+        val sources = MusicSourceStore.sources()
+        // 优先顺序：标注的源排最前
+        val ordered = sources.sortedByDescending { it.name == track.sourceName }
+        for (source in ordered) {
+            var engine: MusicJsEngine? = null
+            try {
+                engine = MusicJsEngine(source.code)
+                val url = engine.songUrl(track.id, qualities)
+                if (url.isNotEmpty()) {
+                    return MusicLibraryStore.Song(
                         id = MusicLibraryStore.songId("lx", track.name, track.artist, url),
                         title = track.name,
                         artist = track.artist,
@@ -196,12 +208,21 @@ class MusicActivity : ComposeActivity() {
                         artwork = track.pic,
                         sourceKey = "lx"
                     )
-                } catch (th: Throwable) {
-                    null
-                } finally {
-                    engine?.destroy()
                 }
+            } catch (th: Throwable) {
+                // 单源失败继续下一个
+            } finally {
+                engine?.destroy()
             }
+        }
+        return null
+    }
+
+    /** 播放单曲：先取真实播放地址，再落成 Song 走现有播放链路 */
+    private fun playTrack(track: MusicJsEngine.Track) {
+        searching = true
+        ioScope.launch {
+            val song = withContext(Dispatchers.IO) { resolveSong(track) }
             searching = false
             if (song == null) {
                 toast("取播放地址失败")
@@ -222,27 +243,7 @@ class MusicActivity : ComposeActivity() {
 
     private fun favoriteTrack(track: MusicJsEngine.Track) {
         ioScope.launch {
-            val qualities = MusicSourceStore.qualityFallback()
-            val song = withContext(Dispatchers.IO) {
-                var engine: MusicJsEngine? = null
-                try {
-                    engine = MusicJsEngine(MusicSourceStore.code())
-                    val url = engine.songUrl(track.id, qualities)
-                    if (url.isEmpty()) return@withContext null
-                    MusicLibraryStore.Song(
-                        id = MusicLibraryStore.songId("lx", track.name, track.artist, url),
-                        title = track.name,
-                        artist = track.artist,
-                        url = url,
-                        artwork = track.pic,
-                        sourceKey = "lx"
-                    )
-                } catch (th: Throwable) {
-                    null
-                } finally {
-                    engine?.destroy()
-                }
-            }
+            val song = withContext(Dispatchers.IO) { resolveSong(track) }
             if (song == null) {
                 toast("取播放地址失败，无法收藏")
                 return@launch
@@ -502,6 +503,12 @@ class MusicActivity : ComposeActivity() {
                     MusicSourceStore.clearSearchHistory()
                     refreshSearchHistory()
                 },
+                showImportInput = showImportInput,
+                onShowImport = { showImportInput = true },
+                onRemoveSource = { id ->
+                    MusicSourceStore.removeSource(id)
+                    toast("已删除音源")
+                },
                 onPlay = { track -> playTrack(track) },
                 onFavorite = { track -> favoriteTrack(track) },
                 onDismiss = { dialogMode = 0 }
@@ -561,6 +568,9 @@ private fun SearchSongDialog(
     searchHistory: List<String>,
     onPickHistory: (String) -> Unit,
     onClearHistory: () -> Unit,
+    showImportInput: Boolean,
+    onShowImport: () -> Unit,
+    onRemoveSource: (String) -> Unit,
     onPlay: (MusicJsEngine.Track) -> Unit,
     onFavorite: (MusicJsEngine.Track) -> Unit,
     onDismiss: () -> Unit
@@ -591,6 +601,49 @@ private fun SearchSongDialog(
                         style = BlinkButtonStyle.Ghost,
                         onClick = onImportSource
                     )
+                } else {
+                    // 已导入音源列表：显示数量，点「+」追加新音源，可删除单个
+                    val sources = MusicSourceStore.sources()
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = "已导入 ${sources.size} 个音源",
+                            color = BlinkColors.TextTertiary,
+                            style = typography.caption
+                        )
+                        Spacer(modifier = Modifier.weight(1f, fill = false))
+                        sources.forEach { s ->
+                            Text(
+                                text = "✕ ${s.name}",
+                                color = BlinkColors.TextTertiary.copy(alpha = 0.7f),
+                                style = typography.caption,
+                                modifier = Modifier
+                                    .padding(end = 8.dp)
+                                    .clickable { onRemoveSource(s.id) }
+                            )
+                        }
+                        Text(
+                            text = "+ 追加",
+                            color = BlinkColors.TextSecondary,
+                            style = typography.caption.copy(fontWeight = FontWeight.Bold),
+                            modifier = Modifier.clickable { onShowImport() }
+                        )
+                    }
+                    if (showImportInput) {
+                        OutlinedTextField(
+                            value = sourceInput,
+                            onValueChange = onSourceInputChange,
+                            modifier = Modifier.fillMaxWidth(),
+                            minLines = 3,
+                            maxLines = 5,
+                            placeholder = { Text("粘贴新音源 JS 脚本", color = BlinkColors.TextTertiary, style = typography.caption) },
+                            textStyle = typography.sub.copy(color = BlinkColors.TextPrimary)
+                        )
+                        BlinkButton(
+                            text = "追加音源",
+                            style = BlinkButtonStyle.Ghost,
+                            onClick = onImportSource
+                        )
+                    }
                 }
                 OutlinedTextField(
                     value = query,

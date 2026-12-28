@@ -1,22 +1,57 @@
 package com.github.tvbox.osc.util
 
-import android.text.TextUtils
 import com.orhanobut.hawk.Hawk
 
 /**
- * 落雪 JS 音源配置：存音源脚本内容（用户粘贴的 .js），供 MusicJsEngine 直接加载执行。
- * 脚本内容持久化在 Hawk，避免每次导入都要重贴。
+ * 落雪 JS 音源配置：支持多个音源脚本（用户粘贴的 .js），供 MusicJsEngine 直接加载执行。
+ * 音源列表持久化在 Hawk，搜索时合并所有源结果，播放时按源顺序回退取流。
  */
 object MusicSourceStore {
 
-    private const val KEY_SOURCE_CODE = "music_js_source_code"
+    private const val KEY_SOURCES = "music_js_sources_v2"
     private const val KEY_QUALITY = "music_quality"
+    // 兼容旧版单源数据：首次启动把旧 KEY_SOURCE_CODE 迁移进列表
+    private const val KEY_SOURCE_CODE_LEGACY = "music_js_source_code"
 
-    fun hasSource(): Boolean = !code().isNullOrBlank()
+    data class MusicSource(
+        val id: String,
+        val name: String,
+        val code: String
+    )
 
-    fun code(): String = Hawk.get(KEY_SOURCE_CODE, "") ?: ""
+    fun sources(): List<MusicSource> {
+        val list: List<MusicSource> = Hawk.get(KEY_SOURCES, emptyList()) ?: emptyList()
+        if (list.isNotEmpty()) return list
+        // 首次迁移：把旧的单源脚本搬进列表
+        val legacy = Hawk.get(KEY_SOURCE_CODE_LEGACY, "") ?: ""
+        if (legacy.isNotBlank()) {
+            val migrated = listOf(MusicSource("legacy", "默认音源", legacy))
+            Hawk.put(KEY_SOURCES, migrated)
+            return migrated
+        }
+        return emptyList()
+    }
 
-    /** 当前音质档位："128k" / "320k" / "flac" */
+    fun hasSource(): Boolean = sources().isNotEmpty()
+
+    /** 兼容旧调用：返回第一个音源的脚本 */
+    fun code(): String = sources().firstOrNull()?.code ?: ""
+
+    fun addSource(name: String, jsCode: String) {
+        val code = jsCode.trim()
+        if (code.isEmpty()) return
+        val list = sources().toMutableList()
+        val id = "src_" + System.currentTimeMillis()
+        list.add(MusicSource(id, name.ifBlank { "音源" + (list.size + 1) }, code))
+        Hawk.put(KEY_SOURCES, list)
+    }
+
+    fun removeSource(id: String) {
+        val list = sources().filterNot { it.id == id }
+        Hawk.put(KEY_SOURCES, list)
+    }
+
+    // ---- 音质档位："128k" / "320k" / "flac" ----
     fun quality(): String = Hawk.get(KEY_QUALITY, "320k") ?: "320k"
 
     fun setQuality(quality: String) {
@@ -28,15 +63,6 @@ object MusicSourceStore {
         "flac" -> listOf("flac", "320k", "128k")
         "320k" -> listOf("320k", "128k")
         else -> listOf("128k")
-    }
-
-    /** 直接保存用户粘贴的音源脚本内容 */
-    fun setSource(jsCode: String?) {
-        Hawk.put(KEY_SOURCE_CODE, jsCode?.trim().orEmpty())
-    }
-
-    fun clear() {
-        Hawk.put(KEY_SOURCE_CODE, "")
     }
 
     // ---- 搜索历史：最近 10 条，新搜索置顶，去重 ----
