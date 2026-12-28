@@ -60,7 +60,10 @@ object MusicQueueStore {
         info.sourceKey = songs.firstOrNull()?.sourceKey?.takeIf { it.isNotEmpty() } ?: "push_fallback"
         info.playFlag = snapshot.playFlag.ifEmpty { "音乐" }
         val series = songs.mapIndexed { i, song ->
-            VodInfo.VodSeries(song.title.ifBlank { "第 ${i + 1} 首" }, song.url)
+            // 已下载的歌曲优先用本地文件播放，离线可听
+            val local = MusicDownloader.localPath(song.id)
+            val playUrl = local ?: song.url
+            VodInfo.VodSeries(song.title.ifBlank { "第 ${i + 1} 首" }, playUrl)
         }
         val flag = info.playFlag
         info.seriesFlags = ArrayList<VodInfo.VodSeriesFlag>().apply {

@@ -49,6 +49,7 @@ import com.github.tvbox.osc.ui.theme.BlinkDimens
 import com.github.tvbox.osc.ui.theme.LocalBlinkTypography
 import com.github.tvbox.osc.player.music.MusicJsEngine
 import com.github.tvbox.osc.util.LocalMusicScanner
+import com.github.tvbox.osc.util.MusicDownloader
 import com.github.tvbox.osc.util.MusicLibraryStore
 import com.github.tvbox.osc.util.MusicQueueStore
 import com.github.tvbox.osc.util.MusicSourceStore
@@ -154,6 +155,29 @@ class MusicActivity : ComposeActivity() {
 
     private fun refreshSearchHistory() {
         searchHistory = MusicSourceStore.searchHistory()
+    }
+
+    /** 下载歌曲到本地，离线可播 */
+    private fun downloadSong(song: MusicLibraryStore.Song) {
+        if (song.url.isBlank()) {
+            toast("缺少播放地址")
+            return
+        }
+        if (MusicDownloader.isDownloaded(song.id)) {
+            toast("已下载")
+            return
+        }
+        toast("开始下载：${song.title}")
+        MusicDownloader.download(song.id, song.url) { path ->
+            runOnUiThread {
+                if (path.isNotEmpty()) {
+                    toast("下载完成：${song.title}")
+                    load()
+                } else {
+                    toast("下载失败")
+                }
+            }
+        }
     }
 
     /** 扫描本地音乐，扫出的歌曲直接收藏，重复的（同 id）跳过 */
@@ -439,6 +463,8 @@ class MusicActivity : ComposeActivity() {
                                     if (song.url.isNotBlank()) playFavorites(index)
                                     else toast("缺少播放地址，请重新收藏")
                                 },
+                                downloaded = MusicDownloader.isDownloaded(song.id),
+                                onDownload = { downloadSong(song) },
                                 onRemove = {
                                     MusicLibraryStore.removeFavorite(song.id)
                                     load()
@@ -871,7 +897,9 @@ private fun LibrarySongRow(
     index: Int,
     song: MusicLibraryStore.Song,
     onClick: () -> Unit,
-    onRemove: () -> Unit
+    onRemove: () -> Unit,
+    downloaded: Boolean = false,
+    onDownload: () -> Unit = {}
 ) {
     val typography = LocalBlinkTypography.current
     val playable = song.url.isNotBlank()
@@ -909,6 +937,15 @@ private fun LibrarySongRow(
             }
         }
         if (playable) {
+            // 下载状态标记：已下载显示「↓」，未下载点击触发下载
+            Text(
+                text = if (downloaded) "↓" else "↓",
+                color = if (downloaded) BlinkColors.Brand else BlinkColors.TextTertiary,
+                style = typography.caption.copy(fontSize = 14.sp),
+                modifier = Modifier
+                    .padding(end = 8.dp)
+                    .clickable(enabled = !downloaded) { onDownload() }
+            )
             Icon(
                 painter = painterResource(id = R.drawable.icon_play),
                 contentDescription = "播放",
