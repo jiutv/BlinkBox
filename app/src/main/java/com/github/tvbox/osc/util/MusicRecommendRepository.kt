@@ -54,7 +54,7 @@ object MusicRecommendRepository {
         val id: Long = 0L
     )
 
-    /** 搜索缓存：多音源循环搜索时避免重复请求网易云 */
+    /** 搜索缓存：多音源循环搜索时避免重复请求网易云；只缓存有结果的数据，避免失败后被空结果挡住重试 */
     private val searchCache = HashMap<String, Pair<Long, List<RecSong>>>()
 
     private fun get(url: String, referer: String = "https://music.163.com/"): String? {
@@ -64,6 +64,24 @@ object MusicRecommendRepository {
                 .header("User-Agent", UA)
                 .header("Referer", referer)
                 .get()
+                .build()
+            OkGoHelper.getDefaultClient()?.newCall(request)?.execute()?.use { response ->
+                if (response.isSuccessful) response.body()?.string() else null
+            }
+        } catch (th: Throwable) {
+            null
+        }
+    }
+
+    private fun postForm(url: String, form: Map<String, String>, referer: String = "https://music.163.com/"): String? {
+        return try {
+            val builder = okhttp3.FormBody.Builder()
+            for ((k, v) in form) builder.add(k, v)
+            val request = okhttp3.Request.Builder()
+                .url(url)
+                .header("User-Agent", UA)
+                .header("Referer", referer)
+                .post(builder.build())
                 .build()
             OkGoHelper.getDefaultClient()?.newCall(request)?.execute()?.use { response ->
                 if (response.isSuccessful) response.body()?.string() else null
@@ -857,7 +875,7 @@ object MusicRecommendRepository {
         }
     }
 
-    /** 网易云搜索歌曲（供落雪 JS 音源脚本没有 search 能力时使用） */
+    /** 网易云搜索歌曲（落雪 JS 自定义源没有 search 接口，搜索统一走这里） */
     fun searchSongs(keyword: String, page: Int = 1, limit: Int = 30): List<RecSong> {
         val word = keyword.trim()
         if (word.isEmpty()) return emptyList()
@@ -866,13 +884,24 @@ object MusicRecommendRepository {
             val cached = searchCache[cacheKey]
             if (cached != null && System.currentTimeMillis() - cached.first < 60_000L) return cached.second
         }
-        val q = try {
-            URLEncoder.encode(word, "UTF-8")
-        } catch (th: Throwable) {
-            word
-        }
         val offset = (page - 1).coerceAtLeast(0) * limit
-        val raw = get("https://music.163.com/api/search/get/web?s=$q&type=1&limit=$limit&offset=$offset") ?: return emptyList()
+        // 两个公开搜索接口依次尝试：cloudsearch 结果更全，失败再退回老的 search/get/web
+        var raw = postForm(
+            "https://music.163.com/api/cloudsearch/pc",
+            mapOf("s" to word, "type" to "1", "limit" to limit.toString(), "offset" to offset.toString())
+        )
+        if (raw.isNullOrBlank() || !raw.contains("\"songs\"")) {
+            val q = try {
+                URLEncoder.encode(word, "UTF-8")
+            } catch (th: Throwable) {
+                word
+            }
+            raw = get("https://music.163.com/api/search/get/web?s=$q&type=1&limit=$limit&offset=$offset")
+        }
+        if (raw.isNullOrBlank()) {
+            LOG.i("echo-music-search netease empty response: $word")
+            return emptyList()
+        }
         val list = ArrayList<RecSong>()
         try {
             val root = JSONObject(raw)
@@ -892,21 +921,28 @@ object MusicRecommendRepository {
                     }
                 }
                 val album = item.optJSONObject("album") ?: item.optJSONObject("al")
+                // cloudsearch 的时长字段是 dt，老接口是 duration
+                val duration = item.optLong("duration").takeIf { it > 0L } ?: item.optLong("dt")
                 list.add(
                     RecSong(
                         name = name,
                         artist = artists.joinToString("/"),
                         album = album?.optString("name") ?: "",
                         pic = album?.optString("picUrl") ?: "",
-                        durationMs = item.optLong("duration"),
+                        durationMs = duration,
                         id = id
                     )
                 )
             }
-        } catch (ignored: Throwable) {
+        } catch (th: Throwable) {
+            LOG.i("echo-music-search parse error: " + th.message)
         }
-        synchronized(searchCache) {
-            searchCache[cacheKey] = System.currentTimeMillis() to list
+        if (list.isNotEmpty()) {
+            synchronized(searchCache) {
+                searchCache[cacheKey] = System.currentTimeMillis() to list
+            }
+        } else {
+            LOG.i("echo-music-search no song for: $word")
         }
         return list
     }

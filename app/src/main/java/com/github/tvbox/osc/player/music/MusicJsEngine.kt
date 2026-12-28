@@ -83,27 +83,41 @@ class MusicJsEngine(private val scriptContent: String) {
 
     /** 搜索歌曲，失败返回空列表（不抛异常，由 UI 侧提示） */
     fun search(keyword: String, page: Int = 1, limit: Int = 30): List<Track> {
-        // 落雪自定义源只有 musicUrl，没有搜索能力：用网易云公开搜索拿歌曲 id，取流再交给脚本
-        if (isLxMode()) {
-            val recs = MusicRecommendRepository.searchSongs(keyword, page, limit)
-            return recs.map { rec ->
-                Track(
-                    id = rec.id.toString(),
-                    name = rec.name,
-                    artist = rec.artist,
-                    album = rec.album,
-                    pic = rec.pic,
-                    durationMs = rec.durationMs,
-                    sourceName = "网易云",
-                    neteaseId = rec.id
-                )
-            }
-        }
-        // 导出式脚本：search 约定 (keyword, page, limit, type)，先四参再回退三参
+        val scriptTracks = if (isLxMode()) emptyList() else searchByScript(keyword, page, limit)
+        if (scriptTracks.isNotEmpty()) return scriptTracks
+        // 落雪自定义源只有 musicUrl，没有搜索能力；脚本搜索也为空时统一用网易云公开搜索兜底
+        return searchByNetease(keyword, page, limit)
+    }
+
+    /** 导出式脚本的 search：约定 (keyword, page, limit, type)，先四参再回退三参 */
+    private fun searchByScript(keyword: String, page: Int, limit: Int): List<Track> {
         var result = call("search", keyword, page, limit, "all")
         if (result == null) result = call("search", keyword, page, limit)
-        if (result == null) return emptyList()
-        return parseSearchResult(result.toString())
+        if (result == null) {
+            LOG.i("echo-music-search script no search function")
+            return emptyList()
+        }
+        val list = parseSearchResult(result.toString())
+        LOG.i("echo-music-search script got " + list.size)
+        return list
+    }
+
+    /** 网易云公开搜索兜底：拿到歌曲 id 后由 wy 源取流 */
+    private fun searchByNetease(keyword: String, page: Int, limit: Int): List<Track> {
+        val recs = MusicRecommendRepository.searchSongs(keyword, page, limit)
+        LOG.i("echo-music-search netease got " + recs.size + " lx=" + isLxMode())
+        return recs.map { rec ->
+            Track(
+                id = rec.id.toString(),
+                name = rec.name,
+                artist = rec.artist,
+                album = rec.album,
+                pic = rec.pic,
+                durationMs = rec.durationMs,
+                sourceName = "网易云",
+                neteaseId = rec.id
+            )
+        }
     }
 
     /**

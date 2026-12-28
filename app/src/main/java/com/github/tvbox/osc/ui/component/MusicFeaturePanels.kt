@@ -53,6 +53,7 @@ import com.github.tvbox.osc.ui.theme.BlinkColors
 import com.github.tvbox.osc.ui.theme.BlinkDimens
 import com.github.tvbox.osc.ui.theme.LocalBlinkTypography
 import com.github.tvbox.osc.util.LocalMusicScanner
+import com.github.tvbox.osc.util.LOG
 import com.github.tvbox.osc.util.MusicDownloader
 import com.github.tvbox.osc.util.MusicLibraryStore
 import com.github.tvbox.osc.util.MusicRecommendRepository
@@ -300,10 +301,6 @@ private fun SearchFeaturePanel(
             toast("输入歌名再搜索")
             return
         }
-        if (!MusicSourceStore.hasSource()) {
-            toast("请先导入音源")
-            return
-        }
         if (searching) return
         if (!append) {
             MusicSourceStore.addSearchHistory(word)
@@ -325,8 +322,25 @@ private fun SearchFeaturePanel(
                             .forEach { deduped.putIfAbsent(trackKey(it), it) }
                     } catch (th: Throwable) {
                         // 单源失败跳过
+                        LOG.i("echo-music-search source error: " + th.message)
                     } finally {
                         engine?.destroy()
+                    }
+                }
+                // 音源全部失败 / 没导入音源时，直接走内置在线搜索兜底，保证搜索永远有结果
+                if (deduped.isEmpty()) {
+                    MusicRecommendRepository.searchSongs(word, targetPage, 30).forEach { rec ->
+                        val track = MusicJsEngine.Track(
+                            id = rec.id.toString(),
+                            name = rec.name,
+                            artist = rec.artist,
+                            album = rec.album,
+                            pic = rec.pic,
+                            durationMs = rec.durationMs,
+                            sourceName = "网易云",
+                            neteaseId = rec.id
+                        )
+                        deduped.putIfAbsent(trackKey(track), track)
                     }
                 }
                 deduped.values.toList()
@@ -344,7 +358,7 @@ private fun SearchFeaturePanel(
             } else {
                 results = found
                 page = 1
-                if (found.isEmpty()) toast("没有搜到结果")
+                if (found.isEmpty()) toast("没有搜到结果，换个关键词或稍后重试")
             }
         }
     }
@@ -381,7 +395,7 @@ private fun SearchFeaturePanel(
 
     Column(modifier = Modifier.fillMaxSize()) {
         if (!hasSource) {
-            FeatureHint("还没有 JS 音源，先导入一个落雪音源脚本才能搜索")
+            FeatureHint("还没有 JS 音源：可以先搜索内置在线曲库，播放更稳建议导入落雪音源脚本")
             Box(modifier = Modifier.padding(horizontal = BlinkDimens.PageHorizontal, vertical = 6.dp)) {
                 FeatureActionChip("去导入 JS 音源", primary = true) { onSwitchFeature("sources") }
             }
