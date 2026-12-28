@@ -46,8 +46,14 @@ import com.github.tvbox.osc.ui.component.BlinkDialog
 import com.github.tvbox.osc.ui.theme.BlinkColors
 import com.github.tvbox.osc.ui.theme.BlinkDimens
 import com.github.tvbox.osc.ui.theme.LocalBlinkTypography
+import com.github.tvbox.osc.player.music.MusicJsEngine
 import com.github.tvbox.osc.util.MusicLibraryStore
 import com.github.tvbox.osc.util.MusicQueueStore
+import com.github.tvbox.osc.util.MusicSourceStore
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * 我的音乐：收藏歌曲、自建歌单与上次播放队列（杀进程后可继续播放）。
@@ -58,9 +64,14 @@ class MusicActivity : ComposeActivity() {
     private var playlists by mutableStateOf<List<MusicLibraryStore.Playlist>>(emptyList())
     private var queue by mutableStateOf<MusicQueueStore.Snapshot?>(null)
     private var selectedPlaylistId by mutableStateOf<String?>(null)
-    /** 0 无弹窗，1 新建歌单，2 重命名歌单 */
+    /** 0 无弹窗，1 新建歌单，2 重命名歌单，3 在线搜歌 */
     private var dialogMode by mutableStateOf(0)
     private var nameInput by mutableStateOf("")
+    private val ioScope = CoroutineScope(Dispatchers.Main)
+    private var searching by mutableStateOf(false)
+    private var searchResults by mutableStateOf<List<MusicJsEngine.Track>>(emptyList())
+    private var searchQuery by mutableStateOf("")
+    private var sourceInput by mutableStateOf("")
 
     override fun init() {
         super.init()
@@ -84,6 +95,121 @@ class MusicActivity : ComposeActivity() {
 
     private fun toast(text: String) {
         Toast.makeText(this, text, Toast.LENGTH_SHORT).show()
+    }
+
+    /** 导入落雪 JS 音源：用户粘贴 .js 脚本内容，直接存为脚本 */
+    private fun importSource() {
+        val input = sourceInput.trim()
+        if (input.isEmpty()) {
+            toast("请粘贴音源脚本内容")
+            return
+        }
+        MusicSourceStore.setSource(input)
+        sourceInput = ""
+        toast("音源已导入")
+    }
+
+    private fun doSearch() {
+        val keyword = searchQuery.trim()
+        if (keyword.isEmpty()) {
+            toast("输入歌名再搜索")
+            return
+        }
+        if (!MusicSourceStore.hasSource()) {
+            toast("请先导入音源")
+            return
+        }
+        searching = true
+        ioScope.launch {
+            val results = withContext(Dispatchers.IO) {
+                var engine: MusicJsEngine? = null
+                try {
+                    engine = MusicJsEngine(MusicSourceStore.code())
+                    engine.search(keyword)
+                } catch (th: Throwable) {
+                    emptyList()
+                } finally {
+                    engine?.destroy()
+                }
+            }
+            searching = false
+            searchResults = results
+            if (results.isEmpty()) toast("没有搜到结果")
+        }
+    }
+
+    /** 播放单曲：先取真实播放地址，再落成 Song 走现有播放链路 */
+    private fun playTrack(track: MusicJsEngine.Track) {
+        searching = true
+        ioScope.launch {
+            val song = withContext(Dispatchers.IO) {
+                var engine: MusicJsEngine? = null
+                try {
+                    engine = MusicJsEngine(MusicSourceStore.code())
+                    val url = engine.songUrl(track.id)
+                    if (url.isEmpty()) return@withContext null
+                    MusicLibraryStore.Song(
+                        id = MusicLibraryStore.songId("lx", track.name, track.artist, url),
+                        title = track.name,
+                        artist = track.artist,
+                        url = url,
+                        artwork = track.pic,
+                        sourceKey = "lx"
+                    )
+                } catch (th: Throwable) {
+                    null
+                } finally {
+                    engine?.destroy()
+                }
+            }
+            searching = false
+            if (song == null) {
+                toast("取播放地址失败")
+                return@launch
+            }
+            MusicPlayActivity.start(
+                this@MusicActivity,
+                MusicQueueStore.snapshotFor(
+                    vodId = "music_lx",
+                    queueName = track.name,
+                    artwork = song.artwork,
+                    songs = listOf(song),
+                    startIndex = 0
+                )
+            )
+        }
+    }
+
+    private fun favoriteTrack(track: MusicJsEngine.Track) {
+        ioScope.launch {
+            val song = withContext(Dispatchers.IO) {
+                var engine: MusicJsEngine? = null
+                try {
+                    engine = MusicJsEngine(MusicSourceStore.code())
+                    val url = engine.songUrl(track.id)
+                    if (url.isEmpty()) return@withContext null
+                    MusicLibraryStore.Song(
+                        id = MusicLibraryStore.songId("lx", track.name, track.artist, url),
+                        title = track.name,
+                        artist = track.artist,
+                        url = url,
+                        artwork = track.pic,
+                        sourceKey = "lx"
+                    )
+                } catch (th: Throwable) {
+                    null
+                } finally {
+                    engine?.destroy()
+                }
+            }
+            if (song == null) {
+                toast("取播放地址失败，无法收藏")
+                return@launch
+            }
+            MusicLibraryStore.toggleFavorite(song)
+            load()
+            toast("已收藏")
+        }
     }
 
     private fun playFavorites(index: Int) {
@@ -172,6 +298,19 @@ class MusicActivity : ComposeActivity() {
                         style = typography.caption
                     )
                 }
+                Text(
+                    text = if (MusicSourceStore.hasSource()) "搜歌" else "导入音源",
+                    color = BlinkColors.TextSecondary,
+                    style = typography.caption,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable {
+                            searchResults = emptyList()
+                            sourceInput = ""
+                            dialogMode = 3
+                        }
+                        .padding(horizontal = 8.dp, vertical = 6.dp)
+                )
                 if (selected != null) {
                     Text(
                         text = "重命名",
@@ -292,7 +431,22 @@ class MusicActivity : ComposeActivity() {
                 }
             }
         }
-        if (dialogMode != 0) {
+        if (dialogMode == 3) {
+            SearchSongDialog(
+                searching = searching,
+                hasSource = MusicSourceStore.hasSource(),
+                sourceInput = sourceInput,
+                onSourceInputChange = { sourceInput = it },
+                onImportSource = { importSource() },
+                query = searchQuery,
+                onQueryChange = { searchQuery = it },
+                onSearch = { doSearch() },
+                results = searchResults,
+                onPlay = { track -> playTrack(track) },
+                onFavorite = { track -> favoriteTrack(track) },
+                onDismiss = { dialogMode = 0 }
+            )
+        } else if (dialogMode != 0) {
             val renaming = dialogMode == 2
             BlinkDialog(
                 title = if (renaming) "重命名歌单" else "新建歌单",
@@ -331,6 +485,97 @@ class MusicActivity : ComposeActivity() {
             )
         }
     }
+}
+
+@Composable
+private fun SearchSongDialog(
+    searching: Boolean,
+    hasSource: Boolean,
+    sourceInput: String,
+    onSourceInputChange: (String) -> Unit,
+    onImportSource: () -> Unit,
+    query: String,
+    onQueryChange: (String) -> Unit,
+    onSearch: () -> Unit,
+    results: List<MusicJsEngine.Track>,
+    onPlay: (MusicJsEngine.Track) -> Unit,
+    onFavorite: (MusicJsEngine.Track) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val typography = LocalBlinkTypography.current
+    BlinkDialog(
+        title = if (hasSource) "在线搜歌" else "导入落雪音源",
+        message = if (hasSource) "输入歌名 / 歌手搜索" else "粘贴音源 .js 脚本内容（如 sixyin）",
+        confirmText = "搜索",
+        onConfirm = onSearch,
+        onDismiss = onDismiss,
+        content = {
+            Column(verticalArrangement = Arrangement.spacedBy(BlinkDimens.Space8)) {
+                if (!hasSource) {
+                    OutlinedTextField(
+                        value = sourceInput,
+                        onValueChange = onSourceInputChange,
+                        modifier = Modifier.fillMaxWidth(),
+                        minLines = 3,
+                        maxLines = 5,
+                        placeholder = { Text("粘贴 JS 脚本", color = BlinkColors.TextTertiary, style = typography.caption) },
+                        textStyle = typography.sub.copy(color = BlinkColors.TextPrimary)
+                    )
+                    BlinkButton(
+                        text = "导入音源",
+                        style = BlinkButtonStyle.Ghost,
+                        onClick = onImportSource
+                    )
+                }
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = onQueryChange,
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    placeholder = { Text("歌名 / 歌手", color = BlinkColors.TextTertiary, style = typography.caption) },
+                    textStyle = typography.sub.copy(color = BlinkColors.TextPrimary)
+                )
+                if (searching) {
+                    Text("搜索中…", color = BlinkColors.TextTertiary, style = typography.caption)
+                }
+                results.forEach { track ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = track.name,
+                                color = BlinkColors.TextPrimary,
+                                style = typography.caption,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = track.artist,
+                                color = BlinkColors.TextTertiary,
+                                style = typography.caption,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Text(
+                            text = "播放",
+                            color = BlinkColors.TextSecondary,
+                            style = typography.caption,
+                            modifier = Modifier.clickable { onPlay(track) }.padding(8.dp)
+                        )
+                        Text(
+                            text = "收藏",
+                            color = BlinkColors.TextSecondary,
+                            style = typography.caption,
+                            modifier = Modifier.clickable { onFavorite(track) }.padding(8.dp)
+                        )
+                    }
+                }
+            }
+        }
+    )
 }
 
 @Composable
