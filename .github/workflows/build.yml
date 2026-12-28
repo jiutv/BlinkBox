@@ -105,6 +105,10 @@ jobs:
             flavor=$(basename "$(dirname "$(dirname "$apk")")")
             cp "$apk" "dist/BlinkBox_${flavor}_${TAG}.apk"
           done
+          # 混淆映射：用于还原线上崩溃堆栈
+          for m in app/proguardMapping.txt app/build/outputs/mapping/release/mapping.txt; do
+            [ -f "$m" ] && cp "$m" "dist/mapping-${TAG}.txt" && break
+          done
           ls -lh dist
           {
             echo "VersionCode: ${VERSION_CODE}"

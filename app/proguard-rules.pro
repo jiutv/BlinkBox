@@ -44,6 +44,10 @@
 -keep public class * extends android.view.View
 -keep public class com.android.vending.licensing.ILicensingService.**
 
+# 崩溃排查：保留本应用的类名/方法名，线上崩溃堆栈可直接定位到具体代码
+-keepnames class com.github.tvbox.osc.** { *; }
+-keepnames interface com.github.tvbox.osc.** { *; }
+
 # 保留support下的所有类及其内部类
 -keep class android.support.** {*;}
 # 保留继承的
