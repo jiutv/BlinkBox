@@ -21,6 +21,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -68,6 +70,8 @@ class MusicActivity : ComposeActivity() {
     private var playlists by mutableStateOf<List<MusicLibraryStore.Playlist>>(emptyList())
     private var queue by mutableStateOf<MusicQueueStore.Snapshot?>(null)
     private var selectedPlaylistId by mutableStateOf<String?>(null)
+    /** 顶部 Tab：fav 收藏 / playlist 歌单 / local 本地 / queue 继续播放 */
+    private var topTab by mutableStateOf("fav")
     /** 0 无弹窗，1 新建歌单，2 重命名歌单，3 在线搜歌 */
     private var dialogMode by mutableStateOf(0)
     private var nameInput by mutableStateOf("")
@@ -81,6 +85,7 @@ class MusicActivity : ComposeActivity() {
     private var showImportInput by mutableStateOf(false)
     private var syncUrlInput by mutableStateOf("")
     private var syncKeyInput by mutableStateOf("")
+    private var moreMenuExpanded by mutableStateOf(false)
 
     override fun init() {
         super.init()
@@ -405,8 +410,15 @@ class MusicActivity : ComposeActivity() {
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+                    // 副标题：选中歌单时显示歌曲数，否则显示当前 Tab 计数
+                    val sub = when (topTab) {
+                        "playlist" -> "${playlists.size} 个歌单"
+                        "queue" -> queue?.let { "${it.playableCount} 首歌曲" } ?: "上次播放为空"
+                        "local" -> "扫描设备里的音乐"
+                        else -> "${favorites.size} 首收藏"
+                    }
                     Text(
-                        text = selected?.let { "${it.songs.size} 首歌曲" } ?: "收藏 · 歌单 · 继续播放",
+                        text = selected?.let { "${it.songs.size} 首歌曲" } ?: sub,
                         color = BlinkColors.TextTertiary,
                         style = typography.caption
                     )
@@ -424,6 +436,37 @@ class MusicActivity : ComposeActivity() {
                         }
                         .padding(horizontal = 8.dp, vertical = 6.dp)
                 )
+                if (selected == null) {
+                    // 右上角「更多」：本地扫描 / 多端同步，收进菜单不占列表行
+                    Text(
+                        text = "更多",
+                        color = BlinkColors.TextSecondary,
+                        style = typography.caption,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { moreMenuExpanded = true }
+                            .padding(horizontal = 8.dp, vertical = 6.dp)
+                    )
+                    DropdownMenu(
+                        expanded = moreMenuExpanded,
+                        onDismissRequest = { moreMenuExpanded = false }
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text(if (localScanning) "扫描中…" else "扫描本地音乐") },
+                            onClick = {
+                                moreMenuExpanded = false
+                                scanLocalMusic()
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text(if (MusicSyncClient.isConfigured()) "多端同步（拉取）" else "多端同步（配置）") },
+                            onClick = {
+                                moreMenuExpanded = false
+                                openSyncDialog()
+                            }
+                        )
+                    }
+                }
                 if (selected != null) {
                     Text(
                         text = "重命名",
@@ -453,6 +496,37 @@ class MusicActivity : ComposeActivity() {
                     )
                 }
             }
+            if (selected == null) {
+                // 落雪式顶部横向 Tab：收藏 / 歌单 / 本地 / 继续播放
+                val tabs = listOf(
+                    "fav" to "收藏",
+                    "playlist" to "歌单",
+                    "local" to "本地",
+                    "queue" to "继续播放"
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = BlinkDimens.PageHorizontal, vertical = BlinkDimens.Space8),
+                    horizontalArrangement = Arrangement.spacedBy(BlinkDimens.Space8)
+                ) {
+                    tabs.forEach { (key, label) ->
+                        val selectedTab = topTab == key
+                        Text(
+                            text = label,
+                            color = if (selectedTab) BlinkColors.TextPrimary else BlinkColors.TextTertiary,
+                            style = typography.sub.copy(
+                                fontWeight = if (selectedTab) FontWeight.SemiBold else FontWeight.Normal
+                            ),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(if (selectedTab) BlinkColors.Glass else Color.Transparent)
+                                .clickable { topTab = key }
+                                .padding(horizontal = 14.dp, vertical = 8.dp)
+                        )
+                    }
+                }
+            }
             if (selected != null) {
                 PlaylistDetail(
                     playlist = selected,
@@ -474,91 +548,95 @@ class MusicActivity : ComposeActivity() {
                     ),
                     verticalArrangement = Arrangement.spacedBy(BlinkDimens.Space8)
                 ) {
-                    val currentQueue = queue
-                    if (currentQueue != null) {
-                        item(key = "queue") {
-                            QueueCard(
-                                snapshot = currentQueue,
-                                onResume = { MusicPlayActivity.start(this@MusicActivity, currentQueue) },
-                                onClear = {
-                                    MusicQueueStore.clear()
-                                    load()
-                                    toast("已清除播放队列")
+                    // 按顶部 Tab 渲染对应内容
+                    when (topTab) {
+                        "queue" -> {
+                            val currentQueue = queue
+                            if (currentQueue == null) {
+                                item("queue_empty") {
+                                    HintCard("还没有播放队列，去「收藏」或「搜歌」播一首就会留在这")
                                 }
-                            )
-                        }
-                    }
-                    item(key = "fav_header") {
-                        SectionHeader(
-                            title = "收藏歌曲",
-                            count = favorites.size,
-                            actionText = if (favorites.any { it.url.isNotBlank() }) "播放全部" else null,
-                            onAction = { playFavorites(0) }
-                        )
-                    }
-                    if (favorites.isEmpty()) {
-                        item(key = "fav_empty") {
-                            HintCard("还没有收藏歌曲，播放时点右上角心形即可收藏")
-                        }
-                    } else {
-                        itemsIndexed(favorites, key = { _, song -> "fav_" + song.id }) { index, song ->
-                            LibrarySongRow(
-                                index = index,
-                                song = song,
-                                onClick = {
-                                    if (song.url.isNotBlank()) playFavorites(index)
-                                    else toast("缺少播放地址，请重新收藏")
-                                },
-                                downloaded = MusicDownloader.isDownloaded(song.id),
-                                onDownload = { downloadSong(song) },
-                                onRemove = {
-                                    MusicLibraryStore.removeFavorite(song.id)
-                                    load()
-                                    toast("已取消收藏")
+                            } else {
+                                item(key = "queue") {
+                                    QueueCard(
+                                        snapshot = currentQueue,
+                                        onResume = { MusicPlayActivity.start(this@MusicActivity, currentQueue) },
+                                        onClear = {
+                                            MusicQueueStore.clear()
+                                            load()
+                                            toast("已清除播放队列")
+                                        }
+                                    )
                                 }
-                            )
-                        }
-                    }
-                    item(key = "pl_header") {
-                        SectionHeader(
-                            title = "我的歌单",
-                            count = playlists.size,
-                            actionText = "新建歌单",
-                            onAction = {
-                                nameInput = ""
-                                dialogMode = 1
                             }
-                        )
-                    }
-                    item(key = "local_scan") {
-                        // 扫描设备上的本地音乐，扫出的歌曲直接进收藏列表
-                        SectionHeader(
-                            title = "本地音乐",
-                            count = 0,
-                            actionText = if (localScanning) "扫描中…" else "扫描本地",
-                            onAction = { scanLocalMusic() }
-                        )
-                    }
-                    item(key = "sync") {
-                        // 多端同步：配置自建 sync-server，拉取/推送音乐库
-                        SectionHeader(
-                            title = "多端同步",
-                            count = 0,
-                            actionText = if (MusicSyncClient.isConfigured()) "拉取" else "配置",
-                            onAction = { openSyncDialog() }
-                        )
-                    }
-                    if (playlists.isEmpty()) {
-                        item(key = "pl_empty") {
-                            HintCard("还没有歌单，点「新建歌单」创建；播放页「歌单」里可把当前歌曲加入")
                         }
-                    } else {
-                        items(playlists, key = { "pl_" + it.id }) { playlist ->
-                            PlaylistRow(
-                                playlist = playlist,
-                                onOpen = { selectedPlaylistId = playlist.id },
-                                onPlay = { playPlaylist(playlist, 0) }
-                            )
+                        "local" -> {
+                            item("local_hint") {
+                                HintCard(
+                                    if (localScanning) "正在扫描设备上的音乐…"
+                                    else "点右上角「更多 → 扫描本地音乐」，扫出的歌曲会直接加入收藏"
+                                )
+                            }
+                        }
+                        "playlist" -> {
+                            item(key = "pl_header") {
+                                SectionHeader(
+                                    title = "我的歌单",
+                                    count = playlists.size,
+                                    actionText = "新建歌单",
+                                    onAction = {
+                                        nameInput = ""
+                                        dialogMode = 1
+                                    }
+                                )
+                            }
+                            if (playlists.isEmpty()) {
+                                item(key = "pl_empty") {
+                                    HintCard("还没有歌单，点「新建歌单」创建；播放页「歌单」里可把当前歌曲加入")
+                                }
+                            } else {
+                                items(playlists, key = { "pl_" + it.id }) { playlist ->
+                                    PlaylistRow(
+                                        playlist = playlist,
+                                        onOpen = { selectedPlaylistId = playlist.id },
+                                        onPlay = { playPlaylist(playlist, 0) }
+                                    )
+                                }
+                            }
+                        }
+                        else -> {
+                            // 默认：收藏
+                            item(key = "fav_header") {
+                                SectionHeader(
+                                    title = "收藏歌曲",
+                                    count = favorites.size,
+                                    actionText = if (favorites.any { it.url.isNotBlank() }) "播放全部" else null,
+                                    onAction = { playFavorites(0) }
+                                )
+                            }
+                            if (favorites.isEmpty()) {
+                                item(key = "fav_empty") {
+                                    HintCard("还没有收藏歌曲，播放时点右上角心形即可收藏")
+                                }
+                            } else {
+                                itemsIndexed(favorites, key = { _, song -> "fav_" + song.id }) { index, song ->
+                                    LibrarySongRow(
+                                        index = index,
+                                        song = song,
+                                        onClick = {
+                                            if (song.url.isNotBlank()) playFavorites(index)
+                                            else toast("缺少播放地址，请重新收藏")
+                                        },
+                                        downloaded = MusicDownloader.isDownloaded(song.id),
+                                        onDownload = { downloadSong(song) },
+                                        onRemove = {
+                                            MusicLibraryStore.removeFavorite(song.id)
+                                            load()
+                                            toast("已取消收藏")
+                                        }
+                                    )
+                                }
+                            }
                         }
                     }
                 }
