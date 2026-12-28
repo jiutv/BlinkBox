@@ -30,6 +30,9 @@ class DesktopLyricService : Service() {
         private const val KEY_ENABLED = "music_desktop_lyric_enabled"
         private const val KEY_X = "music_desktop_lyric_x"
         private const val KEY_Y = "music_desktop_lyric_y"
+        private const val KEY_SIZE = "music_desktop_lyric_size"
+        private const val KEY_ALPHA = "music_desktop_lyric_alpha"
+        private const val KEY_LOCK = "music_desktop_lyric_lock"
 
         @Volatile
         private var instance: DesktopLyricService? = null
@@ -79,6 +82,36 @@ class DesktopLyricService : Service() {
             val service = instance ?: return
             service.handler.post { service.applyText(text) }
         }
+
+        /** 字号（sp） */
+        fun fontSize(): Int = Hawk.get(KEY_SIZE, 16) ?: 16
+
+        fun setFontSize(size: Int) {
+            Hawk.put(KEY_SIZE, size.coerceIn(10, 32))
+            applyStyle()
+        }
+
+        /** 透明度百分比 40~100 */
+        fun alphaPercent(): Int = Hawk.get(KEY_ALPHA, 85) ?: 85
+
+        fun setAlphaPercent(percent: Int) {
+            Hawk.put(KEY_ALPHA, percent.coerceIn(20, 100))
+            applyStyle()
+        }
+
+        /** 锁定后不能拖动，避免误碰 */
+        fun isLocked(): Boolean = Hawk.get(KEY_LOCK, false) ?: false
+
+        fun setLocked(locked: Boolean) {
+            Hawk.put(KEY_LOCK, locked)
+            applyStyle()
+        }
+
+        /** 设置变化后立即生效 */
+        fun applyStyle() {
+            val service = instance ?: return
+            service.handler.post { service.refreshStyle() }
+        }
     }
 
     private val handler = Handler(Looper.getMainLooper())
@@ -111,7 +144,7 @@ class DesktopLyricService : Service() {
         windowManager = wm
         val view = TextView(this).apply {
             setTextColor(AndroidColor.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, fontSize().toFloat())
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
             setPadding(56, 22, 56, 22)
@@ -119,6 +152,7 @@ class DesktopLyricService : Service() {
                 cornerRadius = 80f
                 setColor(0xCC000000.toInt())
             }
+            alpha = alphaPercent() / 100f
             text = "♪ 桌面歌词"
         }
         val params = WindowManager.LayoutParams(
@@ -143,6 +177,7 @@ class DesktopLyricService : Service() {
             private var startY = 0
 
             override fun onTouch(v: View, event: MotionEvent): Boolean {
+                if (isLocked()) return true
                 when (event.action) {
                     MotionEvent.ACTION_DOWN -> {
                         downX = event.rawX
@@ -191,5 +226,12 @@ class DesktopLyricService : Service() {
 
     private fun applyText(text: String) {
         lyricView?.text = if (text.isBlank()) "♪" else text
+    }
+
+    /** 字号 / 透明度变化后刷新悬浮窗样式 */
+    private fun refreshStyle() {
+        val view = lyricView ?: return
+        view.setTextSize(TypedValue.COMPLEX_UNIT_SP, fontSize().toFloat())
+        view.alpha = alphaPercent() / 100f
     }
 }

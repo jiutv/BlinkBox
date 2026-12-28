@@ -10,7 +10,14 @@ import java.net.URL
 import java.net.URLEncoder
 import java.util.concurrent.ConcurrentHashMap
 
-data class LyricsLine(val timeMs: Long, val text: String)
+data class LyricsLine(
+    val timeMs: Long,
+    val text: String,
+    /** 翻译歌词，没有时为空 */
+    val translation: String = "",
+    /** 罗马音，没有时为空 */
+    val romaji: String = ""
+)
 
 /**
  * 在线歌词获取：按歌名 + 歌手依次尝试网易云、QQ 音乐、酷狗，最后回退 LRCLIB 公开歌词库，本地缓存结果。
@@ -158,15 +165,41 @@ object LyricsRepository {
                 candidates.add(Candidate(score, id.toString(), 0L))
             }
             for (candidate in candidates.sortedByDescending { it.score }.take(3)) {
-                val lyricUrl = "https://music.163.com/api/song/lyric?id=${candidate.id}&lv=-1&kv=-1&tv=-1"
+                val lyricUrl = "https://music.163.com/api/song/lyric?id=${candidate.id}&lv=-1&kv=-1&tv=-1&rv=-1"
                 val lyricBody = httpGet(lyricUrl) ?: continue
-                val lrc = JSONObject(lyricBody).optJSONObject("lrc")?.optString("lyric").orEmpty()
+                val json = JSONObject(lyricBody)
+                val lrc = json.optJSONObject("lrc")?.optString("lyric").orEmpty()
                 val parsed = parseLrc(lrc)
-                if (parsed.isNotEmpty()) return parsed
+                if (parsed.isNotEmpty()) {
+                    // 翻译（tlyric）与罗马音（romalrc）按时间戳合到主歌词上
+                    val translation = parseLrc(json.optJSONObject("tlyric")?.optString("lyric").orEmpty())
+                    val romaji = parseLrc(json.optJSONObject("romalrc")?.optString("lyric").orEmpty())
+                    return mergeExtra(mergeExtra(parsed, translation, false), romaji, true)
+                }
             }
             emptyList()
         } catch (_: Throwable) {
             emptyList()
+        }
+    }
+
+    /** 把翻译 / 罗马音按时间合并进主歌词 */
+    private fun mergeExtra(
+        base: List<LyricsLine>,
+        extra: List<LyricsLine>,
+        asRomaji: Boolean
+    ): List<LyricsLine> {
+        if (base.isEmpty() || extra.isEmpty()) return base
+        val map = HashMap<Long, String>(extra.size)
+        extra.forEach { line -> if (line.text.isNotBlank()) map[line.timeMs] = line.text }
+        if (map.isEmpty()) return base
+        return base.map { line ->
+            val text = map[line.timeMs]
+            when {
+                text.isNullOrBlank() -> line
+                asRomaji -> line.copy(romaji = text)
+                else -> line.copy(translation = text)
+            }
         }
     }
 
@@ -205,9 +238,13 @@ object LyricsRepository {
                 val lyricUrl =
                     "https://c.y.qq.com/lyric/fcgi-bin/fcg_query_lyric_new.fcg?songmid=${candidate.id}&format=json&nobase64=1&g_tk=5381"
                 val lyricBody = httpGet(lyricUrl, referer = "https://y.qq.com/portal/player.html") ?: continue
-                val lrc = unescapeHtml(JSONObject(stripJsonp(lyricBody)).optString("lyric"))
+                val json = JSONObject(stripJsonp(lyricBody))
+                val lrc = unescapeHtml(json.optString("lyric"))
                 val parsed = parseLrc(lrc)
-                if (parsed.isNotEmpty()) return parsed
+                if (parsed.isNotEmpty()) {
+                    val translation = parseLrc(unescapeHtml(json.optString("trans")))
+                    return mergeExtra(parsed, translation, false)
+                }
             }
             emptyList()
         } catch (_: Throwable) {

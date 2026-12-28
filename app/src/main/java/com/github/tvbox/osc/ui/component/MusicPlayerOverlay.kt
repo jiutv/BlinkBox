@@ -1840,30 +1840,58 @@ private fun LyricsView(
                     for (index in start..end) {
                         val line = lyrics[index]
                         val selected = index == activeIndex
-                        Text(
-                            text = line.text.ifBlank { "♪" },
-                            color = if (selected) {
-                                accent
-                            } else {
-                                BlinkColors.TextSecondary.copy(alpha = if (activeIndex < 0) 0.8f else 0.62f)
-                            },
-                            style = typography.sub.copy(
-                                fontSize = when {
-                                    selected && maxNeighbors > 1 -> 17.sp
-                                    selected -> 15.sp
-                                    maxNeighbors > 1 -> 13.sp
-                                    else -> 12.sp
-                                },
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                                lineHeight = if (selected) 24.sp else 18.sp
-                            ),
-                            textAlign = TextAlign.Center,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable { onSeekTo(line.timeMs) }
-                        )
+                                .clickable { onSeekTo(line.timeMs) },
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Text(
+                                text = line.text.ifBlank { "♪" },
+                                color = if (selected) {
+                                    accent
+                                } else {
+                                    BlinkColors.TextSecondary.copy(alpha = if (activeIndex < 0) 0.8f else 0.62f)
+                                },
+                                style = typography.sub.copy(
+                                    fontSize = when {
+                                        selected && maxNeighbors > 1 -> 17.sp
+                                        selected -> 15.sp
+                                        maxNeighbors > 1 -> 13.sp
+                                        else -> 12.sp
+                                    },
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                    lineHeight = if (selected) 24.sp else 18.sp
+                                ),
+                                textAlign = TextAlign.Center,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            // 翻译 / 罗马音：主歌词下方小字，样式跟随落雪歌词页
+                            if (line.translation.isNotBlank() && (selected || maxNeighbors > 1)) {
+                                Text(
+                                    text = line.translation,
+                                    color = if (selected) accent.copy(alpha = 0.9f) else BlinkColors.TextTertiary,
+                                    style = typography.caption.copy(fontSize = 11.sp),
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                            if (line.romaji.isNotBlank() && selected) {
+                                Text(
+                                    text = line.romaji,
+                                    color = BlinkColors.TextTertiary.copy(alpha = 0.8f),
+                                    style = typography.caption.copy(fontSize = 10.sp),
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                        }
                     }
                 }
             }

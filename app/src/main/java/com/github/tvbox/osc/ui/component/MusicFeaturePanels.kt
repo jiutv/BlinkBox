@@ -24,6 +24,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -48,6 +50,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.github.tvbox.osc.R
+import com.github.tvbox.osc.player.DesktopLyricService
 import com.github.tvbox.osc.player.music.MusicJsEngine
 import com.github.tvbox.osc.ui.theme.BlinkColors
 import com.github.tvbox.osc.ui.theme.BlinkDimens
@@ -1794,6 +1797,9 @@ private fun PlaybackSettingsPanel(onSetSpeed: (Float) -> Unit = {}) {
     var quality by remember { mutableStateOf(MusicSourceStore.quality()) }
     var autoSkip by remember { mutableStateOf(MusicSourceStore.autoSkipBadSong()) }
     var speed by remember { mutableStateOf(HawkConfig.playSpeed()) }
+    var lyricSize by remember { mutableStateOf(DesktopLyricService.fontSize()) }
+    var lyricAlpha by remember { mutableStateOf(DesktopLyricService.alphaPercent()) }
+    var lyricLocked by remember { mutableStateOf(DesktopLyricService.isLocked()) }
     val qualityOptions = listOf("128k", "320k", "flac", "flac24bit")
     val qualityLabels = mapOf(
         "128k" to "标准 128k",
@@ -1804,6 +1810,7 @@ private fun PlaybackSettingsPanel(onSetSpeed: (Float) -> Unit = {}) {
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .verticalScroll(rememberScrollState())
             .padding(horizontal = BlinkDimens.PageHorizontal)
     ) {
         Text(
@@ -1876,6 +1883,43 @@ private fun PlaybackSettingsPanel(onSetSpeed: (Float) -> Unit = {}) {
             }
         }
         FeatureHint("播放速度会记住，下一首歌 / 下次启动沿用；听书类长音频适合 1.25x ~ 1.5x")
+        Spacer(modifier = Modifier.height(14.dp))
+        Text(
+            text = "桌面歌词",
+            color = BlinkColors.TextSecondary,
+            style = typography.sub.copy(fontWeight = FontWeight.SemiBold)
+        )
+        Spacer(modifier = Modifier.height(6.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(14, 16, 18, 20).forEach { size ->
+                FeatureActionChip(
+                    text = when (size) {
+                        14 -> "小"
+                        16 -> "标准"
+                        18 -> "大"
+                        else -> "特大"
+                    },
+                    primary = lyricSize == size
+                ) {
+                    lyricSize = size
+                    DesktopLyricService.setFontSize(size)
+                }
+            }
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(60, 85, 100).forEach { alpha ->
+                FeatureActionChip(text = "透明度 $alpha%", primary = lyricAlpha == alpha) {
+                    lyricAlpha = alpha
+                    DesktopLyricService.setAlphaPercent(alpha)
+                }
+            }
+            FeatureActionChip(text = if (lyricLocked) "已锁定" else "锁定位置", primary = lyricLocked) {
+                lyricLocked = !lyricLocked
+                DesktopLyricService.setLocked(lyricLocked)
+            }
+        }
+        FeatureHint("桌面歌词开关在播放页右上角设置里；锁定后悬浮歌词不会被拖动，避免误碰")
     }
 }
 
