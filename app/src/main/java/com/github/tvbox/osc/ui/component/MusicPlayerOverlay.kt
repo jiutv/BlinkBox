@@ -795,7 +795,9 @@ fun MusicPlayerOverlay(
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         item { SettingsRow("搜索", R.drawable.icon_search) { openMusicFeature("search") } }
-                        item { SettingsRow("歌单", R.drawable.ic_music_playlist) { openMusicFeature("playlist") } }
+                        item { SettingsRow("我的歌单", R.drawable.ic_music_playlist) { openMusicFeature("playlist_own") } }
+                        item { SettingsRow("推荐歌单", R.drawable.ic_music_playlist) { openMusicFeature("playlist_rec") } }
+                        item { SettingsRow("排行榜", R.drawable.ic_music_playlist) { openMusicFeature("playlist_rank") } }
                         item { SettingsRow("我的列表（收藏）", R.drawable.icon_collect) { openMusicFeature("fav") } }
                         item { SettingsRow("继续播放", R.drawable.icon_play) { openMusicFeature("queue") } }
                         item { SettingsRow("本地音乐", R.drawable.ic_music_note) { openMusicFeature("local") } }
@@ -1446,8 +1448,8 @@ private fun MusicTopBar(
             contentAlignment = Alignment.Center
         ) {
             Icon(
-                painter = painterResource(id = R.drawable.icon_setting),
-                contentDescription = "设置",
+                painter = painterResource(id = R.drawable.ic_menu),
+                contentDescription = "菜单",
                 tint = BlinkColors.TextPrimary,
                 modifier = Modifier.size(20.dp)
             )

@@ -79,7 +79,9 @@ fun MusicFeaturePanel(
     BackHandler(onBack = onClose)
     val title = when (feature) {
         "search" -> "搜索"
-        "playlist" -> "歌单"
+        "playlist_own" -> "我的歌单"
+        "playlist_rec" -> "推荐歌单"
+        "playlist_rank" -> "排行榜"
         "fav" -> "我的列表（收藏）"
         "local" -> "本地音乐"
         "local_scan" -> "扫描本地音乐"
@@ -127,7 +129,25 @@ fun MusicFeaturePanel(
         }
         when (feature) {
             "search" -> SearchFeaturePanel(onPlaySongs = onPlaySongs, onSwitchFeature = onSwitchFeature, onClose = onClose)
-            "playlist" -> PlaylistFeaturePanel(currentSong = currentSong, onPlaySongs = onPlaySongs, onClose = onClose)
+            // 我的歌单 / 推荐歌单 / 排行榜拆成三个独立入口，进来直接停在对应页签
+            "playlist_own" -> PlaylistFeaturePanel(
+                currentSong = currentSong,
+                onPlaySongs = onPlaySongs,
+                onClose = onClose,
+                initialTab = 0
+            )
+            "playlist_rec" -> PlaylistFeaturePanel(
+                currentSong = currentSong,
+                onPlaySongs = onPlaySongs,
+                onClose = onClose,
+                initialTab = 1
+            )
+            "playlist_rank" -> PlaylistFeaturePanel(
+                currentSong = currentSong,
+                onPlaySongs = onPlaySongs,
+                onClose = onClose,
+                initialTab = 2
+            )
             "fav" -> FavoritesFeaturePanel(onPlaySongs = onPlaySongs, onClose = onClose)
             "local" -> LocalFeaturePanel(autoScan = false, onPlaySongs = onPlaySongs, onClose = onClose)
             "local_scan" -> LocalFeaturePanel(autoScan = true, onPlaySongs = onPlaySongs, onClose = onClose)
@@ -464,12 +484,14 @@ private fun SearchFeaturePanel(
 private fun PlaylistFeaturePanel(
     currentSong: MusicLibraryStore.Song?,
     onPlaySongs: (List<MusicLibraryStore.Song>, Int, String) -> Unit,
-    onClose: () -> Unit
+    onClose: () -> Unit,
+    /** 进入时停留的页签：0 我的歌单 / 1 推荐歌单 / 2 排行榜 */
+    initialTab: Int = 0
 ) {
     val typography = LocalBlinkTypography.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var tab by remember { mutableStateOf(0) }
+    var tab by remember { mutableStateOf(initialTab) }
     var refresh by remember { mutableStateOf(0) }
     val playlists = remember(refresh) { MusicLibraryStore.playlists() }
     // 推荐歌单：与落雪一致，五个站点各自一份歌单广场
@@ -519,6 +541,7 @@ private fun PlaylistFeaturePanel(
     }
 
     LaunchedEffect(Unit) {
+        if (tab == 1) loadRec(recSource)
         if (tab == 2) loadBoards(boardSource)
     }
 
