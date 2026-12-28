@@ -7,17 +7,19 @@ import com.github.tvbox.osc.R
 import com.github.tvbox.osc.ui.activity.DramaActivity
 import com.github.tvbox.osc.ui.activity.HomeActivity
 import com.github.tvbox.osc.ui.activity.LivePlayActivity
+import com.github.tvbox.osc.ui.activity.MusicActivity
 import com.github.tvbox.osc.ui.activity.RecordActivity
 import com.github.tvbox.osc.ui.activity.SettingActivity
 import com.github.tvbox.osc.ui.activity.TransferActivity
 import com.github.tvbox.osc.util.ScreenUtils
 
-/** 主页面底部导航：首页 / 短剧 / 直播 / 记录 / 我的 /（TV 传输） */
+/** 主页面底部导航：首页 / 短剧 / 直播 / 记录 / 音乐 / 我的 /（TV 传输） */
 object MainNav {
     const val KEY_HOME = "home"
     const val KEY_DRAMA = "drama"
     const val KEY_LIVE = "live"
     const val KEY_RECORD = "record"
+    const val KEY_MUSIC = "music"
     const val KEY_SETTING = "setting"
     const val KEY_TRANSFER = "transfer"
 
@@ -27,6 +29,7 @@ object MainNav {
         actions.add(HomeAction(KEY_DRAMA, "短剧", R.drawable.icon_drama))
         actions.add(HomeAction(KEY_LIVE, "直播", R.drawable.icon_live))
         actions.add(HomeAction(KEY_RECORD, "记录", R.drawable.icon_collect))
+        actions.add(HomeAction(KEY_MUSIC, "音乐", R.drawable.ic_music_note))
         actions.add(HomeAction(KEY_SETTING, "我的", R.drawable.ic_person))
         if (ScreenUtils.isTv(context)) {
             actions.add(HomeAction(KEY_TRANSFER, "传输", R.drawable.icon_transfer))
@@ -58,6 +61,7 @@ object MainNav {
             KEY_DRAMA -> DramaActivity::class.java
             KEY_LIVE -> LivePlayActivity::class.java
             KEY_RECORD -> RecordActivity::class.java
+            KEY_MUSIC -> MusicActivity::class.java
             KEY_SETTING -> SettingActivity::class.java
             KEY_TRANSFER -> TransferActivity::class.java
             else -> return null

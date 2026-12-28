@@ -53,6 +53,7 @@ import com.github.tvbox.osc.util.MusicDownloader
 import com.github.tvbox.osc.util.MusicLibraryStore
 import com.github.tvbox.osc.util.MusicQueueStore
 import com.github.tvbox.osc.util.MusicSourceStore
+import com.github.tvbox.osc.util.MusicSyncClient
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -78,6 +79,8 @@ class MusicActivity : ComposeActivity() {
     private var localScanning by mutableStateOf(false)
     private var sourceInput by mutableStateOf("")
     private var showImportInput by mutableStateOf(false)
+    private var syncUrlInput by mutableStateOf("")
+    private var syncKeyInput by mutableStateOf("")
 
     override fun init() {
         super.init()
@@ -155,6 +158,49 @@ class MusicActivity : ComposeActivity() {
 
     private fun refreshSearchHistory() {
         searchHistory = MusicSourceStore.searchHistory()
+    }
+
+    /** 多端同步弹窗：配置服务器后拉取/推送 */
+    private fun openSyncDialog() {
+        if (MusicSyncClient.isConfigured()) {
+            // 已配置：直接拉取，顺便推送本地
+            toast("同步中…")
+            ioScope.launch {
+                val ok = withContext(Dispatchers.IO) {
+                    MusicSyncClient.push()
+                    MusicSyncClient.pull()
+                }
+                load()
+                toast(if (ok) "同步完成" else "同步失败，请检查服务器")
+            }
+            return
+        }
+        syncUrlInput = MusicSyncClient.serverUrl()
+        syncKeyInput = MusicSyncClient.secret()
+        // 用纵向 EditText 容器收集服务器地址 + 密钥
+        val container = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            setPadding(40, 20, 40, 0)
+        }
+        val urlField = android.widget.EditText(this).apply {
+            hint = "服务器地址 http://192.168.x.x:4321"
+            setText(syncUrlInput)
+        }
+        val keyField = android.widget.EditText(this).apply {
+            hint = "同步密钥"
+            setText(syncKeyInput)
+        }
+        container.addView(urlField)
+        container.addView(keyField)
+        android.app.AlertDialog.Builder(this)
+            .setTitle("配置同步服务器")
+            .setView(container)
+            .setPositiveButton("保存并同步") { _, _ ->
+                MusicSyncClient.configure(urlField.text.toString(), keyField.text.toString())
+                openSyncDialog()
+            }
+            .setNegativeButton("取消", null)
+            .show()
     }
 
     /** 下载歌曲到本地，离线可播 */
@@ -491,6 +537,15 @@ class MusicActivity : ComposeActivity() {
                             count = 0,
                             actionText = if (localScanning) "扫描中…" else "扫描本地",
                             onAction = { scanLocalMusic() }
+                        )
+                    }
+                    item(key = "sync") {
+                        // 多端同步：配置自建 sync-server，拉取/推送音乐库
+                        SectionHeader(
+                            title = "多端同步",
+                            count = 0,
+                            actionText = if (MusicSyncClient.isConfigured()) "拉取" else "配置",
+                            onAction = { openSyncDialog() }
                         )
                     }
                     if (playlists.isEmpty()) {
