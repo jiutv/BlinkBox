@@ -2,6 +2,7 @@ package com.github.tvbox.osc.util
 
 import com.github.tvbox.osc.base.App
 import com.orhanobut.hawk.Hawk
+import org.json.JSONArray
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
@@ -10,10 +11,12 @@ import java.util.concurrent.Executors
 /**
  * 音乐下载：把在线歌曲下载到 files/music_downloads/，按歌曲 id 命名。
  * 下载完成后 url 替换为本地文件，离线可播；已下载的直接命中本地文件不重复下。
+ * 同时记录已下载歌曲的元数据（歌名/歌手/封面），供下载管理列表展示与删除。
  */
 object MusicDownloader {
 
     private const val KEY_DOWNLOADED = "music_downloaded_v1"
+    private const val KEY_META = "music_downloaded_meta_v1"
 
     private val executor = Executors.newSingleThreadExecutor()
 
@@ -39,6 +42,64 @@ object MusicDownloader {
         // id 里可能含 | / : 等非法文件名字符，统一转成 md5 风格安全名
         val safe = songId.replace(Regex("[^A-Za-z0-9]"), "_")
         return "$safe.mp3"
+    }
+
+    /** 已下载歌曲列表（带元数据，过滤文件已丢失的条目） */
+    fun downloadedSongs(): List<MusicLibraryStore.Song> {
+        return decodeMeta().filter { localPath(it.id) != null }
+    }
+
+    private fun decodeMeta(): List<MusicLibraryStore.Song> {
+        val raw: String = Hawk.get(KEY_META, "") ?: ""
+        if (raw.isEmpty()) return emptyList()
+        return try {
+            MusicLibraryStore.decodeSongs(JSONArray(raw))
+        } catch (th: Throwable) {
+            emptyList()
+        }
+    }
+
+    private fun saveMeta(list: List<MusicLibraryStore.Song>) {
+        try {
+            Hawk.put(KEY_META, MusicLibraryStore.encodeSongs(list).toString())
+        } catch (ignored: Throwable) {
+        }
+    }
+
+    private fun recordMeta(song: MusicLibraryStore.Song) {
+        val list = decodeMeta().filterNot { it.id == song.id }
+        saveMeta(list + song)
+    }
+
+    /** 下载歌曲（带元数据），完成后回调本地路径 */
+    fun download(song: MusicLibraryStore.Song, onDone: (String) -> Unit) {
+        download(song.id, song.url) { path ->
+            if (path.isNotEmpty()) recordMeta(song)
+            onDone(path)
+        }
+    }
+
+    /** 删除单首下载：删文件 + 移除记录 */
+    fun delete(songId: String) {
+        try {
+            File(dir(), fileName(songId)).delete()
+            File(dir(), fileName(songId) + ".tmp").delete()
+        } catch (ignored: Throwable) {
+        }
+        val set = downloadedIds().toMutableSet()
+        set.remove(songId)
+        Hawk.put(KEY_DOWNLOADED, set)
+        saveMeta(decodeMeta().filterNot { it.id == songId })
+    }
+
+    /** 清空全部下载：删所有文件与记录 */
+    fun clearAll() {
+        try {
+            dir().listFiles()?.forEach { it.delete() }
+        } catch (ignored: Throwable) {
+        }
+        Hawk.put(KEY_DOWNLOADED, emptySet<String>())
+        Hawk.put(KEY_META, "[]")
     }
 
     /** 异步下载：成功回调本地路径，失败回调空串 */

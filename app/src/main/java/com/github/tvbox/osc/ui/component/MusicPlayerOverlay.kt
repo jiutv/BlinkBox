@@ -1,6 +1,7 @@
 package com.github.tvbox.osc.ui.component
 
 import android.os.SystemClock
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
@@ -57,6 +58,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
@@ -175,6 +177,59 @@ fun MusicPlayerOverlay(
     var selectedPlaylistId by remember { mutableStateOf<String?>(null) }
     var newPlaylistName by remember { mutableStateOf("") }
     var libraryVersion by remember { mutableStateOf(0) }
+    // 定时关闭：0 未开启，15/30/60 分钟；sleepEndAt 为截止时间戳
+    var sleepMinutes by remember { mutableStateOf(0) }
+    var sleepEndAt by remember { mutableStateOf(0L) }
+    var sleepLeftMs by remember { mutableStateOf(0L) }
+    val sleepToastContext = LocalContext.current
+    val latestTogglePlay by rememberUpdatedState(onTogglePlay)
+    val latestVideoView by rememberUpdatedState(videoViewProvider)
+    LaunchedEffect(sleepEndAt) {
+        val end = sleepEndAt
+        if (end <= 0L) {
+            sleepLeftMs = 0L
+            return@LaunchedEffect
+        }
+        while (isActive) {
+            val left = end - System.currentTimeMillis()
+            sleepLeftMs = left.coerceAtLeast(0L)
+            if (left <= 0L) {
+                sleepEndAt = 0L
+                sleepMinutes = 0
+                val vv = latestVideoView()
+                if (vv != null && vv.isPlaying) latestTogglePlay()
+                Toast.makeText(sleepToastContext, "定时关闭已生效，已暂停播放", Toast.LENGTH_SHORT).show()
+                break
+            }
+            delay(1000L)
+        }
+    }
+    val onSleepClick: () -> Unit = {
+        // 循环切换：关闭 → 15 分钟 → 30 分钟 → 60 分钟 → 关闭
+        val next = when (sleepMinutes) {
+            0 -> 15
+            15 -> 30
+            30 -> 60
+            else -> 0
+        }
+        sleepMinutes = next
+        if (next == 0) {
+            sleepEndAt = 0L
+            sleepLeftMs = 0L
+            Toast.makeText(sleepToastContext, "已关闭定时关闭", Toast.LENGTH_SHORT).show()
+        } else {
+            sleepEndAt = System.currentTimeMillis() + next * 60_000L
+            Toast.makeText(sleepToastContext, "定时关闭：${next} 分钟后暂停", Toast.LENGTH_SHORT).show()
+        }
+    }
+    val sleepLabel: String = if (sleepMinutes <= 0) {
+        "定时"
+    } else {
+        val left = sleepLeftMs.coerceAtLeast(0L)
+        val mm = left / 60000L
+        val ss = (left % 60000L) / 1000L
+        "%02d:%02d".format(mm, ss)
+    }
 
     // 播放列表抽屉打开时，系统返回先关闭抽屉而不是退出音乐页
     BackHandler(enabled = playlistOpen) { playlistOpen = false }
@@ -301,6 +356,8 @@ fun MusicPlayerOverlay(
                             title = "正在播放",
                             count = meta.tracks.size,
                             favorite = favorite,
+                            sleepLabel = sleepLabel,
+                            onSleepClick = onSleepClick,
                             onToggleFavorite = {
                                 favorite = MusicLibraryStore.toggleFavorite(currentSong)
                                 libraryVersion++
@@ -365,6 +422,8 @@ fun MusicPlayerOverlay(
                         title = "正在播放",
                         count = meta.tracks.size,
                         favorite = favorite,
+                        sleepLabel = sleepLabel,
+                        onSleepClick = onSleepClick,
                         onToggleFavorite = {
                             favorite = MusicLibraryStore.toggleFavorite(currentSong)
                             libraryVersion++
@@ -1112,6 +1171,8 @@ private fun MusicTopBar(
     title: String,
     count: Int,
     favorite: Boolean,
+    sleepLabel: String,
+    onSleepClick: () -> Unit,
     onToggleFavorite: () -> Unit,
     onBack: () -> Unit,
     onOpenPlaylist: () -> Unit
@@ -1151,6 +1212,23 @@ private fun MusicTopBar(
                 style = typography.caption.copy(fontSize = 10.sp, letterSpacing = 1.2.sp)
             )
         }
+        // 定时关闭：点击循环 关闭 → 15 → 30 → 60 分钟，开启后显示倒计时
+        Row(
+            modifier = Modifier
+                .clip(CircleShape)
+                .background(BlinkColors.Glass)
+                .border(1.dp, BlinkColors.Stroke, CircleShape)
+                .clickable(onClick = onSleepClick)
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = sleepLabel,
+                color = if (sleepLabel == "定时") BlinkColors.TextPrimary else theme.accent,
+                style = typography.caption.copy(fontWeight = FontWeight.Medium)
+            )
+        }
+        Spacer(modifier = Modifier.width(8.dp))
         Box(
             modifier = Modifier
                 .size(42.dp)

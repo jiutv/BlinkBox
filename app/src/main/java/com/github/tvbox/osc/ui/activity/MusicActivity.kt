@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -21,6 +22,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -28,7 +30,7 @@ import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalDrawerState
+import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -76,7 +78,7 @@ class MusicActivity : ComposeActivity() {
     private var selectedPlaylistId by mutableStateOf<String?>(null)
     /** 顶部 Tab：fav 收藏 / playlist 歌单 / local 本地 / queue 继续播放 */
     private var topTab by mutableStateOf("fav")
-    /** 0 无弹窗，1 新建歌单，2 重命名歌单，3 在线搜歌 */
+    /** 0 无弹窗，1 新建歌单，2 重命名歌单，3 在线搜歌，4 音源管理，5 下载管理 */
     private var dialogMode by mutableStateOf(0)
     private var nameInput by mutableStateOf("")
     private val ioScope = CoroutineScope(Dispatchers.Main)
@@ -90,6 +92,49 @@ class MusicActivity : ComposeActivity() {
     private var syncUrlInput by mutableStateOf("")
     private var syncKeyInput by mutableStateOf("")
     private var moreMenuExpanded by mutableStateOf(false)
+    private var sourceUrlInput by mutableStateOf("")
+    private var sourceImporting by mutableStateOf(false)
+    private var downloadedSongs by mutableStateOf<List<MusicLibraryStore.Song>>(emptyList())
+    private var searchPage by mutableStateOf(1)
+    /** 音源列表版本号：导入/删除后自增触发弹窗刷新 */
+    private var sourceVersion by mutableStateOf(0)
+
+    /** 本地文件选择器：从设备选一个 .js 音源脚本导入 */
+    private val pickSourceFile = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri == null) return@registerForActivityResult
+        ioScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                try {
+                    var name = ""
+                    contentResolver.query(
+                        uri,
+                        arrayOf(android.provider.OpenableColumns.DISPLAY_NAME),
+                        null,
+                        null,
+                        null
+                    )?.use { cursor ->
+                        if (cursor.moveToFirst()) {
+                            val idx = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                            if (idx >= 0) name = cursor.getString(idx) ?: ""
+                        }
+                    }
+                    val code = contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() } ?: ""
+                    if (code.isBlank()) null else name.substringBeforeLast(".") to code
+                } catch (th: Throwable) {
+                    null
+                }
+            }
+            if (result == null) {
+                toast("读取音源文件失败")
+            } else {
+                MusicSourceStore.addSource(result.first, result.second)
+                sourceVersion++
+                toast("音源已导入，共 ${MusicSourceStore.sources().size} 个")
+            }
+        }
+    }
 
     override fun init() {
         super.init()
@@ -105,6 +150,7 @@ class MusicActivity : ComposeActivity() {
         favorites = MusicLibraryStore.favorites()
         playlists = MusicLibraryStore.playlists()
         queue = MusicQueueStore.load()
+        downloadedSongs = MusicDownloader.downloadedSongs()
         val selected = selectedPlaylistId
         if (selected != null && playlists.none { it.id == selected }) {
             selectedPlaylistId = null
@@ -124,10 +170,77 @@ class MusicActivity : ComposeActivity() {
         }
         MusicSourceStore.addSource("", input)
         sourceInput = ""
+        sourceVersion++
         toast("音源已导入，共 ${MusicSourceStore.sources().size} 个")
     }
 
-    private fun doSearch(keywordOverride: String = searchQuery) {
+    /** 从链接导入 JS 音源：下载脚本内容后追加，用链接文件名做音源名 */
+    private fun importSourceFromUrl() {
+        val url = sourceUrlInput.trim()
+        if (!url.startsWith("http")) {
+            toast("请输入 http(s) 链接")
+            return
+        }
+        if (sourceImporting) return
+        sourceImporting = true
+        ioScope.launch {
+            val code = withContext(Dispatchers.IO) {
+                try {
+                    val request = okhttp3.Request.Builder().url(url).get().build()
+                    com.github.tvbox.osc.util.OkGoHelper.getDefaultClient()?.newCall(request)?.execute()?.use { response ->
+                        if (response.isSuccessful) response.body()?.string() ?: "" else ""
+                    } ?: ""
+                } catch (th: Throwable) {
+                    ""
+                }
+            }
+            sourceImporting = false
+            if (code.isBlank()) {
+                toast("下载音源失败")
+                return@launch
+            }
+            val name = url.substringBefore('?').substringAfterLast('/').substringBeforeLast(".")
+            MusicSourceStore.addSource(name, code)
+            sourceUrlInput = ""
+            sourceVersion++
+            toast("音源已导入，共 ${MusicSourceStore.sources().size} 个")
+        }
+    }
+
+    /** 播放已下载歌曲：离线可播 */
+    private fun playDownloaded(index: Int) {
+        val list = downloadedSongs
+        if (list.isEmpty()) {
+            toast("暂无可播放的下载歌曲")
+            return
+        }
+        MusicPlayActivity.start(
+            this,
+            MusicQueueStore.snapshotFor(
+                vodId = "music_downloaded",
+                queueName = "已下载",
+                artwork = list.firstOrNull()?.artwork.orEmpty(),
+                songs = list,
+                startIndex = index.coerceIn(0, list.lastIndex)
+            )
+        )
+    }
+
+    /** 删除单首下载：删文件 + 移出列表 */
+    private fun deleteDownload(song: MusicLibraryStore.Song) {
+        MusicDownloader.delete(song.id)
+        load()
+        toast("已删除下载")
+    }
+
+    /** 清空全部下载 */
+    private fun clearDownloads() {
+        MusicDownloader.clearAll()
+        load()
+        toast("已清空下载")
+    }
+
+    private fun doSearch(keywordOverride: String = searchQuery, page: Int = 1, append: Boolean = false) {
         val keyword = keywordOverride.trim()
         if (keyword.isEmpty()) {
             toast("输入歌名再搜索")
@@ -137,8 +250,11 @@ class MusicActivity : ComposeActivity() {
             toast("请先导入音源")
             return
         }
-        MusicSourceStore.addSearchHistory(keyword)
-        refreshSearchHistory()
+        if (!append) {
+            MusicSourceStore.addSearchHistory(keyword)
+            refreshSearchHistory()
+            searchPage = 1
+        }
         searching = true
         ioScope.launch {
             // 遍历所有音源搜索，结果合并并标注来源；某音源失败不影响其他
@@ -148,7 +264,7 @@ class MusicActivity : ComposeActivity() {
                     var engine: MusicJsEngine? = null
                     try {
                         engine = MusicJsEngine(source.code)
-                        val found = engine.search(keyword)
+                        val found = engine.search(keyword, page)
                         // 标注来源音源名，便于回退取流
                         all.addAll(found.map { it.copy(sourceName = source.name) })
                     } catch (th: Throwable) {
@@ -160,8 +276,21 @@ class MusicActivity : ComposeActivity() {
                 all
             }
             searching = false
-            searchResults = results
-            if (results.isEmpty()) toast("没有搜到结果")
+            if (append) {
+                // 加载更多：按「来源 + id」去重后追加
+                val existing = searchResults.map { it.sourceName + "|" + it.id }.toHashSet()
+                val merged = searchResults.toMutableList()
+                results.forEach { track ->
+                    if (existing.add(track.sourceName + "|" + track.id)) merged.add(track)
+                }
+                searchResults = merged
+                searchPage = page
+                if (results.isEmpty()) toast("没有更多结果")
+            } else {
+                searchResults = results
+                searchPage = 1
+                if (results.isEmpty()) toast("没有搜到结果")
+            }
         }
     }
 
@@ -223,7 +352,7 @@ class MusicActivity : ComposeActivity() {
             return
         }
         toast("开始下载：${song.title}")
-        MusicDownloader.download(song.id, song.url) { path ->
+        MusicDownloader.download(song) { path ->
             runOnUiThread {
                 if (path.isNotEmpty()) {
                     toast("下载完成：${song.title}")
@@ -379,7 +508,7 @@ class MusicActivity : ComposeActivity() {
     @Composable
     override fun Content() {
         val typography = LocalBlinkTypography.current
-        val drawerState = rememberModalDrawerState()
+        val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
         val scope = rememberCoroutineScope()
         val selected = selectedPlaylistId?.let { id -> playlists.firstOrNull { it.id == id } }
         ModalNavigationDrawer(
@@ -395,11 +524,8 @@ class MusicActivity : ComposeActivity() {
                     onTab = { tab -> topTab = tab },
                     onScanLocal = { scanLocalMusic() },
                     onSync = { openSyncDialog() },
-                    onImportSource = {
-                        searchResults = emptyList()
-                        sourceInput = ""
-                        dialogMode = 3
-                    }
+                    onImportSource = { dialogMode = 4 },
+                    onDownloads = { dialogMode = 5 }
                 )
             }
         ) {
@@ -712,6 +838,35 @@ class MusicActivity : ComposeActivity() {
                 },
                 onPlay = { track -> playTrack(track) },
                 onFavorite = { track -> favoriteTrack(track) },
+                onLoadMore = { doSearch(searchQuery, searchPage + 1, true) },
+                onDismiss = { dialogMode = 0 }
+            )
+        } else if (dialogMode == 4) {
+            // JS 音源管理：查看/删除已有音源，支持粘贴 / 链接 / 本地文件三种导入
+            SourceManageDialog(
+                sources = remember(sourceVersion) { MusicSourceStore.sources() },
+                sourceInput = sourceInput,
+                onSourceInputChange = { sourceInput = it },
+                onPasteImport = { importSource() },
+                urlInput = sourceUrlInput,
+                onUrlInputChange = { sourceUrlInput = it },
+                onUrlImport = { importSourceFromUrl() },
+                importing = sourceImporting,
+                onPickFile = { pickSourceFile.launch(arrayOf("*/*")) },
+                onRemoveSource = { id ->
+                    MusicSourceStore.removeSource(id)
+                    sourceVersion++
+                    toast("已删除音源")
+                },
+                onDismiss = { dialogMode = 0 }
+            )
+        } else if (dialogMode == 5) {
+            // 下载管理：已下载歌曲列表，支持播放 / 删除 / 清空
+            DownloadManageDialog(
+                songs = downloadedSongs,
+                onPlay = { index -> playDownloaded(index) },
+                onDelete = { song -> deleteDownload(song) },
+                onClearAll = { clearDownloads() },
                 onDismiss = { dialogMode = 0 }
             )
         } else if (dialogMode != 0) {
@@ -763,7 +918,8 @@ private fun MusicDrawer(
     onTab: (String) -> Unit,
     onScanLocal: () -> Unit,
     onSync: () -> Unit,
-    onImportSource: () -> Unit
+    onImportSource: () -> Unit,
+    onDownloads: () -> Unit
 ) {
     val typography = LocalBlinkTypography.current
     ModalDrawerSheet {
@@ -776,13 +932,13 @@ private fun MusicDrawer(
                 Icon(
                     painter = painterResource(id = R.drawable.ic_music_note),
                     contentDescription = null,
-                    tint = BlinkColors.accent,
+                    tint = BlinkColors.Brand,
                     modifier = Modifier.size(34.dp)
                 )
                 Spacer(modifier = Modifier.width(10.dp))
                 Text(
                     text = "LX Music",
-                    color = BlinkColors.accent,
+                    color = BlinkColors.Brand,
                     style = typography.sub.copy(fontWeight = FontWeight.Bold)
                 )
             }
@@ -793,6 +949,7 @@ private fun MusicDrawer(
             DrawerItem("继续播放", R.drawable.icon_play, onClose = onClose, onClick = { onClose(); onTab("queue") })
             DrawerItem("本地音乐", R.drawable.ic_music_note, onClose = onClose, onClick = { onClose(); onTab("local") })
             DrawerItem("扫描本地音乐", R.drawable.icon_search, onClose = onClose, onClick = { onClose(); onScanLocal() })
+            DrawerItem("下载管理", R.drawable.icon_collect, onClose = onClose, onClick = { onClose(); onDownloads() })
             DrawerItem("多端同步", R.drawable.icon_setting, onClose = onClose, onClick = { onClose(); onSync() })
             DrawerItem("JS 音源管理", R.drawable.icon_setting, onClose = onClose, onClick = { onClose(); onImportSource() })
         }
@@ -871,10 +1028,190 @@ private fun MiniPlayerBar(title: String, artist: String, artwork: String?, onCli
         Icon(
             painter = painterResource(id = R.drawable.icon_play),
             contentDescription = "播放",
-            tint = BlinkColors.accent,
+            tint = BlinkColors.Brand,
             modifier = Modifier.size(28.dp)
         )
     }
+}
+
+/** JS 音源管理弹窗：查看/删除已有音源，支持粘贴、链接、本地文件三种导入方式 */
+@Composable
+private fun SourceManageDialog(
+    sources: List<MusicSourceStore.MusicSource>,
+    sourceInput: String,
+    onSourceInputChange: (String) -> Unit,
+    onPasteImport: () -> Unit,
+    urlInput: String,
+    onUrlInputChange: (String) -> Unit,
+    onUrlImport: () -> Unit,
+    importing: Boolean,
+    onPickFile: () -> Unit,
+    onRemoveSource: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val typography = LocalBlinkTypography.current
+    BlinkDialog(
+        title = "JS 音源管理",
+        message = "共 ${sources.size} 个音源 · 支持粘贴 / 链接 / 本地文件导入",
+        confirmText = "关闭",
+        onConfirm = onDismiss,
+        onDismiss = onDismiss,
+        content = {
+            Column(verticalArrangement = Arrangement.spacedBy(BlinkDimens.Space8)) {
+                if (sources.isEmpty()) {
+                    Text(
+                        text = "还没有音源，先导入一个落雪 JS 音源",
+                        color = BlinkColors.TextTertiary,
+                        style = typography.caption
+                    )
+                } else {
+                    sources.forEach { source ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = source.name,
+                                color = BlinkColors.TextPrimary,
+                                style = typography.caption,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Text(
+                                text = "删除",
+                                color = Color(0xFFFF6B6B),
+                                style = typography.caption,
+                                modifier = Modifier
+                                    .clickable { onRemoveSource(source.id) }
+                                    .padding(8.dp)
+                            )
+                        }
+                    }
+                }
+                OutlinedTextField(
+                    value = urlInput,
+                    onValueChange = onUrlInputChange,
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    placeholder = { Text("音源 JS 链接 https://...", color = BlinkColors.TextTertiary, style = typography.caption) },
+                    textStyle = typography.sub.copy(color = BlinkColors.TextPrimary)
+                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    BlinkButton(
+                        text = if (importing) "下载中…" else "从链接导入",
+                        style = BlinkButtonStyle.Ghost,
+                        onClick = onUrlImport,
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                    )
+                    BlinkButton(
+                        text = "本地文件导入",
+                        style = BlinkButtonStyle.Ghost,
+                        onClick = onPickFile,
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                    )
+                }
+                OutlinedTextField(
+                    value = sourceInput,
+                    onValueChange = onSourceInputChange,
+                    modifier = Modifier.fillMaxWidth(),
+                    minLines = 2,
+                    maxLines = 4,
+                    placeholder = { Text("或粘贴 JS 脚本内容", color = BlinkColors.TextTertiary, style = typography.caption) },
+                    textStyle = typography.sub.copy(color = BlinkColors.TextPrimary)
+                )
+                BlinkButton(
+                    text = "粘贴导入",
+                    style = BlinkButtonStyle.Ghost,
+                    onClick = onPasteImport,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                )
+            }
+        }
+    )
+}
+
+/** 下载管理弹窗：已下载歌曲列表，支持播放 / 删除 / 清空 */
+@Composable
+private fun DownloadManageDialog(
+    songs: List<MusicLibraryStore.Song>,
+    onPlay: (Int) -> Unit,
+    onDelete: (MusicLibraryStore.Song) -> Unit,
+    onClearAll: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val typography = LocalBlinkTypography.current
+    BlinkDialog(
+        title = "下载管理",
+        message = if (songs.isEmpty()) "还没有下载的歌曲" else "已下载 ${songs.size} 首 · 离线可播",
+        confirmText = "关闭",
+        onConfirm = onDismiss,
+        onDismiss = onDismiss,
+        content = {
+            Column(verticalArrangement = Arrangement.spacedBy(BlinkDimens.Space8)) {
+                if (songs.isEmpty()) {
+                    Text(
+                        text = "在收藏列表点歌曲右侧「↓」即可下载，下载后断网也能播",
+                        color = BlinkColors.TextTertiary,
+                        style = typography.caption
+                    )
+                } else {
+                    Text(
+                        text = "清空全部下载",
+                        color = Color(0xFFFF6B6B),
+                        style = typography.caption,
+                        modifier = Modifier
+                            .clickable { onClearAll() }
+                            .padding(vertical = 4.dp)
+                    )
+                    songs.forEachIndexed { index, song ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = song.displayTitle,
+                                    color = BlinkColors.TextPrimary,
+                                    style = typography.caption,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                if (song.artist.isNotBlank()) {
+                                    Text(
+                                        text = song.artist,
+                                        color = BlinkColors.TextTertiary,
+                                        style = typography.caption,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                            Text(
+                                text = "播放",
+                                color = BlinkColors.TextSecondary,
+                                style = typography.caption,
+                                modifier = Modifier
+                                    .clickable { onPlay(index) }
+                                    .padding(8.dp)
+                            )
+                            Text(
+                                text = "删除",
+                                color = Color(0xFFFF6B6B),
+                                style = typography.caption,
+                                modifier = Modifier
+                                    .clickable { onDelete(song) }
+                                    .padding(8.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    )
 }
 
 @Composable
@@ -896,6 +1233,7 @@ private fun SearchSongDialog(
     onRemoveSource: (String) -> Unit,
     onPlay: (MusicJsEngine.Track) -> Unit,
     onFavorite: (MusicJsEngine.Track) -> Unit,
+    onLoadMore: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val qualityOptions = listOf("128k", "320k", "flac")
@@ -1045,7 +1383,8 @@ private fun SearchSongDialog(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = track.artist,
+                                // 多音源时标注来源，方便判断换源结果
+                                text = if (track.sourceName.isNotBlank()) "${track.artist} · ${track.sourceName}" else track.artist,
                                 color = BlinkColors.TextTertiary,
                                 style = typography.caption,
                                 maxLines = 1,
@@ -1065,6 +1404,19 @@ private fun SearchSongDialog(
                             modifier = Modifier.clickable { onFavorite(track) }.padding(8.dp)
                         )
                     }
+                }
+                // 搜索结果分页：加载下一页（所有音源合并去重追加）
+                if (results.isNotEmpty()) {
+                    Text(
+                        text = if (searching) "加载中…" else "加载更多",
+                        color = BlinkColors.TextSecondary,
+                        style = typography.caption.copy(fontWeight = FontWeight.Bold),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(enabled = !searching) { onLoadMore() }
+                            .padding(vertical = 8.dp),
+                        textAlign = TextAlign.Center
+                    )
                 }
             }
         }
