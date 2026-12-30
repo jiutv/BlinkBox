@@ -1360,7 +1360,8 @@ private fun AlbumArt(artwork: String?, title: String, size: Dp, playing: Boolean
                 .size(discSize * 0.94f)
                 .clip(CircleShape)
                 .drawBehind {
-                    val radius = size.minDimension / 2f
+                    // 注意：这里的 size 要显式用 DrawScope 的（外层同名参数是 Dp）
+                    val radius = this.size.minDimension / 2f
                     if (radius <= 0f) return@drawBehind
                     drawCircle(
                         brush = Brush.radialGradient(
