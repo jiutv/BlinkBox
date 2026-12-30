@@ -57,6 +57,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Brush
@@ -1331,6 +1332,9 @@ private fun SongRow(
 private fun AlbumArt(artwork: String?, title: String, size: Dp, playing: Boolean = false) {
     val theme = LocalBlinkTheme.current
     val shape = RoundedCornerShape(26.dp)
+    // 尺寸兜底到 1dp：布局未测量完（0 尺寸）时径向渐变半径会是 0，
+    // Android 会抛 IllegalArgumentException: ending radius must be > 0 直接崩
+    val discSize = size.coerceAtLeast(1.dp)
     // 唱片旋转：播放时匀速缓转（20s 一圈），暂停时停在当前角度
     val rotation = remember { Animatable(0f) }
     LaunchedEffect(playing) {
@@ -1347,26 +1351,30 @@ private fun AlbumArt(artwork: String?, title: String, size: Dp, playing: Boolean
     }
     Box(
         modifier = Modifier
-            .size(size)
+            .size(discSize)
             .graphicsLayer { rotationZ = rotation.value },
         contentAlignment = Alignment.Center
     ) {
         Box(
             modifier = Modifier
-                .size(size * 0.94f)
+                .size(discSize * 0.94f)
                 .clip(CircleShape)
-                .background(
-                    Brush.radialGradient(
-                        listOf(
-                            theme.accent.copy(alpha = 0.34f),
-                            Color.Transparent
-                        )
+                .drawBehind {
+                    val radius = size.minDimension / 2f
+                    if (radius <= 0f) return@drawBehind
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(theme.accent.copy(alpha = 0.34f), Color.Transparent),
+                            center = center,
+                            radius = radius
+                        ),
+                        radius = radius
                     )
-                )
+                }
         )
         Box(
             modifier = Modifier
-                .size(size)
+                .size(discSize)
                 .shadow(22.dp, shape)
                 .clip(shape)
                 .background(BlinkColors.Glass)
@@ -1398,7 +1406,7 @@ private fun AlbumArt(artwork: String?, title: String, size: Dp, playing: Boolean
                         painter = painterResource(id = R.drawable.ic_music_note),
                         contentDescription = title,
                         tint = Color.White.copy(alpha = 0.92f),
-                        modifier = Modifier.size(size * 0.32f)
+                        modifier = Modifier.size(discSize * 0.32f)
                     )
                 }
             } else {
