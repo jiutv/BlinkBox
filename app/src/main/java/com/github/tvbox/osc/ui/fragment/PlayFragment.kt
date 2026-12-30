@@ -283,6 +283,8 @@ class PlayFragment : BaseLazyFragment() {
     private var forceMusicPage by mutableStateOf(false)
     /** 上次因播放出错自动切歌的时间，避免错误连发时无限跳歌 */
     private var lastMusicAutoSkipAt = 0L
+    /** 上次「播完自动下一首」的时间：控制条与覆盖层都可能回调完成事件，用它去重避免一次播完跳两首 */
+    private var lastMusicAutoAdvanceAt = 0L
     /** 整条队列都解析不出地址时连续跳过的次数，超过队列长度就停下 */
     private var musicResolveFailStreak = 0
     private var lastQueuePersistAt = 0L
@@ -482,11 +484,12 @@ class PlayFragment : BaseLazyFragment() {
                         switchingPlayback = false
                         audioPlayback = false
                     } else if (isStartedPlayState(playState)) {
+                        // 切歌后必须结束「切换中」状态：音频流偶尔取不到轨道信息，
+                        // 之前会一直卡在切换中，导致播完的完成回调被吞掉，表现为不自动下一首
                         val audioOnly = getAudioOnlyPlayback()
-                        if (audioOnly != null) {
-                            switchingPlayback = false
-                            audioPlayback = audioOnly
-                        }
+                        if (audioOnly != null) audioPlayback = audioOnly
+                        if (forceMusicPage && !audioPlayback) audioPlayback = true
+                        switchingPlayback = false
                     }
                 }
                 // 音乐页：当前曲目取流/解码失败时按设置自动切下一首，避免卡在错误界面
@@ -497,10 +500,18 @@ class PlayFragment : BaseLazyFragment() {
                     val now = System.currentTimeMillis()
                     if (now - lastMusicAutoSkipAt > 3000L) {
                         lastMusicAutoSkipAt = now
+                        invalidateCurrentMusicUrl()
                         musicPlayNext(false)
                     }
                 }
                 if (!switchingPlayback) updateMusicSession()
+                // 播完自动下一首兜底：音乐覆盖层会把控制条隐藏，完成回调不一定还能送到控制条，
+                // 这里自己判断一次（musicPlayNext 内部按时间去重，不会和控制条重复跳歌）
+                if (playState == VideoView.STATE_PLAYBACK_COMPLETED && !switchingPlayback &&
+                    ((audioPlayback && musicPageEnabled) || forceMusicPage)
+                ) {
+                    playNext(true)
+                }
                 startDanmuIfReady()
                 onPipStateChanged?.invoke()
             }
@@ -3622,7 +3633,13 @@ class PlayFragment : BaseLazyFragment() {
                 if (!isActive) return@launch
                 val song = musicQueueOverride?.getOrNull(i) ?: continue
                 if (song.url.isNotBlank()) continue
-                val resolved = MusicStreamResolver.resolveSong(song) ?: continue
+                // 单曲取流失败（网络/脚本异常）不能打断整条预解析
+                val resolved = try {
+                    MusicStreamResolver.resolveSong(song)
+                } catch (th: Throwable) {
+                    null
+                }
+                if (resolved == null) continue
                 val current = musicQueueOverride ?: return@launch
                 if (current.getOrNull(i)?.url?.isNotBlank() == true) continue
                 val updated = current.toMutableList()
@@ -3641,7 +3658,12 @@ class PlayFragment : BaseLazyFragment() {
         val queue = musicQueueOverride ?: return ""
         val song = queue.getOrNull(index) ?: return ""
         if (song.url.isNotBlank()) return song.url
-        val resolved = MusicStreamResolver.resolveSong(song) ?: return ""
+        val resolved = try {
+            MusicStreamResolver.resolveSong(song)
+        } catch (th: Throwable) {
+            null
+        }
+        if (resolved == null) return ""
         val updated = queue.toMutableList()
         updated[index] = resolved.copy(
             id = song.id,
@@ -3650,6 +3672,21 @@ class PlayFragment : BaseLazyFragment() {
         )
         musicQueueOverride = updated
         return resolved.url
+    }
+
+    /** 播放出错时清掉当前曲的旧地址：很多在线直链会过期，留着下次还会继续失败 */
+    private fun invalidateCurrentMusicUrl() {
+        val info = mVodInfo ?: return
+        val index = info.playIndex
+        val series = musicSeriesList()?.getOrNull(index)
+        val queue = musicQueueOverride
+        val song = queue?.getOrNull(index)
+        if (series != null) series.url = ""
+        if (queue != null && song != null) {
+            val updated = queue.toMutableList()
+            updated[index] = song.copy(url = "")
+            musicQueueOverride = updated
+        }
     }
 
     private fun updateMusicSession() {
@@ -3894,7 +3931,12 @@ class PlayFragment : BaseLazyFragment() {
     private fun selectMusicTrack(index: Int) {
         val info = mVodInfo ?: return
         val list = musicSeriesList() ?: return
-        if (index !in list.indices || index == info.playIndex) return
+        if (index !in list.indices) return
+        if (index == info.playIndex) {
+            // 同一首歌正在播放 / 暂停时不打断；播完或出错后点同一首允许重新起播
+            val state = mVideoView?.getCurrentPlayState()
+            if (state != VideoView.STATE_PLAYBACK_COMPLETED && state != VideoView.STATE_ERROR) return
+        }
         triedLineFlags.clear()
         info.playIndex = index
         reusePlayerOnSwitch = true
@@ -3963,6 +4005,12 @@ class PlayFragment : BaseLazyFragment() {
         val info = mVodInfo ?: return
         val list = musicSeriesList()
         if (list.isNullOrEmpty()) return
+        if (fromCompletion) {
+            // 控制条与播放页都会收到「播完」事件，1.2 秒内只处理一次，避免一口气跳过两首
+            val now = System.currentTimeMillis()
+            if (now - lastMusicAutoAdvanceAt < 1200L) return
+            lastMusicAutoAdvanceAt = now
+        }
         val current = info.playIndex.coerceIn(0, list.lastIndex)
         // 单曲循环：播完重播当前歌曲（手动点下一首仍切歌）
         if (fromCompletion && musicRepeat == 2) {
@@ -4357,15 +4405,25 @@ class PlayFragment : BaseLazyFragment() {
         val playRawUrl = externalSong?.url?.takeIf { it.isNotEmpty() } ?: vs.url
         // 在线榜单 / 歌单队列里还没解析的歌曲：取流要联网，必须放后台线程解析。
         // 之前在主线程同步解析会抛 NetworkOnMainThreadException，导致第一首之后全部解析失败被跳过
-        if (playRawUrl.isBlank() && musicQueueOverride != null) {
+        if (playRawUrl.isBlank() && (musicQueueOverride != null || keepMusicOverlay)) {
             switchingPlayback = false
             if (!keepMusicOverlay) audioPlayback = false
             val index = mVodInfo!!.playIndex
             val title = vs.name.orEmpty().ifBlank { "当前歌曲" }
             Toast.makeText(requireContext(), "正在解析《$title》…", Toast.LENGTH_SHORT).show()
-            prefetchMusicQueue(index)
+            if (musicQueueOverride != null) prefetchMusicQueue(index)
             lifecycleScope.launch(Dispatchers.IO) {
-                val url = resolveQueueSongIfNeeded(index)
+                // 取流涉及网络与脚本引擎，异常必须自己兜住，否则会一直停在「正在解析」
+                val url = try {
+                    if (musicQueueOverride != null) {
+                        resolveQueueSongIfNeeded(index)
+                    } else {
+                        // 没有外部队列（例如恢复的本地队列）：按歌名重新取一次流
+                        MusicStreamResolver.resolveByName(title, "")?.url.orEmpty()
+                    }
+                } catch (th: Throwable) {
+                    ""
+                }
                 withContext(Dispatchers.Main) {
                     if (!isAdded || mVodInfo == null || mVodInfo!!.playIndex != index) return@withContext
                     if (url.isNotBlank()) {

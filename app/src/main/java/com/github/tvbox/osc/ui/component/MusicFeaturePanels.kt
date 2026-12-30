@@ -447,8 +447,13 @@ private fun SearchFeaturePanel(
         if (resolvingKey.isNotEmpty()) return
         resolvingKey = trackKey(track)
         scope.launch {
-            val song = withContext(Dispatchers.IO) { MusicStreamResolver.resolveTrack(track) }
-            resolvingKey = ""
+            val song = try {
+                withContext(Dispatchers.IO) { MusicStreamResolver.resolveTrack(track) }
+            } catch (th: Throwable) {
+                null
+            } finally {
+                resolvingKey = ""
+            }
             if (song == null) {
                 toast("取播放地址失败，可换一个来源再试")
                 return@launch
@@ -744,14 +749,18 @@ private fun PlaylistFeaturePanel(
         val target = allSongs.getOrNull(index) ?: return
         resolving = true
         scope.launch {
-            val first = withContext(Dispatchers.IO) { resolveBoardSong(target, source) }
-            resolving = false
-            if (first == null) {
-                toast("取流失败：请更换可用的 JS 音源后重试")
-                return@launch
+            val first = try {
+                withContext(Dispatchers.IO) { resolveBoardSong(target, source) }
+            } catch (th: Throwable) {
+                null
+            } finally {
+                resolving = false
             }
+            // 首曲取流失败也照常整队起播：播放器会边播边解析，解析不到的自动跳过，
+            // 不再像以前那样整张榜单一首都不播
+            if (first == null) toast("《${target.name}》暂时取不到地址，先试队列里能播的")
             val queue = allSongs.mapIndexed { i, rec ->
-                if (i == index) {
+                if (i == index && first != null) {
                     first.copy(artwork = rec.pic.ifBlank { first.artwork })
                 } else {
                     val station = rec.source.ifBlank { source }

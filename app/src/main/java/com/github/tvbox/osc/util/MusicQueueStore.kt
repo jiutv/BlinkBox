@@ -57,7 +57,11 @@ object MusicQueueStore {
         info.id = snapshot.vodId.ifEmpty { "music_" + snapshot.queueName.hashCode().toString(16) }
         info.name = snapshot.queueName.ifBlank { "音乐播放" }
         info.pic = snapshot.artwork
-        info.sourceKey = songs.firstOrNull()?.sourceKey?.takeIf { it.isNotEmpty() } ?: "push_fallback"
+        // 播放源跟随当前歌曲（整队可能混着多个站点），拿不到再用第一首兜底
+        info.sourceKey = songs.getOrNull(snapshot.index.coerceIn(0, (songs.size - 1).coerceAtLeast(0)))
+            ?.sourceKey?.takeIf { it.isNotEmpty() }
+            ?: songs.firstOrNull()?.sourceKey?.takeIf { it.isNotEmpty() }
+            ?: "push_fallback"
         info.playFlag = snapshot.playFlag.ifEmpty { "音乐" }
         val series = songs.mapIndexed { i, song ->
             // 已下载的歌曲优先用本地文件播放，离线可听
