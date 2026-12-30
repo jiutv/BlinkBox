@@ -846,19 +846,15 @@ private fun PlaylistFeaturePanel(
                     }
                 }
             }
-            // 播放全部：整榜入队顺序播放；点单曲则从该首开始顺延
+            // 顺序播放一直不稳，这里不再提供「播放全部」入口：直接点榜单里的某一首起播
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = BlinkDimens.PageHorizontal, vertical = 2.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                FeatureActionChip(if (resolving) "解析中…" else "播放全部", primary = true) {
-                    if (recSongs.isNotEmpty()) playQueue(recSongs, 0, pl.source, pl.name)
-                }
                 Text(
-                    text = "${recSongs.size} 首 · 顺序播放",
+                    text = if (resolving) "正在解析…" else "共 ${recSongs.size} 首 · 点歌播放",
                     color = BlinkColors.TextTertiary,
                     style = typography.caption
                 )
